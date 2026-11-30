@@ -234,15 +234,15 @@ open class ThemedActivity : Activity() {
 
     override fun setContentView(layoutResID: Int) {
         super.setContentView(layoutResID)
-        applySettingsBackground()
         applySettingSkin()
+        applySettingsBackground()
         applyAccentTint()
     }
 
     override fun setContentView(view: View) {
         super.setContentView(view)
-        applySettingsBackground()
         applySettingSkin()
+        applySettingsBackground()
         applyAccentTint()
     }
 
@@ -339,6 +339,25 @@ open class ThemedActivity : Activity() {
         eachView(root) { v ->
             // 必须 mutate() 后再改色：同一份 android:background 资源常被多个 View
             // 共享同一个 GradientDrawable 实例，直接 setColor 会连带压暗别的页面。
+            // 分段列表的行卡是 MaterialCardView：底色走 cardBackgroundColor，
+            // 不是 View.background 的 GradientDrawable。两种都要压，否则开了
+            // 「设置页背景图」时行卡全不透明，把图整个盖住（v1.9.0 回归点）。
+            if (v is com.google.android.material.card.MaterialCardView) {
+                val current = v.cardBackgroundColor?.defaultColor ?: return@eachView
+                val original = originalCardColors.getOrPut(v) { current }
+                val a = android.graphics.Color.alpha(original) * pct / 100
+                v.setCardBackgroundColor(
+                    android.content.res.ColorStateList.valueOf(
+                        android.graphics.Color.argb(
+                            a,
+                            android.graphics.Color.red(original),
+                            android.graphics.Color.green(original),
+                            android.graphics.Color.blue(original),
+                        ),
+                    ),
+                )
+                return@eachView
+            }
             val bg = v.background?.mutate()
             if (bg is android.graphics.drawable.GradientDrawable) {
                 val current = runCatching { bg.color?.defaultColor }.getOrNull() ?: return@eachView
@@ -363,6 +382,10 @@ open class ThemedActivity : Activity() {
     private fun restoreCardOpacity(root: View) {
         eachView(root) { v ->
             val saved = originalCardColors.remove(v) ?: return@eachView
+            if (v is com.google.android.material.card.MaterialCardView) {
+                v.setCardBackgroundColor(android.content.res.ColorStateList.valueOf(saved))
+                return@eachView
+            }
             val bg = v.background?.mutate()
             if (bg is android.graphics.drawable.GradientDrawable) {
                 bg.setColor(saved)

@@ -188,9 +188,11 @@ object SettingUi {
                 isFocusable = false
                 clipToOutline = true
             }
+            // FrameLayout 的 addView 会接受 ViewGroup.LayoutParams 并包成自己的类型；
+            // 但显式给 FrameLayout.LayoutParams 更稳（避免某些 ROM 的 addView 校验路径差异）。
             rowCard.addView(
                 row,
-                ViewGroup.LayoutParams(
+                android.widget.FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 ),
@@ -397,6 +399,79 @@ object SettingUi {
             }
         }
     }
+
+
+    // -------------------------------------------------- 外部调用方的安全入口
+
+    /**
+     * 找一行所在的**分组容器**（垂直 LinearLayout）。
+     *
+     * 为什么外部代码不能再写 `row.parent as LinearLayout`：整形之后每一行都被包进
+     * 一张行卡（MaterialCardView = FrameLayout 系），parent 已经不是 LinearLayout，
+     * 那个 cast 会直接抛 ClassCastException（真机实测：打开设置页即崩，
+     * SettingsActivity 的语言行就是这一处）。
+     *
+     * 返回规则：
+     *   · 已分段：行 → 行卡(MaterialCardView) → 分组容器，取后者；
+     *   · 未分段：行的 parent 本身就是容器，直接用。
+     * 一路向上找「垂直排列的 LinearLayout」，找不到返回 null（调用方必须容忍）。
+     */
+    fun rowContainer(row: View): LinearLayout? {
+        var p: View? = row.parent as? View
+        while (p != null) {
+            if (p is LinearLayout && p.orientation == LinearLayout.VERTICAL) return p
+            p = p.parent as? View
+        }
+        return null
+    }
+
+    /**
+     * 在分组容器里「紧跟这一行」的位置插入一个 View（行内展开面板用）。
+     *
+     * 已分段时行被行卡包住，面板若插进行卡的 FrameLayout 会与行重叠；
+     * 所以锚点取行卡（容器 → 行卡的下一层就是这张卡），保证面板落在两张卡之间、
+     * 与行的圆角/间隙保持一致。
+     */
+    fun insertBelow(row: View, panel: View) {
+        val container = rowContainer(row) ?: return
+        val anchor = anchorOf(row, container)
+        val index = container.indexOfChild(anchor)
+        container.addView(
+            panel,
+            if (index >= 0) index + 1 else container.childCount,
+            container.rowParams(),
+        )
+    }
+
+    /** 已经被整形过的行，其「容器里的直接子节点」是行卡；否则就是行本身。 */
+    fun anchorOf(row: View, container: LinearLayout): View {
+        var v: View = row
+        while (true) {
+            val parent = v.parent as? View ?: return v
+            if (parent === container) return v
+            v = parent
+        }
+    }
+
+    /**
+     * 给行设置宽高。**必须按 parent 的类型生成 LayoutParams**：
+     * 已分段时 parent 是 FrameLayout 系的 MaterialCardView，若塞进
+     * LinearLayout.LayoutParams，FrameLayout.onMeasure 的强转会抛 CCE。
+     */
+    fun setRowSize(row: View, width: Int, height: Int) {
+        val parent = row.parent as? ViewGroup ?: return
+        row.layoutParams = containerParamsFor(parent, width, height)
+    }
+
+    private fun ViewGroup.rowParams(): ViewGroup.LayoutParams =
+        containerParamsFor(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+    private fun containerParamsFor(parent: ViewGroup, width: Int, height: Int): ViewGroup.LayoutParams =
+        when (parent) {
+            is LinearLayout -> LinearLayout.LayoutParams(width, height)
+            is android.widget.FrameLayout -> android.widget.FrameLayout.LayoutParams(width, height)
+            else -> ViewGroup.LayoutParams(width, height)
+        }
 
     // -------------------------------------------------------------- 工具
 

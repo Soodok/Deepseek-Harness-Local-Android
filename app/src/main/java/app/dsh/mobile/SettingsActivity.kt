@@ -361,7 +361,10 @@ class SettingsActivity : ThemedActivity() {
         // 语言：行内展开（issue #111）。点行就在下面铺开 6 个语言项，
         // 当前项加粗 + 打勾 —— 弹窗的形式看不到「现在用的是哪个」，这是它被换掉的原因。
         val rowLanguage = findViewById<LinearLayout>(R.id.rowLanguage)
-        val langHost = rowLanguage.parent as LinearLayout
+        // ★ v1.9.0：整形的行被包进 MaterialCardView（FrameLayout 系），
+        // `parent as LinearLayout` 会抛 ClassCastException —— 真机「点设置就崩」
+        // 就是这一处。改用 SettingUi 的安全入口拿「分组容器」。
+        val langHost = SettingUi.rowContainer(rowLanguage) ?: return
         rowLanguage.setOnClickListener {
             val panel = InlinePanels.attach(langHost, rowLanguage) { p ->
                 for (code in langCodes) {
@@ -607,7 +610,10 @@ class SettingsActivity : ThemedActivity() {
             //      留下一个空白的残格。
             // 数据分区里剩下的行背景是 top / mid / bottom 三段，摘掉中间这段后
             // rowFilesDir 变成末行仍是 bottom，轮廓不缺角。
-            (row.parent as? android.view.ViewGroup)?.removeView(row)
+            // 摘「容器里的直接子节点」：已分段时那是行卡，直接摘行会留下空卡缝隙。
+            val container = SettingUi.rowContainer(row)
+            val anchor = if (container != null) SettingUi.anchorOf(row, container) else row
+            (anchor.parent as? android.view.ViewGroup)?.removeView(anchor)
             return
         }
         row.setOnClickListener {
@@ -707,7 +713,8 @@ class SettingsActivity : ThemedActivity() {
         // 换掉只因原对话框把「当前值」藏起来了：输入框里的值要等对话框盖上来才看见，
         // 而这个值恰恰是用户要先确认的东西。
         val row = findViewById<LinearLayout>(R.id.rowRuntimeProxy) ?: return
-        val host = row.parent as? LinearLayout ?: return
+        // 同上：行可能已被包进行卡，用安全入口向上找分组容器。
+        val host = SettingUi.rowContainer(row) ?: return
         val panel = InlinePanels.attach(host, row) { p ->
             val input = EditText(p.context).apply {
                 setText(RuntimeDownloadConfig.proxy(p.context))
@@ -912,9 +919,13 @@ class SettingsActivity : ThemedActivity() {
                     }
                     card.orientation = LinearLayout.VERTICAL
                     rowsOf(card).forEach { row ->
-                        row.layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        // 按 parent 真实类型生成 LayoutParams：已分段时行在
+                        // MaterialCardView(FrameLayout) 里，塞 LinearLayout.LayoutParams
+                        // 会在测量时抛 ClassCastException。
+                        SettingUi.setRowSize(
+                            row,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
                         )
                         setDescriptionsVisible(row, true)
                     }
@@ -973,17 +984,19 @@ class SettingsActivity : ThemedActivity() {
                         // 上下拼出的轮廓会参差（v1.6.1 已被投诉过锯齿）。
                         val rowHasControl = pair.any { rowHasInlineControl(it) }
                         pair.forEachIndexed { idx, row ->
-                            row.layoutParams = LinearLayout.LayoutParams(
-                                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
-                            ).apply {
-                                // 首格永远留 gap：奇数行（最后一格独占）若不加，
-                                // 它的宽度会比偶数行的格子宽 gap/2 —— 实测
-                                // 552px 对 538px，右侧边缘对不齐。
-                                if (idx == 0) marginEnd = gap
-                            }
+                            // ★ v1.9.0：行可能还挂在分段行卡（MaterialCardView /
+                            // FrameLayout 系）里。先摘出来再换参数 —— 否则给一个
+                            // FrameLayout 的子 View 设 LinearLayout.LayoutParams，
+                            // 下一次测量会抛 ClassCastException（真机网格模式崩溃点）。
+                            (row.parent as? android.view.ViewGroup)?.removeView(row)
                             gridCell(row, rowHasControl)
                             val cell = com.google.android.material.card.MaterialCardView(this).apply {
-                                layoutParams = row.layoutParams
+                                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                    // 首格永远留 gap：奇数行（最后一格独占）若不加，
+                                    // 它的宽度会比偶数行的格子宽 gap/2 —— 实测
+                                    // 552px 对 538px，右侧边缘对不齐。
+                                    if (idx == 0) marginEnd = gap
+                                }
                                 setCardBackgroundColor(com.google.android.material.color.MaterialColors.getColor(
                                     this, com.google.android.material.R.attr.colorSurfaceContainer,
                                 ))
@@ -1025,9 +1038,10 @@ class SettingsActivity : ThemedActivity() {
                         it.bottomMargin = dp(4); section.card.layoutParams = it
                     }
                     rowsOf(section.card).forEach { row ->
-                        row.layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        SettingUi.setRowSize(
+                            row,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
                         )
                         setDescriptionsVisible(row, true)
                     }
@@ -1291,6 +1305,9 @@ class SettingsActivity : ThemedActivity() {
                 // 标题在竖排上行里是唯一的伸缩项：宽度给 0 + weight=1。
                 // 直接沿用原来的 MATCH_PARENT 会跟 28dp 图标抢整格宽度，
                 // 图标被压扁。
+                // 目标容器 top 是 LinearLayout，因此这里用 LinearLayout.LayoutParams 是对的；
+                // 注意「行本身」在分段形态下挂在 MaterialCardView 里，那时必须用
+                // FrameLayout.LayoutParams（见 SettingUi.setRowSize 的实现）。
                 if (v is TextView) {
                     v.layoutParams = LinearLayout.LayoutParams(
                         0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,

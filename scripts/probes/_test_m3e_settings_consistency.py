@@ -124,13 +124,16 @@ check("D7 colorPrimary 走 appcompat（Material 没有这个属性）",
 # ---------------------------------------------------------------- E 施加顺序
 
 themed = read(JAVA / "ThemedActivity.kt")
+# v1.9.0 修正：顺序必须是「先整形、再压暗」。
+# 整形会把分组卡换成透明容器 + 每行一张行卡；若先压暗，压的是即将被丢弃的
+# 外层卡，新行卡全不透明 → 开了「设置页背景图」时图被整个盖住（实测回归点）。
 order_ok = True
 for method in ("setContentView(layoutResID: Int)", "setContentView(view: View)"):
     seg = themed.split(method, 1)[-1].split("}", 1)[0]
     i_bg = seg.find("applySettingsBackground()")
     i_skin = seg.find("applySettingSkin()")
-    order_ok = order_ok and i_bg >= 0 and i_skin >= 0 and i_bg < i_skin
-check("E1 外观整形在背景图之后施加（顺序反了等于白做）", order_ok)
+    order_ok = order_ok and i_bg >= 0 and i_skin >= 0 and i_skin < i_bg
+check("E1 先整形、再压暗（反了会把新行卡盖在背景图上）", order_ok)
 check("E2 外观整形只在设置体系页面生效", "usesSettingsBackground" in themed.split("fun applySettingSkin", 1)[-1][:400])
 
 # ---------------------------------------------------------------- F 布局层
@@ -153,6 +156,42 @@ check("F1 自绘 1dp 分隔线只允许出现在迁移清单内（清单必须�
       set(old_divider) <= LEGACY_HAND_DRAWN, ",".join(sorted(set(old_divider) - LEGACY_HAND_DRAWN)) or "ok")
 check("F2 设置布局仍以行（row*）为单元，外观交给 SettingUi",
       decorated >= 10, f"{decorated} layouts")
+
+# ------------------------------------------------- F 外部代码不得假设行的父类型
+# 分段形态把每一行包进 MaterialCardView（FrameLayout 系）。任何
+#   · `row.parent as LinearLayout`
+#   · `row.layoutParams = LinearLayout.LayoutParams(...)`
+# 都会在真机上抛 ClassCastException —— 这正是 v1.9.0 首轮「点设置就崩」的根因
+# （SettingsActivity 的语言行一行就中了）。设置页必须走 SettingUi.rowContainer /
+# SettingUi.setRowSize 这两个安全入口。
+def strip_kotlin_comments(src):
+    """Kotlin 注释里会**点名**这些写法（解释为什么不能这么写），必须剥掉再判，
+    否则注释替代码背书 —— 这正是 check-ui-tokens.py 里踩过的同一个坑。"""
+    src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+    return re.sub(r"//[^\n]*", "", src)
+
+
+# 只查**设置体系**的页面：它们的行会被 SettingUi 整形（行外面多一张行卡）。
+# RunModeOverlay 之类的自建浮层不在此列 —— 它自己 new LinearLayout 当父容器，
+# 类型是确定的，不构成风险。
+_SETTING_PAGES = {p.name for p in JAVA.glob("*.kt")
+                  if "usesSettingsBackground" in p.read_text(encoding="utf-8")}
+_SETTING_PAGES |= {"SettingUi.kt", "InlinePanels.kt", "SettingsActivity.kt"}
+_suspect = []
+for _f in sorted(JAVA.glob("*.kt")):
+    if _f.name not in _SETTING_PAGES:
+        continue
+    _src = strip_kotlin_comments(_f.read_text(encoding="utf-8"))
+    for _i, _line in enumerate(_src.splitlines(), 1):
+        _s = _line.strip()
+        if re.search(r"\.parent\s+as\s+(?:android\.widget\.)?LinearLayout", _s):
+            _suspect.append(f"{_f.name}:{_i} parent as LinearLayout")
+        if re.search(r"(row|Row)\w*\.layoutParams\s*=\s*LinearLayout\.LayoutParams", _s):
+            _suspect.append(f"{_f.name}:{_i} row.setLinearLayoutParams")
+check("F3 没有代码假设行的父容器是 LinearLayout（分段后是 MaterialCardView）",
+      not _suspect, "; ".join(_suspect[:6]))
+check("F4 设置页用安全入口改行尺寸", "SettingUi.setRowSize" in read(JAVA / "SettingsActivity.kt"))
+check("F5 行内面板用安全锚点插入", "SettingUi.anchorOf" in read(JAVA / "InlinePanels.kt"))
 
 # ---------------------------------------------------------------- 汇总
 print()

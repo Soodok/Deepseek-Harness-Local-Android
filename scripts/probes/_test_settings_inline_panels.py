@@ -135,8 +135,12 @@ def main():
     check("B1 panels cached by row id tag", "inline-panel-%d" in pn or "panelTag(row.id)" in pn)
     check("B2 reuses cached panel instead of stacking",
           "findViewWithTag" in pn and "return it as LinearLayout" in pn)
-    check("B3 inserts right after the row (not at group tail)",
-          "indexOfChild(row)" in pn and "index + 1" in pn)
+    # v1.9.0：分段后 row 外面有行卡，indexOfChild(row) 恒 -1 —— 锚点改成
+    # 「容器里的那个直接子节点」（SettingUi.anchorOf）。判据跟着改，否则探针会
+    # 把「已经修好的写法」判成回归。
+    check("B3 inserts right after the row's anchor (not at group tail)",
+          ("indexOfChild(anchor)" in pn or "indexOfChild(row)" in pn) and "index + 1" in pn
+          and "SettingUi.anchorOf" in pn)
     check("B4 panel defaults to GONE", re.search(r"visibility\s*=\s*View\.GONE", pn) is not None)
     check("B5 divider is 1dp", re.search(r"dp\(1\)", pn) is not None)
 
@@ -165,8 +169,12 @@ def main():
     check("F2 both rows attach panels via parent",
           st.count("InlinePanels.attach(") >= 2,
           "attach 调用 %d 处" % st.count("InlinePanels.attach("))
-    check("F3 host cast to LinearLayout with null guard",
-          "row.parent as? LinearLayout ?: return" in st or "rowLanguage.parent as LinearLayout" in st)
+    # v1.9.0：host 不能再靠 `row.parent as LinearLayout`（parent 是行卡）。
+    # 判据变成「走 SettingUi.rowContainer 且带 null 兜底」。
+    check("F3 host resolved through SettingUi.rowContainer with null guard",
+          "SettingUi.rowContainer(row" in st and "?: return" in st
+          and "row.parent as? LinearLayout" not in st
+          and "rowLanguage.parent as LinearLayout" not in st)
 
     # ---- G. 单源：不允许两处各写一套 dp 换算 ----
     check("G1 dp helper defined once for panels",

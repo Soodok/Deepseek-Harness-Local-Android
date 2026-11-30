@@ -60,7 +60,12 @@ object InlinePanels {
         fill(panel)
         // 插到 row 的紧邻后面（不是组尾）。row 用 indexOfChild 而不是靠 id 找：
         // 有些行在运行时被 setVisibility(GONE) 挪过位置，index 才是当下的真位置。
-        val index = host.indexOfChild(row)
+        // ★ v1.9.0：整形后 row 外面包了一张行卡（MaterialCardView），
+        // 直接 host.indexOfChild(row) 恒为 -1（row 不是 host 的直接子节点），
+        // 面板会被追加到组尾 —— 展开内容离它所属的行隔了好几行。
+        // 锚点改成「容器里的那个直接子节点」（已分段是行卡、未分段是行本身）。
+        val anchor = SettingUi.anchorOf(row, host)
+        val index = host.indexOfChild(anchor)
         host.addView(panel, if (index >= 0) index + 1 else host.childCount)
         return panel
     }
