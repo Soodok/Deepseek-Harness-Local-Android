@@ -148,6 +148,36 @@ npm install --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error
 mkdir -p "$ROOT/lib/node_modules"
 cp -a "$WORK/bundle/node_modules/." "$ROOT/lib/node_modules/"
 
+# [sharp] Android 的 wasm 回退是**唯一**能走的路（上游 switch 没有 android-* 分支）。
+# 但它不是 sharp 的 optionalDependencies —— 是 @img/sharp-webcontainers-wasm32 /
+# @img/sharp-freebsd-wasm32 的普通依赖（os/cpu 不匹配时 npm 只装这两个壳包，不装
+# 它们依赖的 @img/sharp-wasm32 本身）。CI 跑在 x86_64 Linux，于是：
+#   · runner 上 @img/sharp-linux-x64 会装（随后被下面第 4 段删掉）→ 本机**看起来能加载**；
+#   · 真机上既没有 linux-x64（已删）也没有 wasm32 → require("sharp") 必失败。
+# 这就是用户反复报 "Could not load the sharp module using the android-arm64 runtime"。
+# 于是这里**不问 npm 是否顺手带了**，直接独立装固定版本，缺失即中止构建。
+if [ ! -f "$ROOT/lib/node_modules/@img/sharp-wasm32/lib/"*.node.wasm ] 2>/dev/null; then
+  SHARP_VER="$(python3 - "$ROOT/lib/node_modules/sharp/package.json" <<'PY'
+import json, sys
+print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])
+PY
+)"
+  echo "note: @img/sharp-wasm32 未随依赖树带上（npm 按 runner 平台裁剪）→ 显式安装 $SHARP_VER"
+  mkdir -p "$WORK/sharp-wasm" && cd "$WORK/sharp-wasm"
+  printf '{"name":"sharp-wasm-pin","private":true,"dependencies":{"@img/sharp-wasm32":"%s"}}' \
+    "$SHARP_VER" > package.json
+  npm install --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error
+  mkdir -p "$ROOT/lib/node_modules/@img"
+  cp -a "$WORK/sharp-wasm/node_modules/@img/." "$ROOT/lib/node_modules/@img/"
+  # wasm 运行时是 @img/sharp-wasm32 的普通依赖，必须一起补上（真机报错里
+  # "sharp.libvipsVersion is not a function" 就是它缺失的表现）。
+  if [ -d "$WORK/sharp-wasm/node_modules/@emnapi" ]; then
+    mkdir -p "$ROOT/lib/node_modules/@emnapi"
+    cp -a "$WORK/sharp-wasm/node_modules/@emnapi/." "$ROOT/lib/node_modules/@emnapi/"
+  fi
+  cd "$ROOT"
+fi
+
 # 体积修剪：README/TS 类型/sourcemap 可安全删除；LICENSE 一律保留（分发合规）
 find "$ROOT/lib/node_modules" \( -name '*.md' -o -name '*.map' \) -not -iname 'LICENSE*' -delete 2>/dev/null || true
 find "$ROOT/lib/node_modules" -type f -name '*.d.ts' -delete 2>/dev/null || true
@@ -306,6 +336,35 @@ python3 "$SCRIPTS_DIR/patch-sharp-android.py" "$ROOT" || {
   echo "错误：sharp Android 回退补丁失败（上游形态已变？），中止构建" >&2
   exit 1
 }
+
+# [sharp] 打完补丁还得有东西可回退：android-* 分支 break 之后走的是
+# `require("@img/sharp-wasm32/sharp.node")`。缺它就是用户在真机上看到的那条
+# "Could not load the sharp module using the android-arm64 runtime"。
+# 上面第 3.5 段已经做过显式安装，这里再硬断言一次**产物里真的有**（wasm + js +
+# versions.json 三件），并断言 @emnapi/runtime 在位 —— 少了它，报错会变成
+# "sharp.libvipsVersion is not a function"（同样整轮 TRANSPORT）。
+# 2026-11-30 base 上的教训：不在这里挡，坏包会一路发到滚动 runtime 和正式包，
+# 且因为 runner 有 linux-x64 变体，本机永远加载得起来、真机永远失败。
+python3 - "$ROOT" <<'PY'
+import os, sys
+root = sys.argv[1]
+nm = os.path.join(root, "lib", "node_modules")
+wasm_dir = os.path.join(nm, "@img", "sharp-wasm32", "lib")
+need = []
+if os.path.isdir(wasm_dir):
+    need = [n for n in os.listdir(wasm_dir) if n.endswith(".wasm")]
+if not need:
+    raise SystemExit(
+        "sharp wasm fallback missing: %s has no *.node.wasm. " % wasm_dir
+        + "Android cannot load any native sharp variant; every message with an image "
+        + "would fail the whole turn (TRANSPORT)."
+    )
+for rel in ("@img/sharp-wasm32/index.cjs", "@img/sharp-wasm32/versions.json",
+            "@emnapi/runtime/package.json"):
+    if not os.path.isfile(os.path.join(nm, rel)):
+        raise SystemExit("sharp wasm fallback incomplete: missing " + rel)
+print("sharp wasm fallback OK: " + need[0])
+PY
 
 # [dsh-fs-local] Android 共享存储的权限语义（issue #25 后续：安卓14 LOS
 # 「文件资源服务不可用」/ 目录反复刷新）：

@@ -118,6 +118,36 @@ if m is None or any(n not in poly for n in need):
 print(f"verify: webview polyfill v{m.group(1)}")
 PY
 
+  # [sharp] android-* 分支 break 之后走的是 require("@img/sharp-wasm32/sharp.node")。
+  # 这个包**不是** sharp 的 optionalDependency（它是 webcontainers/freebsd 两个
+  # 壳包的普通依赖），所以能不能进包取决于 runner 的 os/cpu 判定 ——
+  # 2026-11-30 的滚动运行时就是这样：runner 上有 linux-x64（随后被裁掉），
+  # 真机上既无 native 也无 wasm，用户第 6~7 次看到
+  # "Could not load the sharp module using the android-arm64 runtime"。
+  # 断言放在这里（而不是只放 collect）：无论运行时从哪儿来，这一票必须过。
+  python3 - "$zip" <<'PY'
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = z.namelist()
+wasm = [n for n in names if n.startswith("lib/node_modules/@img/sharp-wasm32/lib/")
+        and n.endswith(".node.wasm")]
+if not wasm:
+    raise SystemExit(
+        "runtime lacks sharp wasm fallback (@img/sharp-wasm32/lib/*.node.wasm). "
+        "On Android it is the ONLY loadable sharp variant; without it every message "
+        "carrying an image fails the whole turn as TRANSPORT."
+    )
+for rel in ("lib/node_modules/@img/sharp-wasm32/index.cjs",
+            "lib/node_modules/@img/sharp-wasm32/versions.json",
+            "lib/node_modules/@emnapi/runtime/package.json"):
+    if rel not in names:
+        raise SystemExit("runtime sharp wasm fallback incomplete: missing " + rel)
+marker = z.read("lib/node_modules/sharp/dist/sharp.mjs").decode("utf-8", "replace")
+if 'case "android-arm64"' not in marker:
+    raise SystemExit("runtime sharp patch missing: no android-arm64 case (collect 没打补丁？)")
+print("verify: sharp wasm fallback " + wasm[0].rsplit("/", 1)[-1])
+PY
+
   echo "verify OK: $zip ($ABI)"
 }
 

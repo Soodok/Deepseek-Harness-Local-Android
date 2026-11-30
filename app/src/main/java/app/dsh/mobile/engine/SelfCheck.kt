@@ -147,6 +147,29 @@ object SelfCheck {
             Item("runtime.libs", "Runtime libraries", Item.Status.FAIL, "missing: ${missing.joinToString(", ")}")
         }
 
+        // 图片解码回退（sharp 的 wasm 变体）：Android 上它是**唯一**能加载的
+        // sharp 变体，缺了它「一发带图消息整轮 TRANSPORT」—— 用户反馈里最贵的一条。
+        // 判据只查「存在」，不试加载（体检不该起 node 子进程）；真的加载验证由
+        // 探针 _test_runtime_chain.py / _test_sharp_wasm_ship.py 负责。
+        val wasmDir = File(root, "lib/node_modules/@img/sharp-wasm32/lib")
+        val hasWasm = wasmDir.isDirectory &&
+            wasmDir.listFiles()?.any { it.name.endsWith(".node.wasm") } == true
+        val hasEmnapi = File(root, "lib/node_modules/@emnapi/runtime/package.json").isFile
+        out += if (hasWasm && hasEmnapi) {
+            Item("runtime.sharp", "Image codec (sharp wasm)", Item.Status.OK)
+        } else {
+            Item(
+                "runtime.sharp", "Image codec (sharp wasm)", Item.Status.FAIL,
+                buildString {
+                    append("missing ")
+                    if (!hasWasm) append("@img/sharp-wasm32/lib/*.node.wasm")
+                    if (!hasWasm && !hasEmnapi) append(", ")
+                    if (!hasEmnapi) append("@emnapi/runtime")
+                    append(" — messages with images will fail the whole turn")
+                },
+            )
+        }
+
         // 架构：与设备 ABI 比对（跨架构会让 execve 直接被 linker 拒绝）
         runCatching {
             val actual = ReadElfMachine(node)

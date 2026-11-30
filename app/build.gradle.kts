@@ -723,6 +723,14 @@ val prepareRuntimeAssets by tasks.registering {
                 }
             }.getOrDefault("")
 
+            fun zipHas(zipFile: File, entry: String): Boolean = runCatching {
+                ZipFile(zipFile).use { zf -> zf.getEntry(entry) != null }
+            }.getOrDefault(false)
+
+            fun zfEntries(zipFile: File): List<String> = runCatching {
+                ZipFile(zipFile).use { zf -> zf.entries().asSequence().map { it.name }.toList() }
+            }.getOrDefault(emptyList())
+
             // 补丁必须在运行时流水线里完成；这里只验，不现场打（避免云端与包内产物分叉）。
             val ptc = zipText(src, "lib/node_modules/@deepseek-ai/dsh-ptc-runtime-node/lib/index.js")
             val ptcOk = ptc.contains("\"LD_LIBRARY_PATH\"") &&
@@ -759,6 +767,33 @@ val prepareRuntimeAssets by tasks.registering {
                 )
             }
             logger.lifecycle("runtime: webview polyfill $polyVer")
+
+            // [sharp] On Android the ONLY loadable sharp variant is the wasm fallback
+            // (@img/sharp-wasm32), reached via the android-arm64 case that
+            // scripts/patch-sharp-android.py adds. Without it every message carrying an
+            // image fails the whole turn as "DeepSeek Messages transport failed:
+            // Could not load the sharp module using the android-arm64 runtime".
+            // Patching alone is not enough - the asset must actually be inside the zip.
+            // (2026-11-30: users reported this 6-7 times; the rolling runtime shipped
+            //  with the patch but the wasm package was missing.)
+            val wasmEntry = zfEntries(src).firstOrNull {
+                it.startsWith("lib/node_modules/@img/sharp-wasm32/lib/") && it.endsWith(".node.wasm")
+            }
+            val wasmOk = wasmEntry != null &&
+                zipHas(src, "lib/node_modules/@img/sharp-wasm32/index.cjs") &&
+                zipHas(src, "lib/node_modules/@img/sharp-wasm32/versions.json") &&
+                zipHas(src, "lib/node_modules/@emnapi/runtime/package.json")
+            val sharpPatchOk = zipText(src, "lib/node_modules/sharp/dist/sharp.mjs")
+                .contains("case \"android-arm64\"")
+            if (!wasmOk || !sharpPatchOk) {
+                throw GradleException(
+                    "runtime: ${src.name} lacks the sharp Android fallback " +
+                        (if (!sharpPatchOk) "(no android-arm64 case: the patch was not applied) "
+                         else "(no @img/sharp-wasm32 asset) ") +
+                        "- every message with an image would fail the whole turn. Build it with scripts/build-runtime.sh.",
+                )
+            }
+            logger.lifecycle("runtime: sharp wasm fallback ${wasmEntry!!.substringAfterLast('/')}")
 
             src.copyTo(runtimeOut, overwrite = true)
             logger.lifecycle("runtime: embedded ${src.name} (${runtimeOut.length() / 1048576} MB)")
