@@ -1,5 +1,95 @@
 # DSH Android · 交接文档
 
+## 2026-12-01 「发图整轮 TRANSPORT」第 6~7 次复发：wasm 回退包从来没进过滚动运行时
+
+- **用户原话**：运行失败 `DeepSeek Messages transport failed: Could not load the "sharp" module using the android-arm64 runtime`，
+  代码 `TRANSPORT`，附上游 Possible solutions（装 libvips / `npm install sharp @img/sharp-wasm32`）。**同一现象已报 6~7 次**。
+- **不是没修过**：第一百五十六章（`bbf947d6`，2026-11-22）就加了 `scripts/patch-sharp-android.py`
+  （`switch (runtimePlatform)` 补 `case "android-arm64"`/`"android-arm"` 后 `break` 走 wasm32），也接进了 collect。
+  本轮查到的是**修了却没发出去**：滚动运行时最后一次成功发布停在 2026-11-21（`44930305230`），
+  之后 `runtime-build` 连续三次失败（`46030932572` / `46103150750` / `46120277461`，均卡在 Step 5「构建 runtime」，
+  publish skipped）。所以 11-22 之后的所有运行时修复，用户一个都没拿到。
+
+### 一、CI 连红三次的真因：补丁器只写了未压缩锚点
+
+- Step 5 日志原文（用剥掉 Authorization 的重定向取到，见「五」）：
+  `错误：steerQueue 的队列锚点出现 0 次（期望 1）` → `错误：插话（steer）补丁失败（上游形态已变？），中止构建`。
+- 根因：npm 发布的 **0.2.2-rc.3 起 `dsh-client-ui-conversation/lib/client.js` 是 rolldown 压缩单文件**
+  （685494 B / 26 行，模板字面量用反引号），而 `patch-steer-android.py` 的 CONV 锚点是未压缩形态
+  （`const queued = session.projections.faceOf("inbox")...["next-turn"] ?? [];`）。
+  rc.2 与 v1.5.0 运行时里是未压缩（770111 B / 20064 行），所以本地一直绿、CI 一直红。
+  控制器 `index.js` 两版都是未压缩，不受影响。
+- 改法：会话 UI 段三组 spec（CONV_QUEUE / CONV_NOTICE / CONV_UPDATE_QUEUE）各带 **pretty + min 两形态**，
+  新增 `_apply_spec()` 按「恰好命中 1 处」选形态；命中 0 且无 MARKER 才报错（有 MARKER 视为已打）。
+- 验证：对 npm rc.3（压缩）与 rc.2（未压缩）两棵**真实包树**跑补丁器均 RC=0，输出
+  `steer-covers-next-step=min|pretty`；二次运行幂等（`=already`）；补丁后两文件 `node --input-type=module --check` 全绿。
+  探针 `_test_steer_patch.py` 扩到 **19 项全过**，新增 F 组（压缩形态三个断言 + 语法 + 幂等）；
+  **负对照**：用 `git show HEAD:` 的旧补丁器打同一份压缩夹具 → rc=1、报「锚点出现 0 次」，
+  证明这组断言能真转红，不是恒绿。
+
+### 二、sharp：补丁对、资产缺 —— Android 上唯一能走的路没进包
+
+- 真机取证（PLZ110，用引擎自带 node v24.22.3，`createRequire(<root>/sharp/package.json)`）复现出**用户截图那条原文**
+  （message 359 字符）。该机 `@img` 目录**只有 colour**，`sharp-wasm32` 与 `@emnapi` 都不存在。
+- 用 root 把官方 beta.19 产物里的 `@img/sharp-wasm32` + `@emnapi` 抽出来（9.3 MB），**只新增不覆盖**推进引擎：
+  - 只拷 wasm → `sharp.libvipsVersion is not a function` + `Cannot find module '@emnapi/runtime'`
+  - 补上 `@emnapi/runtime` → `LOAD_OK vips=8.18.7`
+  - 完整编码链路：PNG metadata 64x64 srgb alpha=true、`jpeg(q85, resize 32)` 275 B、`webp` 84 B、`raw` 16384 B。
+  **结论：wasm 回退在真机上完全可用，缺的只是资产；补丁与资产缺一不可。**
+- 为什么会缺：`@img/sharp-wasm32` **不是** sharp 的 optionalDependency（25 项里没有它），
+  它是 `@img/sharp-webcontainers-wasm32`/`@img/sharp-freebsd-wasm32` 两个壳包的**普通依赖**；
+  CI 跑 x86_64 Linux 时会装 `sharp-linux-x64`（随后被 collect 第 4 段删掉）→
+  **runner 上永远加载得起、真机上既无 native 也无 wasm**。结构性可能，不是偶发。
+
+### 三、四道门禁（缺一不可，全部用真实产物验过）
+
+| 位置 | 判据 | 实测 |
+|---|---|---|
+| `collect-termux-runtime.sh` 第 3.5 段 | 缺 wasm 就**独立** `npm i @img/sharp-wasm32@<sharp.version>`，连 `@emnapi` 一起拷（缺 @emnapi 报 libvipsVersion） | 双向行为实测：缺 → `added 3 packages` 且两样都到位；有 → 静默跳过 |
+| `collect-termux-runtime.sh` 发布前硬断言 | wasm + `index.cjs` + `versions.json` + `@emnapi/runtime/package.json` 齐，否则 SystemExit | 负对照（删 wasm）真红 |
+| `build-runtime.sh` `verify_zip` | 同上 + `sharp.mjs` 含 `case "android-arm64"` | beta.36 PASS；beta.19 / v1.5.0 / 仓库 x86_64 zip FAIL（`no android-arm64 case`）；剥 wasm 的 beta.36 FAIL |
+| `app/build.gradle.kts` full 包 assets | 同上口径（新增局部 `zipHas()` / `zfEntries()`） | 与 build-runtime 同结果 |
+| `SelfCheck.kt` `runtime.sharp` | 只查存在（不起 node 子进程），缺谁报谁 | 归入 `runtime*` 前缀 → 自检驱动分支会自动追加 `REINSTALL_RUNTIME(needsConfirm)` |
+
+- 修的一处细节：collect 里 `cp -a @emnapi` 前必须 `mkdir -p`，否则根上没有该目录时直接失败。
+- 探针 `_test_sharp_wasm_ship.py` 扩到 **13 项全过**：含把 collect 那段 shell **真截出来执行**的双向行为组
+  （缺→真装上 wasm+emnapi、有→真跳过且不重复装），以及 beta.19 无 case / beta.36 有 case 的正负对照。
+  `_test_runtime_chain.py` 7 项、旧 `_test_sharp_android.py` 17 checks 均过。
+
+### 四、门禁
+
+| 项 | 结果 |
+|---|---|
+| `compileDebugKotlin --offline -Ppackage=noruntime` | RC=0，`e: file:///` **0 条**（改 build.gradle.kts 后、改 SelfCheck 后各一次） |
+| `testDebugUnitTest -Ppackage=noruntime` | **15 files / 136 tests / 0 failures / 0 errors** |
+| Python 探针（仓库根目录跑） | **180 过 / 2 红**：`_test_a11y_screen_doc.py`、`_test_screen_mask.py`，属并发会话的 ScreenMask/ScreenDigest 未提交改动（用 `git archive HEAD` 在干净树上两者均过），与本轮无关 |
+| `check-i18n.py` / `check-ui-tokens.py` | All passed |
+
+- **未验证**：本机 `_runtime_bak` 两份 zip 都不带 PTC/polyfill 标记 → `-Ppackage=full` 出不来（环境限制，非本轮引入），
+  所以**没有出 APK、没有整包重装**；真机只在引擎目录里补资产验证到链路全通（引擎进程事后被杀）。
+- **生效条件**：这个修复在**运行时构建层**，已装 APK 不会因此变好。用户要真正修好，必须
+  ①`runtime-build` 重新跑绿并发布滚动运行时（或手工 `build-runtime.sh` + `assembleDebug -Ppackage=full`），②装机。
+
+### 五、两个工具链坑（都是取证路上的硬墙）
+
+1. **GitHub job 日志接口**：用 git credential 的 token 直接 `urlopen` 会 403 `Must have admin rights` ——
+   不是权限不足，是`api.github.com` → 日志域名**跨域重定向时带着 Authorization 被拒**。
+   解法：自定义 `HTTPRedirectHandler`，在 `redirect_request` 里把 `Authorization` 剥掉。剥掉后 19587 B 日志正常取回。
+2. **150 MB 资产下载**：走代理 900 s 只到 14.2 MB；改 python `urlopen` 直连后两分钟拿完。
+
+### 六、改动归属（提交时别串）
+
+本轮我改的：`scripts/patch-steer-android.py`、`scripts/collect-termux-runtime.sh`（**仅 @@151 与 @@340 两个 hunk**）、
+`scripts/build-runtime.sh`（两 hunk）、`app/build.gradle.kts`（两 hunk）、`SelfCheck.kt`（`runtime.sharp` 那段）、
+`scripts/probes/_test_steer_patch.py`、`scripts/probes/_test_sharp_wasm_ship.py`（新增）、`_test_runtime_chain.py`（新增）、
+`scripts/probes/data/steer-min-rc3.js` 与 `steer-sc-pretty-rc3.js`（新增夹具）。
+
+**不是我的**（并发会话在改，别代提交）：`RuntimeInstaller.kt` / `EngineTriage.kt` / `EngineSupervisor.kt` /
+`ReportBundle.kt` / `ScreenDigest.kt` / `ScreenMask.kt` / `ScreenVerdict.kt` / `AgentBridge.kt` /
+6 个 `strings.xml` / `check-i18n.py` / `patch-curl-wrapper.py` / `scripts/shims/` / `BehaviourTest.kt` /
+`docs/A11Y_*` / `docs/reports/2026-11-30-feedback-triage.md` / 两个 `RuntimeZip*Test.kt`，
+以及 `collect-termux-runtime.sh` 的**第三个 hunk**（@@778，把内联 curl 垫片换成 `install_shim`）。
+
 ## 2026-11-27 私人反馈库两条真实 bug 修复（ask 提问接管 + 移动端插话）
 
 - **反馈来源**：私有反馈库 `soodok.online/bug/report.php` 的 `reports.db`（8 条 reports，3 条是我 11-21 的探针，真实用户反馈 4 条；1 条正文乱码、1 条墓碑已删）。本轮修其中**信息完整、根因可核**的两条，两条都来自同一台 HONOR BKQ-AN90 / Android 17 / beta.31（vC407）：
