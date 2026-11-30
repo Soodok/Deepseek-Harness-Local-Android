@@ -14,7 +14,16 @@
 -->
 <resources>
 
-    <!-- ============ 顶栏 ============ -->
+        <!-- ===== 家族根 =====
+         AAPT2 对带点号的 style 名有「隐式父级」规则：`Widget.Dsh.SettingChevron`
+         会先去找 `Widget.Dsh`。找不到就整包链接失败（实测 CI：
+         `resource style/Widget.Dsh not found`）。所以每个自建家族都要有一个
+         显式空壳根，下面所有子样式才落得下来。
+         这些壳样式只用来占位，不承载任何属性。 -->
+    <style name="Widget.Dsh" parent="" />
+    <style name="TextAppearance.Dsh" parent="" />
+
+<!-- ============ 顶栏 ============ -->
     <!-- 设置页统一顶栏：M3E small app bar 的字级/图标色，导航按钮 48dp 触控区 -->
     <style name="Widget.Dsh.SettingToolbar" parent="Widget.Material3.Toolbar">
         <item name="titleTextAppearance">?attr/textAppearanceTitleLarge</item>
@@ -50,12 +59,12 @@
     </style>
 
     <!-- 最后一个行卡不需要底部间隙 -->
-    <style name="Widget.Dsh.SettingListItem.Last">
+    <style name="Widget.Dsh.SettingListItem.Last" parent="@style/Widget.Dsh.SettingListItem">
         <item name="android:layout_marginBottom">0dp</item>
     </style>
 
     <!-- 行内容器：三段式（leading / 文本 / trailing），与官方 list item 的内边距一致 -->
-    <style name="Widget.Dsh.SettingRowContent">
+    <style name="Widget.Dsh.SettingRowContent" parent="">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:orientation">horizontal</item>
@@ -88,7 +97,7 @@
     </style>
 
     <!-- ============ trailing 箭头 ============ -->
-    <style name="Widget.Dsh.SettingChevron">
+    <style name="Widget.Dsh.SettingChevron" parent="">
         <item name="android:layout_width">@dimen/setting_chevron</item>
         <item name="android:layout_height">@dimen/setting_chevron</item>
         <item name="android:layout_marginStart">@dimen/setting_row_trailing_gap</item>
@@ -123,7 +132,7 @@
     </style>
 
     <!-- 危险动作：同一形态，只换语义色 -->
-    <style name="Widget.Dsh.SettingActionButton.Danger">
+    <style name="Widget.Dsh.SettingActionButton.Danger" parent="@style/Widget.Dsh.SettingActionButton">
         <item name="android:textColor">?attr/colorError</item>
     </style>
 
