@@ -28,7 +28,6 @@
                                 </LinearLayout>
                             </LinearLayout>
                         </LinearLayout>
-                        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/dshBg" />
                         <LinearLayout android:id="@+id/rowRootStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/md3_item_two_line" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:paddingVertical="12dp">
                             <ImageView android:layout_width="36dp" android:layout_height="36dp" android:padding="8dp" android:src="@drawable/ic_key" android:background="@drawable/bg_md3_icon_chip" android:tint="?attr/colorPrimary" />
                             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="14dp">
@@ -41,7 +40,6 @@
                                 </LinearLayout>
                             </LinearLayout>
                         </LinearLayout>
-                        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/dshBg" />
                         <LinearLayout android:id="@+id/rowShizukuStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/md3_item_two_line" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:paddingVertical="12dp">
                             <ImageView android:layout_width="36dp" android:layout_height="36dp" android:padding="8dp" android:src="@drawable/ic_link" android:background="@drawable/bg_md3_icon_chip" android:tint="?attr/colorPrimary" />
                             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="14dp">
@@ -70,7 +68,6 @@
                             <TextView android:id="@+id/valAccess" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/state_off" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="12sp" android:maxWidth="120dp" android:maxLines="1" android:ellipsize="end" android:background="@drawable/bg_status_chip" android:paddingHorizontal="10dp" android:paddingVertical="4dp" />
                             <ImageView android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/ic_chevron" android:tint="?attr/dshIslandText" android:layout_marginStart="6dp" />
                         </LinearLayout>
-                        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/dshBg" />
                         <LinearLayout android:id="@+id/rowStorage" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/md3_item_two_line" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:paddingVertical="10dp" android:background="?android:attr/selectableItemBackground">
                             <ImageView android:layout_width="32dp" android:layout_height="32dp" android:padding="7dp" android:src="@drawable/ic_folder" android:background="@drawable/bg_md3_icon_chip" android:tint="?attr/colorPrimary" />
                             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="12dp" android:layout_marginEnd="8dp">
@@ -80,7 +77,6 @@
                             <TextView android:id="@+id/valStorage" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/storage_denied" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="12sp" android:maxWidth="120dp" android:maxLines="1" android:ellipsize="end" android:background="@drawable/bg_status_chip" android:paddingHorizontal="10dp" android:paddingVertical="4dp" />
                             <ImageView android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/ic_chevron" android:tint="?attr/dshIslandText" android:layout_marginStart="6dp" />
                         </LinearLayout>
-                        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/dshBg" />
                         <LinearLayout android:id="@+id/rowNotif" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/md3_item_two_line" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:paddingVertical="10dp" android:background="?android:attr/selectableItemBackground">
                             <ImageView android:layout_width="32dp" android:layout_height="32dp" android:padding="7dp" android:src="@drawable/ic_bell" android:background="@drawable/bg_md3_icon_chip" android:tint="?attr/colorPrimary" />
                             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="12dp" android:layout_marginEnd="8dp">
@@ -90,7 +86,6 @@
                             <TextView android:id="@+id/valNotif" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/notif_denied" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="12sp" android:maxWidth="120dp" android:maxLines="1" android:ellipsize="end" android:background="@drawable/bg_status_chip" android:paddingHorizontal="10dp" android:paddingVertical="4dp" />
                             <ImageView android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/ic_chevron" android:tint="?attr/dshIslandText" android:layout_marginStart="6dp" />
                         </LinearLayout>
-                        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/dshBg" />
                         <LinearLayout android:id="@+id/rowMic" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/md3_item_two_line" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:paddingVertical="10dp" android:background="?android:attr/selectableItemBackground">
                             <ImageView android:layout_width="32dp" android:layout_height="32dp" android:padding="7dp" android:src="@drawable/ic_mic_wave" android:background="@drawable/bg_md3_icon_chip" android:tint="?attr/colorPrimary" />
                             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="12dp" android:layout_marginEnd="8dp">
@@ -102,7 +97,6 @@
                         </LinearLayout>
                         <!-- v1.7.9：TTS 语音合成测试（用户要求放进「系统能力」）——
                              点一下用当前 TTS 通道念一句示例；引擎缺失/初始化超时把原因写在 chip 上。 -->
-                        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/dshBg" />
                         <LinearLayout android:id="@+id/rowTtsTest" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/md3_item_two_line" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:paddingVertical="10dp" android:background="?android:attr/selectableItemBackground">
                             <ImageView android:layout_width="32dp" android:layout_height="32dp" android:padding="7dp" android:src="@drawable/ic_speaker" android:background="@drawable/bg_md3_icon_chip" android:tint="?attr/colorPrimary" />
                             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="12dp" android:layout_marginEnd="8dp">
@@ -492,7 +486,6 @@
                         </LinearLayout>
                         <com.google.android.material.button.MaterialButton style="@style/Md3ButtonText" android:id="@+id/btnGrantAll" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/action_grant" android:textColor="?attr/colorPrimary" android:textSize="12sp" android:paddingHorizontal="14dp" android:paddingVertical="7dp" android:layout_marginStart="10dp" />
                     </LinearLayout>
-                    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/dshBg" />
                     <LinearLayout android:id="@+id/rowPermList" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/md3_item_two_line" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:paddingVertical="12dp" android:background="?android:attr/selectableItemBackground">
                         <ImageView android:layout_width="36dp" android:layout_height="36dp" android:padding="8dp" android:src="@drawable/ic_health" android:background="@drawable/bg_md3_icon_chip" android:tint="?attr/colorPrimary" />
                         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="14dp">

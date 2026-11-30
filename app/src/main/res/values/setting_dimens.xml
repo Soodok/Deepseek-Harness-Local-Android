@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  M3E 设置体系设计系统（v1.9.0「设置界面统一」）。
+
+  ## 为什么要有这一层
+
+  设置体系此前有 21 个 Activity、25 个布局，但一直没有**一套**视觉契约：
+  有的页用 `@dimen/md3_card_radius`（20dp、无描边），有的页用
+  `?attr/dshCardRadius`（18dp、1dp 描边）；有的页标题用
+  `?attr/textAppearanceHeadlineSmall`，有的页写死 `16sp`；卡片背景在同一个
+  页面里同时出现 `?attr/colorSurfaceContainer`、`?attr/dshSurface`、
+  `?attr/dshSurfaceAlt` 三种容器色。结果是「每进一页都像换了套皮肤」——这正是
+  用户反馈的那句「每一个设置页面风格基本不一样」。
+
+  统一的做法不是逐页调数值，而是把「设置页只允许这几张脸」写成资源：
+  页面骨架（脚手架）、分组标题、分组卡片、设置行、行内动作、状态胶囊、
+  分隔线、顶栏、对话框，各一个官方组件 + 一套属性。布局只负责「放哪一行、
+  写什么字」，形状/字号/色角色全部由这里决定。
+
+  ## 依据（Google 官方，不凭记忆）
+
+  · Material 3 Expressive 主题族：`Theme.Material3Expressive.*`（material 1.14.0，
+    见 `docs/md3/README.md` 的版本钉死）。它把 M3 的 49 个组件令牌（按钮、
+    卡片、开关、进度、滑杆、对话框、toolbar、motion spring）一次性换成 M3E 版本，
+    这正是「Expressive」在 Views 里的官方入口。
+  · 形状：`shapeAppearanceCorner*` 系统令牌（M3 规范口径，Expressive 主题下
+    `shapeCornerFamily` 按 M3E 的 full-corner family 解析）。
+  · 字级：`?attr/textAppearance*`（DisplayLarge…LabelSmall），禁止写死 sp。
+  · 间距/圆角：8dp 基线（4/8/12/16/24/32），设置页只允许这些值。
+  · 分隔线：`MaterialDivider` + `dividerInsetStart`（对齐文字起点，官方
+    Divider 文档的 inset 用法），不再用 1dp 的 `<View>` 自绘。
+
+  ## 命名
+
+  统一前缀 `setting_` / `Md3Md` 之外新增 `DshSetting*`，一眼能看出「这是设置体系
+  的组件」；旧名（md3_* 尺寸、Md3IconChip、Md3Divider）保留为**兼容别名**，
+  指向同一批数值 —— 删掉它们会让未迁移的页面表现漂移，而统一的目标是「所有页
+  长得一样」，不是「删掉旧名字」。
+-->
+<resources>
+
+    <!-- ================= 页面骨架 ================= -->
+
+    <!-- 内容区左右留白：M3 推荐的 16dp 页边距（设置页统一，不再有 12/14/20 混用） -->
+    <dimen name="setting_page_padding">16dp</dimen>
+    <!-- 内容区底部留白：与 FAB / 手势条拉开距离 -->
+    <dimen name="setting_page_bottom">32dp</dimen>
+    <!-- 单列内容最大宽度：手机上无影响，平板上避免一行拉到 1200dp 难以扫读 -->
+    <dimen name="setting_content_max_width">840dp</dimen>
+
+    <!-- 分组标题（页内分区）上下间距 -->
+    <dimen name="setting_section_header_top">24dp</dimen>
+    <dimen name="setting_section_header_bottom">8dp</dimen>
+
+    <!-- 分组卡片之间的间距（M3 用 12dp 的紧凑节奏；旧值同为 12dp，统一后不再分叉） -->
+    <dimen name="setting_group_gap">12dp</dimen>
+    <!-- 首张卡片距顶栏的额外间距 -->
+    <dimen name="setting_group_gap_first">8dp</dimen>
+
+    <!-- ================= 设置行 ================= -->
+
+    <!-- 行高：只有标题 56dp / 标题+副标题 72dp（M3 List 的两档，官方口径） -->
+    <dimen name="setting_row_one_line">56dp</dimen>
+    <dimen name="setting_row_two_line">72dp</dimen>
+    <!-- 行内左右留白（16dp = M3 list 项 leading/trailing space） -->
+    <dimen name="setting_row_padding_h">16dp</dimen>
+    <!-- 行内上下留白：两行内容时由 minHeight 撑开，这里只做视觉内边距 -->
+    <dimen name="setting_row_padding_v">12dp</dimen>
+    <!-- leading 图标与文字之间的间距 -->
+    <dimen name="setting_row_icon_gap">16dp</dimen>
+    <!-- trailing 控件与文字之间的间距 -->
+    <dimen name="setting_row_trailing_gap">8dp</dimen>
+
+    <!-- ================= 图标容器 ================= -->
+
+    <!-- leading 图标底圈：40dp（M3 list item 的 leading icon 尺寸档位） -->
+    <dimen name="setting_icon_chip">40dp</dimen>
+    <!-- 底圈内图标留白：8dp → 图标可视 24dp（M3 标准图标尺寸） -->
+    <dimen name="setting_icon_chip_inset">8dp</dimen>
+    <!-- trailing 箭头（chevron）尺寸 -->
+    <dimen name="setting_chevron">24dp</dimen>
+
+
+    <!-- 图标底座圆角：M3 的 Small 档（8dp），与官方 list item leading image 一致 -->
+    <dimen name="setting_icon_chip_radius">8dp</dimen>
+
+    <!-- ================= 分隔线 ================= -->
+
+    <!-- 分隔线左缩进 = 16(行内留白) + 40(图标) + 16(间距) - 8(光学对齐) = 64dp -->
+    <dimen name="setting_divider_inset">64dp</dimen>
+    <!-- 无图标行的分隔线左缩进（对齐文字起点） -->
+    <dimen name="setting_divider_inset_plain">16dp</dimen>
+
+    <!-- ================= 控件 ================= -->
+
+    <dimen name="setting_button_min_height">48dp</dimen>
+    <dimen name="setting_button_gap">8dp</dimen>
+    <dimen name="setting_touch_target">48dp</dimen>
+
+    <!-- ================= 顶栏 ================= -->
+
+    <!-- 顶栏高度：跟随 Expressive 主题的 actionBarSize（M3E small app bar = 64dp） -->
+    <dimen name="setting_topbar_height">64dp</dimen>
+    <dimen name="setting_topbar_inset_start">8dp</dimen>
+
+    <!-- ================= 兼容别名（旧名继续可用，值与本层一致） ================= -->
+
+    <dimen name="md3_page_padding">16dp</dimen>
+    <dimen name="md3_page_bottom">32dp</dimen>
+    <dimen name="md3_card_gap">12dp</dimen>
+    <dimen name="md3_card_gap_first">8dp</dimen>
+    <dimen name="md3_item_one_line">56dp</dimen>
+    <dimen name="md3_item_two_line">72dp</dimen>
+    <dimen name="md3_item_padding_h">16dp</dimen>
+    <dimen name="md3_item_gap">16dp</dimen>
+    <dimen name="md3_icon_chip">40dp</dimen>
+    <dimen name="md3_icon_size">24dp</dimen>
+    <dimen name="md3_button_height">48dp</dimen>
+    <dimen name="md3_divider_inset">64dp</dimen>
+    <dimen name="md3_topbar_height">64dp</dimen>
+    <dimen name="md3_topbar_icon">48dp</dimen>
+
+</resources>

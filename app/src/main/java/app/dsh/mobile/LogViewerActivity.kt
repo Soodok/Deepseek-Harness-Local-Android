@@ -29,7 +29,10 @@ import java.util.concurrent.Executors
  * · 只读尾部，避免把 2MB 日志整块读进堆
  * · 文案可长按选择复制（textIsSelectable）
  */
-class LogViewerActivity : Activity() {
+class LogViewerActivity : ThemedActivity() {
+
+    /** 属于设置体系（维护页进入）：与设置主页共用同一套 M3E 外观。 */
+    override val usesSettingsBackground: Boolean get() = true
 
     companion object {
         private const val TAG = "DSH-log-viewer"

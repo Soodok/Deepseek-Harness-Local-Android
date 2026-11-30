@@ -1,6 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Dsh" parent="Theme.Material3.Dark.NoActionBar">
+    <!--
+      全站唯一应用主题 · 夜间变体（v1.9.0「设置界面统一」）。
+
+      本文件与 values/themes.xml 同构：只换 M3E 的 Dark 父主题、翻转系统栏明暗，
+      其余颜色角色一律指向 @color/<语义名>，由 values-night/colors.xml 的取值提供
+      深色值。这样「日/夜」不是两套设计，而是同一套设计的两份取值。
+
+      ## 为什么 parent 从 Theme.Material3.* 换成 Theme.Material3Expressive.*
+
+      Expressive 是 Material 3 的**演进版本**，在 Views 里落地为一整套主题族
+      （`Theme.Material3Expressive.*`，material 1.14.0）。它的定义（反查 AAR 得到）
+      是：以 `Base.Theme.Material3.Light/Dark` 为父，然后把 **49 个组件令牌**统一
+      换成 M3E 版本 —— 按钮（`materialButtonStyle` → `Widget.Material3Expressive.Button`
+      ，含 filled / tonal / outlined / text / elevated / icon 六种）、卡片、
+      开关、进度条、滑杆（Xsmall/Large 等五档）、对话框（`MaterialAlertDialog.
+      Material3Expressive` 换用了 m3expressive_alert_dialog 布局）、toolbar、
+      button group / toggle group、搜栏，以及 **motion spring**
+      （`motionSpringFast/Default/Slow` + Effects/Spatial 两套曲线）。
+
+      也就是说：不继承它，页面里的控件永远停留在 M3 的形态（直角感更强、圆角更小、
+      按钮无 spring 动效、对话框是旧的 M3 布局）。这正是「写着 MD3、但和 M3E
+      规范不一致」的根因 —— 不是布局写错，而是**主题没换**。
+
+      继承它之后，布局只要用官方组件（不给控件写死 `style`），形态/动效自动是
+      M3E；设置体系再在其上收口间距、字级、行结构（见 setting_styles.xml）。
+
+      色彩仍然走本项目的语义映射（下面那一整段 color* 回映射）：M3E 规范对颜色
+      的要求是「角色齐全 + 深浅由资源限定符决定」，不要求用 Material 默认色板。
+      动态取色（DynamicColors）仍在 Application 里注册，注册后会套 M3E 的
+      `ThemeOverlay.Material3Expressive.DynamicColors.*`（因为 parent 决定了
+      `dynamicColorThemeOverlay` 的取值）—— 见 DshApp.kt。
+    -->
+    <style name="Theme.Dsh" parent="Theme.Material3Expressive.Dark.NoActionBar">
+
+        <!-- ===== 色彩角色 → 本项目色板 =====
+             深色差异只放 values-night/colors.xml，由资源限定符切换；
+             这里不写 any 具体色值，全部指向 @color/<语义名>。 -->
         <item name="colorPrimary">@color/accent</item>
         <item name="colorOnPrimary">@color/surface</item>
         <item name="colorPrimaryContainer">@color/accent_soft</item>
@@ -17,13 +53,10 @@
         <item name="colorOnError">@color/on_accent</item>
         <item name="colorErrorContainer">@color/danger_soft</item>
         <item name="colorOnErrorContainer">@color/danger</item>
-        <!-- v1.7.9：弹窗容器色（与 values/themes.xml 同构）。Material 的 MaterialAlertDialog 不读 windowBackground，
-             而是取 `?attr/colorSurfaceContainerHigh` 当 backgroundTint
-             （@macro/m3_comp_dialog_container_color，反查 material-1.12.0 确认）。
-             这些 role 以前没映射，于是落回 Material3 自带的暖灰板：容器跟随
-             ThemeManager 覆写的 uiMode，而文字色走 @color/text_primary 的取值分支，
-             两者不是同一套条件 → 深色下出现「深底深字」、浅色下出现「浅底白字」。
-             映射到我们自己的 @color 引用后，容器与文字必然同源。 -->
+
+        <!-- 弹窗容器色：MaterialAlertDialog 取 ?attr/colorSurfaceContainerHigh 作为
+             backgroundTint，不读 windowBackground。缺映射会落回 Material 默认色板，
+             与正文色不同源（深色下「深底深字」）。 -->
         <item name="colorSurfaceContainer">@color/dialog_bg</item>
         <item name="colorSurfaceContainerLow">@color/surface</item>
         <item name="colorSurfaceContainerHigh">@color/dialog_bg</item>
@@ -32,20 +65,26 @@
         <item name="colorSurfaceBright">@color/surface</item>
         <item name="colorSurfaceDim">@color/surface_alt</item>
         <item name="colorOnSurfaceInverse">@color/text_primary</item>
+
         <item name="android:colorBackground">?attr/colorSurface</item>
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <!-- v1.8.1：Material 弹窗统一主题（md3Dialog / showMd3 链路） -->
+
+        <!-- 对话框：保留本项目的单选行（dialog_single_choice 显式 wiring 了
+             stateful radio drawable），其余形状/字号/按钮样式全部来自 M3E overlay。 -->
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.Dsh.MaterialAlertDialog</item>
-        <!-- v1.4.43：允许窗口画进挖孔区。全屏时真正的沉浸式需要它，
-             否则系统会在顶部保留一条与挖孔等高的黑边。
-             shortEdges 在显示状态栏时无副作用（状态栏本身会占位）。 -->
+
+        <!-- 允许窗口画进挖孔区：全屏时避免顶部一条与挖孔等高的黑边；
+             显示状态栏时无副作用（状态栏本身会占位）。 -->
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
-    
-        <!-- 风格令牌（v1.8.0，与 values/themes.xml 同构，值取 values-night/colors.xml） -->
+
+        <!-- ===== 风格令牌（v1.8.0/v1.9.0）=====
+             布局与 drawable 里的 `?attr/dshXxx` 全部解析到 Material 3 的语义角色，
+             这样换配色方案（ThemeOverlay.Dsh.Palette.*）或开动态取色时，
+             一处切换全站生效（@color 是资源解析期定型的，改不到）。 -->
         <item name="dshBg">?attr/colorSurface</item>
         <item name="dshSurface">?attr/colorSurfaceContainer</item>
         <item name="dshSurfaceAlt">?attr/colorSurfaceContainerLow</item>
@@ -68,11 +107,16 @@
         <item name="dshIslandText">?attr/colorOnSurfaceVariant</item>
         <item name="dshIslandAccent">?attr/colorPrimary</item>
 
-        <!-- 形态令牌（v1.8.1）：与 values/themes.xml 的经典一致 -->
-        <item name="dshCardRadius">18dp</item>
+        <!-- ===== 形态令牌（v1.9.0：对齐 M3E 系统形状档位）=====
+             M3E 的 shapeAppearanceCorner* 档位是 4/8/12/16/28dp（ExtraSmall…
+             ExtraLarge）。设置体系的卡片用 Large（16dp）、图标底圈用 Small（8dp）、
+             控件用 Medium（12dp）—— 与官方 M3E list/card 组件同一套数字，
+             不再保留 v1.5.6 时代的 18/20dp「自定义身份」。
+             描边保持 1dp：它是 outlined card 的官方宽度，浅色下靠它区分卡片边界。 -->
+        <item name="dshCardRadius">16dp</item>
         <item name="dshCardStroke">1dp</item>
-        <item name="dshIconChipRadius">12dp</item>
-        <item name="dshIconChipStroke">1dp</item>
+        <item name="dshIconChipRadius">8dp</item>
+        <item name="dshIconChipStroke">0dp</item>
         <item name="dshButtonRadius">20dp</item>
         <item name="dshControlRadius">12dp</item>
         <item name="dshGridCellRadius">16dp</item>

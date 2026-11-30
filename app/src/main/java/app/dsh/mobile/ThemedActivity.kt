@@ -235,13 +235,33 @@ open class ThemedActivity : Activity() {
     override fun setContentView(layoutResID: Int) {
         super.setContentView(layoutResID)
         applySettingsBackground()
+        applySettingSkin()
         applyAccentTint()
     }
 
     override fun setContentView(view: View) {
         super.setContentView(view)
         applySettingsBackground()
+        applySettingSkin()
         applyAccentTint()
+    }
+
+    /**
+     * 设置体系统一外观（v1.9.0）。
+     *
+     * 只有设置体系内的页面（[usesSettingsBackground] = true，即设置主页与全部二级页）
+     * 才施加：分段列表、行高与内边距、图标底座、字级、顶栏字级，一次归一到
+     * Material 3 Expressive 的同一套令牌（见 [SettingUi]）。
+     *
+     * 必须**在 applySettingsBackground 之后**：背景图会把卡片压成半透明，
+     * 而分段列表会把外层分组卡换成透明容器、把每一行换成独立小卡 ——
+     * 顺序反了会先压暗外层卡、再把它透明掉，等于白做。
+     */
+    protected fun applySettingSkin() {
+        if (!usesSettingsBackground) return
+        val content = findViewById<ViewGroup>(android.R.id.content) ?: return
+        val root = content.getChildAt(0) as? View ?: return
+        SettingUi.apply(root)
     }
 
     override fun onResume() {

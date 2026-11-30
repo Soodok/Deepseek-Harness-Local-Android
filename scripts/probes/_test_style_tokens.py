@@ -241,6 +241,7 @@ for base_dir, _dirs, files in os.walk(os.path.join(ROOT, "app/src/main/res")):
         txt = read(fp)
         if "Theme.Dsh.MD3" in txt or "ThemeOverlay.Dsh.Style." in txt:
             style_switch.append(os.path.relpath(fp, ROOT).replace(os.sep, "/"))
+# v1.9.0：主题族升级为 Theme.Material3Expressive.*，仍是「一套主题」。
 check("资源里没有第二套风格主题（Theme.Dsh.MD3 / ThemeOverlay.Dsh.Style.*）",
       not style_switch, ",".join(style_switch))
 theme_layout = read(os.path.join(RES, "layout", "activity_theme.xml"))

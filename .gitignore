@@ -89,6 +89,9 @@ scripts/probes/*.bin
 !/scripts/probes/_test_linux_frame_surface.py
 # Linux 画面启动探针（v1.6.0-beta.12）：守住 pkill 自杀、写死 :99、-nolock、假成功四类回归
 !/scripts/probes/_test_linux_frame_launch.py
+# M3E 设置体系一致性探针（v1.9.0）：守「主题族是 M3E、设置页共用同一外观入口、
+# 分段列表用官方形状表、间隙 2dp/行高 56-72dp/图标底座 40dp」等跨页面契约。
+!/scripts/probes/_test_m3e_settings_consistency.py
 !/scripts/probes/_test_linux_chroot_sandbox.py
 !/scripts/probes/_test_linux_workbench.py
 !/scripts/probes/_test_linux_jobs.py
