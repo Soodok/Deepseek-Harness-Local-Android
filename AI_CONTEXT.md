@@ -1,5 +1,22 @@
 # DSH Android · 交接文档
 
+### ⚠ 2026-12-01 事故：并行会话的未提交改动被我误清，已恢复但不完整
+
+- 事故：本轮修复 sharp/steer 收尾（rebase 到最新 `origin/main`）时，我对**共享工作区**执行了
+  `git reset --hard`，把另一会话未提交的改动一并清掉。是操作失误，与上游无关。
+- 已恢复（来源：该会话的 `tool/call` 日志重放 + 重置前 rewind 快照）：
+  `RuntimeInstaller.kt`（`RuntimeZipArch` 三态判定 + 原子拷贝）、`EngineSupervisor` 的
+  `RuntimeAssetUnreadableException` 分支、`EngineTriage` 自检分支补 `REINSTALL_RUNTIME`、
+  `ReportBundle` 收 `boot.log` 与三个 logcat TAG、`SelfCheck` 的 `.part` 残留项、
+  6 个语种的 `error_runtime_asset_corrupt`、curl 垫片唯一真源重构（`scripts/shims/curl` + `install_shim`）。
+  留痕：分支 `recovered-wip-20261201`、`.scratch/recovery-2026-12-01/`（含 patch 与未跟踪文件副本）。
+- **未恢复**：那一轮的 a11y 文案改写（`ScreenVerdict`/`ScreenMask`/`ScreenDigest` 字符串与对应测试/文档）。
+  它既没进任何 git 对象，也没留在 rewind 的 `.after` 快照（该目录只存 `.before`），会话日志里也没有对应写入调用
+  —— 无法回放，需要按 AGPL 审计那节的描述重做。判据：`grep -c "界面已刷新\|尾号1234\|另外 N 项沿用"` 在代码里仍为 0。
+- 这个样子下工作区是「我的三个提交 + 恢复回来的并发 WIP（未提交）」，两者 `compileDebugKotlin` 与
+  `testDebugUnitTest`（15 files / 136 tests / 0 failures）都能过。
+
+
 ## 2026-12-01 「发图整轮 TRANSPORT」第 6~7 次复发：wasm 回退包从来没进过滚动运行时
 
 - **用户原话**：运行失败 `DeepSeek Messages transport failed: Could not load the "sharp" module using the android-arm64 runtime`，
