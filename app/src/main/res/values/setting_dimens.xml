@@ -103,21 +103,8 @@
     <dimen name="setting_topbar_height">64dp</dimen>
     <dimen name="setting_topbar_inset_start">8dp</dimen>
 
-    <!-- ================= 兼容别名（旧名继续可用，值与本层一致） ================= -->
-
-    <dimen name="md3_page_padding">16dp</dimen>
-    <dimen name="md3_page_bottom">32dp</dimen>
-    <dimen name="md3_card_gap">12dp</dimen>
-    <dimen name="md3_card_gap_first">8dp</dimen>
-    <dimen name="md3_item_one_line">56dp</dimen>
-    <dimen name="md3_item_two_line">72dp</dimen>
-    <dimen name="md3_item_padding_h">16dp</dimen>
-    <dimen name="md3_item_gap">16dp</dimen>
-    <dimen name="md3_icon_chip">40dp</dimen>
-    <dimen name="md3_icon_size">24dp</dimen>
-    <dimen name="md3_button_height">48dp</dimen>
-    <dimen name="md3_divider_inset">64dp</dimen>
-    <dimen name="md3_topbar_height">64dp</dimen>
-    <dimen name="md3_topbar_icon">48dp</dimen>
+    <!-- 旧名 md3_* 继续由 values/md3_dimens.xml 提供（不能在这里重复定义：
+         Android 资源合并对同名 dimen 会直接报 Duplicate resources 而构建失败）。
+         v1.9.0 起设置体系优先使用 setting_* 前缀；旧页面引用 md3_* 时仍解析到同一批数值。 -->
 
 </resources>
