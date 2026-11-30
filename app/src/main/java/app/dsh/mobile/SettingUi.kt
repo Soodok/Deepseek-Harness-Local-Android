@@ -374,8 +374,11 @@ object SettingUi {
                 if (parent.getChildAt(i) is MaterialCardView) { hasCardSibling = true; break }
             }
             if (!hasCardSibling) return@walk
+            // colorPrimary 是 **appcompat** 的属性（Material 只提供 colorPrimaryContainer 等
+            // 容器角色）。写成 MaterialR.attr.colorPrimary 会 Unresolved reference —— CI
+            // 第三轮就是这样红的，所以这里显式指向 appcompat R。
             TextViewCompat.setTextAppearance(v, MaterialR.style.TextAppearance_Material3_TitleSmall)
-            v.setTextColor(MaterialColors.getColor(v, MaterialR.attr.colorPrimary, Color.BLUE))
+            v.setTextColor(MaterialColors.getColor(v, androidx.appcompat.R.attr.colorPrimary, Color.BLUE))
             lp.topMargin = dp(ctx, 24)
             lp.bottomMargin = dp(ctx, 8)
             v.layoutParams = lp

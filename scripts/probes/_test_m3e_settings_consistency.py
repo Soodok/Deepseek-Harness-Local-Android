@@ -111,6 +111,16 @@ check("D6 文本走 textAppearance 档位，不写死 sp",
       and "TextAppearance_Material3_BodyMedium" in setting_ui
       and "MaterialR.style.TextAppearance" in setting_ui)
 
+# ------------------------------------------------------- D7 属性归属（编译期坑）
+# SettingUi 里用 MaterialR.attr.* 取色。Material 库只提供 colorPrimaryContainer
+# 这类**容器角色**，`colorPrimary` 属于 appcompat —— 写成 MaterialR.attr.colorPrimary
+# 会 Unresolved reference（CI 实测红过一次）。这条断言把「属性归属」这一
+# 只有编译期才暴露的错误前移成静态检查。
+check("D7 colorPrimary 走 appcompat（Material 没有这个属性）",
+      "MaterialR.attr.colorPrimary," not in setting_ui
+      and "MaterialR.attr.colorPrimary)" not in setting_ui
+      and "androidx.appcompat.R.attr.colorPrimary" in setting_ui)
+
 # ---------------------------------------------------------------- E 施加顺序
 
 themed = read(JAVA / "ThemedActivity.kt")
