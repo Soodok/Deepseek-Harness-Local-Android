@@ -22,6 +22,10 @@ import app.dsh.mobile.engine.AgentContextSeed
  */
 class UserPromptActivity : ThemedActivity() {
 
+    /** 属于设置体系：与设置主页共用同一套 M3E 外观（见 [SettingUi]）。 */
+    override val usesSettingsBackground: Boolean get() = true
+
+
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(LocaleHelper.wrap(newBase))
     }

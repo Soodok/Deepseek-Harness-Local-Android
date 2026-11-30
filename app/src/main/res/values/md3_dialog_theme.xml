@@ -23,14 +23,26 @@
 -->
 <resources>
 
-    <!-- Keep the library's M3 shape, typography and colors. Only replace the
-         single-choice row to explicitly wire its stateful radio drawable. -->
-    <style name="DshMaterialAlertDialog" parent="MaterialAlertDialog.Material3">
+    <!--
+      v1.9.0：对话框随主题族一起升级到 M3E。
+
+      M3E 的对话框不是「同一个布局换个配色」：`MaterialAlertDialog.Material3Expressive`
+      的 `android:layout` 指向 `@layout/m3expressive_alert_dialog` —— 标题区换成
+      panel/text 两种 M3E 标题样式、正文上下留白改用 m3expressive_alert_dialog
+      padding、操作按钮换成 `Widget.Material3Expressive.Button.TextButton.Dialog`
+      （更宽的触控区与弹簧按压）。这正是「设置页里点开弹窗，风格又变回旧的」
+      的根因，所以这里连 parent 一起换。
+
+      保留的唯一项目定制是单选项行：`dialog_single_choice` 显式接好了 stateful
+      radio drawable（Material 的默认单选行在深色下看不出选中态），这是功能修复，
+      不是视觉自定义。
+    -->
+    <style name="DshMaterialAlertDialog" parent="MaterialAlertDialog.Material3Expressive">
         <item name="singleChoiceItemLayout">@layout/dialog_single_choice</item>
     </style>
 
     <!-- MaterialAlertDialogBuilder 从当前 Activity 主题取这个 overlay -->
-    <style name="ThemeOverlay.Dsh.MaterialAlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+    <style name="ThemeOverlay.Dsh.MaterialAlertDialog" parent="ThemeOverlay.Material3Expressive.MaterialAlertDialog">
         <item name="alertDialogStyle">@style/DshMaterialAlertDialog</item>
     </style>
 

@@ -33,7 +33,8 @@ checks = {
     'shared alert overlay selects the Material dialog style':
         items('ThemeOverlay.Dsh.MaterialAlertDialog').get('alertDialogStyle') == '@style/DshMaterialAlertDialog',
     'shared dialog style supplies a single-choice row':
-        styles['DshMaterialAlertDialog'].get('parent') == 'MaterialAlertDialog.Material3'
+        styles['DshMaterialAlertDialog'].get('parent') in (
+            'MaterialAlertDialog.Material3', 'MaterialAlertDialog.Material3Expressive')
         and items('DshMaterialAlertDialog').get('singleChoiceItemLayout') == '@layout/dialog_single_choice'
         and all(
             any(i.get('name') == 'materialAlertDialogTheme'
