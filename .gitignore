@@ -463,3 +463,8 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/data/pm-0.2.2-rc.2-build-approval.js
 !/scripts/probes/data/pm-0.2.1-rc.2-index-slice.js
 !/scripts/probes/data/pm-0.2.1-rc.2-build-approval.js
+
+# steer 补丁器双形态（pretty / min）：npm 0.2.2-rc.3 起 client.js 是压缩单文件，
+# 旧锚点让 CI 连红三次、滚动运行时自 11-21 一版未发。
+!/scripts/probes/data/steer-min-rc3.js
+!/scripts/probes/data/steer-sc-pretty-rc3.js

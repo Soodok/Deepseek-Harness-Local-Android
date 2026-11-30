@@ -60,28 +60,81 @@ SC_PATCHED = (
 )
 
 # ── B. 会话 UI ───────────────────────────────────────────────────────────
-CONV_ANCHOR_QUEUE = (
-    'const queued = session.projections.faceOf("inbox").getSnapshot()?.["next-turn"] ?? [];'
-)
+#
+# ⚠️ 两套形态都要支持（2026-11-30 CI 连续三次红就栽在这）：
+#   · 未压缩形态（rc.2 / v1.5.0 运行时里就是它，20064 行）—— 锚点带空格与双引号；
+#   · 压缩形态（**npm 发布的 rc.3 起** rolldown 打成单文件，26 行 / 685KB）——
+#     锚点没有空格，模板字面量用反引号。
+# 只写未压缩形态时，压缩产物上计数 = 0 → 立刻 SystemExit，runtime-build 的
+# Step 5 全红，滚动运行时永远发不出去（用户拿不到任何修复）。
+#
+# 三处都要改，不只是 steerQueue：
+#   ① steerQueue 只遍历 next-turn；
+#   ② steerQueue 把 steer-unavailable 静默 return；
+#   ③ updateQueue **自己也吞掉同一个错误码** —— 更上游的一层：UI 的 applyAction
+#      靠 try/catch 弹提示，这里先 return 会让 catch 永不触发。
+CONV_QUEUE = {
+    "pretty": (
+        'const queued = session.projections.faceOf("inbox").getSnapshot()?.["next-turn"] ?? [];',
+        "// " + MARKER + " 插话要覆盖 next-step：那才是 steer 的落点。\n"
+        "\t\t\tconst inbox = session.projections.faceOf(\"inbox\").getSnapshot() ?? {};\n"
+        "\t\t\tconst queued = [...(inbox[\"next-turn\"] ?? []), ...(inbox[\"next-step\"] ?? [])];",
+    ),
+    "min": (
+        "const queued=session.projections.faceOf(`inbox`).getSnapshot()?.[`next-turn`]??[];",
+        "/* " + MARKER + " steer 要覆盖 next-step，那才是它的落点 */"
+        "const inbox=session.projections.faceOf(`inbox`).getSnapshot()??{};"
+        "const queued=[...(inbox[`next-turn`]??[]),...(inbox[`next-step`]??[])];",
+    ),
+}
 
-CONV_PATCHED_QUEUE = (
-    "// " + MARKER + " 插话要覆盖 next-step：那才是 steer 的落点。\n"
-    "\t\t\tconst inbox = session.projections.faceOf(\"inbox\").getSnapshot() ?? {};\n"
-    "\t\t\tconst queued = [...(inbox[\"next-turn\"] ?? []), ...(inbox[\"next-step\"] ?? [])];"
-)
+CONV_NOTICE = {
+    "pretty": (
+        'if (result.error.code === "session/steer-unavailable" || '
+        'result.error.code === "session/queue-item-not-found") return;',
+        "// " + MARKER + " 只有「这一行已被 agent 取走」才静默收敛；\n"
+        "\t\t\t\t// steer-unavailable 必须让用户看到一次 —— 原来的静默 return\n"
+        "\t\t\t\t// 就是「消息发出去了、AI 像没看见」的直接成因。\n"
+        "\t\t\t\tif (result.error.code === \"session/queue-item-not-found\") return;",
+    ),
+    "min": (
+        "if(result.error.code===`session/steer-unavailable`||"
+        "result.error.code===`session/queue-item-not-found`)return;",
+        "/* " + MARKER + " 只对 queue-item-not-found 静默 */"
+        "if(result.error.code===`session/queue-item-not-found`)return;",
+    ),
+}
 
-CONV_ANCHOR_FAIL = (
-    'if (result.error.code === "session/steer-unavailable" || '
-    'result.error.code === "session/queue-item-not-found") return;'
-)
+CONV_UPDATE_QUEUE = {
+    "pretty": (
+        'if (action.kind === "steer" && (result.error.code === "session/steer-unavailable" || '
+        'result.error.code === "session/queue-item-not-found")) return;',
+        "// " + MARKER + " updateQueue 不能把 steer 的失败也吞掉：UI 靠 catch 弹提示，\n"
+        "\t\t\t\t// 这里先 return 会让 catch 永不触发（表现同「点了没反应」）。\n"
+        "\t\t\t\tif (action.kind === \"steer\" && result.error.code === "
+        "\"session/queue-item-not-found\") return;",
+    ),
+    "min": (
+        "if(action.kind===`steer`&&(result.error.code===`session/steer-unavailable`||"
+        "result.error.code===`session/queue-item-not-found`))return;",
+        "/* " + MARKER + " updateQueue 不能吞 steer 失败 */"
+        "if(action.kind===`steer`&&result.error.code===`session/queue-item-not-found`)return;",
+    ),
+}
 
-CONV_PATCHED_FAIL = (
-    "// " + MARKER + " 只有「这一行已被 agent 取走」才静默收敛；\n"
-    "\t\t\t\t// steer-unavailable 必须让用户看到一次 —— 原来的静默 return\n"
-    "\t\t\t\t// 就是「消息发出去了、AI 像没看见」的直接成因。\n"
-    "\t\t\t\tif (result.error.code === \"session/queue-item-not-found\") return;"
-)
 
+def _apply_spec(text: str, spec: dict, label: str):
+    """按 pretty / min 两种形态各试一次，必须恰好命中一处。返回 (新文本, 形态名)。"""
+    hits = [(form, a, r) for form, (a, r) in spec.items() if text.count(a) == 1]
+    if len(hits) == 1:
+        form, anchor, replacement = hits[0]
+        return text.replace(anchor, replacement, 1), form
+    if len(hits) > 1:
+        raise SystemExit(
+            "错误：%s 在两种形态里都命中（%s）—— 上游形态变了？"
+            % (label, ", ".join(h[0] for h in hits))
+        )
+    return text, None
 
 def patch_sc(text: str) -> tuple[str, list[str]]:
     if MARKER in text and "agent.status !== \"running\") throw new RemoteError(\"session/steer-unavailable\"" in text:
@@ -95,22 +148,26 @@ def patch_sc(text: str) -> tuple[str, list[str]]:
 
 
 def patch_conv(text: str) -> tuple[str, list[str]]:
+    # 三处各打一遍。每处独立判「是否已打」：不能只看 MARKER ——
+    # 上一条修好之后，若只打了队列，提示那条仍会漏（等价于修了一半）。
     applied = []
-    if MARKER not in text:
-        n = text.count(CONV_ANCHOR_QUEUE)
-        if n != 1:
-            raise SystemExit(f"错误：steerQueue 的队列锚点出现 {n} 次（期望 1）")
-        text = text.replace(CONV_ANCHOR_QUEUE, CONV_PATCHED_QUEUE, 1)
-        applied.append("steer-covers-next-step")
-    else:
-        applied.append("queue-already-patched")
-
-    # 失败提示这条单独判：上面的幂等标记无法区分「只打了队列、没打提示」。
-    if CONV_ANCHOR_FAIL in text:
-        text = text.replace(CONV_ANCHOR_FAIL, CONV_PATCHED_FAIL, 1)
-        applied.append("steer-failure-notice")
-    else:
-        applied.append("failure-notice-already-patched")
+    for spec, label in (
+        (CONV_QUEUE, "steer-covers-next-step"),
+        (CONV_NOTICE, "steer-failure-notice"),
+        (CONV_UPDATE_QUEUE, "update-queue-notice"),
+    ):
+        new_text, form = _apply_spec(text, spec, label)
+        if form is None:
+            # 锚点已不存在：只可能是「本形态已被替换过」。若连标记都没有，
+            # 说明上游改了代码结构 —— 必须报错而不是静默跳过。
+            if MARKER not in text:
+                raise SystemExit(
+                    "错误：%s 的锚点未命中（上游形态变了？）" % label
+                )
+            applied.append(label + "=already")
+        else:
+            text = new_text
+            applied.append(label + "=" + form)
     return text, applied
 
 
