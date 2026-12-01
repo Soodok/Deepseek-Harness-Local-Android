@@ -15,9 +15,15 @@ class SubagentController extends ChangeNotifier {
   bool _disposed = false;
   int _epoch = 0, _requestNumber = 0;
   String? _pendingText, _requestId;
+  Object? _stopRequest;
+  Timer? _stopCheck;
   StreamSubscription<SubagentConversation>? _subscription;
+  bool get stopping => _stopRequest != null;
+  bool get canStop =>
+      !_disposed && !loading && !stopping &&
+      conversation?.running == true && conversation?.interrupt != null;
   bool get canSend =>
-      address.canSend && conversation != null && !sending && !loading;
+      address.canSend && conversation != null && !sending && !loading && !stopping;
 
   Future<void> start() async {
     if (_disposed || loading) return;
@@ -57,6 +63,55 @@ class SubagentController extends ChangeNotifier {
         (conversation != null && value.revision < conversation!.revision))
       return;
     conversation = value;
+    if (!value.running) _clearStop();
+    notifyListeners();
+  }
+
+  void _clearStop() {
+    _stopRequest = null;
+    _stopCheck?.cancel();
+    _stopCheck = null;
+  }
+
+  Future<void> stop() async {
+    if (!canStop) return;
+    final interrupt = conversation!.interrupt!;
+    final request = _stopRequest = Object();
+    error = null;
+    notifyListeners();
+    try {
+      await interrupt();
+    } catch (failure) {
+      _stopFailed(request, failure);
+      return;
+    }
+    await _readAfterStop(request);
+  }
+
+  Future<void> _readAfterStop(Object request, {bool lastCheck = false}) async {
+    if (!identical(_stopRequest, request)) return;
+    try {
+      final view = await service.readSubagent(address);
+      if (!identical(_stopRequest, request)) return;
+      // Keep any live assistant text until the Host actually reports idle.
+      if (!view.running) _accept(view);
+      if (!identical(_stopRequest, request)) return;
+      if (lastCheck) {
+        _stopFailed(request, '停止请求已受理，尚未确认子会话结束。');
+      } else {
+        _stopCheck = Timer(const Duration(seconds: 8), () {
+          unawaited(_readAfterStop(request, lastCheck: true));
+        });
+      }
+    } catch (failure) {
+      _stopFailed(request, '停止请求已受理，读取子会话状态失败：$failure');
+    }
+  }
+
+  void _stopFailed(Object request, Object failure) {
+    if (!identical(_stopRequest, request)) return;
+    _clearStop();
+    error = failure.toString();
     notifyListeners();
   }
 
@@ -99,6 +154,7 @@ class SubagentController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _clearStop();
     ++_epoch;
     unawaited(_subscription?.cancel());
     super.dispose();

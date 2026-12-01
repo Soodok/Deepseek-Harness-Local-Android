@@ -7,6 +7,8 @@ import 'package:dsh_native_chat/src/transport/dsh_rpc_connection.dart';
 import 'package:dsh_native_chat/src/transport/fixture_transport.dart';
 import 'package:dsh_native_chat/src/transport/native_file_delivery_service.dart';
 import 'package:dsh_native_chat/src/ui/chat_shell.dart';
+import 'package:dsh_native_chat/src/bridge/host_bridge.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -56,6 +58,14 @@ const _page = FilePreviewData(
   text: 'Original session content',
 );
 
+const _host = HostInfo(
+  webUrl: '',
+  state: 'running',
+  available: true,
+  workspaceDomain: 'test-domain',
+  workspaceGeneration: 'test-launch',
+);
+
 void main() {
   Future<void> render(
     WidgetTester tester,
@@ -68,6 +78,7 @@ void main() {
         home: ChatShell(
           controller: controller,
           fileDelivery: files,
+          hostInfo: _host,
           disposeController: false,
         ),
       ),
@@ -114,6 +125,44 @@ void main() {
     files.pending.complete(_page);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('file-preview-text')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    controller.dispose();
+  });
+
+  testWidgets('editor receives the original file and current session scope', (
+    tester,
+  ) async {
+    const channel = MethodChannel('app.dsh.mobile/native_chat');
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (call) async {
+        if (call.method == 'editWorkspaceFile') calls.add(call);
+        return true;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    final controller = ChatController(_Conversation());
+    final files = _Files();
+    files.pending.complete(_page);
+    await render(tester, controller, files);
+    await request(tester);
+    expect(calls, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('file-preview-edit')));
+    await tester.pumpAndSettle();
+    expect(calls.single.arguments, {
+      'path': '/work/report.txt',
+      'workspaceRoot': '/work',
+      'sessionId': 's1',
+      'domain': 'test-domain',
+      'generation': 'test-launch',
+    });
+    expect(find.byKey(const ValueKey('file-preview-text')), findsNothing);
     await tester.pumpWidget(const SizedBox());
     controller.dispose();
   });

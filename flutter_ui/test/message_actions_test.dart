@@ -716,16 +716,24 @@ void main() {
     expect(harness.opened, isEmpty);
   });
 
-  testWidgets('a thumbs up is recorded once and can be withdrawn', (
+  testWidgets('likes, dislikes and withdrawing a rating stay silent', (
     tester,
   ) async {
-    final harness = _Harness();
+    final notices = <String>[];
+    final harness = _Harness(onNotice: notices.add);
     await harness.actions.rate('m-9', true);
     expect(harness.backend.ratingCalls.single.positive, isTrue);
     expect(harness.actions.ratingOf('m-9'), isTrue);
+    await harness.actions.rate('m-9', false);
+    expect(harness.actions.ratingOf('m-9'), isFalse);
     await harness.actions.rate('m-9', null);
     expect(harness.actions.ratingOf('m-9'), isNull);
-    expect(harness.backend.ratingCalls.last.positive, isNull);
+    expect(harness.backend.ratingCalls.map((call) => call.positive), [
+      true,
+      false,
+      null,
+    ]);
+    expect(notices, isEmpty);
   });
 
   testWidgets('preloaded ratings reach the row that owns the message', (

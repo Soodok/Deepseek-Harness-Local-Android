@@ -36,9 +36,10 @@ enum class SettingsLayoutMode(val id: String, val labelRes: Int, val cols: Int) 
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
         )
 
-        fun set(ctx: Context, mode: SettingsLayoutMode) {
-            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putString(KEY, mode.id).apply()
+        fun set(ctx: Context, mode: SettingsLayoutMode): Boolean {
+            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            return prefs.edit().putString(KEY, mode.id).commit() &&
+                prefs.getString(KEY, null) == mode.id
         }
 
         /**

@@ -172,6 +172,17 @@ class NativeWorkspaceBridge(
             (if (grant.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
             (if (grant.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0) }
 
+    internal fun containsRegisteredSharedDirectory(scope: NativeWorkspaceScope, root: File): Boolean =
+        preferences.all.any { (path, value) ->
+            val uri = (value as? String)?.let(Uri::parse) ?: return@any false
+            if (!root.toPath().startsWith(File(path).toPath())) return@any false
+            runCatching {
+                root.toPath().startsWith(
+                    validateShared(scope, path, uri, allowTemporary = false).canonicalFile.toPath(),
+                )
+            }.getOrDefault(false)
+        }
+
     private fun validateShared(scope: NativeWorkspaceScope, path: String, uri: Uri,
         allowTemporary: Boolean): File {
         val selected = selections.matching(scope.domain, scope.generation, path, "shared", uri.toString())

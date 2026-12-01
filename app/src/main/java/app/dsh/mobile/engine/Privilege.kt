@@ -596,10 +596,8 @@ object Privilege {
     fun dshHomeNeedsOwnershipFix(ctx: Context): Boolean {
         val home = EngineConfig.dshHome(ctx)
         return runCatching {
-            val engine = java.io.File(home.parentFile, "engine")
             // ① 自己就能判定的部分：实际尝试读取，读不了就是要修
-            // 只探 home 树：engine 由 RuntimeInstaller 自管，且引擎正在其中运行
-            if (hasUnreadableEntries(ctx, listOf(home))) {
+            if (hasUnreadableEntries(ctx, home)) {
                 Log.w(TAG, "ownership check: found entries this app cannot read (mode/owner damage)")
                 return true
             }
@@ -639,6 +637,10 @@ object Privilege {
             bad || hasForeignOwnedFiles(home)
         }.getOrDefault(false)
     }
+
+    /** Local boot probe. Full ownership scans belong to maintenance and repair. */
+    fun dshHomeHasUnreadableStartupEntries(ctx: Context): Boolean =
+        hasUnreadableEntries(ctx, EngineConfig.dshHome(ctx))
 
     /** 当前**引擎**的有效 uid：root 模式引擎以 0 跑，其余以 app uid 跑。 */
     private fun engineUid(ctx: Context): Int =
@@ -689,30 +691,8 @@ object Privilege {
      * 限深 + 限量：这是启动热路径，不能为了体检把 20 万文件的 runtime 全读一遍。
      * 只查**关键文件与目录本身**（够覆盖真实故障面：版本戳、插件、配置、guardian 元数据）。
      */
-    private fun hasUnreadableEntries(ctx: Context, roots: List<java.io.File>): Boolean {
-        if (roots.isEmpty()) return false
-        val home = roots[0]
-        val probes = mutableListOf<java.io.File>()
-        for (root in roots) {
-            if (!root.exists()) continue
-            probes += root
-        }
-        // ★engine 目录必须从 home 的**兄弟位置**推导，不能写 roots[1]。
-        //
-        // v1.8.x 真机事故：唯一调用点传的是 `listOf(home)`（长度 1），而这里原本读
-        // `roots[1]` → 必抛 IndexOutOfBoundsException。异常被
-        // `dshHomeNeedsOwnershipFix` 外层的 `runCatching{}.getOrDefault(false)`
-        // 吞掉，于是那个函数**恒返回 false**，整段属主自愈（自读探测 + 特权 find +
-        // pnpm 现场探针）永远不会执行。
-        //
-        // 现场证据（PLZ110 / 2026-11-27）：`dsh-home/storages/workspace.json` 被
-        // root 跑过之后变成 `root:root 600`，App（u0_a501/10501）`cat` 直接
-        // Permission denied，但启动流程里「home-owner-check 0 ms」一声不响地跳过
-        // —— 插件/工作区/会话全部卡在这份读不出来的注册表上。手工
-        // `chown u0_a501:u0_a501` 之后重启即恢复。
-        //
-        // 这类「判据自己先抛异常、被外层 runCatching 吃成 false」是最难发现的假绿：
-        // 日志上它跟「检查通过」完全一样。判据里不许出现任何可能抛的下标访问。
+    private fun hasUnreadableEntries(ctx: Context, home: java.io.File): Boolean {
+        val probes = mutableListOf(home)
         val engine = java.io.File(home.parentFile, "engine")
         probes += java.io.File(engine, ".runtime-version")            // engine/.runtime-version
         probes += java.io.File(home, "AGENTS.md")                    // dsh-home/AGENTS.md

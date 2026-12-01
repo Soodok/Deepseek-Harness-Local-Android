@@ -65,6 +65,8 @@ object AsrManager {
     /** DSH 离线识别插件的默认组件（与我们同源的项目 dsh-asr-service） */
     const val PLUGIN_PKG = "app.dsh.asr"
     const val PLUGIN_SERVICE = "app.dsh.asr.AsrRecognitionService"
+    const val PLUGIN_ACTIONS_MIN_VERSION_CODE = 32
+    const val PLUGIN_RELEASE_PAGE = "https://github.com/Soodok/dsh-asr-service/releases/latest"
 
     /** 用户指定的识别服务组件（空 = 用系统默认） */
     fun preferredComponent(ctx: Context): String? =

@@ -156,6 +156,7 @@
     <string name="file_editor_path">Path</string>
     <string name="file_editor_read_failed">Could not read this file</string>
     <string name="file_editor_save_failed">Could not save: %1$s</string>
+    <string name="file_editor_changed">The file changed on disk. Reload it before saving.</string>
     <string name="file_editor_too_large">This file is %1$s, too large to edit here. Ask the AI to open or change it in the chat instead.</string>
     <string name="file_editor_binary">This file is not UTF-8 text, so it cannot be edited here.</string>
     <string name="file_editor_unsaved_title">Discard changes?</string>
@@ -179,6 +180,7 @@
     <string name="import_preparing">Reading backup…</string>
     <string name="import_progress">Restoring %1$d / %2$d files…</string>
     <string name="import_done">Restored %1$d conversations, %2$d workspace files (%3$d existing kept)</string>
+    <string name="import_preferences_done">Restored %1$d app preferences. Reopen the app to apply them.</string>
     <string name="import_failed">Import failed: %1$s</string>
     <string name="import_done_title">Restore complete</string>
     <string name="import_done_body">%1$d file(s) restored. Restart the engine to make them visible in the conversation list.</string>
@@ -711,7 +713,7 @@
     <string name="setting_export_data">Export data</string>
     <string name="setting_view_log">View logs</string>
     <string name="setting_view_log_sub">Engine log tail (engine.log / boot.log) for troubleshooting crashes and restarts.</string>
-    <string name="setting_export_data_sub">Save conversations, workspaces and the workspace list as a .zip. API keys and logins are not included.</string>
+    <string name="setting_export_data_sub">Save conversations, workspaces, the workspace list and selected app preferences as a .zip. API keys and logins are not included.</string>
     <string name="export_preparing">Preparing export…</string>
     <string name="export_progress">Exporting… %1$d / %2$d files</string>
     <string name="export_done">Exported %1$d conversation file(s) and %2$d workspace file(s)</string>
@@ -2030,4 +2032,5 @@ Only the developer can read it. Not public, not indexed, deleted after 30 days.<
     <string name="full_repair_progress">Repairing... (this can take up to a minute)</string>
     <string name="full_repair_restart">Restart engine</string>
     <string name="full_repair_failed">Repair aborted unexpectedly; see full-repair-last.txt</string>
+    <string name="share_draft_failed">Could not import this share. Choose up to 5 readable files totaling 20 MiB or less.</string>
 </resources>

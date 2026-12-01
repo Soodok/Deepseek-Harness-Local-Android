@@ -386,14 +386,37 @@ android {
         // v1.6.0-beta.140 (2026-11-27 17:48 +08:00): Refine native-chat tools and register authorized workspace directories.
         // v1.6.0-beta.142 (2026-11-28): Tighten tool output disclosure and preserve full-output access.
         // v1.6.0-beta.145 (2026-11-28): Fold step reasoning into compact tool rows.
-        versionCode = 520
+        // v1.6.0-beta.146 (2026-11-28): Move native tool detail actions into header menus.
+        // v1.6.0-beta.147 (2026-11-28): Reduce compact native tool row height.
+        // v1.6.0-beta.148 (2026-11-28): Unify native-chat settings and simplify Linux setup.
+        // v1.6.0-beta.151 (2026-11-28 14:14 +08:00): ARM64 validation build for compact tool and thought rows.
+        // v1.6.0-beta.155 (2026-11-28): Native transcript and runtime restart validation.
+        // v1.6.0-beta.156 (2026-11-28): Keep settings entry points in Flutter and clarify pet readiness.
+        // v1.6.0-beta.157 (2026-11-28): Native attachment upload, reply links, and workspace text editing.
+        // v1.6.0-beta.160 (2026-11-28): Refresh the native welcome page layout.
+        // v1.6.0-beta.161 (2026-11-28 18:18 +08:00): Validate Flutter settings layout, background, and Linux setup.
+        // v1.6.0-beta.162 (2026-11-28 18:24 +08:00): Verify the centered welcome layout on ARM64.
+        // v1.6.0-beta.163 (2026-11-28 18:33 +08:00): Restore the WebUI settings entry points.
+        // v1.6.0-beta.164 (2026-11-28 18:53 +08:00): Verify the redesigned Flutter About page.
+        // v1.6.0-beta.165 (2026-11-28 18:59 +08:00): Verify the launcher and community icons on Flutter About.
+        // v1.6.0-beta.166 (2026-11-28 19:04 +08:00): Refine the welcome tiles, whale, and mode transition.
+        // v1.6.0-beta.167 (2026-11-28 19:12 +08:00): Verify corrected community icon rendering.
+        // v1.6.0-beta.168 (2026-11-28 19:31 +08:00): Reuse unsent chats and refine conversation search.
+        // v1.6.0-beta.169 (2026-11-28): Resolve managed Home workspace paths in the file editor.
+        // v1.6.0-beta.170 (2026-11-28): Preserve prompt identity on unconfirmed delivery and back up portable preferences.
+        // v1.6.0-beta.171 (2026-11-28): Add reasoning effort selection for native chat models.
+        // v1.6.0-beta.172 (2026-11-28): Read reasoning efforts from the Host catalog's nested field.
+        // v1.6.0-beta.174 (2026-11-28 21:34 +08:00): Refine continuous corners and floating sheet insets.
+        // v1.6.0-beta.176 (2026-11-28 21:41 +08:00): Local x86_64 validation of floating chrome.
+        // v1.6.0-beta.180 (2026-12-01): Fix the native permission catalog refresh race.
+        versionCode = 555
         // v1.5.0 起进入 1.5 系列：设备能力（蓝牙报文/WiFi 底层/定时提醒）+ AI 开关 UI。
         // versionName 允许带后缀（Android 不校验格式）。v1.5.0 起 CI 支持两种 tag 形态
         // （见 android-build.yml:68-86）：v1.5.0（正式版，prerelease: false）与
         // v1.5.0-beta.2（试发行，prerelease: true），但 tag 必须与 versionName 完全拼得上
         // （publish-release 的 `test "$GITHUB_REF_NAME" = "v$V"`），所以打 tag 前先确认这里。
         // 2026-11-16 17:40: conversation body excludes internal context; readable turn failures.
-        versionName = "1.6.0-beta.145"
+        versionName = "1.6.0-beta.180"
 
         ndk {
             abiFilters += listOf(targetAbi)
@@ -849,6 +872,7 @@ dependencies {
     // 的逻辑必须能在本机跑，不能只靠 py 探针读源码 —— 探针只能证明「代码长这样」，
     // 证明不了「跑起来是这个结果」。junit4 + 纯 kotlin stdlib 足够，不引 Robolectric。
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
 
 // ---------------------------------------------------------------------------

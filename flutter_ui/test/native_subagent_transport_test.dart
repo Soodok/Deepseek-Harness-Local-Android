@@ -91,6 +91,49 @@ void main() {
     await host.close();
   });
 
+  test('running child interrupts on its observed peer with the Host wire shape', () async {
+    const child = SubagentAddress(
+      parentSessionId: 'parent',
+      childSessionId: 'child',
+      mode: SubagentMode.oneShot,
+    );
+    final interrupts = <Object?>[];
+    Object? receipt = {'accepted': true};
+    host.onCall = (r) async {
+      switch (r.endpoint) {
+        case 'session/events':
+          return {'records': [], 'cursor': -1};
+        case 'session/state':
+          return {'running': true};
+        case 'session/projections':
+          return {'values': {}};
+        case 'subagents/interruptByUser':
+          interrupts.add((r.envelope['payload'] as Map)['args']);
+          return receipt;
+        default:
+          fail('Unexpected endpoint ${r.endpoint}');
+      }
+    };
+    final view = await service.readSubagent(child);
+    final interrupt = view.interrupt!;
+    await interrupt();
+    expect(interrupts.single, {'childSessionId': 'child'});
+    for (final invalid in [null, {}, {'accepted': false}, {'accepted': 'true'}]) {
+      receipt = invalid;
+      await expectLater(interrupt(), throwsA(isA<DshRpcException>().having(
+        (e) => e.code, 'code', 'subagent/protocol',
+      )));
+    }
+    host.failure = {'code': 'remote-access/denied', 'message': 'owner only', 'details': {}};
+    await expectLater(interrupt(), throwsA(isA<DshRpcException>().having(
+      (e) => e.code, 'code', 'remote-access/denied',
+    )));
+    final count = interrupts.length;
+    await rpc.close();
+    await expectLater(interrupt(), throwsA(isA<DshRpcException>()));
+    expect(interrupts, hasLength(count));
+  });
+
   Future<void> withActive(
     Future<void> Function(
       StreamIterator<SubagentConversation>,

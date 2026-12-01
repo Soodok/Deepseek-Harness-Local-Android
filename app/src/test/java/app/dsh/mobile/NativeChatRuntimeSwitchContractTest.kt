@@ -126,11 +126,35 @@ class NativeChatRuntimeSwitchContractTest {
     }
 
     @Test
+    fun theExplicitRestartAcceptsEitherRuntimeSwitchOrALinuxSettingsRestart() {
+        val restart = section("\"restartLinuxEngine\" ->", "\"webUrl\" ->")
+        assertTrue(restart.contains("!runtimeSwitching"))
+        assertTrue(
+            "A stored runtime target must allow restart even when Linux is disabled",
+            Regex(
+                """pendingRuntimeTarget != null\s*\|\|\s*settings\["restartPending"\] == true""",
+            ).containsMatchIn(restart),
+        )
+        assertTrue(restart.contains("if (accepted)"))
+        assertTrue(
+            "A stopped engine starts in the selected environment",
+            Regex("""if \(settings\["engineState"\] == "stopped"\) \{\s*engine\.start\(""")
+                .containsMatchIn(restart),
+        )
+        assertTrue(
+            "A running engine restarts in the selected environment",
+            Regex("""else \{\s*engine\.restart\(\)""").containsMatchIn(restart),
+        )
+    }
+
+    @Test
     fun theRestartPendingFlagIsDerivedAndClearedByAHostReadback() {
         assertTrue(source.contains("\"runtimeRestartPending\" to (pendingRuntimeTarget != null)"))
-        // 引擎重新拉起必然换 token：webUrl 变了就说明新偏好已被采用，标记要收掉。
         val info = section("private fun engineInfo(", "private fun switchRuntimeMode(")
-        assertTrue(info.contains("webUrl != pendingRuntimeUrl"))
+        assertTrue(
+            "An empty endpoint during startup or failure must keep restart retryable",
+            info.contains("webUrl.isNotEmpty() && webUrl != pendingRuntimeUrl"),
+        )
         assertTrue(info.indexOf("pendingRuntimeTarget = null") in 0 until info.indexOf("\"runtimeRestartPending\""))
     }
 }

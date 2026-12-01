@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:dsh_native_chat/src/theme/dsh_theme.dart';
@@ -22,6 +24,59 @@ void main() {
     );
     await tester.pump();
   }
+
+  testWidgets('Markdown and bare web links open only after a tap', (
+    tester,
+  ) async {
+    const channel = MethodChannel('app.dsh.mobile/native_chat');
+    final calls = <MethodCall>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await pump(
+      tester,
+      '[Docs](https://example.test/docs_(api))\n\n'
+      'https://example.test/help.\n\n'
+      '`https://example.test/code` [local](guide.md) '
+      '[bad](https://user:pass@example.test) [unsafe](javascript:bad) '
+      '![image](https://example.test/image.png)',
+    );
+    Iterable<TextSpan> links() sync* {
+      for (final widget in tester.widgetList<SelectableText>(
+        find.byType(SelectableText),
+      )) {
+        widget.textSpan?.visitChildren((span) {
+          if (span is TextSpan && span.recognizer != null) {
+            expect(span.style?.decoration, TextDecoration.underline);
+          }
+          return true;
+        });
+        yield* (widget.textSpan?.children ?? const <InlineSpan>[])
+            .whereType<TextSpan>()
+            .where((span) => span.recognizer is TapGestureRecognizer);
+      }
+    }
+
+    expect(links().map((span) => span.text), [
+      'Docs',
+      'https://example.test/help',
+    ]);
+    expect(calls, isEmpty);
+    final docs = find.text('Docs');
+    await tester.tapAt(tester.getTopLeft(docs) + const Offset(12, 10));
+    await tester.pump();
+    final bare = find.text('https://example.test/help.');
+    await tester.tapAt(tester.getTopLeft(bare) + const Offset(12, 10));
+    await tester.pump();
+    expect(calls.map((call) => call.method), ['openResource', 'openResource']);
+    expect(calls.map((call) => call.arguments['uri']), [
+      'https://example.test/docs_(api)',
+      'https://example.test/help',
+    ]);
+  });
 
   testWidgets(
     'renders markdown headings emphasis lists and quote as semantic text',

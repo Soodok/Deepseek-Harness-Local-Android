@@ -4,8 +4,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import app.dsh.mobile.AboutActivity
 import app.dsh.mobile.DshApp
+import app.dsh.mobile.NativeChatActivity
 import app.dsh.mobile.R
 import app.dsh.mobile.download.DownloadNotifier
 import app.dsh.mobile.download.DownloadSession
@@ -237,7 +237,7 @@ class RuntimeUpdateService : DownloadSession() {
     private fun openAbout(): PendingIntent = PendingIntent.getActivity(
         this,
         0,
-        Intent(this, AboutActivity::class.java)
+        NativeChatActivity.settingsIntent(this, "update")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )

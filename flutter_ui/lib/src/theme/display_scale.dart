@@ -74,6 +74,12 @@ class DshDisplayScope extends InheritedWidget {
   static double minTargetOf(BuildContext context) =>
       math.max(physicalTarget, physicalTarget / factorOf(context));
 
+  /// The compact transcript rhythm shared by tool, summary and thought rows.
+  static double executionRowHeightOf(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(12) >= 18
+      ? minTargetOf(context)
+      : 32;
+
   /// [base] logical dp, painted no smaller than a real 48dp target.
   static double atLeastTarget(BuildContext context, double base) =>
       math.max(base, minTargetOf(context));

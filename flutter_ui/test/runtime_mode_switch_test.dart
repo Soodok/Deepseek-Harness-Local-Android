@@ -8,7 +8,11 @@ import 'package:dsh_native_chat/src/theme/dsh_theme.dart';
 import 'package:dsh_native_chat/src/ui/runtime_panel.dart';
 
 /// 打开真实的面板（不是复制一份 UI）：被测对象必须就是用户点到的那个。
-Future<void> _openPanel(WidgetTester tester, HostInfo host) async {
+Future<void> _openPanel(
+  WidgetTester tester,
+  HostInfo host, {
+  bool Function()? isConversationBusy,
+}) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: DshTheme.light(),
@@ -17,8 +21,12 @@ Future<void> _openPanel(WidgetTester tester, HostInfo host) async {
           body: Center(
             child: TextButton(
               key: const ValueKey('open-panel'),
-              onPressed: () =>
-                  showRuntimePanel(context, hostInfo: host, isFixture: false),
+              onPressed: () => showRuntimePanel(
+                context,
+                hostInfo: host,
+                isFixture: false,
+                isConversationBusy: isConversationBusy,
+              ),
               child: const Text('打开'),
             ),
           ),
@@ -37,6 +45,16 @@ const _host = HostInfo(
   runtimeMode: 'native',
   runtimeResolved: true,
   distro: '',
+);
+
+const _pendingLinuxHost = HostInfo(
+  webUrl: 'http://127.0.0.1:3080/?token=old',
+  state: 'Healthy',
+  available: true,
+  runtimeMode: 'linux',
+  runtimeResolved: true,
+  distro: 'alpine',
+  runtimeRestartPending: true,
 );
 
 void main() {
@@ -94,6 +112,10 @@ void main() {
       find.byKey(const ValueKey('runtime-restart-pending')),
       findsOneWidget,
     );
+    final restart = find.byKey(const ValueKey('runtime-restart'));
+    expect(tester.widget<IconButton>(restart).tooltip, '重启引擎');
+    expect(tester.getSize(restart), const Size(48, 48));
+    expect(find.widgetWithText(FilledButton, '重启引擎'), findsNothing);
     // 高亮跟着权威回读走。
     expect(
       find.descendant(
@@ -159,7 +181,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('runtime-linux')));
     await tester.pumpAndSettle();
 
-    expect(find.text('容器环境尚未部署，请先在「DSH Alpine」管理页部署'), findsOneWidget);
+    expect(find.text('容器环境尚未安装，请打开「管理 Linux 容器」'), findsOneWidget);
     // 选择必须留在原处：原生仍是当前模式，Alpine 不能被点亮。
     expect(
       find.descendant(
@@ -216,9 +238,7 @@ void main() {
     );
   });
 
-  testWidgets('no host channel falls back to the old settings entry', (
-    tester,
-  ) async {
+  testWidgets('no switch channel opens Flutter Linux settings', (tester) async {
     mockChannel((call) async {
       if (call.method == 'selectRuntimeMode') return true; // 老包：不是 Map
       return true;
@@ -227,11 +247,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('runtime-linux')));
     await tester.pumpAndSettle();
 
-    expect(
-      calls.map((c) => c.method),
-      contains('openRuntimeSettings'),
-      reason: '没有切换通道时退回原入口，不假装切换成功',
-    );
+    expect(calls.map((c) => c.method), [
+      'selectRuntimeMode',
+      'linuxSettingsSnapshot',
+    ]);
+    expect(find.text('容器环境选择'), findsOneWidget);
+    expect(find.text('Linux 环境不可用'), findsOneWidget);
     expect(find.textContaining('已切换到'), findsNothing);
   });
 
@@ -301,67 +322,273 @@ void main() {
     );
   });
 
-  testWidgets('a successful readback lights the entry even on a stale snapshot', (
-    tester,
-  ) async {
-    // 冷启早期打开的面板拿着 runtimeResolved=false 的快照，而弹层不会随父页刷新。
-    // 一次成功的权威回读必须能点亮勾，否则面板会说「已切换到 DSH Alpine」
-    // 却一条勾都不打。
-    mockChannel((call) async {
-      if (call.method == 'selectRuntimeMode') {
-        return {
-          'ok': true,
-          'target': 'linux',
-          'applied': 'linux',
-          'previous': 'native',
-          'restartRequired': true,
-          'reason': '',
-        };
-      }
-      return true;
-    });
-    await _openPanel(
-      tester,
-      const HostInfo(
-        webUrl: '',
-        state: 'unknown',
-        available: true,
-        runtimeMode: '',
-        runtimeResolved: false,
-      ),
-    );
-    await tester.tap(find.byKey(const ValueKey('runtime-linux')));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'a successful readback lights the entry even on a stale snapshot',
+    (tester) async {
+      // 冷启早期打开的面板拿着 runtimeResolved=false 的快照，而弹层不会随父页刷新。
+      // 一次成功的权威回读必须能点亮勾，否则面板会说「已切换到 DSH Alpine」
+      // 却一条勾都不打。
+      mockChannel((call) async {
+        if (call.method == 'selectRuntimeMode') {
+          return {
+            'ok': true,
+            'target': 'linux',
+            'applied': 'linux',
+            'previous': 'native',
+            'restartRequired': true,
+            'reason': '',
+          };
+        }
+        return true;
+      });
+      await _openPanel(
+        tester,
+        const HostInfo(
+          webUrl: '',
+          state: 'unknown',
+          available: true,
+          runtimeMode: '',
+          runtimeResolved: false,
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('runtime-linux')));
+      await tester.pumpAndSettle();
 
-    expect(find.text('已切换到 DSH Alpine，重启引擎后生效。'), findsOneWidget);
-    expect(find.text('当前环境：DSH Alpine'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('runtime-linux')),
-        matching: find.byIcon(Icons.check_rounded),
-      ),
-      findsOneWidget,
-    );
-  });
+      expect(find.text('已切换到 DSH Alpine，重启引擎后生效。'), findsOneWidget);
+      expect(find.text('当前环境：DSH Alpine'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('runtime-linux')),
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('restart pending hint from the host survives the first frame', (
     tester,
   ) async {
     mockChannel((call) async => true);
-    await _openPanel(
-      tester,
-      const HostInfo(
-        webUrl: 'http://127.0.0.1:3080/?token=a',
-        state: 'Healthy',
-        available: true,
-        runtimeMode: 'linux',
-        runtimeResolved: true,
-        runtimeRestartPending: true,
-      ),
-    );
+    await _openPanel(tester, _pendingLinuxHost);
     expect(
       find.byKey(const ValueKey('runtime-restart-pending')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a switch back to Bionic waits for a usable restart readback', (
+    tester,
+  ) async {
+    var readbacks = 0;
+    mockChannel((call) async {
+      if (call.method == 'selectRuntimeMode') {
+        expect(call.arguments, {'mode': 'native'});
+        return {
+          'ok': true,
+          'target': 'native',
+          'applied': 'native',
+          'previous': 'linux',
+          'restartRequired': true,
+        };
+      }
+      if (call.method == 'restartLinuxEngine') return true;
+      if (call.method == 'engineInfo') {
+        readbacks++;
+        return {
+          'webUrl': switch (readbacks) {
+            1 => _pendingLinuxHost.webUrl,
+            2 => '',
+            _ => 'http://127.0.0.1:3080/?token=new',
+          },
+          'state': readbacks == 2 ? 'Starting' : 'Healthy',
+          'available': readbacks != 2,
+          'runtimeMode': 'native',
+          'runtimeResolved': true,
+          'runtimeRestartPending': readbacks == 1,
+        };
+      }
+      return null;
+    });
+    await _openPanel(
+      tester,
+      const HostInfo(
+        webUrl: 'http://127.0.0.1:3080/?token=old',
+        state: 'Healthy',
+        available: true,
+        runtimeMode: 'linux',
+        runtimeResolved: true,
+        distro: 'alpine',
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('runtime-native')));
+    await tester.pumpAndSettle();
+
+    final restart = find.byKey(const ValueKey('runtime-restart'));
+    final notice = find.byKey(const ValueKey('runtime-restart-pending'));
+    expect(
+      tester.getCenter(restart).dx,
+      greaterThan(tester.getCenter(notice).dx),
+    );
+    expect(
+      tester.getCenter(restart).dy,
+      closeTo(tester.getCenter(notice).dy, 1),
+    );
+    await tester.tap(restart);
+    await tester.pump();
+    expect(tester.widget<IconButton>(restart).onPressed, isNull);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byKey(const ValueKey('runtime-feedback')), findsNothing);
+    final linuxMode = find.byKey(const ValueKey('runtime-linux'));
+    expect(tester.widget<ListTile>(linuxMode).enabled, isFalse);
+
+    for (var i = 0; i < 2; i++) {
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.widget<IconButton>(restart).onPressed, isNull);
+    }
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    expect(calls.map((call) => call.method), [
+      'selectRuntimeMode',
+      'restartLinuxEngine',
+      'engineInfo',
+      'engineInfo',
+      'engineInfo',
+    ]);
+    expect(restart, findsNothing);
+    expect(find.byKey(const ValueKey('runtime-restart-pending')), findsNothing);
+    expect(find.text('已重启引擎，当前环境为 Bionic Node。'), findsOneWidget);
+  });
+
+  testWidgets('restart icon stays beside the notice on a narrow screen', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(220, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await _openPanel(tester, _pendingLinuxHost);
+
+    final notice = find.byKey(const ValueKey('runtime-restart-pending'));
+    final restart = find.byKey(const ValueKey('runtime-restart'));
+    expect(
+      tester.getCenter(restart).dx,
+      greaterThan(tester.getCenter(notice).dx),
+    );
+    expect(
+      tester.getCenter(restart).dy,
+      closeTo(tester.getCenter(notice).dy, 1),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('canceling restart keeps an active conversation running', (
+    tester,
+  ) async {
+    var restartCalls = 0;
+    mockChannel((call) async {
+      if (call.method == 'restartLinuxEngine') {
+        restartCalls++;
+        return false;
+      }
+      return true;
+    });
+    await _openPanel(tester, _pendingLinuxHost, isConversationBusy: () => true);
+
+    await tester.tap(find.byKey(const ValueKey('runtime-restart')));
+    await tester.pumpAndSettle();
+    expect(find.text('对话仍在运行'), findsOneWidget);
+    expect(find.text('重启引擎会中断正在执行的任务，是否继续？'), findsOneWidget);
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(restartCalls, 0);
+    expect(
+      find.byKey(const ValueKey('runtime-restart-pending')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('confirming restart proceeds for an active conversation', (
+    tester,
+  ) async {
+    var restartCalls = 0;
+    mockChannel((call) async {
+      if (call.method == 'restartLinuxEngine') {
+        restartCalls++;
+        return false;
+      }
+      return true;
+    });
+    await _openPanel(tester, _pendingLinuxHost, isConversationBusy: () => true);
+
+    await tester.tap(find.byKey(const ValueKey('runtime-restart')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirm-runtime-restart')));
+    await tester.pumpAndSettle();
+
+    expect(restartCalls, 1);
+    expect(find.text('重启失败，请重试。'), findsOneWidget);
+  });
+
+  testWidgets('a failed restart keeps the notice available for retry', (
+    tester,
+  ) async {
+    var restartCalls = 0;
+    var failed = true;
+    mockChannel((call) async {
+      if (call.method == 'restartLinuxEngine') {
+        restartCalls++;
+        return true;
+      }
+      if (call.method == 'engineInfo') {
+        if (failed) {
+          return {
+            'webUrl': '',
+            'state': 'Failed',
+            'available': false,
+            'runtimeMode': 'linux',
+            'runtimeResolved': true,
+            'distro': 'alpine',
+            'runtimeRestartPending': false,
+          };
+        }
+        return {
+          'webUrl': 'http://127.0.0.1:3080/?token=recovered',
+          'state': 'Healthy',
+          'available': true,
+          'runtimeMode': 'linux',
+          'runtimeResolved': true,
+          'distro': 'ubuntu',
+          'runtimeRestartPending': false,
+        };
+      }
+      return true;
+    });
+    await _openPanel(tester, _pendingLinuxHost);
+
+    await tester.tap(find.byKey(const ValueKey('runtime-restart')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+
+    expect(find.text('重启失败，请重试。'), findsOneWidget);
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const ValueKey('runtime-restart')))
+          .tooltip,
+      '重试',
+    );
+    expect(restartCalls, 1);
+
+    failed = false;
+    await tester.tap(find.byKey(const ValueKey('runtime-restart')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    expect(restartCalls, 2);
+    expect(find.text('重启失败，请重试。'), findsNothing);
+    expect(find.text('当前环境：DSH Linux'), findsOneWidget);
+    expect(find.text('已重启引擎，当前环境为 DSH Linux。'), findsOneWidget);
   });
 }

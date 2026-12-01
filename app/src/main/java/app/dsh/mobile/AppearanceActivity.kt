@@ -54,7 +54,9 @@ class AppearanceActivity : ThemedActivity() {
         // 桌面宠物（v1.5.8 从「语音与插件」挪到外观与显示）：独立设置页管权限/包/开关。
         runCatching {
             findViewById<android.view.View>(R.id.rowPet).setOnClickListener {
-                startActivity(android.content.Intent(this, app.dsh.mobile.pet.PetSettingsActivity::class.java))
+                startActivity(
+                    app.dsh.mobile.NativeChatActivity.settingsIntent(this, "pet"),
+                )
             }
         }
 

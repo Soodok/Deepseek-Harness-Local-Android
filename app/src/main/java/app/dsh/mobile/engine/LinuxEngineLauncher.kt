@@ -47,14 +47,14 @@ class LinuxEngineLauncher(private val ctx: Context) {
      *
      * 逐项检查，每项失败都给出**可操作的原因**，而不是笼统的「不可用」。
      */
-    fun readiness(): Readiness {
+    fun readiness(option: LinuxRootfsCatalog.Option = env.activeOption()): Readiness {
         val runner = EngineConfig.deployLinuxRunner(ctx)
             ?: return Readiness.Unavailable("Linux runner missing from APK (build configuration issue)")
         if (!EngineConfig.isFixedBaseLinuxRunner(runner)) {
             return Readiness.Unavailable("Linux runner is not a fixed-base ET_EXEC; refusing to run (would crash randomly)")
         }
 
-        val st = env.status()
+        val st = env.status(option)
         when (st.state) {
             LinuxEnvironmentManager.State.NOT_DEPLOYED ->
                 return Readiness.NeedsDeploy(st)
@@ -66,7 +66,6 @@ class LinuxEngineLauncher(private val ctx: Context) {
         }
 
         // 下面所有静态检查与自愈都要用到这两个，提前取。
-        val option = env.activeOption()
         val rootfs = env.rootfsDir(option)
 
         // 发行版配置（hosts / resolv.conf / 镜像源）：**幂等**，内容不一致才写。
@@ -112,7 +111,7 @@ class LinuxEngineLauncher(private val ctx: Context) {
         // 正确位置是 [LinuxEnvironmentManager.ensureDeployed] —— 用户那时
         // 本来就在等 8.5 MB rootfs 解包（1~3 秒），多解这 3 MB 感知不到。
         // 这里只做 prune（纯 listFiles + 删除，微秒级）。
-        runCatching { env.installCompatShimsPublic() }
+        runCatching { env.installCompatShimsPublic(option) }
             .onFailure { android.util.Log.w("LinuxEngine", "compat shims failed: " + it.message) }
 
         // ★SELinux 上下文自愈：位置必须是「兼容 shim 之后、所有静态文件检查之前」。
@@ -214,18 +213,20 @@ class LinuxEngineLauncher(private val ctx: Context) {
         // node 位置随发行版不同：
         //   Alpine - apk add nodejs 落在 usr/bin/node
         //   Ubuntu - Node 官方预编译包解到 /opt/node/bin/node（apt 源里没有 22）
-        val nodeRel = when (option.nodeStrategy) {
-            LinuxRootfsCatalog.NodeStrategy.APK_PACKAGE -> listOf("usr/bin/node", "bin/node")
-            LinuxRootfsCatalog.NodeStrategy.OFFICIAL_TARBALL ->
-                listOf(LinuxRootfsCatalog.GLIBC_NODE_PATH.trimStart('/'))
+        missingRuntimeDependency(option)?.let {
+            return Readiness.NeedsPackages(ctx.getString(it))
         }
-        val hasNode = nodeRel.any { File(rootfs, it).isFile }
-        if (!hasNode) {
-            return Readiness.NeedsPackages(
-                ctx.getString(R.string.linux_err_need_node)
-            )
-        }
+        return Readiness.Ready(st)
+    }
 
+    internal fun hasNode(option: LinuxRootfsCatalog.Option): Boolean {
+        val node = File(env.rootfsDir(option), nodePath(option).trimStart('/'))
+        return node.isFile && node.canExecute()
+    }
+
+    internal fun missingRuntimeDependency(option: LinuxRootfsCatalog.Option): Int? {
+        if (!hasNode(option)) return R.string.linux_err_need_node
+        val rootfs = env.rootfsDir(option)
         // ★冷启前置产物的**完整清单**，不只 node（v1.6.17）。
         //
         // 这里踩了第三次同一个坑，所以一次性把判据补全并写清楚为什么：
@@ -258,13 +259,13 @@ class LinuxEngineLauncher(private val ctx: Context) {
                 "readiness: bootstrap artifacts missing: " +
                     missing.joinToString(", ") { it.first },
             )
-            return Readiness.NeedsPackages(ctx.getString(missing.first().second))
+            return missing.first().second
         }
 
         // ★基础包**不在这里装**：ensureDeployed() 已在部署阶段同步装完并写
         // `.dsh-bootstrap` 标记。冷启路径只做纯本地判断，一次联网都不做。
         // 详见 LinuxContainerRunner.ensureReady() 里同一段注释的代价说明。
-        return Readiness.Ready(st)
+        return null
     }
 
     sealed class Readiness {
@@ -506,6 +507,8 @@ class LinuxEngineLauncher(private val ctx: Context) {
                     cwd = workspaces,
                     guestCwd = "/ws",
                     nativeWorkspaceDomain = workspaceDomain,
+                    linuxFamily = option.family,
+                    privilegeWrapped = true,
                 )
             }
             Log.w(TAG, "chroot engine argv unavailable — falling back to seccomp")
@@ -518,6 +521,7 @@ class LinuxEngineLauncher(private val ctx: Context) {
             cwd = workspaces,
             guestCwd = "/ws",
             nativeWorkspaceDomain = workspaceDomain,
+            linuxFamily = option.family,
         )
     }
 
@@ -528,6 +532,8 @@ class LinuxEngineLauncher(private val ctx: Context) {
         val cwd: File,
         val guestCwd: String,
         val nativeWorkspaceDomain: String? = null,
+        val linuxFamily: LinuxRootfsCatalog.Family? = null,
+        val privilegeWrapped: Boolean = false,
     )
 
     /**

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,6 +12,7 @@ Duration _motionFor(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context)
     ? Duration.zero
     : const Duration(milliseconds: 200);
+
 TextStyle _bodyStyle(BuildContext context) => TextStyle(
   color: DshPalette.of(context).inkSoft,
   fontSize: 13,
@@ -73,10 +76,8 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
       ToolStatus.cancelled => '已取消',
     };
     final edits = content?.edits ?? const <CodeEdit>[];
-    final generatedCommandDetail =
-        command != null &&
-        content != null &&
-        _isGeneratedToolDetail(content.reasoning);
+    final generatedDetail = _isGeneratedToolDetail(content?.reasoning ?? '');
+    final generatedCommandDetail = command != null && generatedDetail;
     final compactStandaloneDetail =
         widget.compact && command == null && edits.isEmpty;
     final compactStatus = widget.compact
@@ -163,13 +164,20 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
           _ProcessSection(
             key: ValueKey('thought-' + tool.id),
             headerKey: ValueKey('process-reasoning-' + tool.id),
-            label: compactStandaloneDetail ? tool.name : '思考',
+            label:
+                widget.compact && (generatedDetail || compactStandaloneDetail)
+                ? tool.name
+                : '思考',
             compact: widget.compact,
             summary: widget.compact || _expanded.contains('reasoning')
                 ? ''
                 : _summary(content.reasoning),
-            icon: Icons.auto_awesome_outlined,
-            accent: DshPalette.of(context).thought,
+            icon: widget.compact && generatedDetail
+                ? Icons.build_outlined
+                : Icons.auto_awesome_outlined,
+            accent: widget.compact && generatedDetail
+                ? DshPalette.of(context).terminal
+                : DshPalette.of(context).thought,
             expanded: _expanded.contains('reasoning'),
             trailing: widget.compact
                 ? compactStatus
@@ -212,7 +220,9 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
             body: () => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (content.reasoning.isNotEmpty)
+                if (widget.compact && generatedDetail)
+                  _ProjectedToolFields(tool: tool, source: content.reasoning)
+                else if (content.reasoning.isNotEmpty)
                   _TextOutput(
                     id: tool.id + '-reasoning',
                     label: compactStandaloneDetail
@@ -221,6 +231,7 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
                         ? '思考内容'
                         : '思考过程',
                     compact: widget.compact,
+                    inline: compactStandaloneDetail,
                     showCopy: !widget.compact,
                     text: content.reasoning,
                     accent: widget.compact
@@ -233,7 +244,6 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
                     id: tool.id + '-execution-reasoning',
                     text: executionReasoning,
                     compact: widget.compact,
-                    actionsInMenu: widget.compact,
                   ),
               ],
             ),
@@ -333,6 +343,7 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
                                 command,
                                 extraDetail: content?.reasoning ?? '',
                               ) +
+                              _extraCommandResult(tool, command) +
                               (executionReasoning.isEmpty
                                   ? ''
                                   : '\n\n[思考过程]\n' + executionReasoning),
@@ -359,12 +370,12 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
                             lines: 1,
                             maxCharacters: 120,
                           ) ||
-                          (content!.reasoning.isNotEmpty &&
-                              _previewTruncated(
-                                content.reasoning,
-                                lines: 4,
-                                maxCharacters: 240,
-                              )))
+                          _previewTruncated(tool.detail) ||
+                          _previewTruncated(
+                            content?.reasoning ?? '',
+                            lines: 4,
+                            maxCharacters: 240,
+                          ))
                         _ProcessMenuEntry(
                           value: 'full',
                           label: '查看完整输出',
@@ -390,11 +401,8 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
                         ? null
                         : content?.reasoning,
                     executionReasoning: executionReasoning,
-                    structuredDetail:
-                        generatedCommandDetail &&
-                            command.stdout.isEmpty &&
-                            command.stderr.isEmpty
-                        ? content.reasoning
+                    structuredDetail: generatedCommandDetail
+                        ? content?.reasoning
                         : null,
                   )
                 else ...[
@@ -474,10 +482,10 @@ String _summary(String text) {
 }
 
 bool _isGeneratedToolDetail(String text) {
-  final trimmed = text.trimLeft();
-  if (trimmed.isEmpty) return false;
-  return RegExp(r'^(?:参数|结果|错误|元数据)\s*(?:\r?\n|$)').hasMatch(trimmed);
+  return _projectedFieldHeading.matchAsPrefix(text) != null;
 }
+
+final _projectedFieldHeading = RegExp(r'(?:^|\r?\n\r?\n)(参数|结果|错误|元数据)\r?\n');
 
 typedef _EditEntry = ({CodeEdit edit, int index, String stableId});
 
@@ -562,11 +570,13 @@ class _ProcessSection extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
-                      minHeight: DshDisplayScope.minTargetOf(context),
+                      minHeight: compact
+                          ? DshDisplayScope.executionRowHeightOf(context)
+                          : DshDisplayScope.minTargetOf(context),
                     ),
                     child: Padding(
                       padding: EdgeInsets.symmetric(
-                        horizontal: compact ? 8 : 10,
+                        horizontal: compact ? 0 : 10,
                         vertical: compact ? 4 : 8,
                       ),
                       child: Row(
@@ -577,7 +587,7 @@ class _ProcessSection extends StatelessWidget {
                             child: Row(
                               children: [
                                 Flexible(
-                                  flex: summary.isEmpty ? 1 : 0,
+                                  fit: FlexFit.loose,
                                   child: Text(
                                     label,
                                     maxLines: 1,
@@ -638,14 +648,12 @@ class _ProcessSection extends StatelessWidget {
         duration: _motionFor(context),
         curve: Curves.easeOutCubic,
         alignment: Alignment.topLeft,
-        child: expanded
-            ? Padding(
-                padding: EdgeInsets.fromLTRB(
-                  compact ? 18 : 34,
-                  0,
-                  compact ? 4 : 10,
-                  compact ? 0 : 12,
-                ),
+        child: !expanded
+            ? const SizedBox.shrink()
+            : compact
+            ? body()
+            : Padding(
+                padding: const EdgeInsets.fromLTRB(34, 0, 10, 12),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     border: Border(
@@ -653,12 +661,11 @@ class _ProcessSection extends StatelessWidget {
                     ),
                   ),
                   child: Padding(
-                    padding: EdgeInsets.only(left: compact ? 4 : 12),
+                    padding: const EdgeInsets.only(left: 12),
                     child: body(),
                   ),
                 ),
-              )
-            : const SizedBox.shrink(),
+              ),
       ),
     ],
   );
@@ -675,6 +682,7 @@ class _TextOutput extends StatelessWidget {
     this.compact = false,
     this.showCopy = true,
     this.compactMaxLines,
+    this.inline = false,
   });
   final String id;
   final String label;
@@ -687,33 +695,33 @@ class _TextOutput extends StatelessWidget {
   /// field itself renders text only.
   final bool showCopy;
   final int? compactMaxLines;
+  final bool inline;
 
   @override
   Widget build(BuildContext context) {
-    final source = compact && !monospace
+    final source = compact && !monospace && !inline
         ? text.replaceAll(RegExp(r'\n{2,}'), '\n')
         : text;
-    final preview = toolOutputPreview(
-      source,
-      // Projected parameters, result and metadata include their own headings.
-      maxLines: compact ? (compactMaxLines ?? (monospace ? 2 : 4)) : 60,
-      maxCharacters: compact ? (monospace ? 240 : 280) : 1600,
-    );
+    final preview = inline
+        ? text
+        : toolOutputPreview(
+            source,
+            maxLines: compact ? (compactMaxLines ?? (monospace ? 2 : 4)) : 60,
+            maxCharacters: compact ? (monospace ? 240 : 280) : 1600,
+          );
     final heading = Text(label, style: TextStyle(color: accent, fontSize: 12));
     final body = RepaintBoundary(
       key: ValueKey('process-preview-boundary-' + id),
-      child: compact
+      child: inline
+          ? ToolInlineOutput(id: id, text: text, monospace: monospace)
+          : compact
           ? Text(
               preview,
               key: ValueKey('process-output-' + id),
-              maxLines: compact
-                  ? (compactMaxLines ?? (monospace ? 1 : 4))
-                  : monospace
-                  ? 1
-                  : 4,
+              maxLines: compactMaxLines ?? (monospace ? 1 : 4),
               overflow: TextOverflow.ellipsis,
               style: (monospace ? _codeStyle(context) : _bodyStyle(context))
-                  .copyWith(fontSize: 12, height: 1.35),
+                  .copyWith(fontSize: 12, height: 1.3),
             )
           : SelectableText(
               preview,
@@ -783,6 +791,82 @@ class _TextOutput extends StatelessWidget {
   }
 }
 
+class ToolInlineOutput extends StatefulWidget {
+  const ToolInlineOutput({
+    super.key,
+    required this.id,
+    required this.text,
+    this.monospace = true,
+  });
+
+  final String id;
+  final String text;
+  final bool monospace;
+
+  @override
+  State<ToolInlineOutput> createState() => _ToolInlineOutputState();
+}
+
+class _ToolInlineOutputState extends State<ToolInlineOutput> {
+  final _scroll = ScrollController(keepScrollOffset: false);
+  late _TextSlices? _slices;
+
+  _TextSlices? _index(String text) =>
+      toolOutputPreview(text, maxLines: 12).length < text.length
+      ? _TextSlices(text)
+      : null;
+
+  @override
+  void initState() {
+    super.initState();
+    _slices = _index(widget.text);
+  }
+
+  @override
+  void didUpdateWidget(covariant ToolInlineOutput oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) _slices = _index(widget.text);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final slices = _slices;
+    final style = (widget.monospace ? _codeStyle(context) : _bodyStyle(context))
+        .copyWith(fontSize: 12, height: 1.3);
+    return ConstrainedBox(
+      key: ValueKey('process-inline-scroll-' + widget.id),
+      constraints: const BoxConstraints(maxHeight: 160),
+      child: Scrollbar(
+        controller: _scroll,
+        child: SelectionArea(
+          child: slices == null
+              ? SingleChildScrollView(
+                  controller: _scroll,
+                  child: Text(
+                    widget.text,
+                    key: ValueKey('process-output-' + widget.id),
+                    style: style,
+                  ),
+                )
+              : ListView.builder(
+                  controller: _scroll,
+                  padding: EdgeInsets.zero,
+                  itemCount: slices.ranges.length,
+                  itemBuilder: (context, index) =>
+                      Text(slices.at(index), style: style),
+                ),
+        ),
+      ),
+    );
+  }
+}
+
 ButtonStyle _actionStyle(BuildContext context) => TextButton.styleFrom(
   minimumSize: DshDisplayScope.targetSize(context),
   padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -804,7 +888,7 @@ class _ProcessMenuEntry {
   final VoidCallback onSelected;
 }
 
-/// One 48dp target carrying every per-field action of a compact section.
+/// One row-aligned target carrying every per-field action of a compact section.
 ///
 /// It sits beside the disclosure header, never inside it, so one tap can never
 /// expand the section and open its menu at the same time.
@@ -825,7 +909,7 @@ class _ProcessMenu extends StatelessWidget {
     final size = DshDisplayScope.minTargetOf(context);
     return SizedBox(
       width: size,
-      height: size,
+      height: DshDisplayScope.executionRowHeightOf(context),
       child: PopupMenuButton<String>(
         key: ValueKey('process-menu-' + id),
         tooltip: label,
@@ -931,56 +1015,182 @@ List<_ProcessMenuEntry> _executionReasoningActions(
   ],
 ];
 
+class ToolRunDetailsMenu extends StatelessWidget {
+  const ToolRunDetailsMenu({
+    super.key,
+    required this.tool,
+    required this.executionReasoning,
+  });
+
+  final ToolRun tool;
+  final String executionReasoning;
+
+  @override
+  Widget build(BuildContext context) => _ProcessMenu(
+    id: tool.id + '-details',
+    label: '工具详情操作',
+    entries: [
+      if (tool.detail.isNotEmpty) ...[
+        _ProcessMenuEntry(
+          value: 'copy-output',
+          label: '复制输出',
+          onSelected: () => _copyText(context, tool.detail),
+        ),
+        _ProcessMenuEntry(
+          value: 'full-output',
+          label: '查看完整输出',
+          onSelected: () => _openFullOutput(
+            context,
+            id: 'detail-' + tool.id,
+            label: tool.name,
+            text: tool.detail,
+            monospace: false,
+          ),
+        ),
+      ],
+      ..._executionReasoningActions(context, tool.id, executionReasoning),
+    ],
+  );
+}
+
 class ToolExecutionReasoningDetail extends StatelessWidget {
   const ToolExecutionReasoningDetail({
     super.key,
     required this.id,
     required this.text,
     this.compact = false,
-    this.actionsInMenu = false,
   });
 
   final String id;
   final String text;
   final bool compact;
-  final bool actionsInMenu;
+
+  @override
+  Widget build(BuildContext context) => _TextOutput(
+    id: id,
+    label: '思考过程',
+    text: text,
+    accent: DshPalette.of(context).thought,
+    monospace: false,
+    compact: compact,
+    compactMaxLines: 3,
+    showCopy: !compact,
+  );
+}
+
+class _ProjectedToolFields extends StatelessWidget {
+  const _ProjectedToolFields({
+    required this.tool,
+    required this.source,
+    this.command,
+  });
+
+  final ToolRun tool;
+  final String source;
+  final CommandResult? command;
 
   @override
   Widget build(BuildContext context) {
+    final fields = _projectedFields(source, tool.detail, command);
+    final detail = tool.detail;
+    if (detail.isNotEmpty &&
+        !fields.any((field) => field.label == '结果' || field.label == '错误') &&
+        detail != command?.stdout &&
+        detail != command?.stderr) {
+      fields.add((label: '结果', text: detail));
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _TextOutput(
-          id: id,
-          label: '思考过程',
-          text: text,
-          accent: DshPalette.of(context).thought,
-          monospace: false,
-          compact: compact,
-          compactMaxLines: 3,
-          showCopy: !actionsInMenu,
-        ),
-        if (compact &&
-            !actionsInMenu &&
-            _previewTruncated(text, lines: 3, maxCharacters: 280))
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              key: ValueKey('execution-reasoning-full-' + id),
-              style: _actionStyle(context),
-              onPressed: () => _openFullOutput(
-                context,
-                id: id,
-                label: '思考过程',
-                text: text,
-                monospace: false,
-              ),
-              child: const Text('查看完整思考过程'),
-            ),
+        for (final (index, field) in fields.indexed)
+          _TextOutput(
+            id: '${tool.id}-projected-$index',
+            label: field.label,
+            text: field.text,
+            accent: field.label == '错误'
+                ? DshPalette.of(context).bad
+                : DshPalette.of(context).terminal,
+            monospace: field.label == '参数' || field.label == '元数据',
+            compact: true,
+            inline: true,
+            showCopy: false,
           ),
       ],
     );
   }
+}
+
+typedef _ProjectedField = ({String label, String text});
+
+List<_ProjectedField> _projectedFields(
+  String source,
+  String resultText,
+  CommandResult? command,
+) {
+  final headings = <RegExpMatch>[];
+  var resultEnd = 0;
+  for (final heading in _projectedFieldHeading.allMatches(source)) {
+    if (heading.start < resultEnd) continue;
+    headings.add(heading);
+    // Journal results can themselves contain a line that looks like a heading.
+    if (heading.group(1) == '结果' &&
+        resultText.isNotEmpty &&
+        source.startsWith(resultText, heading.end)) {
+      resultEnd = heading.end + resultText.length;
+    }
+  }
+  final fields = <_ProjectedField>[];
+  for (var index = 0; index < headings.length; index++) {
+    final match = headings[index];
+    final label = match.group(1)!;
+    final end = index + 1 < headings.length
+        ? headings[index + 1].start
+        : source.length;
+    var text = source.substring(match.end, end);
+    if (command != null) {
+      if (label == '结果' && (text == command.stdout || text == command.stderr)) {
+        continue;
+      }
+      if (label == '参数' || label == '元数据') {
+        text = _withoutRepeatedCommandFields(text, label, command);
+      }
+    }
+    if (text.isNotEmpty) fields.add((label: label, text: text));
+  }
+  return fields;
+}
+
+String _withoutRepeatedCommandFields(
+  String text,
+  String label,
+  CommandResult command,
+) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(text);
+  } on FormatException {
+    return text;
+  }
+  if (decoded is! Map<String, dynamic>) return text;
+  final repeated = label == '参数'
+      ? {
+          'command': command.command,
+          if (command.cwd.isNotEmpty) ...{
+            'cwd': command.cwd,
+            'workdir': command.cwd,
+          },
+        }
+      : {
+          'stdout': command.stdout,
+          'stderr': command.stderr,
+          'exitCode': command.exitCode,
+        };
+  final arguments = Map.of(decoded)
+    ..removeWhere(
+      (key, value) => repeated.containsKey(key) && repeated[key] == value,
+    );
+  if (arguments.length == decoded.length) return text;
+  return arguments.isEmpty ? '' : jsonEncode(arguments);
 }
 
 void _openFullOutput(
@@ -989,6 +1199,7 @@ void _openFullOutput(
   required String label,
   required String text,
   bool monospace = true,
+  bool compact = true,
 }) => Navigator.of(context).push(
   MaterialPageRoute<void>(
     builder: (_) => ToolFullOutputPage(
@@ -997,6 +1208,7 @@ void _openFullOutput(
       label: label,
       text: text,
       monospace: monospace,
+      compact: compact,
     ),
   ),
 );
@@ -1012,6 +1224,7 @@ void _openCommandFullOutput(
   final fullText = [
     digest,
     if (reasoning.isNotEmpty) '\n\n[参数与结果]\n' + reasoning,
+    _extraCommandResult(tool, command),
     if (executionReasoning.isNotEmpty) '\n\n[思考过程]\n' + executionReasoning,
   ].join();
   _openFullOutput(
@@ -1022,10 +1235,19 @@ void _openCommandFullOutput(
   );
 }
 
+String _extraCommandResult(ToolRun tool, CommandResult command) {
+  final detail = tool.detail;
+  if (detail.isEmpty ||
+      detail == command.stdout ||
+      detail == command.stderr ||
+      (tool.content?.reasoning.contains(detail) ?? false)) {
+    return '';
+  }
+  return '\n\n[结果]\n' + detail;
+}
+
 /// Compact command body: every field is a "label + value" pair read in place.
 ///
-/// Order is deliberate. A failure shows its error first, the invocation second,
-/// and the streams last, so the first line after the header answers "what ran".
 /// The header menu shares one touch target for copy and full-content actions.
 class _CompactCommandFields extends StatelessWidget {
   const _CompactCommandFields({
@@ -1045,40 +1267,36 @@ class _CompactCommandFields extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = DshPalette.of(context);
-    final failed = tool.status == ToolStatus.failed;
-    final hasStderr = command.stderr.isNotEmpty;
-    final stderrField = hasStderr
-        ? _TextOutput(
-            id: tool.id + '-stderr',
-            label: 'stderr',
-            compact: true,
-            text: command.stderr,
-            accent: palette.bad,
-            showCopy: false,
-          )
-        : null;
-    final commandField = _TextOutput(
-      id: tool.id + '-command',
-      label: 'command',
-      compact: true,
-      text: command.command,
-      accent: palette.terminal,
-      showCopy: false,
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (failed && stderrField != null) stderrField,
+        _TextOutput(
+          id: tool.id + '-command',
+          label: '命令',
+          compact: true,
+          text: command.command,
+          accent: palette.terminal,
+          showCopy: false,
+          inline: true,
+        ),
+        if (command.cwd.isNotEmpty)
+          _TextOutput(
+            id: tool.id + '-cwd',
+            label: 'cwd',
+            compact: true,
+            text: command.cwd,
+            accent: palette.terminal,
+            showCopy: false,
+            inline: true,
+          ),
         if (executionReasoning.isNotEmpty) ...[
           ToolExecutionReasoningDetail(
             id: tool.id + '-execution-reasoning',
             text: executionReasoning,
             compact: true,
-            actionsInMenu: true,
           ),
           const SizedBox(height: 2),
         ],
-        commandField,
         if (reasoning?.isNotEmpty == true) ...[
           const SizedBox(height: 2),
           _TextOutput(
@@ -1102,42 +1320,28 @@ class _CompactCommandFields extends StatelessWidget {
             text: command.stdout,
             accent: palette.terminal,
             showCopy: false,
+            inline: true,
           ),
         ],
-        if (structuredDetail case final detail?)
+        if (command.stderr.isNotEmpty)
           _TextOutput(
-            key: ValueKey(
-              'process-output-section-' + tool.id + '-generated-detail',
-            ),
-            id: tool.id + '-generated-detail',
-            label: '参数与结果',
+            id: tool.id + '-stderr',
+            label: 'stderr',
             compact: true,
-            text: _compactGeneratedDetail(detail),
-            accent: palette.thought,
-            monospace: false,
+            text: command.stderr,
+            accent: palette.bad,
             showCopy: false,
-            compactMaxLines: 1,
+            inline: true,
           ),
-        if (!failed && stderrField != null) ...[
-          const SizedBox(height: 2),
-          stderrField,
-        ],
+        if (structuredDetail != null || tool.detail.isNotEmpty)
+          _ProjectedToolFields(
+            tool: tool,
+            source: structuredDetail ?? '',
+            command: command,
+          ),
       ],
     );
   }
-}
-
-String _compactGeneratedDetail(String text) {
-  final lines = text
-      .split(RegExp(r'\r?\n'))
-      .map((line) => line.trim())
-      .where((line) => line.isNotEmpty)
-      .where((line) => !RegExp(r'^(?:参数|结果|错误|元数据)$').hasMatch(line))
-      .map((line) => line.replaceAll(RegExp(r'\s+'), ' '))
-      .toList();
-  final summary = lines.join(' · ');
-  if (summary.length <= 180) return summary;
-  return summary.substring(0, 177).trimRight() + '...';
 }
 
 class _CopyAction extends StatefulWidget {
@@ -1273,12 +1477,14 @@ class ToolFullOutputPage extends StatefulWidget {
     required this.text,
     this.label = '',
     this.monospace = true,
+    this.compact = false,
   });
   final String id;
   final String title;
   final String label;
   final String text;
   final bool monospace;
+  final bool compact;
 
   @override
   State<ToolFullOutputPage> createState() => _ToolFullOutputPageState();
@@ -1305,7 +1511,9 @@ class _ToolFullOutputPageState extends State<ToolFullOutputPage> {
       children: [
         if (widget.label.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            padding: widget.compact
+                ? const EdgeInsets.fromLTRB(12, 4, 12, 4)
+                : const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: Text(widget.label, style: _bodyStyle(context)),
           ),
         Expanded(
@@ -1315,16 +1523,23 @@ class _ToolFullOutputPageState extends State<ToolFullOutputPage> {
               child: ListView.builder(
                 key: ValueKey('process-full-list-' + widget.id),
                 controller: _scroll,
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                padding: widget.compact
+                    ? const EdgeInsets.fromLTRB(12, 4, 12, 12)
+                    : const EdgeInsets.fromLTRB(16, 0, 16, 24),
                 itemCount: _slices.ranges.length,
                 itemBuilder: (context, index) => Text(
                   _slices.at(index),
                   key: ValueKey(
                     'process-full-line-' + widget.id + '-' + index.toString(),
                   ),
-                  style: widget.monospace
-                      ? _codeStyle(context)
-                      : _bodyStyle(context),
+                  style:
+                      (widget.monospace
+                              ? _codeStyle(context)
+                              : _bodyStyle(context))
+                          .copyWith(
+                            fontSize: widget.compact ? 12 : null,
+                            height: widget.compact ? 1.3 : null,
+                          ),
                 ),
               ),
             ),

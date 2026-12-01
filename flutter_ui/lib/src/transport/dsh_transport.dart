@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../model/chat_model.dart';
+import 'dsh_rpc_connection.dart';
 
 abstract interface class DshTransport {
   Stream<ChatEvent> get events;
@@ -30,6 +31,12 @@ class TransportException implements Exception {
 
   @override
   String toString() => 'TransportException: ' + message;
+}
+
+class PromptOutcomeUnknown extends DshRpcException {
+  const PromptOutcomeUnknown() : super('session/prompt-outcome-unknown', notice);
+
+  static const notice = '尚未确认消息是否送达。可检查会话，或重新发送原消息。';
 }
 
 class EventStreamController {

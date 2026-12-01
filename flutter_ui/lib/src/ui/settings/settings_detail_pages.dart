@@ -11,10 +11,16 @@ import '../../state/settings_controller.dart';
 import '../../transport/dsh_rpc_connection.dart';
 import '../../theme/display_scale.dart';
 import '../../theme/dsh_theme.dart';
+import '../chat_strings.dart';
 import '../composer_sheets.dart';
 import '../glass_panel.dart';
 import '../manual_ssh_page.dart';
+import 'appearance_extras_page.dart';
+import 'connection_settings_pages.dart';
+import 'settings_background.dart';
 import 'settings_page.dart';
+import 'settings_scope.dart';
+import 'system_permissions_page.dart';
 
 class PersonalizationPage extends StatelessWidget {
   const PersonalizationPage({super.key});
@@ -24,6 +30,7 @@ class PersonalizationPage extends StatelessWidget {
     final colors = DshPalette.of(context);
     final size = DshDisplayScope.sizeOf(context);
     final onSizeChanged = DshDisplayScope.onChangedOf(context);
+    final settings = SettingsScope.preferencesOf(context);
     return _SettingsDetail(
       title: '个性化主题',
       children: [
@@ -176,7 +183,205 @@ class PersonalizationPage extends StatelessWidget {
           '配色会同时应用到对话、子代理和设置。界面会遵循系统的减少动效与高对比度设置。',
           style: TextStyle(color: colors.inkSoft, fontSize: 13, height: 1.6),
         ),
+        const SizedBox(height: 24),
+        if (settings?.onIndexLayoutChanged != null) ...[
+          const _SectionTitle('设置目录'),
+          _SettingsGroup(
+            children: [
+              ListTile(
+                key: const ValueKey('settings-index-appearance'),
+                leading: Icon(_indexLayoutIcon(settings!.indexLayout)),
+                title: const Text('首页布局'),
+                subtitle: Text(settings.indexLayout.label),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const _IndexLayoutPage()),
+                ),
+              ),
+              if (settings.background case final background?)
+                ListTile(
+                  key: const ValueKey('settings-background-entry'),
+                  leading: const Icon(Icons.wallpaper_outlined),
+                  title: const Text('设置背景'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => _SettingsBackgroundPage(background),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 24),
+        ],
+        const _SectionTitle('网页界面'),
+        _SettingsGroup(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.web_outlined),
+              title: const Text('Web 外观'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => const WebShellAppearancePage(),
+                ),
+              ),
+            ),
+          ],
+        ),
       ],
+    );
+  }
+}
+
+IconData _indexLayoutIcon(SettingsIndexLayout layout) => switch (layout) {
+  SettingsIndexLayout.list => Icons.view_list_outlined,
+  SettingsIndexLayout.grid => Icons.grid_view_outlined,
+  SettingsIndexLayout.collapse => Icons.view_agenda_outlined,
+};
+
+class _IndexLayoutPage extends StatelessWidget {
+  const _IndexLayoutPage();
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = SettingsScope.preferencesOf(context);
+    return _SettingsDetail(
+      title: '设置首页布局',
+      children: [
+        _SettingsGroup(
+          children: [
+            for (final layout in SettingsIndexLayout.values)
+              ListTile(
+                key: ValueKey('settings-index-layout-${layout.name}'),
+                leading: Icon(_indexLayoutIcon(layout)),
+                title: Text(layout.label),
+                subtitle: Text(switch (layout) {
+                  SettingsIndexLayout.list => '每项显示名称和说明',
+                  SettingsIndexLayout.grid => '两列图标入口',
+                  SettingsIndexLayout.collapse => '按需展开各分组',
+                }),
+                selected: settings?.indexLayout == layout,
+                trailing: Icon(
+                  settings?.indexLayout == layout
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                ),
+                onTap: settings?.onIndexLayoutChanged == null
+                    ? null
+                    : () => settings!.onIndexLayoutChanged!(layout),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _SettingsBackgroundPage extends StatefulWidget {
+  const _SettingsBackgroundPage(this.background);
+
+  final SettingsBackgroundController background;
+
+  @override
+  State<_SettingsBackgroundPage> createState() =>
+      _SettingsBackgroundPageState();
+}
+
+class _SettingsBackgroundPageState extends State<_SettingsBackgroundPage> {
+  double? _alphaDraft;
+
+  Future<void> _change(String action, [Map<String, Object?>? values]) async {
+    final ok = await widget.background.run(action, values);
+    if (!mounted) return;
+    if (_alphaDraft != null) setState(() => _alphaDraft = null);
+    if (!ok) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('无法保存设置背景，请重试。')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final background = widget.background;
+    final colors = DshPalette.of(context);
+    return ListenableBuilder(
+      listenable: background,
+      builder: (context, _) {
+        final alpha = _alphaDraft ?? background.alpha.toDouble();
+        final hasPhoto = background.photo != null;
+        return _SettingsDetail(
+          title: '设置背景',
+          children: [
+            AspectRatio(
+              aspectRatio: 2.2,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: ColoredBox(
+                  color: colors.paperDeep,
+                  child: hasPhoto
+                      ? SettingsBackgroundImage(
+                          key: const ValueKey('settings-background-preview'),
+                          background: background,
+                          alpha: alpha / 100,
+                        )
+                      : Icon(Icons.wallpaper_outlined, color: colors.inkSoft),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (background.busy) const LinearProgressIndicator(),
+            if (!background.busy && !background.supported)
+              TextButton(
+                onPressed: () => _change('Get'),
+                child: const Text('重新读取背景设置'),
+              ),
+            if (background.supported)
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    key: const ValueKey('settings-background-choose'),
+                    onPressed: background.busy ? null : () => _change('Pick'),
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: Text(hasPhoto ? '更换图片' : '选择图片'),
+                  ),
+                  if (hasPhoto)
+                    TextButton.icon(
+                      onPressed: background.busy
+                          ? null
+                          : () => _change('Clear'),
+                      icon: const Icon(Icons.restore_rounded),
+                      label: const Text('恢复默认'),
+                    ),
+                ],
+              ),
+            if (hasPhoto) ...[
+              const SizedBox(height: 16),
+              _SectionTitle('图片强度 ${alpha.round()}%'),
+              Slider(
+                label: '${alpha.round()}%',
+                max: 100,
+                divisions: 20,
+                value: alpha,
+                onChanged: background.busy
+                    ? null
+                    : (value) => setState(() => _alphaDraft = value),
+                onChangeEnd: (value) =>
+                    _change('Set', {'alpha': value.round()}),
+              ),
+              SwitchListTile(
+                title: const Text('柔化图片'),
+                value: background.blur > 0,
+                onChanged: background.busy
+                    ? null
+                    : (enabled) => _change('Set', {'blur': enabled ? 50 : 0}),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
@@ -187,41 +392,41 @@ class ModelConfigurationPage extends StatelessWidget {
     required this.controller,
     this.providers,
   });
-  final ChatController controller;
+  final ChatController? controller;
   final ModelProviderSettings? providers;
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: controller,
+    animation: controller ?? const AlwaysStoppedAnimation(0),
     builder: (context, _) => _SettingsDetail(
       title: '模型配置',
       children: [
-        _SectionTitle(
-          controller.transport.isFixture ? '当前会话 · 演示模型' : '当前会话模型',
-        ),
-        _SettingsGroup(
-          children: [
-            for (final model in controller.models)
-              ListTile(
-                key: ValueKey('settings-model-' + model.id),
-                minTileHeight: 58,
-                title: Text(model.label),
-                subtitle: Text(model.id),
-                trailing: controller.selectedModelId == model.id
-                    ? Icon(
-                        Icons.check_rounded,
-                        color: DshPalette.of(context).ice,
-                      )
-                    : null,
-                onTap: () => controller.selectModel(model.id),
-              ),
-            if (controller.models.isEmpty)
-              const ListTile(
-                title: Text('引擎尚未提供可选择的模型'),
-                subtitle: Text('模型目录由引擎提供。'),
-              ),
-          ],
-        ),
-        const SizedBox(height: 24),
+        if (controller case final chat?) ...[
+          _SectionTitle(chat.transport.isFixture ? '当前会话 · 演示模型' : '当前会话模型'),
+          _SettingsGroup(
+            children: [
+              for (final model in chat.models)
+                ListTile(
+                  key: ValueKey('settings-model-' + model.id),
+                  minTileHeight: 58,
+                  title: Text(model.label),
+                  subtitle: Text(model.id),
+                  trailing: chat.selectedModelId == model.id
+                      ? Icon(
+                          Icons.check_rounded,
+                          color: DshPalette.of(context).ice,
+                        )
+                      : null,
+                  onTap: () => chat.selectModel(model.id),
+                ),
+              if (chat.models.isEmpty)
+                const ListTile(
+                  title: Text('引擎尚未提供可选择的模型'),
+                  subtitle: Text('模型目录由引擎提供。'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 24),
+        ],
         const _SectionTitle('服务提供商与 API Key'),
         if (providers case final service?)
           _ProviderSettings(service: service)
@@ -760,95 +965,102 @@ void _explainUnavailablePermission(
 
 class PermissionsSettingsPage extends StatefulWidget {
   const PermissionsSettingsPage({super.key, required this.controller});
-  final ChatController controller;
+  final ChatController? controller;
   @override
   State<PermissionsSettingsPage> createState() =>
       _PermissionsSettingsPageState();
 }
 
 class _PermissionsSettingsPageState extends State<PermissionsSettingsPage> {
-  ChatController get controller => widget.controller;
-
   @override
   void initState() {
     super.initState();
     // This page answers "what does the Host hold now", so a reopened page asks
     // again instead of repeating whatever this session remembered.
-    unawaited(controller.refreshSessionConfiguration());
+    unawaited(widget.controller?.refreshSessionConfiguration());
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: controller,
-    builder: (context, _) => _SettingsDetail(
-      title: '权限管理',
-      children: [
-        const _SectionTitle('对话工具'),
-        _SettingsGroup(
-          children: [
-            ListTile(
-              key: const ValueKey('settings-session-permission'),
-              minTileHeight: 60,
-              leading: const Icon(Icons.shield_outlined),
-              title: const Text('当前会话访问范围'),
-              // This row states the value the Host holds now, not the draft the
-              // composer would apply on the next send.
-              subtitle: Text(_sessionPermissionLine(controller)),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: controller.permissionWriteInFlight
-                  ? null
-                  : controller.canApplySessionPermission
-                  ? () => showSessionPermissionSelector(context, controller)
-                  : () => _explainUnavailablePermission(context, controller),
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+    return AnimatedBuilder(
+      animation: controller ?? const AlwaysStoppedAnimation(0),
+      builder: (context, _) => _SettingsDetail(
+        title: '权限管理',
+        children: [
+          if (controller != null) ...[
+            const _SectionTitle('对话工具'),
+            _SettingsGroup(
+              children: [
+                ListTile(
+                  key: const ValueKey('settings-session-permission'),
+                  minTileHeight: 60,
+                  leading: const Icon(Icons.shield_outlined),
+                  title: const Text('当前会话访问范围'),
+                  // This row states the value the Host holds now, not the draft the
+                  // composer would apply on the next send.
+                  subtitle: Text(_sessionPermissionLine(controller)),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: controller.permissionWriteInFlight
+                      ? null
+                      : controller.canApplySessionPermission
+                      ? () => showSessionPermissionSelector(context, controller)
+                      : () =>
+                            _explainUnavailablePermission(context, controller),
+                ),
+              ],
             ),
-          ],
-        ),
-        if (controller.permissionWriteError case final error?)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(6, 10, 6, 0),
-            child: Semantics(
-              key: const ValueKey('settings-session-permission-error'),
-              container: true,
-              liveRegion: true,
-              child: Text(
-                '上次修改未生效：' + error,
-                style: TextStyle(
-                  color: DshPalette.of(context).bad,
-                  fontSize: 13,
-                  height: 1.55,
+            if (controller.permissionWriteError case final error?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 10, 6, 0),
+                child: Semantics(
+                  key: const ValueKey('settings-session-permission-error'),
+                  container: true,
+                  liveRegion: true,
+                  child: Text(
+                    '上次修改未生效：' + error,
+                    style: TextStyle(
+                      color: DshPalette.of(context).bad,
+                      fontSize: 13,
+                      height: 1.55,
+                    ),
+                  ),
                 ),
               ),
-            ),
+            const SizedBox(height: 24),
+          ],
+          const _SectionTitle('Android 权限与能力'),
+          _SettingsGroup(
+            children: [
+              ListTile(
+                minTileHeight: 60,
+                leading: const Icon(Icons.phonelink_lock_rounded),
+                title: const Text('应用权限中心'),
+                subtitle: const Text('系统权限、设备能力与引擎权限'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => const SystemPermissionsPage(),
+                  ),
+                ),
+              ),
+            ],
           ),
-        const SizedBox(height: 24),
-        const _SectionTitle('Android 权限与能力'),
-        _SettingsGroup(
-          children: [
-            ListTile(
-              minTileHeight: 60,
-              leading: const Icon(Icons.phonelink_lock_rounded),
-              title: const Text('应用权限中心'),
-              subtitle: const Text('系统权限、设备能力与引擎权限'),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => _openHost(
-                context,
-                HostBridge.openSettingsSection(SettingsDestination.permissions),
+          if (controller != null) ...[
+            const SizedBox(height: 20),
+            Text(
+              '会话工具范围与手机系统权限分别生效。',
+              style: TextStyle(
+                color: DshPalette.of(context).inkSoft,
+                fontSize: 13,
+                height: 1.6,
               ),
             ),
           ],
-        ),
-        const SizedBox(height: 20),
-        Text(
-          '会话工具范围与手机系统权限分别生效。',
-          style: TextStyle(
-            color: DshPalette.of(context).inkSoft,
-            fontSize: 13,
-            height: 1.6,
-          ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 /// 连接与远程。
@@ -955,6 +1167,24 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
           ),
         ),
         const SizedBox(height: 24),
+        const ConnectionSharingSettingsSection(),
+        const SizedBox(height: 24),
+        const _SectionTitle('下载线路'),
+        _SettingsGroup(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.download_outlined),
+              title: const Text('运行时下载代理'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => const RuntimeDownloadSettingsPage(),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
         const _SectionTitle('远程 SSH'),
         _SettingsGroup(
           children: [
@@ -993,51 +1223,507 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
   }
 }
 
+Future<void> showLinuxSettings(BuildContext context) => Navigator.of(context)
+    .push<void>(MaterialPageRoute(builder: (_) => const LinuxSettingsPage()));
+
+class LanguageSettingsPage extends StatefulWidget {
+  const LanguageSettingsPage({super.key});
+
+  @override
+  State<LanguageSettingsPage> createState() => _LanguageSettingsPageState();
+}
+
+class _LanguageSettingsPageState extends State<LanguageSettingsPage> {
+  static const _languages = {
+    'zh': '简体中文',
+    'en': 'English',
+    'de': 'Deutsch',
+    'pt': 'Português',
+    'th': 'ไทย',
+    'ru': 'Русский',
+  };
+  late final Future<String?> _initial = HostBridge.readLocale();
+  String? _current;
+  bool _saving = false;
+
+  Future<void> _select(String code) async {
+    setState(() => _saving = true);
+    final saved = await HostBridge.writeLocale(code);
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      if (saved) _current = code;
+    });
+    if (saved) {
+      DshChatLocale.maybeOf(context)?.onLanguageChanged?.call(code);
+    } else {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('语言保存失败，请重试。')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _SettingsDetail(
+    title: '语言',
+    children: [
+      FutureBuilder<String?>(
+        future: _initial,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const LinearProgressIndicator();
+          }
+          final current = _current ?? snapshot.data;
+          if (current == null) return const Text('当前无法更改应用语言。');
+          return _SettingsGroup(
+            children: [
+              for (final language in _languages.entries)
+                ListTile(
+                  key: ValueKey('settings-language-${language.key}'),
+                  title: Text(language.value),
+                  trailing: language.key == current
+                      ? const Icon(Icons.check_rounded)
+                      : null,
+                  selected: language.key == current,
+                  onTap: _saving || language.key == current
+                      ? null
+                      : () => _select(language.key),
+                ),
+            ],
+          );
+        },
+      ),
+    ],
+  );
+}
+
+class LinuxSettingsPage extends StatefulWidget {
+  const LinuxSettingsPage({super.key});
+
+  @override
+  State<LinuxSettingsPage> createState() => _LinuxSettingsPageState();
+}
+
+class _LinuxSettingsPageState extends State<LinuxSettingsPage> {
+  LinuxSettingsSnapshot? _snapshot;
+  String? _error;
+  String? _selectedId;
+  bool _loading = true;
+  bool _installing = false;
+  bool _restartRequested = false;
+  String? _installPhase;
+  int _installAttempt = 0;
+  Timer? _installPoll;
+
+  @override
+  void dispose() {
+    _installPoll?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load(followStartup: true));
+  }
+
+  Future<void> _load({
+    String? retainSelection,
+    bool followStartup = false,
+  }) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final snapshot = await HostBridge.readLinuxSettings();
+    if (!mounted) return;
+    setState(() {
+      _snapshot = snapshot;
+      final preferred = retainSelection ?? snapshot?.activeId;
+      _selectedId =
+          snapshot?.options.any((option) => option.id == preferred) == true
+          ? preferred
+          : snapshot?.options.firstOrNull?.id;
+      _loading = false;
+    });
+    if (followStartup &&
+        snapshot?.linuxEnabled == true &&
+        snapshot?.engineState == 'starting') {
+      unawaited(_restart(requestRestart: false));
+    }
+  }
+
+  Future<void> _install() async {
+    final id = _selectedId;
+    if (id == null || _installing) return;
+    setState(() {
+      _installing = true;
+      _error = null;
+      _installPhase = null;
+    });
+    final attempt = ++_installAttempt;
+    _installPoll = Timer.periodic(const Duration(seconds: 1), (_) async {
+      final phase = await HostBridge.readLinuxInstallPhase(id);
+      if (!mounted || !_installing || attempt != _installAttempt) return;
+      if (phase != null && phase != _installPhase) {
+        setState(() => _installPhase = phase);
+      }
+    });
+    final result = await HostBridge.installLinuxEnvironment(id);
+    _installPoll?.cancel();
+    if (!mounted) return;
+    if (result?['ok'] != true) {
+      final snapshot = await HostBridge.readLinuxSettings();
+      if (!mounted) return;
+      setState(() {
+        _installing = false;
+        _snapshot = snapshot ?? _snapshot;
+        _error = '环境准备失败，请稍后重试。';
+      });
+      return;
+    }
+    setState(() {
+      _installing = false;
+      _restartRequested = false;
+    });
+    await _load(retainSelection: id);
+    if (!mounted) return;
+    final snapshot = _snapshot;
+    if (snapshot == null || !snapshot.linuxEnabled || snapshot.activeId != id) {
+      setState(() => _error = '未能确认环境已选用，请重试。');
+      return;
+    }
+    if (snapshot.engineState == 'starting') {
+      await _restart(requestRestart: false);
+    } else if (snapshot.restartPending || snapshot.engineState == 'stopped') {
+      await _restart();
+    }
+  }
+
+  Future<void> _restart({bool requestRestart = true}) async {
+    if (_restartRequested) return;
+    setState(() {
+      _restartRequested = true;
+      _error = null;
+    });
+    if (!requestRestart || await HostBridge.restartLinuxEngine()) {
+      for (var attempt = 0; attempt < 90; attempt++) {
+        await Future<void>.delayed(const Duration(seconds: 1));
+        if (!mounted) return;
+        final snapshot = await HostBridge.readLinuxSettings();
+        if (!mounted) return;
+        if (snapshot == null) continue;
+        if (snapshot.engineState == 'failed' ||
+            (!requestRestart && snapshot.engineState == 'stopped')) {
+          setState(() => _snapshot = snapshot);
+          break;
+        }
+        if (snapshot.restartPending || snapshot.engineState != 'ready') {
+          continue;
+        }
+        setState(() {
+          _restartRequested = false;
+          _snapshot = snapshot;
+        });
+        return;
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _restartRequested = false;
+      _error = '未能确认引擎已重启，请稍后重试。';
+    });
+  }
+
+  String _stateText(LinuxEnvironmentOption option) {
+    if (option.ready &&
+        _snapshot?.linuxEnabled == true &&
+        _snapshot?.activeId == option.id) {
+      if (_restartRequested) {
+        return '正在重启引擎';
+      }
+      if (_snapshot?.engineState == 'failed') return '启动失败';
+      if (_snapshot?.restartPending == true) return '重启引擎后生效';
+      return _snapshot?.engineState == 'ready' ? '当前环境' : '已选用';
+    }
+    if (option.ready) return '已准备好';
+    return switch (option.state) {
+      'not_deployed' => '尚未安装',
+      'deploying' => '准备中',
+      'broken' => '需要修复',
+      'incomplete' => '尚未安装完成',
+      _ => option.deployed ? '检查中' : '尚未安装',
+    };
+  }
+
+  String _progressText(String name) => switch (_installPhase) {
+    'downloading' => '正在下载 $name…',
+    'extracting' => '正在解包 $name…',
+    'checking' => '正在检查 $name…',
+    _ => '正在准备 $name…',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = DshPalette.of(context);
+    final snapshot = _snapshot;
+    final selected = snapshot?.options
+        .where((option) => option.id == _selectedId)
+        .firstOrNull;
+    final isCurrent =
+        selected != null &&
+        selected.ready &&
+        snapshot?.linuxEnabled == true &&
+        snapshot?.activeId == selected.id;
+    final needsStart = snapshot?.engineState == 'stopped';
+    final canSwitch = !_loading && !_installing && !_restartRequested;
+    final showStart =
+        isCurrent && (snapshot?.restartPending == true || needsStart);
+    final showInstall = selected != null && !isCurrent && !_loading;
+    final showFooter =
+        _installing ||
+        _restartRequested ||
+        showInstall ||
+        showStart ||
+        _error != null;
+    return PopScope(
+      canPop: !_installing,
+      child: _SettingsDetail(
+        title: '容器环境选择',
+        bottom: showFooter
+            ? ColoredBox(
+                color: colors.surface,
+                child: SafeArea(
+                  top: false,
+                  minimum: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: 1,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 728),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_installing || _restartRequested)
+                            Semantics(
+                              liveRegion: true,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  LinearProgressIndicator(
+                                    key: _installing
+                                        ? const ValueKey(
+                                            'linux-install-progress',
+                                          )
+                                        : null,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    _installing
+                                        ? _progressText(
+                                            selected?.name ?? 'Linux',
+                                          )
+                                        : '正在启动所选环境…',
+                                    style: TextStyle(color: colors.inkSoft),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else ...[
+                            if (_error case final error?)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Semantics(
+                                  liveRegion: true,
+                                  child: Text(
+                                    error,
+                                    style: TextStyle(color: colors.bad),
+                                  ),
+                                ),
+                              ),
+                            if (showInstall)
+                              FilledButton.icon(
+                                key: ValueKey('linux-install-${selected.id}'),
+                                onPressed: _install,
+                                icon: Icon(
+                                  selected.ready
+                                      ? Icons.check_rounded
+                                      : Icons.download_rounded,
+                                ),
+                                label: Text(
+                                  '${selected.ready ? '使用' : '安装并使用'} ${selected.name}',
+                                ),
+                              )
+                            else if (showStart)
+                              FilledButton.icon(
+                                onPressed: _restart,
+                                icon: const Icon(Icons.restart_alt_rounded),
+                                label: Text(needsStart ? '启动引擎' : '重启引擎'),
+                              ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            : null,
+        children: [
+          if (_loading)
+            const _SettingsGroup(
+              children: [
+                ListTile(
+                  key: ValueKey('linux-loading'),
+                  title: Text('正在读取环境状态'),
+                  subtitle: Text('请稍候'),
+                ),
+              ],
+            )
+          else if (snapshot == null || snapshot.options.isEmpty)
+            const _SettingsGroup(
+              children: [
+                ListTile(
+                  key: ValueKey('linux-unavailable'),
+                  title: Text('Linux 环境不可用'),
+                ),
+              ],
+            )
+          else
+            for (final option in snapshot.options)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _LinuxEnvironmentTile(
+                  key: ValueKey('linux-option-${option.id}'),
+                  option: option,
+                  status: _stateText(option),
+                  selected: _selectedId == option.id,
+                  onSelect: canSwitch
+                      ? () => setState(() => _selectedId = option.id)
+                      : null,
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LinuxEnvironmentTile extends StatelessWidget {
+  const _LinuxEnvironmentTile({
+    super.key,
+    required this.option,
+    required this.status,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final LinuxEnvironmentOption option;
+  final String status;
+  final bool selected;
+  final VoidCallback? onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = DshPalette.of(context);
+    final accent = selected ? colors.ice : colors.inkSoft;
+    return Semantics(
+      label: [
+        option.name,
+        if (option.version.isNotEmpty) option.version,
+        status,
+      ].join('，'),
+      excludeSemantics: true,
+      checked: selected,
+      inMutuallyExclusiveGroup: true,
+      enabled: onSelect != null,
+      onTap: onSelect,
+      child: Material(
+        color: selected ? colors.userWash : colors.surface,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(color: selected ? colors.ice : colors.line),
+        ),
+        child: InkWell(
+          onTap: onSelect,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                Icon(
+                  option.id == 'ubuntu'
+                      ? Icons.cloud_outlined
+                      : Icons.landscape_outlined,
+                  color: accent,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        option.name,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      if (option.version.isNotEmpty)
+                        Text(
+                          option.version,
+                          style: TextStyle(fontSize: 13, color: colors.inkSoft),
+                        ),
+                      Text(
+                        status,
+                        style: TextStyle(fontSize: 13, color: colors.inkSoft),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  selected
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  color: accent,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 String _displayHint(DshDisplaySize size) => switch (size) {
   DshDisplaySize.compact => '90%，信息更密，一屏看到更多',
   DshDisplaySize.standard => '100%，默认大小',
   DshDisplaySize.relaxed => '110%，字与控件都更大',
 };
 
-Future<void> _openHost(BuildContext context, Future<bool> opening) async {
-  final opened = await opening;
-  if (!opened && context.mounted)
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('此功能由 Android 应用提供，当前为 Flutter 预览。')),
-    );
-}
+typedef _SettingsDetail = SettingsDetailPage;
 
-class UnavailableSettingsPage extends StatelessWidget {
-  const UnavailableSettingsPage({super.key, required this.destination});
-
-  final SettingsDestination destination;
-
-  @override
-  Widget build(BuildContext context) => _SettingsDetail(
-    title: destination.title,
-    children: [
-      Text(
-        '此项目的原生管理功能暂不可用。',
-        style: TextStyle(
-          color: DshPalette.of(context).inkSoft,
-          fontSize: 14,
-          height: 1.5,
-        ),
-      ),
-    ],
-  );
-}
-
-class _SettingsDetail extends StatelessWidget {
-  const _SettingsDetail({required this.title, required this.children});
+class SettingsDetailPage extends StatelessWidget {
+  const SettingsDetailPage({
+    super.key,
+    required this.title,
+    required this.children,
+    this.actions,
+    this.bottom,
+  });
   final String title;
   final List<Widget> children;
+  final List<Widget>? actions;
+  final Widget? bottom;
   @override
   Widget build(BuildContext context) {
     final colors = DshPalette.of(context);
     final theme = Theme.of(context);
     return Scaffold(
       backgroundColor: colors.paper,
+      bottomNavigationBar: bottom,
       appBar: AppBar(
         title: Text(
           title,
@@ -1051,15 +1737,18 @@ class _SettingsDetail extends StatelessWidget {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
+        actions: actions,
       ),
-      body: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-              children: children,
+      body: SettingsBackdrop(
+        child: SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                children: children,
+              ),
             ),
           ),
         ),

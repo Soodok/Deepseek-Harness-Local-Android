@@ -335,7 +335,6 @@ class MessageActions extends ChangeNotifier {
       } else {
         _ratings[messageId] = positive;
       }
-      _say(positive == null ? '已取消评价' : (positive ? '已点赞' : '已标记没帮助'));
     } on Object catch (error) {
       _say('评价没有保存：' + readableFailure(error), isError: true);
     } finally {

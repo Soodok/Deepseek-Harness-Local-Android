@@ -3,7 +3,9 @@ package app.dsh.mobile.engine
 import android.content.Context
 import android.util.Log
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
+import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -12,13 +14,14 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * 数据导出（issue #31 第一步：只导出，不导入）。
+ * 用户数据备份与合并恢复。
  *
  * ## 包里有什么
  *   manifest.json                  schemaVersion / 版本号 / 导出时间 / 各目录文件数
  *   sessions/...                   对话（dsh-home/sessions，通常是指向公开目录的软链）
  *   workspaces/...                 工作区文件
  *   storages/workspace.json        工作区注册表 —— 漏了它，恢复后会话文件在、列表里没有
+ *   app-preferences.json           可迁移的界面偏好（白名单）
  *
  * ## 刻意不包含
  *   · profiles/（API key、登录态）：zip 会被随手转发，凭据不能默认进包；
@@ -35,7 +38,7 @@ import java.util.zip.ZipOutputStream
  */
 object DataExport {
 
-    const val SCHEMA_VERSION = 1
+    const val SCHEMA_VERSION = 2
 
     private const val TAG = "DataExport"
     private const val REGISTRY = "storages/workspace.json"
@@ -47,6 +50,7 @@ object DataExport {
         val hasRegistry: Boolean,
         val skippedLinks: Int,
         val bytes: Long,
+        val preferenceCount: Int,
     )
 
     class ExportException(message: String) : IOException(message)
@@ -61,9 +65,23 @@ object DataExport {
         ctx: Context,
         out: OutputStream,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): Summary = exportArchive(
+        EngineConfig.dshHome(ctx), out, appVersion(ctx), engineVersion(ctx),
+        readPreferences = { ctx.getSharedPreferences(it, Context.MODE_PRIVATE).all },
+        onProgress = onProgress,
+        log = { log(ctx, it) },
+    )
+
+    internal fun exportArchive(
+        home: File,
+        out: OutputStream,
+        appVersion: String,
+        engineVersion: String,
+        readPreferences: (String) -> Map<String, *>,
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
+        log: (String) -> Unit = {},
     ): Summary {
-        val home = EngineConfig.dshHome(ctx)
-        log(ctx, "start: home=${home.absolutePath}")
+        log("start: home=${home.absolutePath}")
         try {
             // 1) 先列清单：总数驱动进度，计数写进 manifest。目录项以 "/" 结尾（保留空目录）。
             val entries = mutableListOf<Pair<String, File>>()
@@ -95,7 +113,6 @@ object DataExport {
                 if (!complete) throw ExportException("too many entries under $dir/")
                 counts[dir] = n
                 log(
-                    ctx,
                     "scan $dir: $n file(s) (path=${root.absolutePath}, " +
                         "symlink=${EngineConfig.isSymbolicLink(root)})",
                 )
@@ -104,21 +121,29 @@ object DataExport {
             if (registry != null) {
                 entries += REGISTRY to registry
             } else {
-                log(ctx, "warning: $REGISTRY not found; exporting without the workspace registry")
+                log("warning: $REGISTRY not found; exporting without the workspace registry")
             }
-            val total = entries.count { !it.first.endsWith("/") }
+            val preferences = BackupPreferences.encode(readPreferences)
+            val preferenceCount = preferences.keys().asSequence().sumOf {
+                preferences.getJSONObject(it).length()
+            }
+            val preferenceBytes = preferences.toString().toByteArray(Charsets.UTF_8)
+                .takeIf { preferenceCount > 0 }
+            val total = entries.count { !it.first.endsWith("/") } +
+                if (preferenceBytes != null) 1 else 0
 
             val manifest = JSONObject()
                 .put("schemaVersion", SCHEMA_VERSION)
-                .put("appVersion", appVersion(ctx))
-                .put("engineVersion", engineVersion(ctx))
+                .put("appVersion", appVersion)
+                .put("engineVersion", engineVersion)
                 .put("exportedAt", java.time.Instant.now().toString())
                 .put(
                     "counts",
                     JSONObject()
                         .put("sessions", counts["sessions"] ?: 0)
                         .put("workspaces", counts["workspaces"] ?: 0)
-                        .put("workspaceRegistry", if (registry != null) 1 else 0),
+                        .put("workspaceRegistry", if (registry != null) 1 else 0)
+                        .put("appPreferences", preferenceCount),
                 )
                 .put("skippedSymlinks", skippedLinks)
                 .put(
@@ -135,6 +160,13 @@ object DataExport {
             zip.write(manifest.toString(2).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
             onProgress(0, total)
+            if (preferenceBytes != null) {
+                zip.putNextEntry(ZipEntry(BackupPreferences.ENTRY))
+                zip.write(preferenceBytes)
+                zip.closeEntry()
+                bytes += preferenceBytes.size
+                onProgress(++done, total)
+            }
             for ((name, f) in entries) {
                 zip.putNextEntry(ZipEntry(name).apply { time = f.lastModified() })
                 if (!name.endsWith("/")) {
@@ -156,11 +188,12 @@ object DataExport {
                 hasRegistry = registry != null,
                 skippedLinks = skippedLinks,
                 bytes = bytes,
+                preferenceCount = preferenceCount,
             )
-            log(ctx, "done: $summary")
+            log("done: $summary")
             return summary
         } catch (e: Throwable) {
-            log(ctx, "FAILED: ${e.javaClass.simpleName}: ${e.message}")
+            log("FAILED: ${e.javaClass.simpleName}: ${e.message}")
             throw e
         }
     }
@@ -191,6 +224,7 @@ object DataExport {
         val hasRegistry: Boolean,
         val overwritten: Int,
         val skipped: List<String>,
+        val preferenceCount: Int,
     )
 
     class ImportException(message: String) : IOException(message)
@@ -213,7 +247,7 @@ object DataExport {
      *
      *  · **zip-slip 防护**：条目解析后必须落在 dshHome 之内；绝对路径、`..`、
      *    Windows 盘符一律拒绝；
-     *  · **路径白名单**：只接受 `sessions/`、`workspaces/`、`storages/workspace.json`。
+     *  · **路径白名单**：只接受会话、工作区、注册表和单独解析的应用偏好。
      *    其余（尤其 `profiles/`、`engine/`）即使出现在包里也跳过 —— 备份包里本不该有，
      *    出现了说明是构造的包，不能让它写进敏感位置；
      *  · **先全量校验再写入**：条目数 / 单条目 / 总量都有上限，超限直接失败，
@@ -225,9 +259,21 @@ object DataExport {
         ctx: Context,
         zip: File,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): ImportSummary = importArchive(
+        EngineConfig.dshHome(ctx), zip, restorePreferences = { BackupPreferences.restore(ctx, it) },
+        onProgress = onProgress,
+        log = { log(ctx, it) },
+    )
+
+    internal fun importArchive(
+        directory: File,
+        zip: File,
+        restorePreferences: (Map<String, Map<String, Any>>) -> Int,
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
+        log: (String) -> Unit = {},
     ): ImportSummary {
-        val home = EngineConfig.dshHome(ctx).canonicalFile
-        log(ctx, "import start: zip=${zip.absolutePath} home=${home.absolutePath}")
+        val home = directory.canonicalFile
+        log("import start: zip=${zip.absolutePath} home=${home.absolutePath}")
         requireZipContainer(zip)
 
         val allowedRoots = listOf("sessions/", "workspaces/").map { home.resolve(it).canonicalPath }
@@ -237,6 +283,7 @@ object DataExport {
         var workspaceFiles = 0
         var overwritten = 0
         var hasRegistry = false
+        var preferenceCount = 0
         val skipped = mutableListOf<String>()
 
         try {
@@ -246,10 +293,27 @@ object DataExport {
                     throw ImportException("archive has ${entries.size} entries (limit $MAX_ENTRIES)")
                 }
 
+                val preferences = entries.filter { it.name == BackupPreferences.ENTRY }
+                if (preferences.size > 1) throw ImportException("duplicate app preferences")
+                val restored = preferences.singleOrNull()?.let { entry ->
+                    val limit = BackupPreferences.MAX_BYTES
+                    if (entry.size !in 0L..limit.toLong()) throw ImportException("app preferences too large")
+                    val bytes = ByteArray(entry.size.toInt())
+                    DataInputStream(zf.getInputStream(entry)).use {
+                        it.readFully(bytes)
+                        if (it.read() != -1) throw ImportException("invalid app preferences size")
+                    }
+                    try {
+                        BackupPreferences.decode(bytes)
+                    } catch (_: JSONException) {
+                        throw ImportException("invalid app preferences")
+                    }
+                }.orEmpty()
+
                 // ① 全量校验（不写任何东西）
                 var totalUnpacked = 0L
                 for (e in entries) {
-                    if (e.isDirectory) continue
+                    if (e.isDirectory || e.name == BackupPreferences.ENTRY) continue
                     val name = e.name.replace('\\', '/')
                     val dest = resolveInside(home, name)
                     if (dest == null) { skipped += name; continue }
@@ -268,7 +332,7 @@ object DataExport {
                         skipped += name   // profiles/ engine/ 等：包里不该有
                     }
                 }
-                log(ctx, "import validated: ${entries.size} entries, ${skipped.size} skipped, registry=$hasRegistry")
+                log("import validated: ${entries.size} entries, ${skipped.size} skipped, registry=$hasRegistry")
 
                 // ② 写入（合并式：不覆盖已有文件）
                 val files = entries.filter { !it.isDirectory }
@@ -276,6 +340,7 @@ object DataExport {
                 for (e in files) {
                     done++
                     onProgress(done, files.size)
+                    if (e.name == BackupPreferences.ENTRY) continue
                     val name = e.name.replace('\\', '/')
                     val dest = resolveInside(home, name) ?: continue
                     val path = dest.canonicalPath
@@ -295,19 +360,19 @@ object DataExport {
                 // ③ 注册表并集合并
                 if (hasRegistry) {
                     files.firstOrNull { it.name.replace('\\', '/') == REGISTRY }?.let { entry ->
-                        mergeRegistry(ctx, registryTarget, zf.getInputStream(entry).readBytes())
+                        mergeRegistry(registryTarget, zf.getInputStream(entry).use { it.readBytes() }, log)
                     }
                 }
+                if (restored.isNotEmpty()) preferenceCount = restorePreferences(restored)
             }
-            val sum = ImportSummary(sessionFiles, workspaceFiles, hasRegistry, overwritten, skipped)
+            val sum = ImportSummary(sessionFiles, workspaceFiles, hasRegistry, overwritten, skipped, preferenceCount)
             log(
-                ctx,
                 "import done: sessions=$sessionFiles workspaces=$workspaceFiles " +
-                    "overwritten=$overwritten skipped=${skipped.size}",
+                    "overwritten=$overwritten skipped=${skipped.size} preferences=$preferenceCount",
             )
             return sum
         } catch (e: Exception) {
-            log(ctx, "import FAILED: ${e.javaClass.simpleName}: ${e.message}")
+            log("import FAILED: ${e.javaClass.simpleName}: ${e.message}")
             // 加密 zip：JDK 只会抛 "encrypted ZIP entry not supported"，
             // 换成稳定原因码，UI 侧好映射成本地化文案。
             if (e.message.orEmpty().contains("encrypted", ignoreCase = true)) {
@@ -335,14 +400,14 @@ object DataExport {
      * 注册表按 **workspaceIds 并集** 合并：保留现有的、追加备份里新的；
      * workspaces 表里已存在的条目以当前设备为准（不覆盖）。
      */
-    private fun mergeRegistry(ctx: Context, target: String, incomingBytes: ByteArray) {
+    private fun mergeRegistry(target: String, incomingBytes: ByteArray, log: (String) -> Unit) {
         val targetFile = File(target)
         val incoming = runCatching { JSONObject(incomingBytes.toString(Charsets.UTF_8)) }.getOrNull()
-            ?: run { log(ctx, "registry: backup copy unparseable, skipped"); return }
+            ?: run { log("registry: backup copy unparseable, skipped"); return }
         val current = runCatching {
             if (targetFile.isFile) JSONObject(targetFile.readText()) else JSONObject()
         }.getOrElse {
-            log(ctx, "registry: local copy unparseable, using backup copy")
+            log("registry: local copy unparseable, using backup copy")
             JSONObject()
         }
 
@@ -382,12 +447,12 @@ object DataExport {
         // 即使 path 完全相同也会两条都留。恢复当时看不出来，下次启动才炸。
         val deduped = runCatching {
             dedupeMergedRegistry(current, tables, globalIn = current.optJSONObject("global"))
-        }.onFailure { log(ctx, "registry dedupe failed: ${it.message}") }.getOrDefault(0)
-        if (deduped > 0) log(ctx, "registry dedupe: merged $deduped duplicate path(s)")
+        }.onFailure { log("registry dedupe failed: ${it.message}") }.getOrDefault(0)
+        if (deduped > 0) log("registry dedupe: merged $deduped duplicate path(s)")
 
         targetFile.parentFile?.mkdirs()
         targetFile.writeText(current.toString())
-        log(ctx, "registry merged: ${mergedIds.size} workspace id(s)")
+        log("registry merged: ${mergedIds.size} workspace id(s)")
     }
 
     /**

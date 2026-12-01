@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:mime/mime.dart';
+
 import '../model/chat_model.dart';
 import '../model/composer_model.dart';
 import '../model/engine_session.dart';
@@ -20,6 +22,7 @@ class NativeSessionTransport
         SubagentTransport,
         ComposerTransport,
         ComposerCapabilities,
+        ModelCatalogTransport,
         SessionComposerTransport,
         SessionPermissionTransport,
         StructuredQuestionTransport {
@@ -29,7 +32,9 @@ class NativeSessionTransport
     this.enableInteractions = false,
     this.activateBlankSession = false,
     this.onAgentPresetState,
-  }) : _subagents = NativeSubagentTransport(rpc) {
+    Expando<String>? pendingReceiptIds,
+  }) : _unconfirmedSubmissions = pendingReceiptIds ?? Expando<String>(),
+       _subagents = NativeSubagentTransport(rpc) {
     if (sessionId.trim().isEmpty)
       throw const DshRpcException(
         'session/invalid-address',
@@ -49,15 +54,19 @@ class NativeSessionTransport
   final _events = StreamController<ChatEvent>();
   StreamSubscription<Map<String, Object?>>? _follow;
   Timer? _timer;
+  Timer? _assistantFlush;
   DshSessionProjection? _projection;
   Future<void>? _connecting;
   Future<void>? _closing;
   Future<void>? _catalogRead;
   Future<void>? _stateRead;
   Future<void>? _configurationRead;
+  Future<void>? _modelRead;
+  Future<void>? _permissionRead;
   Future<void>? _permissionWrite;
   String? _permissionWritePreset;
   int _configurationRevision = 0;
+  int _modelCatalogGeneration = -1;
   int _modelConfigurationCut = -2;
   int _permissionConfigurationCut = -2;
   ComposerConfiguration _configuration = const ComposerConfiguration();
@@ -69,9 +78,17 @@ class NativeSessionTransport
   bool _closed = false;
   bool _following = false;
   bool _submissionBusy = false;
+  bool _promptInFlight = false;
+  bool _conversationStarted = false;
+  final Expando<String> _unconfirmedSubmissions;
+  ({String text, String requestId})? _unconfirmedText;
+
+  bool get canReuseBlank =>
+      !_closed && !_conversationStarted && !_submissionBusy && !_promptInFlight;
   List<ComposerModel> _models = const [];
   final _routes = <String, Map<String, Object?>>{};
   Set<String> _permissions = const {};
+  bool _permissionCatalogReady = false;
   Object? catalogError;
   Object? capabilityError;
   String? _stateError;
@@ -88,7 +105,9 @@ class NativeSessionTransport
   Stream<ComposerConfiguration> get composerConfigurationChanges =>
       _configurationChanges.stream;
   @override
-  bool get supportsAttachments => false;
+  bool get supportsAttachments => true;
+  @override
+  bool get permissionCatalogReady => _permissionCatalogReady;
   @override
   List<ComposerPermission> get permissions => List.unmodifiable(
     ComposerPermission.values.where((p) => _permissions.contains(p.wireValue)),
@@ -159,6 +178,10 @@ class NativeSessionTransport
 
   Future<void> _open() async {
     final generation = ++_generation;
+    _modelRead = null;
+    _permissionRead = null;
+    _permissions = const {};
+    _permissionCatalogReady = false;
     ++_configurationRevision;
     _modelConfigurationCut = -2;
     _permissionConfigurationCut = -2;
@@ -199,8 +222,30 @@ class NativeSessionTransport
           (frame) {
             if (!_current(generation) || !_following) return;
             try {
+              final isChunk =
+                  frame['type'] == 'assistant-stream' &&
+                  _map(frame['frame'])?['type'] == 'chunk';
+              if (!isChunk) {
+                _cancelAssistantFlush();
+              }
               final before = projection.cursor;
-              final events = projection.accept(frame);
+              final events = projection.accept(
+                frame,
+                deferAssistantChunk: isChunk,
+              );
+              if (isChunk) {
+                _assistantFlush ??= Timer(const Duration(milliseconds: 32), () {
+                  _assistantFlush = null;
+                  if (!_current(generation) || !_following) return;
+                  try {
+                    _emit(projection.flushAssistantChunks());
+                  } on Object catch (error) {
+                    _fail(generation, error, opened);
+                  }
+                });
+              } else {
+                _emit(projection.flushAssistantChunks());
+              }
               _acceptConfigurationFrame(frame, before: before);
               _acceptAgentPresetFrame(frame, before: before);
               _emit(events);
@@ -226,11 +271,7 @@ class NativeSessionTransport
           },
         );
     try {
-      // Catalogs are optional: a deployment may expose parent history without either service.
-      await Future.wait<void>([
-        opened.future.timeout(const Duration(seconds: 20)),
-        refreshCapabilities(),
-      ], eagerError: true);
+      await opened.future.timeout(const Duration(seconds: 20));
       if (identical(_opening, opened)) _opening = null;
       _check(generation);
       if (!_following)
@@ -247,6 +288,8 @@ class NativeSessionTransport
       });
       _backgroundState(generation);
       _backgroundCatalog(generation);
+      if (_configuration.permission == null) _backgroundConfiguration(generation);
+      unawaited(_loadPermissionCatalog().catchError((Object _) {}));
     } on Object catch (error) {
       if (_current(generation) && _following) _fail(generation, error, opened);
       rethrow;
@@ -258,7 +301,6 @@ class NativeSessionTransport
     required int before,
   }) {
     final publish = onAgentPresetState;
-    if (publish == null) return;
     bool started(Object? event) =>
         event is Map &&
         (event['type'] == 'turn/start' || event['type'] == 'turn/end');
@@ -266,19 +308,23 @@ class NativeSessionTransport
       final projections = frame['projections'];
       final values = _map(_map(projections)?['values']);
       final records = frame['records'];
-      publish(
-        EngineSession.readAgentPreset(projections),
-        (records is List && records.any(started)) ||
-            _map(values?['sessionListMetadata'])?['blank'] == false,
-      );
+      _conversationStarted =
+          _conversationStarted ||
+          (records is List && records.any(started)) ||
+          _map(values?['sessionListMetadata'])?['blank'] == false;
+      publish?.call(
+        EngineSession.readAgentPreset(projections), _conversationStarted);
     } else if (frame['type'] == 'event') {
       final event = _map(frame['event']);
       final seq = event?['seq'];
       if (seq is! int || seq <= before) return;
-      if (started(event)) publish(null, true);
+      if (started(event)) {
+        _conversationStarted = true;
+        publish?.call(null, true);
+      }
       if (event?['type'] == 'agent-preset/selected') {
         final preset = _text(_map(event?['data'])?['agentPreset']);
-        if (preset != null) publish(preset, false);
+        if (preset != null) publish?.call(preset, false);
       }
     }
   }
@@ -287,6 +333,7 @@ class NativeSessionTransport
   Future<void> reconnect() async {
     _checkOpen();
     ++_generation;
+    _cancelAssistantFlush();
     final opening = _opening;
     _opening = null;
     if (opening != null && !opening.isCompleted)
@@ -311,11 +358,26 @@ class NativeSessionTransport
     await connect();
   }
 
-  /// Optional capabilities use separate real RPCs, never prompt-only invented fields.
-  Future<void> refreshCapabilities() async {
-    _checkOpen();
+  @override
+  Future<void> loadModelCatalog() async {
+    await connect();
     final generation = _generation;
-    Object? error;
+    await (_modelRead ??= _readModelCatalog().whenComplete(() {
+      if (_current(generation)) _modelRead = null;
+    }));
+  }
+
+  /// Re-reads the optional Host catalogs after a settings surface is reopened.
+  Future<void> refreshCapabilities() async {
+    await connect();
+    await Future.wait<void>([
+      loadModelCatalog(),
+      _loadPermissionCatalog(),
+    ], eagerError: true);
+  }
+
+  Future<void> _readModelCatalog() async {
+    final generation = _generation;
     try {
       final catalog = _map(
         await rpc.call('session/modelCatalog', <String, Object?>{}),
@@ -334,12 +396,30 @@ class NativeSessionTransport
           if (model == null || modelId == null) throw _invalid;
           final id = jsonEncode([provider, modelId]);
           if (routes.containsKey(id)) throw _invalid;
+          final efforts = <ComposerModelEffort>[];
+          final rawEfforts = _map(model['reasoning'])?['efforts'];
+          if (rawEfforts is List) {
+            final seen = <String>{};
+            for (final rawEffort in rawEfforts) {
+              final effort = _map(rawEffort);
+              final effortId = _text(effort?['id']);
+              if (effortId != null && seen.add(effortId)) {
+                efforts.add(
+                  ComposerModelEffort(
+                    effortId,
+                    _text(effort?['name']) ?? effortId,
+                  ),
+                );
+              }
+            }
+          }
           models.add(
             ComposerModel(
               id,
               _text(model['name']) ?? modelId,
               _text(model['description']) ??
                   (_text(group?['name']) ?? provider),
+              efforts: List.unmodifiable(efforts),
             ),
           );
           routes[id] = Map.unmodifiable({
@@ -352,12 +432,25 @@ class NativeSessionTransport
       _routes
         ..clear()
         ..addAll(routes);
+      _modelCatalogGeneration = generation;
     } on Object catch (failure) {
       _check(generation);
       _models = const [];
       _routes.clear();
-      error = failure;
+      capabilityError = failure;
     }
+    if (!_closed) _configurationChanges.add(_configuration);
+  }
+
+  Future<void> _loadPermissionCatalog() {
+    final generation = _generation;
+    return _permissionRead ??= _readPermissionCatalog().whenComplete(() {
+        if (_current(generation)) _permissionRead = null;
+      });
+  }
+
+  Future<void> _readPermissionCatalog() async {
+    final generation = _generation;
     try {
       final catalog = _map(
         await rpc.call('permissionPresets/catalog', <String, Object?>{}),
@@ -375,9 +468,9 @@ class NativeSessionTransport
     } on Object catch (failure) {
       _check(generation);
       _permissions = const {};
-      error ??= failure;
+      capabilityError = failure;
     }
-    capabilityError = error;
+    if (_current(generation)) _permissionCatalogReady = true;
     // Catalog completion can change labels and enabled options without changing selection.
     if (!_closed) _configurationChanges.add(_configuration);
   }
@@ -386,6 +479,7 @@ class NativeSessionTransport
     if (_closed) return;
     if (_configuration.modelId == configuration.modelId &&
         _configuration.modelLabel == configuration.modelLabel &&
+        _configuration.reasoningEffort == configuration.reasoningEffort &&
         _configuration.permissionPreset == configuration.permissionPreset)
       return;
     _configuration = configuration;
@@ -422,12 +516,14 @@ class NativeSessionTransport
   void _applyConfiguration(Map<String, Object?> values, int cut) {
     var modelId = _configuration.modelId;
     var modelLabel = _configuration.modelLabel;
+    var reasoningEffort = _configuration.reasoningEffort;
     var permissionPreset = _configuration.permissionPreset;
     if (values.containsKey('modelSelection') && cut >= _modelConfigurationCut) {
       final selection = _map(values['modelSelection']);
       if (selection == null || !selection.containsKey('next')) throw _invalid;
       final next = _map(selection['next']);
       if (selection['next'] != null && next == null) throw _invalid;
+      reasoningEffort = _text(next?['reasoningEffort']);
       if (next == null) {
         modelId = null;
         modelLabel = null;
@@ -450,6 +546,7 @@ class NativeSessionTransport
       ComposerConfiguration(
         modelId: modelId,
         modelLabel: modelLabel,
+        reasoningEffort: reasoningEffort,
         permissionPreset: permissionPreset,
       ),
     );
@@ -598,22 +695,60 @@ class NativeSessionTransport
         'session/invalid-prompt',
         'Prompt text is required',
       );
-    await connect();
-    final generation = _generation;
-    final value = _map(
-      await rpc.call('session/prompt', {
-        'request': {
-          'sessionId': sessionId,
-          'requestId': _requestId(),
-          'mode': 'queue',
-          'content': [
-            {'type': 'text', 'text': text},
-          ],
-        },
-      }),
-    );
+    if (_submissionBusy || _promptInFlight)
+      throw const DshRpcException(
+        'session/submission-busy',
+        'A prompt submission is already in progress',
+      );
+    _promptInFlight = true;
+    try {
+      await connect();
+      final pending = _unconfirmedText;
+      final requestId = pending?.text == text ? pending!.requestId : _requestId();
+      try {
+        await _sendContent([
+          {'type': 'text', 'text': text},
+        ], _generation, requestId);
+        if (pending?.text == text) _unconfirmedText = null;
+      } on PromptOutcomeUnknown {
+        _unconfirmedText = (text: text, requestId: requestId);
+        rethrow;
+      }
+    } finally {
+      _promptInFlight = false;
+    }
+  }
+
+  Future<void> _sendContent(
+    List<Map<String, Object?>> content,
+    int generation,
+    String requestId, {
+    void Function()? checkPeer,
+  }) async {
     _check(generation);
+    final args = {
+      'request': {
+        'sessionId': sessionId,
+        'requestId': requestId,
+        'mode': 'queue',
+        'content': content,
+      },
+    };
+    Map<String, Object?>? value;
+    try {
+      value = _map(await rpc.callTrackingDelivery(
+        'session/prompt', args, checkPeer: checkPeer,
+      ));
+    } on DshRpcUnconfirmed {
+      _conversationStarted = true;
+      throw const PromptOutcomeUnknown();
+    }
+    if (value?['accepted'] is! bool) {
+      _conversationStarted = true;
+      throw const PromptOutcomeUnknown();
+    }
     if (value?['accepted'] != true) throw _invalid;
+    _conversationStarted = true;
   }
 
   /// Writes the bound session's permission now, without a prompt or a turn.
@@ -670,7 +805,7 @@ class NativeSessionTransport
   Future<void> _prepareSessionPermission(String preset) async {
     // The advertised catalog decides what exists; an empty catalog is read
     // fresh instead of being treated as "nothing supported".
-    if (_permissions.isEmpty) await refreshCapabilities();
+    if (_permissions.isEmpty) await _loadPermissionCatalog();
     _checkOpen();
     if (!_permissions.contains(preset))
       throw SessionPermissionException(
@@ -688,7 +823,7 @@ class NativeSessionTransport
   }
 
   Future<void> _writeSessionPermission(String preset) async {
-    if (_submissionBusy)
+    if (_submissionBusy || _promptInFlight)
       throw const SessionPermissionException(
         'permission/busy',
         '正在发送消息，权限写入请稍后重试。',
@@ -741,6 +876,7 @@ class NativeSessionTransport
         ComposerConfiguration(
           modelId: _configuration.modelId,
           modelLabel: _configuration.modelLabel,
+          reasoningEffort: _configuration.reasoningEffort,
           permissionPreset: current ?? _configuration.permissionPreset,
         ),
       );
@@ -778,16 +914,21 @@ class NativeSessionTransport
         'A permission write is still in progress',
       );
     // Validate every option before the first mutation; no unsupported input is discarded.
-    if (submission.attachments.isNotEmpty)
-      throw _unsupported(
-        'Native attachment upload is unavailable; use the DSH Web interface',
+    final attachments = submission.attachments;
+    if (attachments.length > 5 ||
+        attachments.fold<int>(0, (sum, file) => sum + file.bytes.length) >
+            20 * 1024 * 1024) {
+      throw const DshRpcException(
+        'session/invalid-attachments',
+        'Attachments are limited to 5 files and 20 MiB total',
       );
-    if (submission.text.trim().isEmpty)
+    }
+    if (submission.text.trim().isEmpty && attachments.isEmpty)
       throw const DshRpcException(
         'session/invalid-prompt',
         'Prompt text is required',
       );
-    if (_submissionBusy)
+    if (_submissionBusy || _promptInFlight)
       throw const DshRpcException(
         'session/submission-busy',
         'A prompt submission is already in progress',
@@ -797,6 +938,10 @@ class NativeSessionTransport
       await connect();
       final generation = _generation;
       final permission = submission.permission.wireValue;
+      if (submission.applyPermission && _permissions.isEmpty) {
+        await _loadPermissionCatalog();
+        _check(generation);
+      }
       if (!submission.applyPermission && _configuration.permission == null) {
         throw _unsupported(
           'The inherited session permission is unknown; explicitly select a permission before sending',
@@ -806,37 +951,87 @@ class NativeSessionTransport
         throw _unsupported(
           'The host does not advertise permission preset ' + permission,
         );
+      if (submission.applyModel &&
+          submission.modelId != null &&
+          (_modelCatalogGeneration != generation ||
+              !_routes.containsKey(submission.modelId))) {
+        await loadModelCatalog();
+        _check(generation);
+      }
       final model = !submission.applyModel || submission.modelId == null
           ? null
           : _routes[submission.modelId];
       if (submission.applyModel && submission.modelId != null && model == null)
         throw _unsupported('The selected model is unavailable');
+      final reasoningEffort = submission.reasoningEffort;
+      final catalogModel = model == null
+          ? null
+          : _models.where((entry) => entry.id == submission.modelId).firstOrNull;
+      if (model != null &&
+          reasoningEffort != null &&
+          catalogModel?.efforts.any((entry) => entry.id == reasoningEffort) !=
+              true) {
+        throw _unsupported('The selected reasoning effort is unavailable');
+      }
+      final content = <Map<String, Object?>>[];
+      final checkPeer = attachments.isEmpty
+          ? null
+          : rpc.pinPeer(() => _check(generation));
+      Future<Object?> call(String endpoint, Map<String, Object?> args) =>
+          checkPeer == null
+          ? rpc.call(endpoint, args)
+          : rpc.callOnPeer(endpoint, args, checkPeer);
+      for (final attachment in attachments) {
+        final detected = lookupMimeType('', headerBytes: attachment.bytes);
+        final mediaType = switch (detected) {
+          'image/png' || 'image/jpeg' || 'image/gif' || 'image/webp' => detected,
+          _ => null,
+        };
+        final receiptId = await rpc.uploadAttachment(
+          sessionId: sessionId,
+          name: attachment.name,
+          bytes: attachment.bytes,
+          mediaType: mediaType,
+          checkPeer: checkPeer,
+        );
+        content.add({'type': 'file', 'receiptId': receiptId});
+      }
+      if (submission.text.trim().isNotEmpty) {
+        content.add({'type': 'text', 'text': submission.text});
+      }
       if (model != null) {
+        final modelRequest = <String, Object?>{
+          'sessionId': sessionId,
+          ...model,
+        };
+        if (reasoningEffort != null) {
+          modelRequest['reasoningEffort'] = reasoningEffort;
+        }
         final selected = _map(
-          await rpc.call('session/selectModel', {
-            'request': {'sessionId': sessionId, ...model},
+          await call('session/selectModel', {
+            'request': modelRequest,
           }),
         );
         _check(generation);
         final route = _map(selected?['selected']);
         if (route?['provider'] != model['provider'] ||
-            route?['model'] != model['model'])
+            route?['model'] != model['model'] ||
+            (reasoningEffort != null &&
+                route?['reasoningEffort'] != reasoningEffort))
           throw _invalid;
         ++_configurationRevision;
         _publishConfiguration(
           ComposerConfiguration(
             modelId: submission.modelId,
-            modelLabel: _models
-                .where((m) => m.id == submission.modelId)
-                .firstOrNull
-                ?.label,
+            modelLabel: catalogModel?.label,
+            reasoningEffort: _text(route?['reasoningEffort']),
             permissionPreset: _configuration.permissionPreset,
           ),
         );
       }
       if (submission.applyPermission) {
         final execution = _map(
-          await rpc.call('commands/execute', {
+          await call('commands/execute', {
             'agentId': sessionId,
             'line': '/permission ' + permission,
             'submittedAttachments': <Object?>[],
@@ -858,6 +1053,7 @@ class NativeSessionTransport
           ComposerConfiguration(
             modelId: _configuration.modelId,
             modelLabel: _configuration.modelLabel,
+            reasoningEffort: _configuration.reasoningEffort,
             permissionPreset: permission,
           ),
         );
@@ -867,7 +1063,14 @@ class NativeSessionTransport
           'The inherited session permission changed while configuring the model; explicitly select a permission before sending',
         );
       }
-      await sendPrompt(submission.text);
+      final requestId = _unconfirmedSubmissions[submission] ?? _requestId();
+      try {
+        await _sendContent(content, generation, requestId, checkPeer: checkPeer);
+        _unconfirmedSubmissions[submission] = null;
+      } on PromptOutcomeUnknown {
+        _unconfirmedSubmissions[submission] = requestId;
+        rethrow;
+      }
     } finally {
       _submissionBusy = false;
     }
@@ -1015,6 +1218,7 @@ class NativeSessionTransport
   void _fail(int generation, Object error, Completer<void> opened) {
     if (!_current(generation) || !_following) return;
     _following = false;
+    _cancelAssistantFlush();
     _timer?.cancel();
     _timer = null;
     final subscription = _follow;
@@ -1030,6 +1234,12 @@ class NativeSessionTransport
   }
 
   bool _current(int generation) => !_closed && generation == _generation;
+
+  void _cancelAssistantFlush() {
+    _assistantFlush?.cancel();
+    _assistantFlush = null;
+  }
+
   void _checkOpen() {
     if (_closed) throw _closedError;
   }
@@ -1063,6 +1273,7 @@ class NativeSessionTransport
     if (closing != null) return closing;
     _closed = true;
     ++_generation;
+    _cancelAssistantFlush();
     _following = false;
     _timer?.cancel();
     _timer = null;

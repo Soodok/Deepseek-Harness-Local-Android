@@ -13,8 +13,7 @@ import kotlinx.coroutines.launch
  * 检查时机编排（R9）。
  *
  * ## 规则（这是产品要求，不是技术选择）
- * - **每次打开应用检查一次**：冷启动后延迟 20s（等引擎 READY，避免和 580MB 解压抢
- *   IO/网络），不受 24h 节流限制；
+ * - **每次打开应用检查一次**：首屏就绪后延迟 20s，不受 24h 节流限制；
  * - **应用常驻时 24 小时一次**：进程内协程定时器，进程被杀自然结束；
  * - **不打开就不检查**：不引入 WorkManager / JobScheduler —— 用户要的就是
  *   "不开 App 别联网"，周期任务反而违背它，还多一个依赖。
@@ -47,22 +46,22 @@ object AppUpdateScheduler {
     @Volatile
     private var coldStartScheduled = false
 
-    /** 冷启动：引擎 READY 后调用（延迟 20s 再查，必查一次）。 */
-    fun onEngineReady(ctx: Context) {
+    /** Cold start: keep automatic checks and download resumption behind UI readiness. */
+    @Synchronized
+    fun onStartupUiReady(ctx: Context) {
         val app = ctx.applicationContext
-        startIfNeeded(app)
-        // 引擎状态会多次重发（Healthy 重连、恢复等）—— 冷启动检查只排一次队
         if (coldStartScheduled) return
         coldStartScheduled = true
-        // 每次打开都要查：不受 24h 限制，只受 10 分钟保护
         scope.launch {
             delay(COLD_START_DELAY_MS)
+            startIfNeeded(app)
             runCheck(app, "cold-start", force = false)
         }
     }
 
     /** 应用从后台回到前台（onResume）：距上次检查超过 24h 才补一次。 */
     fun onForeground(ctx: Context) {
+        if (!started) return
         val app = ctx.applicationContext
         val since = System.currentTimeMillis() - AppUpdatePrefs.lastCheckAt(app)
         if (since < RESIDENT_INTERVAL_MS) return

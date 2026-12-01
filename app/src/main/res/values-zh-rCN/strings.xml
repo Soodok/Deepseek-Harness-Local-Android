@@ -155,6 +155,7 @@
     <string name="file_editor_path">路径</string>
     <string name="file_editor_read_failed">无法读取该文件</string>
     <string name="file_editor_save_failed">保存失败：%1$s</string>
+    <string name="file_editor_changed">文件已被其他操作修改，请重新载入后再保存。</string>
     <string name="file_editor_too_large">该文件 %1$s，太大，不适合在这里编辑。可以在对话里让 AI 打开或修改它。</string>
     <string name="file_editor_binary">该文件不是 UTF-8 文本，无法在这里编辑。</string>
     <string name="file_editor_unsaved_title">放弃修改？</string>
@@ -178,6 +179,7 @@
     <string name="import_preparing">正在读取备份…</string>
     <string name="import_progress">正在恢复 %1$d / %2$d 个文件…</string>
     <string name="import_done">已恢复 %1$d 个会话、%2$d 个工作区文件（保留了 %3$d 个同名文件）</string>
+    <string name="import_preferences_done">已恢复 %1$d 项应用偏好，重新打开应用后生效。</string>
     <string name="import_failed">导入失败：%1$s</string>
     <string name="import_done_title">恢复完成</string>
     <string name="import_done_body">已恢复 %1$d 个文件。重启引擎后会在会话列表里显示。</string>
@@ -710,7 +712,7 @@
     <string name="setting_export_data">导出数据</string>
     <string name="setting_view_log">查看日志</string>
     <string name="setting_view_log_sub">引擎日志尾部（engine.log / boot.log），排查崩溃与无限重启时用。</string>
-    <string name="setting_export_data_sub">把对话、工作区和工作区列表打包成 .zip。不包含 API 密钥与登录态。</string>
+    <string name="setting_export_data_sub">把对话、工作区、工作区列表和部分应用偏好打包成 .zip。不包含 API 密钥与登录态。</string>
     <string name="export_preparing">正在准备导出…</string>
     <string name="export_progress">正在导出… %1$d / %2$d 个文件</string>
     <string name="export_done">已导出对话文件 %1$d 个、工作区文件 %2$d 个</string>
@@ -2033,4 +2035,5 @@
     <string name="full_repair_progress">正在修复…（最长约一分钟）</string>
     <string name="full_repair_restart">重启引擎</string>
     <string name="full_repair_failed">修复异常中断，详见 full-repair-last.txt</string>
+    <string name="share_draft_failed">分享文件导入失败。请选择可读取的文件，最多 5 个，总计不超过 20 MiB。</string>
 </resources>

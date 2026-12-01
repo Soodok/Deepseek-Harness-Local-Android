@@ -126,12 +126,8 @@ void main() {
       final card = find.byType(ToolProcessCard);
       expect(_key('process-reasoning-run-1'), findsNothing);
       expect(find.text('思考'), findsNothing);
-      expect(tester.getSize(card).height, lessThanOrEqualTo(48));
-      expect(
-        tester.getSize(_key('process-command-run-1')).height,
-        greaterThanOrEqualTo(48),
-      );
-      expect(tester.getSize(_key('process-command-run-1')).height, 48);
+      expect(tester.getSize(card).height, 32);
+      expect(tester.getSize(_key('process-command-run-1')).height, 32);
       expect(find.text('{"description":"preview"}'), findsNothing);
       expect(
         find.byKey(const ValueKey('process-copy-run-1-command')),
@@ -164,7 +160,7 @@ void main() {
   );
 
   testWidgets(
-    'compact generated command details render as one short parameter-result block',
+    'compact command shows separate arguments and result even with stdout',
     (tester) async {
       await _pump(
         tester,
@@ -172,13 +168,15 @@ void main() {
           id: 'generated-detail',
           reasoning: [
             '参数',
-            '{"command":"dsh-request-permission","description":"preview"}',
+            '{"command":"echo preview","description":"preview"}',
+            '',
             '结果',
-            'rejected: User did not approve within 20 seconds.',
-            '[timed out after 20000ms]',
+            'Additional result text',
           ].join('\n'),
           command: const CommandResult(
-            command: 'dsh-request-permission --capability qa-preview',
+            command: 'echo preview',
+            cwd: '/work',
+            stdout: 'stdout text',
             exitCode: 1,
           ),
         ),
@@ -186,25 +184,69 @@ void main() {
       );
       await _tap(tester, 'process-command-generated-detail');
 
-      expect(find.text('参数与结果'), findsOneWidget);
-      expect(find.text('参数'), findsNothing);
-      expect(find.text('结果'), findsNothing);
+      expect(find.text('参数'), findsOneWidget);
+      expect(find.text('结果'), findsOneWidget);
+      expect(find.text('/work'), findsOneWidget);
+      expect(find.text('stdout text'), findsOneWidget);
+      expect(find.text('Additional result text'), findsOneWidget);
       expect(find.text('暂无输出'), findsNothing);
-      final detail = _key('process-output-generated-detail-generated-detail');
-      expect(detail, findsOneWidget);
-      expect(tester.widget<Text>(detail).maxLines, lessThanOrEqualTo(1));
-      expect(tester.widget<Text>(detail).style?.fontSize, 12);
+      expect(find.text('{"description":"preview"}'), findsOneWidget);
       expect(
-        tester
-            .getSize(
-              _key('process-output-section-generated-detail-generated-detail'),
-            )
-            .height,
-        lessThanOrEqualTo(40),
+        tester.getTopLeft(find.text('参数')).dx,
+        tester.getTopLeft(_key('process-command-generated-detail')).dx,
       );
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('compact stdout scrolls to the last line in the card', (
+    tester,
+  ) async {
+    final output = List.generate(100, (i) => 'stdout line $i').join('\n');
+    await _pump(
+      tester,
+      _run(
+        command: CommandResult(command: 'echo sample', stdout: output),
+      ),
+      compact: true,
+    );
+    expect(_key('process-inline-scroll-run-1-stdout'), findsNothing);
+    await _tap(tester, 'process-command-run-1');
+    final inline = _key('process-inline-scroll-run-1-stdout');
+    expect(tester.getSize(inline).height, lessThanOrEqualTo(160));
+    expect(find.text('stdout line 99'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('stdout line 99'),
+      120,
+      scrollable: find.descendant(
+        of: inline,
+        matching: find.byType(Scrollable),
+      ),
+      maxScrolls: 30,
+    );
+    expect(find.text('stdout line 99'), findsOneWidget);
+    expect(find.byType(ToolFullOutputPage), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('projected ordinary tool keeps arguments and result separate', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _run(
+        id: 'projected-read',
+        reasoning: '参数\n{"path":"notes.txt"}\n\n结果\nFirst line\n\nLast line',
+      ),
+      compact: true,
+    );
+    await _tap(tester, 'process-reasoning-projected-read');
+    expect(find.text('参数'), findsOneWidget);
+    expect(find.text('{"path":"notes.txt"}'), findsOneWidget);
+    expect(find.text('结果'), findsOneWidget);
+    expect(find.text('First line\n\nLast line'), findsOneWidget);
+    expect(find.text('思考'), findsNothing);
+  });
 
   testWidgets('compact detail remains readable at large text scale', (
     tester,

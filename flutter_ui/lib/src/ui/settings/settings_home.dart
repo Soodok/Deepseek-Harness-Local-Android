@@ -10,16 +10,63 @@ import '../../state/settings_controller.dart';
 import 'settings_scope.dart';
 import 'settings_page.dart';
 import 'settings_detail_pages.dart';
+import 'diagnostics_overview_page.dart';
+import 'maintenance_settings_pages.dart';
+import 'pet_settings_pages.dart';
+import 'personal_workflow_pages.dart';
+import 'store_settings_pages.dart';
+import 'update_settings_page.dart';
 
-Future<void> showSettingsHome(BuildContext context, ChatController chat) async {
-  if (SettingsScope.maybeOf(context) == null) return;
+Future<void> showSettingsHome(
+  BuildContext context, [
+  ChatController? chat,
+]) async {
+  if (SettingsScope.maybeOf(context) == null) {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => _StandaloneSettingsHome(chat: chat),
+      ),
+    );
+    return;
+  }
   await Navigator.of(context)
       .push<void>(MaterialPageRoute(builder: (_) => _SettingsHome(chat: chat)));
 }
 
+Future<void> showSettingsDestination(
+  BuildContext context,
+  SettingsDestination destination, {
+  ChatController? chat,
+  String? initialSearch,
+}) {
+  final Widget page = switch (destination) {
+    SettingsDestination.models => _modelPage(context, chat),
+    SettingsDestination.appearance => const PersonalizationPage(),
+    SettingsDestination.instructions => const UserInstructionsPage(),
+    SettingsDestination.connections => const ConnectionsPage(),
+    SettingsDestination.containers => const LinuxSettingsPage(),
+    SettingsDestination.language => const LanguageSettingsPage(),
+    SettingsDestination.plugins => PluginSettingsPage(
+      initialSearch: initialSearch ?? '',
+    ),
+    SettingsDestination.extensions => const ExtensionSettingsPage(),
+    SettingsDestination.pet => const PetSettingsPage(),
+    SettingsDestination.permissions => PermissionsSettingsPage(
+      controller: chat,
+    ),
+    SettingsDestination.diagnostics => const DiagnosticsOverviewPage(),
+    SettingsDestination.backup => const BackupSettingsPage(),
+    SettingsDestination.update => const UpdateSettingsPage(),
+    SettingsDestination.feedback => const FeedbackSettingsPage(),
+    SettingsDestination.about => const AboutSettingsPage(),
+  };
+  return Navigator.of(context)
+      .push<void>(MaterialPageRoute(builder: (_) => page));
+}
+
 class _SettingsHome extends StatelessWidget {
   const _SettingsHome({required this.chat});
-  final ChatController chat;
+  final ChatController? chat;
   @override
   Widget build(BuildContext context) {
     final c = SettingsScope.of(context);
@@ -30,76 +77,55 @@ class _SettingsHome extends StatelessWidget {
       busy: c.busy,
       error: c.error,
       isDemo: c.isDemo,
+      layout: SettingsScope.preferencesOf(context)!.indexLayout,
       onLogin: () => startAccountSignIn(context, c),
       onLogout: () => confirmAccountSignOut(context, c),
       onRefresh: c.refresh,
       onOpenUsage: () => openOfficialUsage(context, c),
-      onOpen: (destination) async {
-        switch (destination) {
-          case SettingsDestination.appearance:
-            await Navigator.of(context).push<void>(
-              MaterialPageRoute(builder: (_) => const PersonalizationPage()),
-            );
-            return;
-          case SettingsDestination.models:
-            await showModelConfiguration(context, chat);
-            return;
-          case SettingsDestination.permissions:
-            await Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) => PermissionsSettingsPage(controller: chat),
-              ),
-            );
-            return;
-          case SettingsDestination.connections:
-            // 连接状态要能在这里读清楚：原生入口只负责打开，判断"连着什么"
-            // 必须留给这一页，而不是交给一个看不到结果的系统弹层。
-            await Navigator.of(context).push<void>(
-              MaterialPageRoute(builder: (_) => const ConnectionsPage()),
-            );
-            return;
-          case SettingsDestination.webUi:
-            await openSettingsWeb(context);
-            return;
-          default:
-            if (!c.isDemo) {
-              if (await HostBridge.openSettingsSection(destination)) return;
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('无法打开${destination.title}，请从 Android 设置重试。'),
-                ),
-              );
-              return;
-            }
-            if (!context.mounted) return;
-            await Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) =>
-                    UnavailableSettingsPage(destination: destination),
-              ),
-            );
-            return;
-        }
-      },
+      onOpen: (destination) =>
+          showSettingsDestination(context, destination, chat: chat),
     );
   }
+}
+
+class _StandaloneSettingsHome extends StatefulWidget {
+  const _StandaloneSettingsHome({this.chat});
+
+  final ChatController? chat;
+
+  @override
+  State<_StandaloneSettingsHome> createState() =>
+      _StandaloneSettingsHomeState();
+}
+
+class _StandaloneSettingsHomeState extends State<_StandaloneSettingsHome> {
+  late final SettingsController _controller =
+      SettingsController(EngineUnavailableSettingsService())..refresh();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SettingsScope(
+        controller: _controller,
+        child: _SettingsHome(chat: widget.chat),
+      );
 }
 
 Future<void> showModelConfiguration(
   BuildContext context,
   ChatController chat,
-) async {
+) => showSettingsDestination(context, SettingsDestination.models, chat: chat);
+
+Widget _modelPage(BuildContext context, ChatController? chat) {
   final service = SettingsScope.maybeOf(context)?.service;
   final providers = service is ModelProviderSettings
       ? service as ModelProviderSettings
       : null;
-  await Navigator.of(context).push<void>(
-    MaterialPageRoute(
-      builder: (_) =>
-          ModelConfigurationPage(controller: chat, providers: providers),
-    ),
-  );
+  return ModelConfigurationPage(controller: chat, providers: providers);
 }
 
 Future<void> openSettingsWeb(BuildContext context) async {

@@ -46,7 +46,7 @@ class AsrAppActivity : ThemedActivity() {
         findViewById<TextView>(R.id.oursTitle).setText(R.string.asrapp_ours)
         findViewById<TextView>(R.id.oursDesc).setText(R.string.asrapp_ours_desc)
         findViewById<View>(R.id.oursCard).setOnClickListener {
-            if (isPluginInstalled()) openPlugin() else openUrl(RELEASE_PAGE)
+            if (isPluginInstalled()) openPlugin() else openUrl(AsrManager.PLUGIN_RELEASE_PAGE)
         }
 
         // ---- 四步教程 ----
@@ -118,11 +118,6 @@ class AsrAppActivity : ThemedActivity() {
         /** 我们自己的识别服务（dsh-asr-service） */
         private const val PLUGIN_PKG = "app.dsh.asr"
 
-        /**
-         * Release 页面 —— 直接指向最新 release，用户点进去就能看到 APK 附件。
-         * 用 /releases/latest 而不是具体 tag，这样以后发新版不用改代码。
-         */
-        private const val RELEASE_PAGE = "https://github.com/Soodok/dsh-asr-service/releases/latest"
         private const val REPO_PAGE = "https://github.com/Soodok/dsh-asr-service"
     }
 }

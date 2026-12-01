@@ -276,7 +276,7 @@ object LanWebProxy {
             // 点通知 → 打开设置页（可以去关掉）
             val open = android.app.PendingIntent.getActivity(
                 ctx, 0,
-                android.content.Intent(ctx, app.dsh.mobile.SettingsActivity::class.java),
+                app.dsh.mobile.NativeChatActivity.settingsIntent(ctx, "connections"),
                 android.app.PendingIntent.FLAG_IMMUTABLE or
                     android.app.PendingIntent.FLAG_UPDATE_CURRENT,
             )

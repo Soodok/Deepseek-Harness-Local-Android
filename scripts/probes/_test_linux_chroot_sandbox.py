@@ -27,6 +27,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 SRC = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile", "engine")
 SANDBOX = os.path.join(SRC, "LinuxSandbox.kt")
 RUNNER = os.path.join(SRC, "LinuxContainerRunner.kt")
+LAUNCHER = os.path.join(SRC, "LinuxEngineLauncher.kt")
+PROCESS = os.path.join(SRC, "EngineProcess.kt")
+SUPERVISOR = os.path.join(SRC, "EngineSupervisor.kt")
 
 checks = 0
 failed = 0
@@ -55,7 +58,7 @@ def strip_comments(src):
 
 
 def main():
-    for p in (SANDBOX, RUNNER):
+    for p in (SANDBOX, RUNNER, LAUNCHER, PROCESS, SUPERVISOR):
         if not os.path.isfile(p):
             print("FATAL: missing %s" % p)
             return 2
@@ -64,6 +67,9 @@ def main():
     sb_code = strip_comments(sb)
     runner = read(RUNNER)
     runner_code = strip_comments(runner)
+    launcher = strip_comments(read(LAUNCHER))
+    process = strip_comments(read(PROCESS))
+    supervisor = strip_comments(read(SUPERVISOR))
 
     print("\n[A] 两种策略都存在且是 enum")
     ok(re.search(r"enum\s+class\s+Sandbox", sb_code) is not None, "A1 Sandbox 是 enum class")
@@ -146,7 +152,10 @@ def main():
         or "env -i " in sb_code,
         "D3 用 env -i 清空宿主环境",
     )
-    ok("PATH=$CONTAINER_PATH" in sb_code, "D4 PATH 被显式注入")
+    ok(
+        re.search(r'"PATH"\s+to\s+CONTAINER_PATH', sb_code) is not None,
+        "D4 PATH 被显式注入",
+    )
 
     print("\n[E] 挂载点必须显式建（chroot 不自动挂）")
     ok(
@@ -205,6 +214,74 @@ def main():
             os.path.join(SRC, "EngineConfig.kt")
         )) is not None,
         "G2 seccomp 版 linuxContainerArgv 仍显式传 interp",
+    )
+
+    print("\n[I] CHROOT 额外环境必须传到 guest，且键只出现一次")
+    build_fn = re.search(
+        r"fun build\([\s\S]*?\n    \}",
+        sb_code,
+    )
+    ok(
+        build_fn is not None and re.search(r"extraEnv:\s*List<String>", build_fn.group(0)) is not None,
+        "I1 ChrootArgv.build 接收 extraEnv",
+    )
+    ok(
+        "extraEnv = extraEnv" in runner_code,
+        "I2 LinuxContainerRunner 把 extraEnv 交给 CHROOT argv",
+    )
+    ok(
+        "mergedEnvironment(env.entries)" in sb_code,
+        "I3 buildEngine 合并唯一的默认环境与引擎环境",
+    )
+    ok(
+        "mergedEnvironment(parseEnvironment(extraEnv).entries)" in sb_code,
+        "I4 build 使用同一套环境合并，调用方值可覆盖默认值",
+    )
+
+    print("\n[J] CHROOT 引擎只能提权一次")
+    spec_fn = re.search(
+        r"data class LaunchSpec\([\s\S]*?\n    \)",
+        launcher,
+    )
+    override_fn = re.search(
+        r"data class Override\([\s\S]*?\n        \)",
+        process,
+    )
+    ok(
+        spec_fn is not None and "privilegeWrapped: Boolean" in spec_fn.group(0),
+        "J1 LaunchSpec 标记 argv 是否已提权",
+    )
+    ok(
+        "privilegeWrapped = true" in launcher,
+        "J2 CHROOT LaunchSpec 标记内部 su",
+    )
+    ok(
+        override_fn is not None and "privilegeWrapped: Boolean" in override_fn.group(0),
+        "J3 EngineProcess.Override 保留提权标记",
+    )
+    ok(
+        re.search(r"suPath\s*!=\s*null\s*&&\s*!override\.privilegeWrapped", process) is not None,
+        "J4 已提权 argv 不再被 EngineProcess 二次套 su",
+    )
+    ok(
+        re.search(r"suUsed\s*=\s*suPath\s*!=\s*null\s*\|\|\s*override\.privilegeWrapped", process) is not None,
+        "J5 已提权的 CHROOT 进程仍标记 suUsed 以便停止时回收",
+    )
+    ok(
+        "privilegeWrapped = spec.privilegeWrapped" in supervisor and
+        "suPath = suPath.takeUnless { spec.privilegeWrapped }" in supervisor,
+        "J6 EngineSupervisor 只把未包装的 suPath 交给 EngineProcess",
+    )
+
+    print("\n[K] Root 引擎停止后回收 dsh-home 属主")
+    ok(
+        "launchedAsRoot" in supervisor,
+        "K1 EngineSupervisor 记录实际启动身份而非读取可能已变化的设置",
+    )
+    ok(
+        "if (wasRoot && !alive && portFree)" in supervisor and
+        "fixHomeOwnership(ctx)" in supervisor,
+        "K2 确认进程和端口都已停止后修复 root 遗留属主",
     )
 
     print("\n[H] 文档化实测数据（防止后人对数字失忆）")

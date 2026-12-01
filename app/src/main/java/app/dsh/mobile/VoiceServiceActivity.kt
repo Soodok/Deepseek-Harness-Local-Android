@@ -228,8 +228,6 @@ class VoiceServiceActivity : ThemedActivity() {
      *
      * 只判"装没装"不够：装了旧版 = 装了但接口不存在，必须单独一态。
      */
-    private val ASR_MIN_VERSION_CODE = 32
-
     private fun asrInstalled(): Boolean = runCatching {
         packageManager.getPackageInfo(ASR_PKG, 0)
         true
@@ -241,10 +239,10 @@ class VoiceServiceActivity : ThemedActivity() {
         packageManager.getPackageInfo(ASR_PKG, 0).versionCode.toLong()
     }.getOrDefault(0L)
 
-    /** 装了但版本低于 [ASR_MIN_VERSION_CODE]：接口对不上，需要更新。 */
+    /** 装了但版本低于伴侣应用操作要求：接口对不上，需要更新。 */
     private fun asrTooOld(): Boolean {
         val v = asrVersionCode()
-        return v in 1 until ASR_MIN_VERSION_CODE
+        return v in 1 until AsrManager.PLUGIN_ACTIONS_MIN_VERSION_CODE
     }
 
     /** 一条能真正解释现状的提示：没装 / 版本过旧 / 动作暂不可用，分开说。 */

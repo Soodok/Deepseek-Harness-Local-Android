@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dsh_native_chat/src/model/composer_model.dart';
 import 'package:dsh_native_chat/src/state/chat_controller.dart';
+import 'package:dsh_native_chat/src/state/session_prompt_queue.dart';
 import 'package:dsh_native_chat/src/transport/fixture_transport.dart';
 
 Future<void> flush() => Future<void>.delayed(Duration.zero);
@@ -64,6 +65,60 @@ class SessionFixture extends FixtureTransport
 }
 
 void main() {
+  test('switching preserves queued attachments and options after a rejection', () async {
+    final queue = SessionPromptQueue();
+    final a = ChatController(FixtureTransport(), queue: queue);
+    await a.start();
+    await flush();
+    await a.sendPrompt('start');
+    await flush();
+    a.selectModel('fixture-fast');
+    a.selectPermission(ComposerPermission.readOnly);
+    a.addAttachments([PromptAttachment(id: 'id', name: 'a.txt', bytes: Uint8List.fromList([1, 2]))]);
+    expect(await a.sendPrompt('later'), isTrue);
+    a.dispose();
+    final peer = SessionFixture()..failSubmission = true;
+    final restored = ChatController(peer, queue: queue);
+    addTearDown(restored.dispose);
+    await restored.start();
+    await flush();
+    await restored.sendNextQueued();
+    expect(restored.state.queuedPrompts, ['later\n附件：a.txt']);
+    expect(restored.queueNotice, contains('submission rejected'));
+    peer.failSubmission = false;
+    await restored.sendNextQueued();
+    final sent = peer.submissions.single;
+    expect(sent.modelId, 'fixture-fast');
+    expect(sent.permission, ComposerPermission.readOnly);
+    expect(sent.attachments.single.bytes, [1, 2]);
+    expect(restored.state.queuedPrompts, isEmpty);
+  });
+
+  test('late receipt updates reopened queue and protects its in-flight item', () async {
+    final queue = SessionPromptQueue();
+    final peer = DelayedFixture();
+    final old = ChatController(peer, queue: queue);
+    await old.start();
+    await flush();
+    await old.queuePrompt('sending');
+    await old.queuePrompt('remove me');
+    final send = old.sendNextQueued();
+    final reopened = ChatController(FixtureTransport(), queue: queue);
+    addTearDown(reopened.dispose);
+    await reopened.start();
+    await flush();
+    final entries = reopened.queuedSubmissions;
+    reopened.removeQueued(entries.first);
+    reopened.removeQueued(entries.last);
+    expect(reopened.state.queuedPrompts, ['sending']);
+    expect(reopened.canDispatchQueued, isFalse);
+    peer.gate.complete();
+    await send;
+    expect(reopened.state.queuedPrompts, isEmpty);
+    expect(peer.calls, 1);
+    old.dispose();
+  });
+
   test(
     'new draft permission never authorizes an inherited unknown queue head',
     () async {

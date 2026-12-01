@@ -15,8 +15,8 @@ class ConversationEdgeBlur extends StatefulWidget {
 
   final Widget child;
 
-  /// Visible transcript area reserved for floating chrome. Both blur bands sit
-  /// at the edge of what a person can actually read, not under the panes.
+  /// Measured floating chrome footprints. The full-width effect covers their
+  /// transparent gutters as well as feathering into the readable transcript.
   final EdgeInsets contentInsets;
   static const double topExtent = 88;
   static const double bottomExtent = 88;
@@ -96,23 +96,30 @@ class _ConversationEdgeBlurState extends State<ConversationEdgeBlur> {
                         builder: (context, edges, _) => Stack(
                           children: [
                             Positioned(
-                              top: math.max(
-                                0,
-                                widget.contentInsets.top -
-                                    ConversationEdgeBlur.overlap,
-                              ),
+                              top: 0,
                               left: 0,
                               right: 0,
-                              height: math.min(
-                                ConversationEdgeBlur.topExtent,
-                                widget.contentInsets.top +
-                                    (constraints.maxHeight -
-                                            widget.contentInsets.top) /
-                                        3,
-                              ),
+                              height:
+                                  math.max(
+                                    0,
+                                    widget.contentInsets.top -
+                                        ConversationEdgeBlur.overlap,
+                                  ) +
+                                  math.min(
+                                    ConversationEdgeBlur.topExtent,
+                                    widget.contentInsets.top +
+                                        (constraints.maxHeight -
+                                                widget.contentInsets.top) /
+                                            3,
+                                  ),
                               child: _Edge(
                                 key: const ValueKey('conversation-edge-top'),
                                 top: true,
+                                extension: math.max(
+                                  0,
+                                  widget.contentInsets.top -
+                                      ConversationEdgeBlur.overlap,
+                                ),
                                 strength: calm ? 0 : edges.$1,
                               ),
                             ),
@@ -202,6 +209,16 @@ class _Edge extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final band = constraints.maxHeight - extension;
+        double stop(double fraction) =>
+            (extension + band * fraction) / constraints.maxHeight;
+        double sigma(int layer) {
+          final fraction = layer / (_layers - 1);
+          return (_sigmaInnermost +
+                  (_sigmaOutermost - _sigmaInnermost) *
+                      (top ? math.sqrt(fraction) : fraction)) *
+              strength;
+        }
+
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -229,18 +246,8 @@ class _Edge extends StatelessWidget {
                         child: BackdropFilter(
                           enabled: strength > 0,
                           filter: ui.ImageFilter.blur(
-                            sigmaX:
-                                (_sigmaInnermost +
-                                    (_sigmaOutermost - _sigmaInnermost) *
-                                        i /
-                                        (_layers - 1)) *
-                                strength,
-                            sigmaY:
-                                (_sigmaInnermost +
-                                    (_sigmaOutermost - _sigmaInnermost) *
-                                        i /
-                                        (_layers - 1)) *
-                                strength,
+                            sigmaX: sigma(i),
+                            sigmaY: sigma(i),
                           ),
                           child: const SizedBox.expand(),
                         ),
@@ -255,13 +262,16 @@ class _Edge extends StatelessWidget {
                   begin: outer,
                   end: inner,
                   colors: [
-                    palette.paper.withValues(alpha: _veilAlpha * strength),
-                    palette.paper.withValues(alpha: 0),
+                    for (final alpha
+                        in top
+                        ? const [.76, .62, .44, 0.0]
+                            : const [_veilAlpha, 0.0])
+                      palette.paper.withValues(alpha: alpha * strength),
                   ],
                   stops: [
-                    extension / constraints.maxHeight,
-                    (extension + band / _veilExtentFactor) /
-                        constraints.maxHeight,
+                    stop(0),
+                    if (top) ...[stop(.4), stop(.65)],
+                    stop(1 / _veilExtentFactor),
                   ],
                 ),
               ),

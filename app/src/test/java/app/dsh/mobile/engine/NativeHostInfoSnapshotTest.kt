@@ -238,7 +238,7 @@ class NativeHostInfoSnapshotTest {
         val source = File(System.getProperty("engine.info.activity.source")
             ?: "src/main/java/app/dsh/mobile/NativeChatActivity.kt").readText()
         val body = source.substringAfter("private fun engineInfo(): Map<String, Any> {")
-            .substringBefore("    /**")
+            .substringBefore("\n    private fun ")
         assertEquals("bridge must capture exactly one supervisor snapshot", 1,
             Regex("nativeHostSnapshot[(][)]").findAll(body).count())
         for (split in listOf(".webUrl()", ".nativeWorkspaceScope()", ".hasLoadableUrl()", "supervisor?.state", "engineState(supervisor)")) {

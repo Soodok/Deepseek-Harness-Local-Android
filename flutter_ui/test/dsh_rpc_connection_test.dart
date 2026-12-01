@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dsh_native_chat/src/transport/dsh_rpc_connection.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,17 +12,25 @@ typedef RpcRequest = ({
   String? cookie,
 });
 typedef MuxRequest = ({WebSocket socket, Map<String, Object?> frame});
+typedef UploadRequest = ({
+  Uri uri,
+  String? cookie,
+  String? contentType,
+  List<int> bytes,
+});
 
 /// Real loopback carrier shared by the two transport suites.
 class LoopbackDshHost {
   late final HttpServer server;
   final requests = <RpcRequest>[];
+  final uploads = <UploadRequest>[];
   final exchanges = <Uri>[];
   final upgrades = <({Uri uri, String? cookie})>[];
   final sockets = <WebSocket>[];
   final frames = <MuxRequest>[];
   final _arrivals = StreamController<MuxRequest>.broadcast(sync: true);
   Future<Object?> Function(RpcRequest)? onCall;
+  Future<Map<String, Object?>> Function(UploadRequest)? onUpload;
   void Function(MuxRequest)? onFrame;
   Future<void> Function(HttpRequest)? onExchange;
   bool wrongRpcId = false;
@@ -67,9 +76,27 @@ class LoopbackDshHost {
             frame: Map<String, Object?>.from(jsonDecode(raw as String) as Map),
           );
           frames.add(frame);
-          _arrivals.add(frame);
+          if (!_arrivals.isClosed) _arrivals.add(frame);
           onFrame?.call(frame);
         }, onError: (Object _) {});
+        return;
+      }
+      if (request.method == 'POST' &&
+          request.uri.path == '/mount/api/session/uploadFileBinary') {
+        final upload = (
+          uri: request.uri,
+          cookie: request.headers.value(HttpHeaders.cookieHeader),
+          contentType: request.headers.contentType?.mimeType,
+          bytes: await request.expand((chunk) => chunk).toList(),
+        );
+        uploads.add(upload);
+        final reply = await onUpload?.call(upload) ?? {
+          'ok': true,
+          'value': {'receiptId': 'receipt-${uploads.length}'},
+        };
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(jsonEncode(reply));
+        await request.response.close();
         return;
       }
       if (request.method == 'POST' &&
@@ -175,6 +202,35 @@ void main() {
   tearDown(() async {
     await rpc.close();
     await host.close();
+  });
+
+  test('uploads exact bytes with the Peer Cookie and encoded query', () async {
+    const name = '报告 & notes.pdf';
+    final bytes = Uint8List.fromList([0, 255, 128, 13, 10]);
+    expect(
+      await rpc.uploadAttachment(sessionId: 'parent', name: name, bytes: bytes),
+      'receipt-1',
+    );
+    final upload = host.uploads.single;
+    expect(upload.uri.queryParameters, {'sessionId': 'parent', 'name': name});
+    expect(upload.cookie, 'dsh-peer=peer-1');
+    expect(upload.contentType, 'application/octet-stream');
+    expect(upload.bytes, orderedEquals(bytes));
+    expect(host.requests, isEmpty);
+  });
+
+  test('rejects malformed upload success without a receipt', () async {
+    host.onUpload = (_) async => {'ok': true, 'value': {'receiptId': ''}};
+    await expectLater(
+      rpc.uploadAttachment(
+        sessionId: 'parent',
+        name: 'notes.txt',
+        bytes: Uint8List.fromList([1]),
+      ),
+      throwsA(isA<DshRpcException>().having(
+        (e) => e.code, 'code', 'connection/protocol',
+      )),
+    );
   });
 
   test(

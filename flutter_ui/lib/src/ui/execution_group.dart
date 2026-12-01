@@ -34,12 +34,11 @@ class ExecutionGroupHeader extends StatelessWidget {
     final parts = <String>[running ? '正在调用工具' : '已调用工具'];
     if (hasCommand) parts.add('已运行命令');
     if (hasEdits) parts.add('已修改文件');
-    final prefix = failed > 0
-        ? '$failed项失败 · '
-        : cancelled > 0
-        ? '$cancelled项取消 · '
-        : '';
-    return prefix + parts.join('，') + (parts.length > 2 ? '等' : '');
+    return [
+      if (failed > 0) '$failed项失败',
+      if (cancelled > 0) '$cancelled项取消',
+      parts.join('，'),
+    ].join(' · ');
   }
 
   @override
@@ -52,21 +51,22 @@ class ExecutionGroupHeader extends StatelessWidget {
         onPressed: onToggle,
         style: TextButton.styleFrom(
           alignment: Alignment.centerLeft,
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          // Full row width, but never below a real 48dp target height.
-          minimumSize: DshDisplayScope.targetSize(context, width: 0),
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          minimumSize: Size(0, DshDisplayScope.executionRowHeightOf(context)),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.standard,
           foregroundColor: DshPalette.of(context).inkSoft,
         ),
         child: Row(
           children: [
             AnimatedRotation(
-              turns: expanded ? 0.5 : 0.0,
+              turns: expanded ? .25 : 0,
               duration: MediaQuery.disableAnimationsOf(context)
                   ? Duration.zero
                   : const Duration(milliseconds: 180),
-              child: const Icon(Icons.expand_more_rounded, size: 16),
+              child: const Icon(Icons.chevron_right_rounded, size: 17),
             ),
-            const SizedBox(width: 7),
+            const SizedBox(width: 8),
             Expanded(
               child: Text(
                 _summary,

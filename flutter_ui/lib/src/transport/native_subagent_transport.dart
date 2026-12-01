@@ -6,7 +6,7 @@ import '../model/subagent_model.dart';
 import '../model/tool_content.dart';
 import 'dsh_rpc_connection.dart';
 
-/// Passive child browsing and explicit, queued continuation delivery.
+/// Child browsing, queued continuation delivery and user interrupts.
 class NativeSubagentTransport implements SubagentTransport {
   NativeSubagentTransport(this.rpc);
   final DshRpcConnection rpc;
@@ -90,6 +90,7 @@ class NativeSubagentTransport implements SubagentTransport {
     journal.page(page);
     journal.running =
         (await _state(resolved.childSessionId))['running'] as bool;
+    final interrupt = _interruptFor(address);
     final modelLabel = await _modelOf(resolved.childSessionId);
     final currentRevision = _revisions[address] ?? -1;
     final currentCursor = _cursors[address] ?? -1;
@@ -107,7 +108,7 @@ class NativeSubagentTransport implements SubagentTransport {
         modelLabel: modelLabel,
       );
     }
-    return _conversation(journal, modelLabel: modelLabel);
+    return _conversation(journal, modelLabel: modelLabel, interrupt: interrupt);
   }
 
   @override
@@ -115,6 +116,7 @@ class NativeSubagentTransport implements SubagentTransport {
     _validate(address);
     final resolved = await _resolve(address);
     final state = await _state(resolved.childSessionId);
+    final interrupt = _interruptFor(address);
     final modelLabel = await _modelOf(resolved.childSessionId);
     final journal = _ChildJournal(address)..running = state['running'] as bool;
     await for (final frame in rpc.follow('session/follow', {
@@ -126,9 +128,21 @@ class NativeSubagentTransport implements SubagentTransport {
       },
     })) {
       if (journal.accept(frame)) {
-        yield _conversation(journal, modelLabel: modelLabel);
+        yield _conversation(journal, modelLabel: modelLabel, interrupt: interrupt);
       }
     }
+  }
+
+  Future<void> Function() _interruptFor(SubagentAddress address) {
+    final checkPeer = rpc.pinPeer(() {});
+    return () async {
+      final receipt = _object(await rpc.callOnPeer(
+        'subagents/interruptByUser',
+        {'childSessionId': address.childSessionId},
+        checkPeer,
+      ));
+      if (receipt?['accepted'] != true) throw _invalid;
+    };
   }
 
   @override
@@ -214,6 +228,7 @@ class NativeSubagentTransport implements SubagentTransport {
   SubagentConversation _conversation(
     _ChildJournal journal, {
     String? modelLabel,
+    required Future<void> Function() interrupt,
   }) {
     final revision = math.max(
       (_revisions[journal.address] ?? -1) + 1,
@@ -229,6 +244,7 @@ class NativeSubagentTransport implements SubagentTransport {
       revision: revision,
       running: journal.running,
       modelLabel: modelLabel,
+      interrupt: journal.running ? interrupt : null,
     );
   }
 

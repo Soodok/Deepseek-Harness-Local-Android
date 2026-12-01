@@ -118,14 +118,17 @@ class _LaunchFadeState extends State<LaunchFade>
 
   bool _markReady() {
     if (!mounted ||
-        widget.backdrop == null ||
         _contentReady ||
         _failed ||
         _started) {
       return false;
     }
     _contentReady = true;
-    _maybeStartHandover();
+    if (widget.backdrop == null) {
+      unawaited(_invokeHost('nativeContentReady'));
+    } else {
+      _maybeStartHandover();
+    }
     return true;
   }
 

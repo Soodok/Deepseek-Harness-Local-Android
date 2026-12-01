@@ -4,20 +4,26 @@ import '../bridge/host_bridge.dart';
 import '../theme/dsh_theme.dart';
 import 'glass_panel.dart';
 import 'manual_ssh_page.dart';
+import 'settings/settings_detail_pages.dart';
+import 'settings/settings_page.dart';
+import 'settings/system_permissions_page.dart';
 
 Future<void> showRuntimePanel(
   BuildContext context, {
   required HostInfo? hostInfo,
   required bool isFixture,
+  bool Function()? isConversationBusy,
   VoidCallback? onOpenWebFallback,
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
   backgroundColor: Colors.transparent,
+  constraints: FloatingSheetInsets.constraints,
   builder: (context) => _RuntimePanel(
     host: hostInfo ?? HostInfo.preview,
     isFixture: isFixture,
+    isConversationBusy: isConversationBusy,
     onOpenWebFallback: onOpenWebFallback,
   ),
 );
@@ -26,10 +32,12 @@ class _RuntimePanel extends StatefulWidget {
   const _RuntimePanel({
     required this.host,
     required this.isFixture,
+    this.isConversationBusy,
     this.onOpenWebFallback,
   });
   final HostInfo host;
   final bool isFixture;
+  final bool Function()? isConversationBusy;
   final VoidCallback? onOpenWebFallback;
   @override
   State<_RuntimePanel> createState() => _RuntimePanelState();
@@ -38,10 +46,11 @@ class _RuntimePanel extends StatefulWidget {
 class _RuntimePanelState extends State<_RuntimePanel> {
   bool _busy = false;
   String? _feedback;
+  late HostInfo _host = widget.host;
 
   /// 面板里最后一次**权威回读**到的模式。切换成功后按回执更新它，
   /// 而不是按点击的目标 —— 回执说没切过去时高亮必须留在原处。
-  late String _mode = widget.host.runtimeMode;
+  late String _mode = _host.runtimeMode;
 
   /// 正在切往哪个模式；null = 空闲。用来显示 pending 态并锁住其它入口。
   String? _switching;
@@ -49,8 +58,16 @@ class _RuntimePanelState extends State<_RuntimePanel> {
   /// 切换成功但引擎进程还在旧模式下跑（重启后才生效）。
   bool _restartPending = false;
 
+  /// 已发出重启请求，正在等待引擎状态回读。
+  bool _restartRequested = false;
+
   /// 失败提示是否按错误色渲染。
   bool _failed = false;
+
+  String? _restartError;
+
+  bool get _actionInProgress =>
+      _busy || _switching != null || _restartRequested;
 
   /// 面板内是否已经拿到过**宿主回读**的模式。
   ///
@@ -67,7 +84,7 @@ class _RuntimePanelState extends State<_RuntimePanel> {
   }
 
   Future<void> _open(Future<bool> Function() action) async {
-    if (_busy || _switching != null) return;
+    if (_actionInProgress) return;
     setState(() {
       _busy = true;
       _feedback = null;
@@ -94,10 +111,9 @@ class _RuntimePanelState extends State<_RuntimePanel> {
   /// 面板内切换运行模式。
   ///
   /// 成败只看宿主回执的 [RuntimeModeSwitchResult.applied]：请求值不算数。
-  /// 宿主没有这条通道（Web 预览 / 旧包）时退回原来的「打开运行身份设置」页面，
-  /// 不假装切换成功。
+  /// 宿主不支持切换时，在 Flutter 设置页展示可用的管理入口。
   Future<void> _switch(String mode) async {
-    if (_busy || _switching != null) return;
+    if (_actionInProgress) return;
     setState(() {
       _switching = mode;
       _feedback = null;
@@ -106,10 +122,16 @@ class _RuntimePanelState extends State<_RuntimePanel> {
     final result = await HostBridge.selectRuntimeMode(mode);
     if (!mounted) return;
     if (result.reason == 'unsupported') {
-      // 没有宿主通道（Web 预览 / 旧包）：退回外部页面，行为与改动前一致。
-      // 这里既不报成功也不报失败 —— 我们确实什么都没切。
       setState(() => _switching = null);
-      await _open(() => HostBridge.openRuntimeSettings(mode));
+      if (mode == 'linux') {
+        await showLinuxSettings(context);
+      } else {
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => const SystemPermissionsPage(engineOnly: true),
+          ),
+        );
+      }
       return;
     }
     setState(() {
@@ -129,8 +151,9 @@ class _RuntimePanelState extends State<_RuntimePanel> {
         _failed = false;
         // 「重启后才生效」只在引擎**正在跑**时成立：没在跑的时候下次启动
         // 自然按新偏好拉起，挂一条重启提醒只会误导。
-        final pending = result.restartRequired && widget.host.available;
+        final pending = result.restartRequired && _host.available;
         if (changed) _restartPending = pending;
+        if (changed) _restartError = null;
         final label = _labelFor(applied);
         _feedback = _restartPending
             ? '已切换到 $label，重启引擎后生效。'
@@ -141,6 +164,78 @@ class _RuntimePanelState extends State<_RuntimePanel> {
         _failed = true;
         _feedback = _reasonText(result.reason);
       }
+    });
+  }
+
+  Future<void> _restart() async {
+    if (_actionInProgress || !_restartPending) return;
+    if (widget.isConversationBusy?.call() ?? false) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (_) => const SettingsConfirmDialog(
+          title: '对话仍在运行',
+          message: '重启引擎会中断正在执行的任务，是否继续？',
+          confirmKey: ValueKey('confirm-runtime-restart'),
+          confirmLabel: '继续重启',
+        ),
+      );
+      if (!mounted ||
+          confirmed != true ||
+          _actionInProgress ||
+          !_restartPending) {
+        return;
+      }
+    }
+    setState(() {
+      _restartRequested = true;
+      _restartError = null;
+      _feedback = null;
+      _failed = false;
+    });
+
+    if (!await HostBridge.restartLinuxEngine()) {
+      _showRestartError('重启失败，请重试。');
+      return;
+    }
+
+    for (var attempt = 0; attempt < 45; attempt++) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (!mounted) return;
+      final host = await HostBridge.readEngineInfo();
+      if (!mounted) return;
+      if (host == null) continue;
+      if (host.state == 'Failed') {
+        _showRestartError('重启失败，请重试。');
+        return;
+      }
+      if (!host.available ||
+          host.webUrl.isEmpty ||
+          host.runtimeRestartPending ||
+          !host.runtimeResolved ||
+          host.runtimeMode.isEmpty ||
+          host.runtimeMode == 'unknown') {
+        continue;
+      }
+
+      setState(() {
+        _host = host;
+        _mode = host.runtimeMode;
+        _readback = false;
+        _restartRequested = false;
+        _restartPending = false;
+        _feedback = '已重启引擎，当前环境为 $_modeLabel。';
+      });
+      return;
+    }
+
+    _showRestartError('未能确认引擎已重启，请重试。');
+  }
+
+  void _showRestartError(String message) {
+    if (!mounted) return;
+    setState(() {
+      _restartRequested = false;
+      _restartError = message;
     });
   }
 
@@ -157,7 +252,7 @@ class _RuntimePanelState extends State<_RuntimePanel> {
     if (raw.isEmpty) return '切换失败：宿主没有给出原因';
     return switch (raw) {
       'busy' => '正在切换中，请稍候再试',
-      'needs-deploy' => '容器环境尚未部署，请先在「DSH Alpine」管理页部署',
+      'needs-deploy' => '容器环境尚未安装，请打开「管理 Linux 容器」',
       _ => '切换失败：' + raw,
     };
   }
@@ -180,19 +275,18 @@ class _RuntimePanelState extends State<_RuntimePanel> {
     'native' || 'native_fallback' => 'Bionic Node',
     'ssh_windows' => 'SSH Windows',
     'ssh_linux' => 'SSH Linux',
-    _ => widget.host.runtimeLabel,
+    _ => _host.runtimeLabel,
   };
 
   String get _linuxLabel {
-    final distro = widget.host.distro.toLowerCase();
+    final distro = _host.distro.toLowerCase();
     if (distro.isEmpty || distro.contains('alpine')) return 'DSH Alpine';
     return 'DSH Linux';
   }
 
   /// 当前模式是否已知：宿主打开面板时已判定过，或本面板自己拿到了回读。
   bool get _known =>
-      _readback ||
-      (widget.host.runtimeResolved && widget.host.state != 'preview');
+      _readback || (_host.runtimeResolved && _host.state != 'preview');
 
   /// 该入口是不是当前正在运行的模式（native_fallback 也算原生）。
   bool _current(String mode) {
@@ -205,10 +299,9 @@ class _RuntimePanelState extends State<_RuntimePanel> {
 
   @override
   Widget build(BuildContext context) {
-    final host = widget.host;
+    final host = _host;
     final known = _known;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 14),
+    return FloatingSheetInsets(
       child: GlassPanel(
         child: ConstrainedBox(
           constraints: BoxConstraints(
@@ -269,9 +362,9 @@ class _RuntimePanelState extends State<_RuntimePanel> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
                       child: Text(
-                        widget.host.runtimeReason.isEmpty
+                        host.runtimeReason.isEmpty
                             ? '兼容模式：Linux 容器不可用，当前跑在原生 Node'
-                            : '兼容模式 · ' + widget.host.runtimeReason,
+                            : '兼容模式 · ' + host.runtimeReason,
                         style: TextStyle(
                           color: DshPalette.of(context).inkSoft,
                           fontSize: 13,
@@ -281,13 +374,49 @@ class _RuntimePanelState extends State<_RuntimePanel> {
                   if (_restartPending)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-                      child: Text(
-                        '模式已切换，重启引擎后生效。',
-                        key: const ValueKey('runtime-restart-pending'),
-                        style: TextStyle(
-                          color: DshPalette.of(context).warn,
-                          fontSize: 13,
-                        ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                _restartError ?? '模式已切换，重启引擎后生效。',
+                                key: const ValueKey('runtime-restart-pending'),
+                                style: TextStyle(
+                                  color: _restartError == null
+                                      ? DshPalette.of(context).warn
+                                      : DshPalette.of(context).bad,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            key: const ValueKey('runtime-restart'),
+                            tooltip: _restartRequested
+                                ? '正在重启引擎'
+                                : _restartError == null
+                                ? '重启引擎'
+                                : '重试',
+                            onPressed: _actionInProgress ? null : _restart,
+                            iconSize: 18,
+                            style: IconButton.styleFrom(
+                              foregroundColor: DshPalette.of(context).warn,
+                              minimumSize: const Size(48, 48),
+                              padding: EdgeInsets.zero,
+                            ),
+                            icon: _restartRequested
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.restart_alt_rounded),
+                          ),
+                        ],
                       ),
                     ),
                   const _Section('本机'),
@@ -302,16 +431,13 @@ class _RuntimePanelState extends State<_RuntimePanel> {
                   ),
                   _entry(
                     'runtime-linux',
-                    Icons.terminal_rounded,
-                    'DSH Alpine',
-                    'Linux 容器 · 运行与管理',
+                    Icons.layers_rounded,
+                    'Linux 容器',
+                    'Ubuntu 或 Alpine',
                     _current('linux'),
                     () => _switch('linux'),
                     pending: _switching == 'linux',
                   ),
-                  // 切换是「点一下就切」，部署 / 修复 rootfs 仍然只在运行身份设置里。
-                  // 这条入口必须留着：切换失败最常见的原因就是容器还没部署，
-                  // 失败提示里指的「管理页」得真的点得到。
                   Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton.icon(
@@ -320,19 +446,11 @@ class _RuntimePanelState extends State<_RuntimePanel> {
                         minimumSize: const Size(0, 44),
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                       ),
-                      onPressed: _busy || _switching != null
+                      onPressed: _actionInProgress
                           ? null
-                          : () => _open(
-                              () => HostBridge.openRuntimeSettings(
-                                switch (_mode) {
-                                  'linux' => 'linux',
-                                  'native' || 'native_fallback' => 'native',
-                                  _ => null,
-                                },
-                              ),
-                            ),
+                          : () => showLinuxSettings(context),
                       icon: const Icon(Icons.tune_rounded, size: 18),
-                      label: const Text('管理运行环境'),
+                      label: const Text('管理 Linux 容器'),
                     ),
                   ),
                   const _Section('远程 SSH'),
@@ -369,7 +487,7 @@ class _RuntimePanelState extends State<_RuntimePanel> {
                   TextButton.icon(
                     key: const ValueKey('runtime-web-fallback'),
                     style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
-                    onPressed: _busy || _switching != null
+                    onPressed: _actionInProgress
                         ? null
                         : () {
                             if (widget.onOpenWebFallback != null) {
@@ -408,13 +526,13 @@ class _RuntimePanelState extends State<_RuntimePanel> {
       color: current
           ? DshPalette.of(context).ink.withValues(alpha: .07)
           : Colors.transparent,
-      borderRadius: BorderRadius.circular(16),
+      shape: DshPanelShape.row,
       child: ListTile(
         key: ValueKey(key),
-        enabled: !_busy && _switching == null,
+        enabled: !_actionInProgress,
         contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        onTap: onTap,
+        shape: DshPanelShape.row,
+        onTap: _actionInProgress ? null : onTap,
         leading: Icon(icon, size: 22, color: DshPalette.of(context).inkSoft),
         title: Text(
           title,

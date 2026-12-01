@@ -83,6 +83,7 @@ class LinuxContainerRunner(private val ctx: Context) {
          * 那条路径上的 rootfs / 运行器 / 配置文件都已由外层 ensureReady 检查过。
          */
         skipReady: Boolean = false,
+        option: LinuxRootfsCatalog.Option = env.activeOption(),
         /**
          * 逐行回调（可选）。非 null 时每读到一行就回调一次，用于「装包/下载要给
          * 用户看进度」的长任务 —— 这些命令可能跑几分钟，只在结束时返回结果的话
@@ -93,14 +94,13 @@ class LinuxContainerRunner(private val ctx: Context) {
          */
         onLine: ((String) -> Unit)? = null,
     ): Result {
-        if (!skipReady && !ensureReady()) {
+        if (!skipReady && !ensureReady(option)) {
             return Result(-2, "", "Linux environment not ready (rootfs deploy failed)")
         }
 
         // 动态链接器必须跟随**当前发行版**：Alpine 用 musl 的 ld-musl-*，
         // glibc 用 ld-linux-*。传错的话容器连第一个程序都起不来
         // （musl interp 加载 glibc 二进制报 "LOADER: preload FAIL"）。
-        val option = env.activeOption()
         val rootfs = env.rootfsDir(option)
         val argv = when (Sandbox.resolve(ctx)) {
             // ★有 root 时走内核原生 chroot：没有 seccomp filter、没有 SIGSYS
@@ -113,7 +113,12 @@ class LinuxContainerRunner(private val ctx: Context) {
                 // 否则容器里没有 scr/dev/loop，`dev linux exec` 一律 127。
                 val eng = EngineConfig.engineRoot(ctx)
                 val extra = if (eng.isDirectory) listOf("/eng" to eng) else emptyList()
-                val built = ChrootArgv.build(rootfs, listOf(guestPath) + args, extra)
+                val built = ChrootArgv.build(
+                    rootfs,
+                    listOf(guestPath) + args,
+                    extra,
+                    extraEnv = extraEnv,
+                )
                 if (built == null) {
                     // su 在这一刻失效（授权被撤销 / 用户拒绝）→ 如实退回 seccomp，
                     // 不假装用 root。Sandbox.resolve 已探测过一次，这里兜住
@@ -136,7 +141,7 @@ class LinuxContainerRunner(private val ctx: Context) {
             }
         }
         val t0 = System.currentTimeMillis()
-        return exec(argv, timeoutMs, workdir, extraEnv, stdin, onLine)
+        return exec(argv, rootfs, timeoutMs, workdir, extraEnv, stdin, onLine)
             .copy(durationMs = System.currentTimeMillis() - t0)
     }
 
@@ -164,6 +169,7 @@ class LinuxContainerRunner(private val ctx: Context) {
      */
     private fun exec(
         argv: List<String>,
+        rootfs: File,
         timeoutMs: Long,
         workdir: String?,
         extraEnv: List<String>,
@@ -192,7 +198,7 @@ class LinuxContainerRunner(private val ctx: Context) {
                     "concurrency limit reached (waited ${waitMs}ms, >${SEM.availablePermits()} container processes)",
                 )
             }
-            doExec(argv, timeoutMs, workdir, extraEnv, stdin, onLine)
+            doExec(argv, rootfs, timeoutMs, workdir, extraEnv, stdin, onLine)
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             Result(-4, "", "interrupted: ${e.message}")
@@ -203,6 +209,7 @@ class LinuxContainerRunner(private val ctx: Context) {
 
     private fun doExec(
         argv: List<String>,
+        rootfs: File,
         timeoutMs: Long,
         workdir: String?,
         extraEnv: List<String>,
@@ -283,7 +290,7 @@ class LinuxContainerRunner(private val ctx: Context) {
         }
         if (workdir != null) {
             // 宿主要能看到这个目录才能真正设 cwd：rootfs 内路径 → 宿主路径
-            val hostDir = File(env.rootfsDir(), workdir.trimStart('/'))
+            val hostDir = File(rootfs, workdir.trimStart('/'))
             if (hostDir.isDirectory) pb.directory(hostDir)
         }
 
@@ -408,7 +415,7 @@ class LinuxContainerRunner(private val ctx: Context) {
      * 每次调用都会做（都是廉价的文件判断，不是全量扫描）：
      * 真正的解包只发生一次（[LinuxEnvironmentManager.ensureDeployed] 幂等）。
      */
-    fun ensureReady(): Boolean {
+    fun ensureReady(option: LinuxRootfsCatalog.Option = env.activeOption()): Boolean {
         // ① 运行器
         val runner = EngineConfig.deployLinuxRunner(ctx)
         if (runner == null) {
@@ -421,7 +428,7 @@ class LinuxContainerRunner(private val ctx: Context) {
         }
 
         // ② rootfs
-        val st = env.ensureDeployed(env.activeOption())
+        val st = env.ensureDeployed(option)
         if (st.state != LinuxEnvironmentManager.State.READY) {
             Log.e(TAG, "rootfs not ready: ${st.state} ${st.detail}")
             return false
@@ -430,7 +437,7 @@ class LinuxContainerRunner(private val ctx: Context) {
         // ③ 发行版配置（hosts + resolv.conf + 镜像源）：幂等，内容不一致才写。
         //    配置本身在 ensureDeployed 里写过；这里重复一次是为了覆盖
         //    「rootfs 早就部署好、但之后 resolv.conf 被别的程序覆盖」的情况。
-        runCatching { env.writeDistroConfigPublic(env.activeOption()) }
+        runCatching { env.writeDistroConfigPublic(option) }
             .onFailure { Log.w(TAG, "distro config failed: ${it.message}") }
 
         // ★基础包（bash / curl / ca-certificates）**不在这里装**。

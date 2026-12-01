@@ -131,7 +131,10 @@ void main() {
         theme: DshTheme.light(),
         home: ChatShell(
           controller: controller,
-          onNewSession: () => newSessions++,
+          onNewSession: () async {
+            newSessions++;
+            return true;
+          },
           onOpenEngineSessions: () => engineSessions++,
         ),
       ),
@@ -146,6 +149,14 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     expect(engineSessions, 1);
+    await tester.tap(find.byTooltip('打开会话抽屉'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.text('新建会话'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(newSessions, 1);
+    expect(find.byType(Drawer).hitTestable(), findsNothing);
     controller.dispose();
   });
 

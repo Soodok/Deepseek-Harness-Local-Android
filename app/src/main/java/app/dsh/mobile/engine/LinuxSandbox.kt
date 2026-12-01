@@ -245,10 +245,14 @@ object ChrootArgv {
          * [EngineConfig.linuxContainerArgv]）。
          */
         extraBinds: List<Pair<String, File>> = emptyList(),
+        extraEnv: List<String> = emptyList(),
     ): List<String>? {
         require(command.isNotEmpty()) { "command must not be empty" }
         val r = shellQuote(rootfs.absolutePath)
         val inner = command.joinToString(" ") { shellQuote(it) }
+        val envPart = mergedEnvironment(parseEnvironment(extraEnv).entries)
+            .entries
+            .joinToString(" ") { (key, value) -> "$key=${shellQuote(value)}" }
         val script = buildString {
             append(mountPrepScript(rootfs))
             extraBinds.forEach { (guest, host) ->
@@ -257,8 +261,8 @@ object ChrootArgv {
             }
             append("; ")
             append("exec env -i ")
-            append("PATH=$CONTAINER_PATH ")
-            append("HOME=/root TMPDIR=/tmp TERM=xterm-256color ")
+            append(envPart)
+            append(' ')
             append("chroot $r $inner")
         }
         // ★审计日志：把拼好的 script 原样打出来（转义成一个可 grep 的单行）。
@@ -290,7 +294,9 @@ object ChrootArgv {
         }
         val inner = (listOf(nodePath) + engineArgs)
             .joinToString(" ") { shellQuote(it) }
-        val envPart = env.entries.joinToString(" ") { (k, v) -> "$k=${shellQuote(v)}" }
+        val envPart = mergedEnvironment(env.entries)
+            .entries
+            .joinToString(" ") { (key, value) -> "$key=${shellQuote(value)}" }
         val script = buildString {
             append(mountPrepScript(rootfs))
             if (bindScript.isNotEmpty()) {
@@ -300,14 +306,31 @@ object ChrootArgv {
             append("; ")
             append("cd \"$r/root\" 2>/dev/null; ")
             append("exec env -i ")
-            append("PATH=$CONTAINER_PATH HOME=/root TMPDIR=/tmp TERM=xterm-256color ")
-            if (envPart.isNotEmpty()) {
-                append(envPart)
-                append(' ')
-            }
+            append(envPart)
+            append(' ')
             append("chroot $r $inner")
         }
         return wrapSu(script)
+    }
+
+    private fun parseEnvironment(entries: List<String>): Map<String, String> =
+        entries.mapNotNull { entry ->
+            val separator = entry.indexOf('=')
+            if (separator <= 0) null
+            else entry.substring(0, separator) to entry.substring(separator + 1)
+        }.toMap()
+
+    private fun mergedEnvironment(
+        overrides: Iterable<Map.Entry<String, String>>,
+    ): Map<String, String> = linkedMapOf(
+        "PATH" to CONTAINER_PATH,
+        "HOME" to "/root",
+        "TMPDIR" to "/tmp",
+        "TERM" to "xterm-256color",
+    ).apply {
+        overrides.forEach { (key, value) ->
+            if (key.isNotBlank()) put(key, value)
+        }
     }
 
     /**

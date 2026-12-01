@@ -235,7 +235,7 @@ void main() {
     controller.dispose();
   });
 
-  testWidgets('a settings entry this surface cannot open says so', (
+  testWidgets('connection settings open without an Android host', (
     tester,
   ) async {
     final transport = _GatedTransport();
@@ -246,6 +246,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('connection-action-settings')));
     await tester.pump();
     await _hostRoundTrip(tester);
+    final pageTitle = find.text('连接与远程');
+    expect(pageTitle, findsOneWidget);
+    Navigator.of(tester.element(pageTitle)).pop();
+    await _settle(tester);
     final feedback = find.byKey(const ValueKey('connection-action-feedback'));
     expect(feedback, findsOneWidget);
     expect(
@@ -254,7 +258,7 @@ void main() {
             find.descendant(of: feedback, matching: find.byType(Text)).first,
           )
           .data,
-      contains('打不开设置'),
+      contains('已打开连接与远程'),
     );
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();

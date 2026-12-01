@@ -118,7 +118,7 @@ class IslandSidePanel(private val act: Activity, private val dock: IslandDock) {
 
         // ③ 插件
         root.addView(sectionHeader(act.getString(R.string.setting_plugin), showMore = true) {
-            act.startActivity(Intent(act, PluginStoreActivity::class.java))
+            act.startActivity(NativeChatActivity.settingsIntent(act, "plugins"))
         })
         val installed = runCatching { PluginCenter.installedVersions(act).keys }.getOrDefault(emptySet())
         if (installed.isEmpty()) {
@@ -149,7 +149,7 @@ class IslandSidePanel(private val act: Activity, private val dock: IslandDock) {
 
         // ④ 扩展中心（工具链）：图标用下载箭头，不用安卓标
         root.addView(actionRow(ic = R.drawable.ic_package, label = act.getString(R.string.setting_ext)) {
-            act.startActivity(Intent(act, ExtensionStoreActivity::class.java))
+            act.startActivity(NativeChatActivity.settingsIntent(act, "extensions"))
         })
         // ⑤ 运行模式：替代原来的「语音与插件」行（用户要求）。
         //    点开是一个悬浮窗，原生 / 容器 两组二选一，选完问是否立刻重启。
@@ -158,7 +158,7 @@ class IslandSidePanel(private val act: Activity, private val dock: IslandDock) {
         })
         // ⑥ 设置
         root.addView(actionRow(ic = R.drawable.ic_settings, label = act.getString(R.string.settings_title)) {
-            act.startActivity(Intent(act, SettingsActivity::class.java))
+            act.startActivity(NativeChatActivity.settingsIntent(act, "home"))
         })
 
         val scroll = ScrollView(act).apply {
@@ -242,7 +242,9 @@ class IslandSidePanel(private val act: Activity, private val dock: IslandDock) {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(6), dp(12), dp(6))
             isClickable = true
-            setOnClickListener { act.startActivity(Intent(act, PluginStoreActivity::class.java)) }
+            setOnClickListener {
+                act.startActivity(NativeChatActivity.settingsIntent(act, "plugins", pkg))
+            }
         }
         row.addView(View(act).apply {
             background = GradientDrawable().apply {

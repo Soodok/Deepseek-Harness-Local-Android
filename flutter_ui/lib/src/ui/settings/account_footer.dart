@@ -25,7 +25,6 @@ class AccountFooter extends StatelessWidget {
           enabled: !controller.busy,
           onSelected: (value) {
             if (value == 'settings') {
-              Navigator.of(context).pop();
               onOpenSettings();
             }
             if (value == 'login') startAccountSignIn(context, controller);

@@ -442,6 +442,21 @@ class _SubagentChatPageState extends State<SubagentChatPage> {
     final fixture =
         service is DshTransport && (service as DshTransport).isFixture;
     final messages = child?.conversation?.messages ?? const <SubagentMessage>[];
+    final showStop = child != null && (child.canStop || child.stopping);
+    final stopButton = showStop
+        ? ComposerActionButton(
+            stopKey: const ValueKey('subagent-stop'),
+            sendKey: const ValueKey('subagent-stop-unavailable'),
+            running: true,
+            canStop: child.canStop,
+            stopInFlight: child.stopping,
+            canSend: false,
+            sendInFlight: false,
+            hasContent: false,
+            onSend: () {},
+            onStop: child.stop,
+          )
+        : null;
     final busy =
         child != null &&
         (child.loading || child.sending || child.conversation?.running == true);
@@ -534,32 +549,37 @@ class _SubagentChatPageState extends State<SubagentChatPage> {
                       hintText: '发给' + widget.agent.name,
                       controls: [
                         const Spacer(),
-                        ComposerActionButton(
-                          sendKey: const ValueKey('subagent-send'),
-                          stopKey: const ValueKey('subagent-stop'),
-                          running:
-                              child.sending ||
-                              child.conversation?.running == true,
-                          // A child conversation has no cancel RPC of its
-                          // own, so this slot never pretends to stop it.
-                          canStop: false,
-                          stopInFlight: false,
-                          canSend: child.canSend,
-                          sendInFlight: child.sending,
-                          hasContent: _input.text.trim().isNotEmpty,
-                          onSend: _send,
-                          onStop: () {},
-                          busyLabel: child.sending ? '发送中' : '排队到下一轮',
-                          noStopLabel: '子会话不能停止，正在输出时无法发送',
-                        ),
+                        ?stopButton,
+                        if (stopButton == null || _input.text.trim().isNotEmpty)
+                          ComposerActionButton(
+                            sendKey: const ValueKey('subagent-send'),
+                            stopKey: const ValueKey('subagent-stop'),
+                            running: child.sending || child.conversation?.running == true,
+                            canStop: false,
+                            stopInFlight: false,
+                            canSend: child.canSend,
+                            sendInFlight: child.sending,
+                            hasContent: _input.text.trim().isNotEmpty,
+                            onSend: _send,
+                            onStop: () {},
+                            busyLabel: child.sending ? '发送中' : '排队到下一轮',
+                            noStopLabel: '当前连接未提供子会话停止操作',
+                          ),
                       ],
                     )
                   : GlassPanel(
                       child: Padding(
                         padding: const EdgeInsets.all(16),
-                        child: Text(
-                          restriction ?? '子会话不可用。',
-                          style: _body(context),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                restriction ?? '子会话不可用。',
+                                style: _body(context),
+                              ),
+                            ),
+                            ?stopButton,
+                          ],
                         ),
                       ),
                     ),

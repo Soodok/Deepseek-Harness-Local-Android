@@ -16,12 +16,16 @@ Future<void> _frames(WidgetTester tester, [int count = 8]) async {
 }
 
 void main() {
-  testWidgets('successful native navigation closes stale runtime sheet', (
-    tester,
-  ) async {
+  testWidgets('engine settings return to the runtime sheet', (tester) async {
     const channel = MethodChannel('app.dsh.mobile/native_chat');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async => true);
+        .setMockMethodCallHandler(
+          channel,
+          (call) async => switch (call.method) {
+            'systemPermissionSnapshot' => {'mode': 'normal'},
+            _ => null,
+          },
+        );
     addTearDown(
       () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, null),
@@ -39,6 +43,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('runtime-native')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('runtime-linux')), findsNothing);
+    expect(find.widgetWithText(AppBar, '引擎运行身份'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('runtime-linux')), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
   });
@@ -108,9 +116,19 @@ void main() {
         final send = tester.getRect(
           find.byKey(const ValueKey('composer-send')),
         );
-        final composer = tester.getRect(find.byKey(const ValueKey('floating-composer-extent')));
-        final attachGlyph = tester.getRect(find.descendant(of: find.byKey(const ValueKey('composer-attach')), matching: find.byIcon(Icons.add_rounded)));
-        expect(attachGlyph.left - composer.left, lessThanOrEqualTo(ChatLayout.gutter(width) + 24));
+        final composer = tester.getRect(
+          find.byKey(const ValueKey('floating-composer-extent')),
+        );
+        final attachGlyph = tester.getRect(
+          find.descendant(
+            of: find.byKey(const ValueKey('composer-attach')),
+            matching: find.byIcon(Icons.add_rounded),
+          ),
+        );
+        expect(
+          attachGlyph.left - composer.left,
+          lessThanOrEqualTo(ChatLayout.gutter(width) + 24),
+        );
         expect(model.left - attach.right, inInclusiveRange(0, 4));
         expect(send.left - permission.right, closeTo(0, 0.01));
         // The capsule is a 34dp painted surface inside a 48dp touch target,
@@ -181,7 +199,9 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
             calls.add(call);
-            return false;
+            return call.method == 'systemPermissionSnapshot'
+                ? {'mode': 'normal'}
+                : null;
           });
       addTearDown(
         () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -229,14 +249,28 @@ void main() {
       await tester.ensureVisible(native);
       await tester.tap(native);
       await tester.pumpAndSettle();
-      expect(calls.last.method, 'openRuntimeSettings');
-      expect(calls.last.arguments, {'target': 'native'});
+      expect(
+        calls.where((call) => call.method == 'openRuntimeSettings'),
+        isEmpty,
+      );
+      expect(find.widgetWithText(AppBar, '引擎运行身份'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       final linux = find.byKey(const ValueKey('runtime-linux'));
       await tester.ensureVisible(linux);
       await tester.tap(linux);
       await tester.pumpAndSettle();
-      expect(calls.last.method, 'openRuntimeSettings');
-      expect(calls.last.arguments, {'target': 'linux'});
+      expect(calls.last.method, 'linuxSettingsSnapshot');
+      expect(find.text('容器环境选择'), findsOneWidget);
+      expect(
+        calls.where(
+          (call) =>
+              call.arguments is Map && call.arguments['target'] == 'linux',
+        ),
+        isEmpty,
+      );
+      Navigator.of(tester.element(find.text('容器环境选择'))).pop();
+      await tester.pumpAndSettle();
       await tester.ensureVisible(web);
       await tester.tap(web);
       await tester.pumpAndSettle();

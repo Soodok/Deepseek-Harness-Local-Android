@@ -55,7 +55,10 @@ const double kWelcomePickerTextSize = 13.0;
   final strings = DshChatStrings.of(context);
   final unavailable = status != null && !confirmed && selected == null;
   if (unavailable) {
-    return (name: strings.workspaceUnavailable, fullName: strings.workspaceUnavailable);
+    return (
+      name: strings.workspaceUnavailable,
+      fullName: strings.workspaceUnavailable,
+    );
   }
   if (picked || pending) {
     return (name: directory.name, fullName: directory.path);
@@ -79,6 +82,7 @@ class NativeWorkspacePicker extends StatelessWidget {
     this.onPickPrivate,
     this.onPickShared,
     this.confirmed = true,
+    this.wide = false,
   });
   final List<EngineWorkspace> workspaces;
   final String? selected, status;
@@ -90,6 +94,7 @@ class NativeWorkspacePicker extends StatelessWidget {
   final Future<bool> Function(String?) onSelect;
   final VoidCallback? onRetry;
   final Future<bool> Function()? onPickPrivate, onPickShared;
+  final bool wide;
 
   @override
   Widget build(BuildContext context) {
@@ -156,17 +161,25 @@ class NativeWorkspacePicker extends StatelessWidget {
         label: strings.workspaceCapsule(fullName),
         child: Container(
           key: const ValueKey('welcome-workspace-capsule'),
-          constraints: const BoxConstraints(minHeight: 48, maxWidth: 240),
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-          decoration: BoxDecoration(
-            color: palette.surface,
-            border: Border.all(color: palette.line),
-            borderRadius: BorderRadius.circular(24),
+          constraints: BoxConstraints(
+            minHeight: 48,
+            maxWidth: wide ? double.infinity : 240,
           ),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+          decoration: wide
+              ? null
+              : BoxDecoration(
+                  color: palette.surface,
+                  border: Border.all(color: palette.line),
+                  borderRadius: BorderRadius.circular(24),
+                ),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisSize: wide ? MainAxisSize.max : MainAxisSize.min,
             children: [
+              Icon(Icons.folder_outlined, size: 20, color: palette.inkSoft),
+              const SizedBox(width: 8),
               Flexible(
+                fit: wide ? FlexFit.tight : FlexFit.loose,
                 child: Text(
                   strings.workspaceCapsule(name),
                   maxLines: 1,
@@ -175,8 +188,12 @@ class NativeWorkspacePicker extends StatelessWidget {
                   style: const TextStyle(fontSize: kWelcomePickerTextSize),
                 ),
               ),
-              const SizedBox(width: 4),
-              const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
+              SizedBox(width: wide ? 8 : 4),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 20,
+                color: wide ? palette.inkSoft : null,
+              ),
             ],
           ),
         ),

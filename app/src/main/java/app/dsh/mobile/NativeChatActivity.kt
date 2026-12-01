@@ -3,6 +3,15 @@ package app.dsh.mobile
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
+import app.dsh.mobile.engine.EngineConfig
+import app.dsh.mobile.engine.EngineModeSelector
+import app.dsh.mobile.engine.LinuxContainerRunner
+import app.dsh.mobile.engine.LinuxEngineLauncher
+import app.dsh.mobile.engine.LinuxEnvironmentManager
+import app.dsh.mobile.engine.LinuxPkgLock
+import app.dsh.mobile.engine.LinuxRootfsCatalog
+import app.dsh.mobile.engine.RuntimeModeAuthority
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.FlutterActivityLaunchConfigs
 import io.flutter.embedding.android.RenderMode
@@ -14,7 +23,19 @@ import io.flutter.plugin.common.MethodChannel
  */
 class NativeChatActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
+    private var shareChannel: MethodChannel? = null
     private var workspaceBridge: app.dsh.mobile.workspace.NativeWorkspaceBridge? = null
+    private val maintenanceSettings = NativeMaintenanceSettings(this)
+    private val storeSettings by lazy { NativeStoreSettings(this) }
+    private val petSettings = NativePetSettings(this)
+    private val systemPermissions = NativeSystemPermissions(this)
+    private val connectionSettings = NativeConnectionSettings(this)
+    private val diagnosticsSettings = NativeDiagnosticsSettings(this)
+    private val updateSettings = NativeUpdateSettings(this)
+    private val personalSettings = NativePersonalSettings(this)
+    private val appearanceExtras = NativeAppearanceExtras(this)
+    private val accessibilitySettings = NativeAccessibilitySettings(this)
+    private val advancedMaintenance = NativeAdvancedMaintenance(this)
     private val draftIo = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     /**
@@ -35,6 +56,8 @@ class NativeChatActivity : FlutterActivity() {
      * 调用拿到的是一份如实说「正在切换」的回执，而不是排一次队再重启一遍。
      */
     @Volatile private var runtimeSwitching = false
+    private data class LinuxInstallProgress(val id: String, val phase: String)
+    @Volatile private var linuxInstallProgress: LinuxInstallProgress? = null
 
     /**
      * 「偏好已切、引擎还没重启」的待生效目标（wire）。
@@ -120,7 +143,23 @@ class NativeChatActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (!intent.hasExtra(EXTRA_INITIAL_SETTINGS)) {
+            liveChat = java.lang.ref.WeakReference(this)
+            sharedLaunch.ready()
+            sessionId?.let { rememberNativeSession(it) }
+        }
+        connectionSettings.onResume()
         configureEdgeToEdge()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == ACTION_SHARED_DRAFT) shareChannel?.invokeMethod("reveal", null)
+    }
+
+    override fun onPause() {
+        connectionSettings.onPause()
+        super.onPause()
     }
 
     @Suppress("DEPRECATION")
@@ -210,6 +249,7 @@ class NativeChatActivity : FlutterActivity() {
         backdropReleased = true
         handler.removeCallbacks(readyTimeout)
         logFade("backdrop released by flutter")
+        app.dsh.mobile.update.AppUpdateScheduler.onStartupUiReady(this)
         return true
     }
 
@@ -263,6 +303,37 @@ class NativeChatActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SHARE_CHANNEL).also { shares ->
+            shares.setMethodCallHandler { call, result ->
+                val sid = call.argument<String>("sessionId")
+                val id = call.argument<String>("id")
+                if (sid.isNullOrBlank() || sid.length > 256 || (call.method == "list" && sid != sessionId)) {
+                    result.error("share/session-changed", "The open conversation changed", null)
+                    return@setMethodCallHandler
+                }
+                val method = call.method
+                if (method !in setOf("list", "confirm", "remove")) {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val root = java.io.File(noBackupFilesDir, "shared-drafts")
+                draftIo.execute {
+                    val answer = runCatching {
+                        when (method) {
+                            "list" -> SharedDraftFiles.list(root, sid).map {
+                                mapOf("id" to it.id, "path" to it.file.absolutePath, "name" to it.file.name,
+                                    "size" to it.file.length(), "confirmed" to it.confirmed)
+                            }
+                            "confirm" -> SharedDraftFiles.confirm(root, sid, id)
+                            else -> SharedDraftFiles.remove(root, sid, id)
+                        }
+                    }
+                    handler.post {
+                        answer.fold({ result.success(it) }, { result.error("share/io", "Failed to access shared draft", null) })
+                    }
+                }
+            }
+        }
         workspaceBridge?.close()
         workspaceBridge = app.dsh.mobile.workspace.NativeWorkspaceBridge(
             this, flutterEngine.dartExecutor.binaryMessenger,
@@ -351,14 +422,55 @@ class NativeChatActivity : FlutterActivity() {
                     }
                     "readAppearance" -> {
                         val prefs = getSharedPreferences("native_chat_ui", MODE_PRIVATE)
-                        result.success(mapOf("mode" to prefs.getString("mode", "dark"), "mood" to prefs.getString("mood", "mist")))
+                        val uiPrefs = getSharedPreferences(DshApp.PREFS_UI, MODE_PRIVATE)
+                        val legacyMode = prefs.getString("mode", null)
+                        val savedMode = uiPrefs.getString("theme_mode", null)
+                        val mode = savedMode
+                            ?: legacyMode?.takeIf { it in setOf("system", "light", "dark") }
+                            ?: ThemeMode.DARK.key
+                        if (savedMode == null && mode == legacyMode) {
+                            uiPrefs.edit().putString("theme_mode", mode).apply()
+                        }
+                        result.success(mapOf(
+                            "mode" to mode,
+                            "mood" to prefs.getString("mood", "mist"),
+                            "sessionSidebarOpen" to prefs.getBoolean("sessionSidebarOpen", true),
+                        ))
+                    }
+                    "writeSessionSidebar" -> {
+                        val open = call.argument<Boolean>("open")
+                        if (open == null) {
+                            result.success(false)
+                        } else {
+                            val prefs = getSharedPreferences("native_chat_ui", MODE_PRIVATE)
+                            val committed = prefs.edit().putBoolean("sessionSidebarOpen", open).commit()
+                            result.success(committed && prefs.getBoolean("sessionSidebarOpen", !open) == open)
+                        }
                     }
                     "readLocale" -> result.success(LocaleHelper.get(this@NativeChatActivity))
+                    "writeLocale" -> {
+                        val language = call.argument<String>("language")
+                        if (language in LocaleHelper.SUPPORTED && language != null) {
+                            result.success(LocaleHelper.set(this, language))
+                        } else {
+                            result.success(false)
+                        }
+                    }
                     "consumeFirstFrame" -> {
                         // Dart 侧订阅前先问一句：首帧是不是已经显示过了？
                         val already = pendingFirstFrame || announced
                         pendingFirstFrame = false
                         result.success(already)
+                    }
+                    "consumeInitialSettings" -> {
+                        result.success(
+                            mapOf(
+                                "destination" to intent.getStringExtra(EXTRA_INITIAL_SETTINGS),
+                                "query" to intent.getStringExtra(EXTRA_INITIAL_SETTINGS_QUERY),
+                            ),
+                        )
+                        intent.removeExtra(EXTRA_INITIAL_SETTINGS)
+                        intent.removeExtra(EXTRA_INITIAL_SETTINGS_QUERY)
                     }
                     "writeAppearance" -> {
                         val mode = call.argument<String>("mode")
@@ -366,7 +478,25 @@ class NativeChatActivity : FlutterActivity() {
                         if (mode !in setOf("system", "light", "dark") || mood !in setOf("mist", "sand", "sage", "plum")) {
                             result.error("appearance/invalid", "Unknown appearance value", null)
                         } else {
-                            result.success(getSharedPreferences("native_chat_ui", MODE_PRIVATE).edit().putString("mode", mode).putString("mood", mood).commit())
+                            val uiPrefs = getSharedPreferences(DshApp.PREFS_UI, MODE_PRIVATE)
+                            val prefs = getSharedPreferences("native_chat_ui", MODE_PRIVATE)
+                            val modeSaved = uiPrefs.edit().putString("theme_mode", mode).commit()
+                            val moodSaved = prefs.edit().putString("mood", mood).commit()
+                            result.success(
+                                modeSaved && moodSaved &&
+                                    uiPrefs.getString("theme_mode", null) == mode &&
+                                    prefs.getString("mood", null) == mood,
+                            )
+                        }
+                    }
+                    "readSettingsIndexLayout" -> result.success(SettingsLayoutMode.current(this).id)
+                    "writeSettingsIndexLayout" -> {
+                        val id = call.argument<String>("layout")
+                        val layout = SettingsLayoutMode.entries.firstOrNull { it.id == id }
+                        if (layout == null) {
+                            result.success(false)
+                        } else {
+                            result.success(SettingsLayoutMode.set(this, layout))
                         }
                     }
                     "readDisplaySize" -> {
@@ -385,12 +515,32 @@ class NativeChatActivity : FlutterActivity() {
                         }
                     }
                     "engineInfo" -> result.success(engineInfo())
+                    "linuxSettingsSnapshot" -> result.success(linuxSettingsSnapshot())
+                    "linuxInstallProgress" -> result.success(linuxInstallProgress?.let {
+                        mapOf("id" to it.id, "phase" to it.phase)
+                    })
+                    "installLinuxEnvironment" -> {
+                        installLinuxEnvironment(call.argument<String>("id"), result)
+                    }
+                    "restartLinuxEngine" -> {
+                        val supervisor = supervisorOrNull()
+                        val settings = linuxSettingsSnapshot()
+                        val accepted = !runtimeSwitching &&
+                            supervisor != null &&
+                            (pendingRuntimeTarget != null || settings["restartPending"] == true ||
+                                (settings["linuxEnabled"] == true && settings["engineState"] == "stopped"))
+                        if (accepted) {
+                            val engine = checkNotNull(supervisor)
+                            if (settings["engineState"] == "stopped") {
+                                engine.start((application as DshApp).appScope)
+                            } else {
+                                engine.restart()
+                            }
+                        }
+                        result.success(accepted)
+                    }
                     "webUrl" -> result.success(supervisorOrNull()?.webUrl().orEmpty())
                     "engineState" -> result.success(engineState())
-                    "openRuntimeSettings" -> {
-                        openRuntimeSettings(call.argument<String>("target"))
-                        result.success(true)
-                    }
                     // 面板内切换运行模式：先落偏好，再由 EngineModeSelector.resolve()
                     // 做权威判定，readback 与目标不一致就回滚 —— 绝不把「写进去了」
                     // 当成「切成功了」。见 RuntimeModeAuthority 的注释。
@@ -404,7 +554,6 @@ class NativeChatActivity : FlutterActivity() {
                         val allowed = uri != null && uri.scheme in setOf("http", "https") && !uri.host.isNullOrEmpty() && uri.userInfo.isNullOrEmpty()
                         result.success(allowed && runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }.isSuccess)
                     }
-                    "openSettingsSection" -> result.success(openSettingsSection(call.argument<String>("section")))
                     "shareText" -> result.success(shareText(call.argument<String>("text"), call.argument<String>("subject")))
                     "openFile" -> result.success(
                         app.dsh.mobile.engine.OpenBridge(applicationContext).open(
@@ -412,6 +561,7 @@ class NativeChatActivity : FlutterActivity() {
                             call.argument<String>("mime"),
                         ),
                     )
+                    "editWorkspaceFile" -> editWorkspaceFile(call, result)
                     "shareFile" -> result.success(
                         app.dsh.mobile.engine.OpenBridge(applicationContext).share(
                             call.argument<String>("path"),
@@ -447,12 +597,23 @@ class NativeChatActivity : FlutterActivity() {
                     "saveText" -> result.success(saveText(call.argument<String>("text"), call.argument<String>("suggestedName")))
                     // 首屏会话：从 Web 切过来时带进来的那个；没有就为 null，
                     // Flutter 会按引擎自己的目录决定打开哪一个。
-                    "initialSession" -> result.success(sessionId)
+                    "initialSession" -> {
+                        val hint = if (sessionId == null && intent.action == ACTION_SHARED_DRAFT)
+                            getSharedPreferences(SHARE_PREFS, MODE_PRIVATE).getString("last", null) else null
+                        result.success(if (hint != null) mapOf("preferred" to hint) else sessionId)
+                    }
                     // Flutter 真正打开会话后上报，供"切回 Web"带回同一会话。
                     "setSession" -> {
                         sessionId = call.argument<String>("sessionId")?.takeIf { it.isNotBlank() }
+                        if (!intent.hasExtra(EXTRA_INITIAL_SETTINGS)) sessionId?.let { rememberNativeSession(it) }
                         publishSessionResult()
-                        result.success(true)
+                        val selected = sessionId
+                        draftIo.execute {
+                            val pending = selected != null && runCatching {
+                                SharedDraftFiles.hasFiles(java.io.File(noBackupFilesDir, "shared-drafts"), selected)
+                            }.getOrDefault(true)
+                            handler.post { result.success(if (pending) mapOf("sharedFiles" to selected) else true) }
+                        }
                     }
                     "backdropImage" -> {
                         val bytes = backdropPng()
@@ -460,6 +621,12 @@ class NativeChatActivity : FlutterActivity() {
                         result.success(bytes)
                     }
                     "releaseBackdrop" -> result.success(releaseBackdrop())
+                    "nativeContentReady" -> {
+                        if (backdropPath == null && !isFinishing && !isDestroyed && !launchFailed) {
+                            app.dsh.mobile.update.AppUpdateScheduler.onStartupUiReady(this)
+                        }
+                        result.success(true)
+                    }
                     "launchFadeFailed" -> result.success(
                         failLaunch(call.argument<String>("reason") ?: "content-failed"),
                     )
@@ -467,7 +634,22 @@ class NativeChatActivity : FlutterActivity() {
                         openWebFallback()
                         result.success(true)
                     }
-                    else -> result.notImplemented()
+                    else -> {
+                        val handled = when {
+                            call.method.startsWith("store") -> storeSettings.handle(call, result)
+                            call.method.startsWith("pet") -> petSettings.handle(call, result)
+                            call.method.startsWith("systemPermission") -> systemPermissions.handle(call, result)
+                            call.method.startsWith("connectionSettings") -> connectionSettings.handle(call, result)
+                            call.method.startsWith("diagnosticOverview") -> diagnosticsSettings.handle(call, result)
+                            call.method.startsWith("update") -> updateSettings.handle(call, result)
+                            call.method.startsWith("personalSettings") -> personalSettings.handle(call, result)
+                            call.method.startsWith("appearanceExtras") -> appearanceExtras.handle(call, result)
+                            call.method.startsWith("accessibilitySettings") -> accessibilitySettings.handle(call, result)
+                            call.method.startsWith("advancedMaintenance") -> advancedMaintenance.handle(call, result)
+                            else -> maintenanceSettings.handle(call, result)
+                        }
+                        if (!handled) result.notImplemented()
+                    }
                 }
             }
         }
@@ -477,6 +659,10 @@ class NativeChatActivity : FlutterActivity() {
     @Deprecated("FlutterActivity 继承 android.app.Activity，结果走这个回调")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (workspaceBridge?.onActivityResult(requestCode, resultCode, data) == true) return
+        if (maintenanceSettings.onActivityResult(requestCode, resultCode, data)) return
+        if (advancedMaintenance.onActivityResult(requestCode, resultCode, data)) return
+        if (petSettings.onActivityResult(requestCode, resultCode, data)) return
+        if (appearanceExtras.onActivityResult(requestCode, resultCode, data)) return
         if (requestCode == REQUEST_SAVE_TEXT) {
             val text = pendingSaveText
             pendingSaveText = null
@@ -500,14 +686,31 @@ class NativeChatActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        if (liveChat?.get() === this) liveChat = null
+        shareChannel?.setMethodCallHandler(null)
         workspaceBridge?.close()
         workspaceBridge = null
+        maintenanceSettings.close()
+        petSettings.close()
+        systemPermissions.close()
+        connectionSettings.close()
+        diagnosticsSettings.close()
+        personalSettings.close()
+        appearanceExtras.close()
+        accessibilitySettings.close()
+        advancedMaintenance.close()
         draftIo.shutdown()
         runtimeIo.shutdown()
         handler.removeCallbacksAndMessages(null)
         backdropReleased = true
         removeBackdrop()
         super.onDestroy()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (!systemPermissions.onRequestPermissionsResult(requestCode)) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -531,6 +734,62 @@ class NativeChatActivity : FlutterActivity() {
             true
         }.getOrDefault(false)
     }
+
+    private fun editWorkspaceFile(call: io.flutter.plugin.common.MethodCall, result: MethodChannel.Result) {
+        val host = supervisorOrNull()?.nativeHostSnapshot()
+        val scope = host?.workspaceScope
+        val requestedSession = call.argument<String>("sessionId")
+        val root = call.argument<String>("workspaceRoot")?.let(::absoluteEditorPath)
+        val target = call.argument<String>("path")?.let(::absoluteEditorPath)
+        val directories = workspaceBridge
+        if (scope == null || !scope.matches(call.argument("domain"), call.argument("generation")) ||
+            requestedSession.isNullOrBlank() || requestedSession != sessionId || root == null || target == null
+        ) {
+            result.success(false)
+            return
+        }
+        val queued = runCatching {
+            runtimeIo.execute {
+                val file = runCatching {
+                    val linux = host.linuxFamily != null
+                    fun local(path: java.io.File): java.io.File =
+                        if (linux) LinuxEngineLauncher.get(this).hostPathOf(path.path)
+                            ?.let { java.io.File(it) } ?: path else path
+                    val localRoot = local(root)
+                    val localTarget = local(target)
+                    val workspace = localRoot.canonicalFile
+                    val legacyRoot = EngineConfig.legacyWorkspacesRoot(this)
+                    val managedRoots = listOfNotNull(
+                        filesDir,
+                        EngineConfig.workspaces(this),
+                        EngineConfig.publicFilesRoot(this),
+                        legacyRoot,
+                    )
+                    val managed = managedRoots.any { workspace.toPath().startsWith(it.canonicalFile.toPath()) }
+                    if (managed || directories?.containsRegisteredSharedDirectory(scope, workspace) == true) {
+                        WorkspaceTextEdit.resolve(workspace, localTarget) ?: legacyRoot?.let {
+                            WorkspaceTextEdit.resolveHomeWorkspace(localRoot, localTarget, EngineConfig.dshHome(this), it)
+                        }
+                    } else null
+                }.getOrNull()
+                runOnUiThread {
+                    val opened = file != null && !isFinishing && !isDestroyed &&
+                        requestedSession == sessionId && supervisorOrNull()?.nativeWorkspaceScope() == scope &&
+                        runCatching {
+                            startActivity(Intent(this, FileEditorActivity::class.java)
+                                .putExtra(FileEditorActivity.EXTRA_PATH, file.target.path)
+                                .putExtra(FileEditorActivity.EXTRA_WORKSPACE_ROOT, file.root.path))
+                        }.isSuccess
+                    result.success(opened)
+                }
+            }
+        }.isSuccess
+        if (!queued) result.success(false)
+    }
+
+    private fun absoluteEditorPath(path: String): java.io.File? =
+        path.takeIf { it.startsWith("/") && it.none { c -> c.code < 32 || c.code == 127 } &&
+            it.split('/').none { part -> part == ".." } }?.let { java.io.File(it) }
 
     /** 让用户用系统文件选择器保存纯文本；回调里才写文件。 */
     private fun saveText(text: String?, suggestedName: String?): Boolean {
@@ -590,10 +849,8 @@ class NativeChatActivity : FlutterActivity() {
         val webUrl = hostSnapshot?.webUrl.orEmpty()
         val distro = app.dsh.mobile.engine.EngineModeSelector.lastDistro
         val workspaceScope = hostSnapshot?.workspaceScope
-        // 「切了但引擎还没重启」的判定：webUrl 里带每次启动才有的 token，所以
-        // 换了一代（含引擎停掉后变空）就说明已经重新拉起过、新偏好已被采用，
-        // 待生效标记可以收掉；没变则继续挂着。
-        if (pendingRuntimeTarget != null && webUrl != pendingRuntimeUrl) {
+        // 新启动的引擎会发布带新 token 的地址；地址为空时仍需保留重试入口。
+        if (pendingRuntimeTarget != null && webUrl.isNotEmpty() && webUrl != pendingRuntimeUrl) {
             pendingRuntimeTarget = null
             pendingRuntimeUrl = ""
         }
@@ -609,6 +866,169 @@ class NativeChatActivity : FlutterActivity() {
             "workspaceDomain" to workspaceScope?.domain.orEmpty(),
             "workspaceGeneration" to workspaceScope?.generation.orEmpty(),
         )
+    }
+
+    private fun linuxSettingsSnapshot(): Map<String, Any> {
+        val env = LinuxEnvironmentManager.get(this)
+        val launcher = LinuxEngineLauncher.get(this)
+        val active = env.activeOption()
+        val activeId = if (active.family == LinuxRootfsCatalog.Family.UBUNTU) "ubuntu" else "alpine"
+        val options = listOf("ubuntu", "alpine").map { id ->
+            val option = linuxSettingsOption(id, active, env)
+            val status = runCatching { env.status(option) }.getOrNull()
+            val deployed = status?.state == LinuxEnvironmentManager.State.READY
+            val state = if (deployed && launcher.missingRuntimeDependency(option) != null) {
+                "incomplete"
+            } else {
+                status?.state?.name?.lowercase() ?: "unknown"
+            }
+            mapOf(
+                "id" to id,
+                "name" to if (id == "ubuntu") "Ubuntu" else "Alpine",
+                "version" to option.versionLabel,
+                "state" to state,
+                "deployed" to deployed,
+            )
+        }
+        val host = supervisorOrNull()?.nativeHostSnapshot()
+        val enabled = EngineModeSelector.isLinuxEnabled(this)
+        val running = host?.available == true && host.linuxFamily == active.family
+        val engineState = when {
+            running -> "ready"
+            host?.state is app.dsh.mobile.engine.EngineSupervisor.State.Starting ||
+                host?.state is app.dsh.mobile.engine.EngineSupervisor.State.Installing ||
+                host?.state is app.dsh.mobile.engine.EngineSupervisor.State.Backoff -> "starting"
+            host?.state is app.dsh.mobile.engine.EngineSupervisor.State.Failed -> "failed"
+            host?.available == true -> "different"
+            else -> "stopped"
+        }
+        return mapOf(
+            "active" to activeId,
+            "linuxEnabled" to enabled,
+            "restartPending" to (enabled && engineState in setOf("different", "failed")),
+            "engineState" to engineState,
+            "options" to options,
+        )
+    }
+
+    private fun linuxSettingsOption(
+        id: String,
+        active: LinuxRootfsCatalog.Option,
+        env: LinuxEnvironmentManager,
+    ): LinuxRootfsCatalog.Option {
+        val ubuntu = LinuxRootfsCatalog.Family.UBUNTU
+        if (id == "ubuntu") return if (active.family == ubuntu) active else LinuxRootfsCatalog.byFamily(ubuntu)
+        if (active.family != ubuntu) return active
+        val alpine = LinuxRootfsCatalog.byFamily(LinuxRootfsCatalog.Family.ALPINE)
+        val legacy = LinuxRootfsCatalog.byFamily(LinuxRootfsCatalog.Family.ALPINE_EDGE)
+        if (!env.isDeployed(legacy)) return alpine
+        val launcher = LinuxEngineLauncher.get(this)
+        fun ready(option: LinuxRootfsCatalog.Option) =
+            env.status(option).state == LinuxEnvironmentManager.State.READY &&
+                launcher.missingRuntimeDependency(option) == null
+        return if (!env.isDeployed(alpine) || (ready(legacy) && !ready(alpine))) legacy else alpine
+    }
+
+    private fun installLinuxEnvironment(rawId: String?, result: MethodChannel.Result) {
+        val id = rawId?.takeIf { it == "alpine" || it == "ubuntu" }
+        if (id == null) {
+            result.error("linux/invalid", "Unknown Linux environment", null)
+            return
+        }
+        if (runtimeSwitching) {
+            result.success(mapOf("ok" to false, "reason" to "busy"))
+            return
+        }
+        runtimeSwitching = true
+        linuxInstallProgress = LinuxInstallProgress(id, "preparing")
+        val queued = runCatching {
+            runtimeIo.execute {
+                var restartUrl = ""
+                val outcome = runCatching {
+                    val env = LinuxEnvironmentManager.get(this)
+                    val previous = env.activeOption()
+                    val target = linuxSettingsOption(id, previous, env)
+                    prepareLinuxEnvironment(env, target) { phase ->
+                        linuxInstallProgress = LinuxInstallProgress(id, phase)
+                    }
+                    val port = runtimePort()
+                    val previousMode = currentRuntimeWire()
+                    val previouslyEnabled = port.isLinuxEnabled()
+                    val bootUrl = supervisorOrNull()?.webUrl().orEmpty()
+                    val changedDistro = target.family != previous.family
+                    var applied = false
+                    try {
+                        if (changedDistro) LinuxRootfsCatalog.setActiveExact(this, target.family, target.flavor)
+                        val receipt = RuntimeModeAuthority.select(RuntimeModeAuthority.Target.LINUX, port, previousMode)
+                        check(receipt.ok) { receipt.reason }
+                        applied = true
+                        if (changedDistro || receipt.restartRequired) restartUrl = bootUrl
+                    } finally {
+                        if (!applied) {
+                            if (changedDistro) LinuxRootfsCatalog.setActiveExact(this, previous.family, previous.flavor)
+                            if (port.isLinuxEnabled() != previouslyEnabled) port.setLinuxEnabled(previouslyEnabled)
+                            port.resolve()
+                        }
+                    }
+                    mapOf("ok" to true, "active" to id)
+                }.getOrElse {
+                    Log.w("NativeChat", "Linux environment setup failed for $id", it)
+                    mapOf("ok" to false, "reason" to "install-failed")
+                }
+                handler.post {
+                    linuxInstallProgress = null
+                    runtimeSwitching = false
+                    if (restartUrl.isNotEmpty()) {
+                        pendingRuntimeTarget = "linux"
+                        pendingRuntimeUrl = restartUrl
+                    }
+                    result.success(outcome)
+                }
+            }
+        }.isSuccess
+        if (!queued) {
+            linuxInstallProgress = null
+            runtimeSwitching = false
+            result.success(mapOf("ok" to false, "reason" to "unavailable"))
+        }
+    }
+
+    private fun prepareLinuxEnvironment(
+        env: LinuxEnvironmentManager,
+        target: LinuxRootfsCatalog.Option,
+        reportPhase: (String) -> Unit,
+    ) {
+        val launcher = LinuxEngineLauncher.get(this)
+        val initial = launcher.readiness(target)
+        if (initial is LinuxEngineLauncher.Readiness.Ready) return
+        val runner = EngineConfig.deployLinuxRunner(this)
+        check(runner != null && EngineConfig.isFixedBaseLinuxRunner(runner)) { "Linux runner unavailable" }
+        val alreadyDeployed = env.status(target).state == LinuxEnvironmentManager.State.READY
+        val deployed = env.ensureDeployed(target, onPhase = { reportPhase(it.wire) })
+        check(deployed.state == LinuxEnvironmentManager.State.READY) { deployed.detail }
+        reportPhase("preparing")
+        if (alreadyDeployed) env.ensureBootstrapPackages(target, retryMissingBase = true)
+        if (!launcher.hasNode(target)) {
+            when (target.nodeStrategy) {
+                LinuxRootfsCatalog.NodeStrategy.OFFICIAL_TARBALL -> {
+                    check(env.installNodeTarball(target)) { "Node installation failed" }
+                }
+                LinuxRootfsCatalog.NodeStrategy.APK_PACKAGE -> {
+                    val result = LinuxPkgLock.withLock {
+                        LinuxContainerRunner.get(this).run(
+                            "/sbin/apk",
+                            listOf("add", "--no-progress", "--no-chown", "nodejs"),
+                            timeoutMs = 600_000L,
+                            skipReady = true,
+                            option = target,
+                        )
+                    }
+                    check(launcher.hasNode(target)) { "Node installation failed (${result.exitCode})" }
+                }
+            }
+        }
+        reportPhase("checking")
+        check(launcher.readiness(target) is LinuxEngineLauncher.Readiness.Ready) { "Linux environment incomplete" }
     }
 
     /**
@@ -667,7 +1087,7 @@ class NativeChatActivity : FlutterActivity() {
                     runtimeSwitching = false
                     // 「重启后才生效」只在引擎**正在跑**时才成立；没在跑时下次启动
                     // 自然按新偏好 spawn，挂个待生效标记只会让面板一直挂着假提醒。
-                    if (receipt.ok && bootUrlAtSwitch.isNotEmpty()) {
+                    if (receipt.ok && receipt.restartRequired && bootUrlAtSwitch.isNotEmpty()) {
                         pendingRuntimeTarget = receipt.applied
                         pendingRuntimeUrl = bootUrlAtSwitch
                     }
@@ -732,36 +1152,6 @@ class NativeChatActivity : FlutterActivity() {
     private fun engineState(supervisor: app.dsh.mobile.engine.EngineSupervisor? = supervisorOrNull()): String =
         supervisor?.state?.value?.let { it::class.simpleName ?: "unknown" } ?: "uninitialized"
 
-    private fun openRuntimeSettings(target: String? = null) {
-        val destination = target ?: when (app.dsh.mobile.engine.EngineModeSelector.lastMode) {
-            app.dsh.mobile.engine.EngineModeSelector.Mode.LINUX -> "linux"
-            else -> "native"
-        }
-        when (destination) {
-            "linux" ->
-                startActivity(Intent(this, LinuxActivity::class.java))
-            else -> startActivity(Intent(this, PermissionCenterActivity::class.java).apply {
-                putExtra(PermissionCenterActivity.EXTRA_GROUP, PermissionCenterActivity.GROUP_ENGINE)
-            })
-        }
-    }
-
-    private fun openSettingsSection(section: String?): Boolean {
-        val destination = when (section) {
-            "plugins" -> Intent(this, PluginStoreActivity::class.java)
-            "extensions" -> Intent(this, ExtensionStoreActivity::class.java)
-            "containers" -> Intent(this, LinuxActivity::class.java)
-            "language" -> Intent(this, SettingsActivity::class.java).putExtra("native_chat_open_language", true)
-            "pet" -> Intent(this, app.dsh.mobile.pet.PetSettingsActivity::class.java)
-            "permissions" -> Intent(this, PermissionCenterActivity::class.java)
-            "diagnostics" -> Intent(this, LogViewerActivity::class.java)
-            "backup" -> Intent(this, BackupActivity::class.java)
-            "about" -> Intent(this, AboutActivity::class.java)
-            else -> return false
-        }
-        return runCatching { startActivity(destination) }.isSuccess
-    }
-
     /** SSH workspace routing is owned by the Web shell; no native deep link is verified. */
     private fun openSshManager(@Suppress("UNUSED_PARAMETER") platform: String?) {
         openWebFallback()
@@ -797,8 +1187,56 @@ class NativeChatActivity : FlutterActivity() {
         }
     }
 
+    private fun rememberNativeSession(id: String) {
+        getSharedPreferences(SHARE_PREFS, MODE_PRIVATE).edit().putString("last", id).apply()
+    }
+
     companion object {
+        const val ACTION_SHARED_DRAFT = "app.dsh.mobile.action.SHARED_DRAFT"
+        private const val SHARE_PREFS = "native_chat_drafts_meta"
+        private const val SHARE_CHANNEL = "app.dsh.mobile/shared_draft"
+        private var liveChat: java.lang.ref.WeakReference<NativeChatActivity>? = null
+        private val sharedLaunch = SharedDraftLaunch()
+
+        private fun live() = liveChat?.get()?.takeUnless { it.isFinishing || it.isDestroyed }
+        fun sharedDraftSession(): String? = live()?.sessionId
+        fun prefersNativeShare(context: android.content.Context): Boolean =
+            live() != null || context.getSharedPreferences(SHARE_PREFS, MODE_PRIVATE).contains("last")
+
+        fun returnedToWeb(context: android.content.Context) {
+            sharedLaunch.ready()
+            val prefs = context.getSharedPreferences(SHARE_PREFS, MODE_PRIVATE)
+            if (prefs.contains("last")) prefs.edit().remove("last").apply()
+        }
+
+        const val EXTRA_SHARE_BATCH = "app.dsh.mobile.extra.SHARE_BATCH"
+        fun openSharedDraft(from: Activity, batch: String) {
+            val target = when (sharedLaunch.request(batch, live() != null)) {
+                SharedDraftLaunch.Target.MAIN -> MainActivity::class.java
+                SharedDraftLaunch.Target.CHAT -> NativeChatActivity::class.java
+                else -> return
+            }
+            try {
+                from.startActivity(Intent(from, target).apply {
+                    action = ACTION_SHARED_DRAFT
+                    putExtra(EXTRA_SHARE_BATCH, batch)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                })
+            } catch (error: RuntimeException) {
+                sharedLaunch.failed(batch)
+                throw error
+            }
+        }
         const val CHANNEL = "app.dsh.mobile/native_chat"
+        const val EXTRA_INITIAL_SETTINGS = "app.dsh.mobile.extra.INITIAL_SETTINGS"
+        const val EXTRA_INITIAL_SETTINGS_QUERY = "app.dsh.mobile.extra.INITIAL_SETTINGS_QUERY"
+
+        fun settingsIntent(context: android.content.Context, destination: String, query: String? = null) =
+            Intent(context, NativeChatActivity::class.java).apply {
+                setAction("app.dsh.mobile.settings.$destination")
+                putExtra(EXTRA_INITIAL_SETTINGS, destination)
+                query?.let { putExtra(EXTRA_INITIAL_SETTINGS_QUERY, it) }
+            }
 
         /** Last-resort failure deadline; never interpreted as content-ready. */
         private const val BACKDROP_READY_TIMEOUT_MS = 45000L

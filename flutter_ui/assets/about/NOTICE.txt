@@ -1,0 +1,5 @@
+GitHub, QQ and Telegram icons from Font Awesome Free 6.7.2 by Fonticons, Inc.
+Source: https://github.com/FortAwesome/Font-Awesome/tree/6.7.2/svgs/brands
+Icons are licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+The artwork was converted to PNG and is tinted by the application.
+Brand names and marks belong to their respective owners.

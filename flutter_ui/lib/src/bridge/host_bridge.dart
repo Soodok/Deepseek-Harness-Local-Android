@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 import 'package:flutter/services.dart';
 
 import '../model/tool_content.dart';
@@ -163,6 +163,20 @@ class HostBridge {
     }
   }
 
+  static Future<Map<Object?, Object?>?> consumeInitialSettings() async {
+    try {
+      final raw = await _channel.invokeMethod<Object?>(
+        'consumeInitialSettings',
+      );
+      if (raw is! Map) return null;
+      return Map<Object?, Object?>.from(raw);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   static Future<bool> openResource(OutputResource resource) async {
     final uri = resource.openableUri;
     if (uri == null) return false;
@@ -257,14 +271,15 @@ class HostBridge {
       }) ==
       true;
 
-  static Future<Map<String, String>?> readAppearance() async {
+  static Future<Map<String, Object?>?> readAppearance() async {
     try {
       final raw = await _channel.invokeMethod<Object?>('readAppearance');
       if (raw is! Map) return null;
       return {
         for (final entry in raw.entries)
-          if (entry.key is String && entry.value is String)
-            entry.key as String: entry.value as String,
+          if (entry.key is String &&
+              (entry.value is String || entry.value is bool))
+            entry.key as String: entry.value,
       };
     } on MissingPluginException {
       return null;
@@ -275,6 +290,40 @@ class HostBridge {
 
   static Future<bool> writeAppearance(String mode, String mood) =>
       _open('writeAppearance', {'mode': mode, 'mood': mood});
+
+  static Future<bool> writeSessionSidebar(bool open) =>
+      _open('writeSessionSidebar', {'open': open});
+
+  static Future<String?> readSettingsIndexLayout() async {
+    try {
+      final raw = await _channel.invokeMethod<Object?>('readSettingsIndexLayout');
+      return raw is String ? raw : null;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  static Future<bool> writeSettingsIndexLayout(String layout) =>
+      _open('writeSettingsIndexLayout', {'layout': layout});
+
+  static Future<Map<Object?, Object?>?> settingsBackground(
+    String action, [
+    Map<String, Object?>? arguments,
+  ]) async {
+    try {
+      final raw = await _channel.invokeMethod<Object?>(
+        'appearanceExtrasBackground$action',
+        arguments,
+      );
+      return raw is Map ? Map<Object?, Object?>.of(raw) : null;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
 
   static Future<String?> readLocale() async {
     try {
@@ -320,12 +369,9 @@ class HostBridge {
   static Future<bool> writeDisplaySize(String size) =>
       _open('writeDisplaySize', {'size': size});
 
-  static Future<bool> openRuntimeSettings([String? target]) =>
-      _open('openRuntimeSettings', target == null ? null : {'target': target});
-
   /// 在面板内真正切换运行模式：宿主先验可用性，再落偏好，再权威回读。
   ///
-  /// 与 [openRuntimeSettings] 的区别是「不跳页面、不伪造成功」：返回的是宿主
+  /// 返回宿主
   /// 回读出来的模式，而不是「我把请求发出去了」。没有宿主时返回
   /// [RuntimeModeSwitchResult.unsupported]。
   static Future<RuntimeModeSwitchResult> selectRuntimeMode(String mode) async {
@@ -358,13 +404,61 @@ class HostBridge {
     }
   }
 
-  static Future<bool> openSettingsSection(SettingsDestination destination) =>
-      _open('openSettingsSection', {'section': destination.name});
+  static Future<LinuxSettingsSnapshot?> readLinuxSettings() async {
+    try {
+      final raw = await _channel.invokeMethod<Object?>('linuxSettingsSnapshot');
+      if (raw is! Map) return null;
+      return LinuxSettingsSnapshot.fromMap(raw);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  static Future<String?> readLinuxInstallPhase(String id) async {
+    try {
+      final raw = await _channel.invokeMethod<Object?>('linuxInstallProgress');
+      if (raw case {'id': final String active, 'phase': final String phase}) {
+        if (active == id) return phase;
+      }
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+    return null;
+  }
+
+  static Future<Map<String, Object?>?> installLinuxEnvironment(
+    String id,
+  ) async {
+    if (id != 'alpine' && id != 'ubuntu') return null;
+    try {
+      final raw = await _channel.invokeMethod<Object?>(
+        'installLinuxEnvironment',
+        {'id': id},
+      );
+      if (raw is! Map) return null;
+      return {
+        for (final entry in raw.entries)
+          if (entry.key is String) entry.key as String: entry.value,
+      };
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  static Future<bool> writeLocale(String language) =>
+      _open('writeLocale', {'language': language});
+  static Future<bool> restartLinuxEngine() => _open('restartLinuxEngine');
   static Future<bool> openSshManager(String platform) =>
       _open('openSshManager', {'platform': platform});
   static Future<bool> _open(
     String method, [
-    Map<String, String>? arguments,
+    Map<String, Object?>? arguments,
   ]) async {
     try {
       return await _channel.invokeMethod<bool>(method, arguments) == true;
@@ -399,6 +493,19 @@ class HostBridge {
     if (absolutePath.trim().isEmpty) return false;
     return _open('openFile', {'path': absolutePath, 'mime': mime});
   }
+
+  static Future<bool> editWorkspaceFile(
+    HostInfo host, {
+    required String path,
+    required String workspaceRoot,
+    required String sessionId,
+  }) => _open('editWorkspaceFile', {
+    'path': path,
+    'workspaceRoot': workspaceRoot,
+    'sessionId': sessionId,
+    'domain': host.workspaceDomain,
+    'generation': host.workspaceGeneration,
+  });
 
   /// Share a workspace file through Android's chooser with read-only access.
   static Future<bool> shareFile(String absolutePath, String mime) async {
@@ -458,12 +565,15 @@ class HostBridge {
     }
   }
 
-  /// The Session the Android side already had open, if it came from the Web
-  /// shell. Null means "no handoff": the caller must not invent one.
-  static Future<String?> readInitialSessionId() async {
+  /// A Web handoff is authoritative. A cold share's remembered ID is only a hint.
+  static Future<({String id, bool preferred})?> readInitialSessionId() async {
     try {
       final raw = await _channel.invokeMethod<Object?>('initialSession');
-      return raw is String && raw.trim().isNotEmpty ? raw : null;
+      if (raw is String && raw.trim().isNotEmpty) return (id: raw, preferred: false);
+      if (raw case {'preferred': String id} when id.trim().isNotEmpty) {
+        return (id: id, preferred: true);
+      }
+      return null;
     } on MissingPluginException {
       return null;
     } on PlatformException {
@@ -473,8 +583,23 @@ class HostBridge {
 
   /// Tell the Android side which Session this screen is showing, so switching
   /// back to the Web shell opens that same Session instead of the latest one.
-  static Future<bool> reportSession(String sessionId) =>
-      _open('setSession', {'sessionId': sessionId});
+  static final sharedFilesFor = ValueNotifier<String?>(null);
+  static int _sessionReport = 0;
+  static Future<bool> reportSession(String sessionId) async {
+    final report = ++_sessionReport;
+    sharedFilesFor.value = null;
+    try {
+      final raw = await _channel.invokeMethod<Object?>('setSession', {'sessionId': sessionId});
+      if (report == _sessionReport && raw is Map && raw['sharedFiles'] == sessionId) {
+        sharedFilesFor.value = sessionId;
+      }
+      return raw == true || raw is Map;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
 
   static Future<bool> openWebFallback() async {
     try {

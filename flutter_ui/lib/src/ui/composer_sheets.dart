@@ -35,13 +35,9 @@ Future<void> _show(
   bool models, {
   bool persist = false,
 }) async {
-  await showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
-    builder: (sheetContext) => Padding(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 14),
+  String? expandedModelId;
+  final modelLoad = models ? controller.loadModelCatalog() : null;
+  Widget content(BuildContext sheetContext, bool loadingModels) => FloatingSheetInsets(
       child: GlassPanel(
         child: ConstrainedBox(
           constraints: BoxConstraints(
@@ -86,27 +82,31 @@ Future<void> _show(
                       ),
                     ],
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-                    child: Text(
-                      controller.transport.isFixture
-                          ? (models
-                                ? '当前为演示模式，以下选项不会调用在线模型。'
-                                : '仅影响当前对话的演示工具，不修改手机系统权限。')
-                          : persist && !models
-                          ? '立即写入当前会话，选择后即生效，不会发送消息。'
-                          : '使用引擎提供的可用选项。',
-                      style: TextStyle(
-                        color: DshPalette.of(context).inkSoft,
-                        fontSize: 13,
-                        height: 1.6,
+                  if (!models)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                      child: Text(
+                        controller.transport.isFixture
+                            ? '仅影响当前对话的演示工具，不修改手机系统权限。'
+                            : persist
+                            ? '立即写入当前会话，选择后即生效，不会发送消息。'
+                            : '使用引擎提供的可用选项。',
+                        style: TextStyle(
+                          color: DshPalette.of(context).inkSoft,
+                          fontSize: 13,
+                          height: 1.6,
+                        ),
                       ),
                     ),
-                  ),
                   if (!controller.supportsComposerOptions)
                     const Padding(
                       padding: EdgeInsets.all(12),
                       child: Text('当前引擎尚未接入此能力，请使用 Web 版。'),
+                    )
+                  else if (loadingModels)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Center(child: CircularProgressIndicator()),
                     )
                   else if (models && controller.models.isEmpty) ...[
                     const Padding(
@@ -128,27 +128,81 @@ Future<void> _show(
                       label: const Text('重新读取可用模型'),
                       onPressed: () async {
                         Navigator.of(sheetContext).pop();
-                        await controller.reconnect();
                         if (context.mounted)
                           await showModelSelector(context, controller);
                       },
                     ),
                   ] else if (models)
-                    StaggeredReveal(
-                      children: controller.models
-                          .map(
-                            (model) => _Choice(
-                              key: ValueKey('model-option-' + model.id),
-                              title: model.label,
-                              detail: model.description,
-                              selected: controller.selectedModelId == model.id,
-                              onTap: () {
-                                controller.selectModel(model.id);
-                                Navigator.of(sheetContext).pop();
-                              },
-                            ),
-                          )
-                          .toList(),
+                    StatefulBuilder(
+                      builder: (context, setState) => StaggeredReveal(
+                        children: controller.models.map((model) {
+                          final selected =
+                              controller.selectedModelId == model.id;
+                          final selectedEffort = selected
+                              ? controller.selectedReasoningEffort
+                              : null;
+                          final expanded = expandedModelId == model.id;
+                          return Column(
+                            key: ValueKey('model-row-${model.id}'),
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _Choice(
+                                key: ValueKey('model-option-${model.id}'),
+                                title: model.label,
+                                selected: selected,
+                                trailing: model.efforts.isEmpty
+                                    ? null
+                                    : Icon(
+                                        expanded
+                                            ? Icons.expand_less_rounded
+                                            : Icons.expand_more_rounded,
+                                      ),
+                                onTap: () {
+                                  if (model.efforts.isEmpty) {
+                                    controller.selectModel(model.id);
+                                    Navigator.of(sheetContext).pop();
+                                  } else {
+                                    setState(() {
+                                      expandedModelId = expanded
+                                          ? null
+                                          : model.id;
+                                    });
+                                  }
+                                },
+                              ),
+                              if (expanded && model.efforts.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    14, 0, 14, 8,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Text('推理强度'),
+                                      Wrap(
+                                        spacing: 8,
+                                        children: [
+                                          for (final effort in model.efforts)
+                                            ChoiceChip(
+                                              label: Text(effort.label),
+                                              selected: selectedEffort == effort.id,
+                                              onSelected: (_) {
+                                                controller.selectModel(
+                                                  model.id,
+                                                  reasoningEffort: effort.id,
+                                                );
+                                                Navigator.of(sheetContext).pop();
+                                              },
+                                            ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          );
+                        }).toList(),
+                      ),
                     )
                   else
                     AnimatedBuilder(
@@ -222,7 +276,23 @@ Future<void> _show(
           ),
         ),
       ),
-    ),
+    );
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    constraints: FloatingSheetInsets.constraints,
+    builder: (sheetContext) => modelLoad == null
+        ? content(sheetContext, false)
+        : FutureBuilder<void>(
+            future: modelLoad,
+            builder: (context, snapshot) => content(
+              context,
+              snapshot.connectionState == ConnectionState.waiting &&
+                  controller.models.isEmpty,
+            ),
+          ),
   );
 }
 
@@ -264,15 +334,17 @@ class _Choice extends StatelessWidget {
   const _Choice({
     super.key,
     required this.title,
-    required this.detail,
     required this.selected,
     required this.onTap,
+    this.detail,
     this.leading,
+    this.trailing,
   });
-  final String title, detail;
+  final String title;
+  final String? detail;
   final bool selected;
   final VoidCallback? onTap;
-  final Widget? leading;
+  final Widget? leading, trailing;
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 4),
@@ -280,37 +352,40 @@ class _Choice extends StatelessWidget {
       color: selected
           ? DshPalette.of(context).ink.withValues(alpha: .08)
           : Colors.transparent,
-      borderRadius: BorderRadius.circular(16),
+      shape: DshPanelShape.row,
       child: ListTile(
         selected: selected,
         enabled: onTap != null,
         leading: leading,
         selectedColor: DshPalette.of(context).ink,
         onTap: onTap,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: DshPanelShape.row,
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         title: Text(
           title,
           style: TextStyle(fontSize: 17, color: DshPalette.of(context).ink),
         ),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 3),
-          child: Text(
-            detail,
-            style: TextStyle(
-              color: DshPalette.of(context).inkSoft,
-              fontSize: 13,
-              height: 1.5,
+        subtitle: detail == null
+            ? null
+            : Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text(
+                  detail!,
+                  style: TextStyle(
+                    color: DshPalette.of(context).inkSoft,
+                    fontSize: 13,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+        trailing: trailing ??
+            Icon(
+              selected ? Icons.check_rounded : Icons.circle_outlined,
+              size: selected ? 22 : 17,
+              color: selected
+                  ? DshPalette.of(context).ink
+                  : DshPalette.of(context).inkFaint,
             ),
-          ),
-        ),
-        trailing: Icon(
-          selected ? Icons.check_rounded : Icons.circle_outlined,
-          size: selected ? 22 : 17,
-          color: selected
-              ? DshPalette.of(context).ink
-              : DshPalette.of(context).inkFaint,
-        ),
       ),
     ),
   );

@@ -35,37 +35,97 @@ import java.io.File
  * 同名文件加时间戳后缀。用户连着分享三个 `report.pdf` 不能只剩一个。
  */
 class ShareInboxActivity : Activity() {
+    private lateinit var batch: String
+    private var native = false
+    private var owner: String? = null
+    private var forwarded = false
+    private var resumed = false
+    private var copy: java.util.concurrent.CompletableFuture<Boolean>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        batch = savedInstanceState?.getString(STATE_BATCH) ?: SharedDraftFiles.newBatch()
+        forwarded = savedInstanceState?.getBoolean("forwarded") == true
+        if (forwarded) { finish(); return }
         val uris = collectUris(intent)
+        val sharing = intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE
         if (uris.isEmpty()) {
             Log.w(TAG, "no uri in intent action=${intent?.action}")
             finish()
             return
         }
-        // 复制是 IO，放到后台线程；主线程只负责收尾拉起界面
-        Thread {
-            val saved = ArrayList<String>(uris.size)
-            for (uri in uris) {
-                val f = runCatching { copyIn(uri) }.getOrElse {
-                    Log.w(TAG, "copy failed for $uri: ${it.message}")
-                    null
-                }
-                if (f != null) saved.add(f.absolutePath)
+        native = savedInstanceState?.getBoolean("native") ?: (sharing && NativeChatActivity.prefersNativeShare(this))
+        owner = if (savedInstanceState == null) NativeChatActivity.sharedDraftSession()
+                else savedInstanceState.getString("owner")
+        @Suppress("UNCHECKED_CAST")
+        val retained = lastNonConfigurationInstance as? java.util.concurrent.CompletableFuture<Boolean>
+        val result = retained ?: java.util.concurrent.CompletableFuture<Boolean>()
+        copy = result
+        result.thenRun { runOnUiThread { forwardIfReady() } }
+        if (retained == null) {
+            Thread {
+                result.complete(runCatching {
+                    if (native) {
+                        require(uris.size <= 5)
+                        val sources = uris.map { uri ->
+                            require(canImport(uri))
+                            SharedDraftFiles.Source(resolveName(uri)) { contentResolver.openInputStream(uri) }
+                        }
+                        SharedDraftFiles.stage(File(noBackupFilesDir, "shared-drafts"), batch, owner, sources)
+                    } else {
+                        val saved = ArrayList<String>(uris.size)
+                        synchronized(webCopies) {
+                            for (uri in uris) {
+                                val file = runCatching { if (canImport(uri)) copyIn(uri) else null }.getOrNull()
+                                if (file != null) saved.add(file.absolutePath)
+                            }
+                            appendPending(saved)
+                        }
+                        require(saved.isNotEmpty())
+                    }
+                }.isSuccess)
+            }.start()
+        }
+    }
+
+    override fun onRetainNonConfigurationInstance(): Any? = copy
+
+    override fun onSaveInstanceState(state: Bundle) {
+        super.onSaveInstanceState(state)
+        state.putString(STATE_BATCH, batch)
+        state.putString("owner", owner)
+        state.putBoolean("native", native)
+        state.putBoolean("forwarded", forwarded)
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        resumed = true
+        forwardIfReady()
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause()
+    }
+
+    private fun forwardIfReady() {
+        val result = copy ?: return
+        if (!result.isDone || !resumed || forwarded || isFinishing || isDestroyed) return
+        forwarded = true
+        try {
+            if (result.join()) {
+                if (native) NativeChatActivity.openSharedDraft(this, batch)
+                else startActivity(Intent(this, MainActivity::class.java).apply {
+                    action = ACTION_WEB_INBOX
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                })
+            } else {
+                android.widget.Toast.makeText(this, R.string.share_draft_failed, android.widget.Toast.LENGTH_LONG).show()
             }
-            runCatching { appendPending(saved) }
-            Log.i(TAG, "received ${saved.size}/${uris.size} file(s)")
-            runOnUiThread {
-                // 任何情况下都要拉起界面 —— 用户点文件是明确意图，
-                // 就算复制失败也该让他看到 App 并知道发生了什么。
-                startActivity(
-                    Intent(this, MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-                )
-                finish()
-            }
-        }.start()
+        } finally {
+            finish()
+        }
     }
 
     /** 从 intent 里收集所有可能的文件 URI（SEND / VIEW / SEND_MULTIPLE 形态不同）。 */
@@ -86,7 +146,25 @@ class ShareInboxActivity : Activity() {
             Intent.ACTION_VIEW -> intent.data?.let { out.add(it) }
             else -> intent.data?.let { out.add(it) }
         }
-        return out.filter { it.scheme == "content" || it.scheme == "file" }
+        intent.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { if (it !in out) out.add(it) }
+        }
+        return out.distinct().filter { it.scheme == "content" || it.scheme == "file" }
+    }
+
+    private fun canImport(uri: Uri): Boolean {
+        if (uri.scheme == "file") {
+            val path = File(uri.path ?: return false).canonicalFile.toPath()
+            val external = android.os.Environment.getExternalStorageDirectory().canonicalFile.toPath()
+            return path.startsWith(external) && !path.startsWith(external.resolve("Android"))
+        }
+        val authority = uri.authority ?: return false
+        if ('@' in authority) return false
+        val provider = packageManager.resolveContentProvider(authority, 0)
+        if (provider?.applicationInfo?.uid == applicationInfo.uid) return false
+        val granted = checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+            Intent.FLAG_GRANT_READ_URI_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        return granted || (provider?.exported == true && provider.readPermission == null && provider.pathPermissions.isNullOrEmpty())
     }
 
     /**
@@ -150,11 +228,16 @@ class ShareInboxActivity : Activity() {
      */
     private fun appendPending(paths: List<String>) {
         if (paths.isEmpty()) return
-        val prev = Inbox.pending(this)
-        Inbox.writePending(this, prev + paths)
+        synchronized(Inbox) {
+            val prev = Inbox.pending(this)
+            Inbox.writePending(this, prev + paths)
+        }
     }
 
     companion object {
+        private const val STATE_BATCH = "share.batch"
+        private val webCopies = Any()
+        const val ACTION_WEB_INBOX = "app.dsh.mobile.action.WEB_INBOX"
         private const val TAG = "ShareInbox"
     }
 }

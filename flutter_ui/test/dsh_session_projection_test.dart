@@ -80,6 +80,80 @@ void main() {
     seen = [];
   });
 
+  test('renders names for durable file and image blocks on history reopen', () {
+    apply(projection.accept(snapshot(0, [
+      record(0, 'user/message', {
+        'source': {'kind': 'user'},
+        'content': [
+          {
+            'type': 'file',
+            'attachment': {'name': '报告.pdf', 'attachmentId': 'sha256:file'},
+          },
+          {
+            'type': 'image',
+            'attachment': {'name': 'photo.png', 'attachmentId': 'sha256:image'},
+          },
+        ],
+      }),
+    ])));
+    expect(state.messages.single.text, '附件：报告.pdf\n附件：photo.png');
+    expect(state.messages.single.seq, 0);
+  });
+
+  test('coalesces a reasoning burst without dropping or reordering chunks', () {
+    apply(projection.accept(snapshot(-1, const [])));
+    apply(projection.accept(record(0, 'turn/start', {'turn': 1})));
+    apply(
+      projection.accept(
+        liveFrame({
+          'type': 'start',
+          'revision': 1,
+          'attemptId': 'burst',
+          'startedAfterSeq': 0,
+          'turn': 1,
+          'step': 1,
+        }),
+      ),
+    );
+    final chunks = List.generate(1200, (index) => 'thought-$index\n');
+    for (var index = 0; index < chunks.length; index++) {
+      expect(
+        projection.accept(
+          liveFrame({
+            'type': 'chunk',
+            'revision': 2 + index,
+            'attemptId': 'burst',
+            'index': index,
+            'chunk': {
+              'type': 'reasoning-delta',
+              'index': 0,
+              'text': chunks[index],
+            },
+          }),
+          deferAssistantChunk: true,
+        ),
+        isEmpty,
+      );
+      if (index == 599) {
+        final first = projection.flushAssistantChunks();
+        expect(
+          first.where((event) => event.kind == ChatEventKind.delta),
+          hasLength(1),
+        );
+        apply(first);
+      }
+    }
+    final batch = projection.flushAssistantChunks();
+    expect(
+      batch.where((event) => event.kind == ChatEventKind.delta),
+      hasLength(1),
+    );
+    apply(batch);
+    expect(state.messages.last.reasoning, chunks.join());
+    expect(state.status, ChatStatus.streaming);
+    expect(projection.flushAssistantChunks(), isEmpty);
+  });
+
   test('internal model context stays out of conversation while user and turn errors remain visible', () {
     final records = <Map<String, Object?>>[
       record(0, 'system/message', {

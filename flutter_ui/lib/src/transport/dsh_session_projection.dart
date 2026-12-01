@@ -26,11 +26,15 @@ class DshSessionProjection {
   List<AgentTask> _agents = const [];
   _Attempt? _attempt;
   _View? _published;
+  bool _assistantChunksPending = false;
 
   bool get opened => _opened;
   List<ChatMessage> get messages => List.unmodifiable(_view().messages);
 
-  List<ChatEvent> accept(Map<String, Object?> frame) {
+  List<ChatEvent> accept(
+    Map<String, Object?> frame, {
+    bool deferAssistantChunk = false,
+  }) {
     try {
       if (frame['type'] == 'snapshot') return _snapshot(frame);
       if (!_opened || _poisoned) throw _protocol;
@@ -72,7 +76,10 @@ class DshSessionProjection {
           }
           return events;
         case 'assistant-stream':
-          return _assistant(_requiredObject(frame['frame']));
+          return _assistant(
+            _requiredObject(frame['frame']),
+            deferChunk: deferAssistantChunk,
+          );
         default:
           throw _protocol;
       }
@@ -265,7 +272,49 @@ class DshSessionProjection {
     _projectionCuts[key] = cut;
   }
 
-  List<ChatEvent> _assistant(Map<String, Object?> frame) {
+  List<ChatEvent> flushAssistantChunks() {
+    if (!_assistantChunksPending || _poisoned) return const [];
+    _assistantChunksPending = false;
+    final attempt = _attempt;
+    final previous = _published;
+    final last = previous?.messages.lastOrNull;
+    if (attempt == null ||
+        attempt.ended ||
+        attempt.settledSeq != null ||
+        previous == null ||
+        last == null ||
+        !last.isStreaming ||
+        last.id != sessionId + ':attempt:' + attempt.id) {
+      return _publish();
+    }
+    final (text, reasoning) = _assistantContent(attempt.content);
+    if ((text.isEmpty && reasoning.isEmpty) || !text.startsWith(last.text)) {
+      return _publish();
+    }
+    if (text == last.text && reasoning == last.reasoning) return const [];
+    final message = last.copyWith(text: text, reasoning: reasoning);
+    // Only the already-published live row can change during a chunk burst.
+    final messages = [...previous.messages]
+      ..[previous.messages.length - 1] = message;
+    _published = _View(messages, previous.tools, previous.running);
+    return [
+      ChatEvent.delta(
+        generation: generation,
+        sequence: _sequence++,
+        messageId: message.id,
+        role: message.role,
+        text: text.substring(last.text.length),
+        done: false,
+        projectedMessage: message,
+      ),
+      if (_interaction != null) _interactionEvent(),
+    ];
+  }
+
+  List<ChatEvent> _assistant(
+    Map<String, Object?> frame, {
+    required bool deferChunk,
+  }) {
     final revision = _natural(frame['revision']);
     if (revision <= _assistantRevision) return const [];
     if (revision != _assistantRevision + 1) throw _assistantGap;
@@ -311,6 +360,11 @@ class DshSessionProjection {
         throw _protocol;
     }
     _assistantRevision = revision;
+    // Keep wire validation synchronous while batching expensive journal replay.
+    if (deferChunk && frame['type'] == 'chunk') {
+      _assistantChunksPending = true;
+      return const [];
+    }
     return _publish();
   }
 
@@ -358,7 +412,10 @@ class DshSessionProjection {
           // stays visible as a system row. The journal keeps every record either way.
           final kind = _string(_object(data['source'])?['kind']);
           if (kind != 'user' && kind != 'compact-checkpoint') break;
-          final text = _blocksText(data['content']);
+          final text = _blocksText(
+            data['content'],
+            showAttachmentNames: kind == 'user',
+          );
           if (text.isNotEmpty)
             messages.add(
               ChatMessage(
@@ -377,9 +434,9 @@ class DshSessionProjection {
           final turn = data['turn'];
           if (turn is int) {
             answerByTurn.remove(turn);
-            final callsTool = content is List && content.any(
-              (block) => _object(block)?['type'] == 'tool-call',
-            );
+            final callsTool =
+                content is List &&
+                content.any((block) => _object(block)?['type'] == 'tool-call');
             if (text.trim().isNotEmpty && !callsTool) {
               answerByTurn[turn] = messages.length;
             }
@@ -564,7 +621,8 @@ class DshSessionProjection {
       // so when neither exists the running turn gets its own activity row.
       final turnStart = activeTurnStart;
       final tail = messages.lastIndexWhere(
-        (m) => !m.isFinalAnswer &&
+        (m) =>
+            !m.isFinalAnswer &&
             (m.role == ChatRole.assistant || m.role == ChatRole.system) &&
             (turnStart == null || (m.seq ?? -1) >= turnStart),
       );
@@ -590,6 +648,7 @@ class DshSessionProjection {
   }
 
   List<ChatEvent> _publish({bool forceSnapshot = false}) {
+    _assistantChunksPending = false;
     final next = _view();
     final old = _published;
     var replace = forceSnapshot || old == null;
@@ -1079,13 +1138,27 @@ class _Attempt {
   return (_blocksText(body), reasoning.join('\n\n'));
 }
 
-String _blocksText(Object? raw) {
+String _blocksText(Object? raw, {bool showAttachmentNames = false}) {
   if (raw is! List) return raw == null ? '' : jsonEncode(raw);
   final parts = <String>[];
   final fence = String.fromCharCode(96) * 3;
+  var previousAttachment = false;
   for (final value in raw) {
     final block = _object(value);
-    if (block?['type'] == 'text' && block?['text'] is String) {
+    final type = block?['type'];
+    if (showAttachmentNames && (type == 'file' || type == 'image')) {
+      if (parts.isNotEmpty && !parts.last.endsWith('\n')) parts.add('\n');
+      final name = _string(block?['name']) ??
+          _string(_object(block?['attachment'])?['name']);
+      parts.add('附件：${name ?? (type == 'image' ? '图片' : '文件')}');
+      previousAttachment = true;
+      continue;
+    }
+    if (previousAttachment) {
+      parts.add('\n');
+      previousAttachment = false;
+    }
+    if (type == 'text' && block?['text'] is String) {
       parts.add(block!['text'] as String);
     } else if (block?['type'] == 'reasoning' && block?['text'] is String) {
       parts.add('思考：\n' + (block!['text'] as String) + '\n\n');

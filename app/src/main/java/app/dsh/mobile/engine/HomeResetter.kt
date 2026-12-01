@@ -65,6 +65,8 @@ object HomeResetter {
         ".anonymous-user-id",
     )
 
+    internal fun backupIncludes(name: String): Boolean = name in DEEP_PRESERVE
+
     data class Usage(
         val totalBytes: Long,
         val cacheBytes: Long,

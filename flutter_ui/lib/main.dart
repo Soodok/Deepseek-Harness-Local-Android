@@ -13,10 +13,14 @@ import 'src/theme/dsh_theme.dart';
 import 'src/transport/fixture_transport.dart';
 import 'src/ui/chat_shell.dart';
 import 'src/ui/chat_strings.dart';
+import 'src/ui/session_drawer.dart';
 import 'src/ui/launch_fade.dart';
 import 'src/state/settings_controller.dart';
 import 'src/theme/display_scale.dart';
 import 'src/ui/settings/settings_scope.dart';
+import 'src/ui/settings/settings_background.dart';
+import 'src/ui/settings/settings_home.dart';
+import 'src/model/settings_model.dart';
 import 'src/bridge/settings_service_stub.dart'
     if (dart.library.io) 'src/bridge/settings_service_native.dart';
 
@@ -88,7 +92,7 @@ class DshApp extends StatefulWidget {
   final bool preview;
 
   /// 启动前就读到的外观；非 null 时首帧直接用它，不再先画深色再改。
-  final Map<String, String>? initialAppearance;
+  final Map<String, Object?>? initialAppearance;
 
   /// 宿主拍下的 Web 那一屏：入场时盖在页面之上，再淡掉露出会话页。
   final Uint8List? backdrop;
@@ -108,15 +112,25 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
   int _hostReadEpoch = 0;
   Timer? _hostPoll;
   bool _hostResolved = false;
+  Map<Object?, Object?>? _initialSettings;
+  bool _initialSettingsScheduled = false;
+  bool _initialSettingsFramePending = false;
   ThemeMode _themeMode = ThemeMode.dark;
   DshMood _mood = DshMood.mist;
   DshDisplaySize _displaySize = DshDisplaySize.fallback;
+  SettingsIndexLayout _settingsIndexLayout = SettingsIndexLayout.list;
+  int _settingsIndexLayoutEpoch = 0;
+  bool _sessionSidebarOpen = true;
+  bool _sessionSidebarChanged = false;
+  int _sessionSidebarWriteEpoch = 0;
+  final _settingsBackground = SettingsBackgroundController();
   Locale? _locale;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _consumeInitialSettings();
     _locale = _localeFromWire(widget.initialLocale);
     // Web preview has no Android bridge; native hosts enter real engine sessions.
     _controller = ChatController(FixtureTransport());
@@ -138,6 +152,57 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
     _applyInitialAppearance();
     _readAppearance();
     _readDisplaySize();
+    unawaited(_readSettingsIndexLayout());
+    unawaited(_settingsBackground.run('Get'));
+  }
+
+  Future<void> _consumeInitialSettings() async {
+    final request = await HostBridge.consumeInitialSettings();
+    if (!mounted || request == null || request['destination'] is! String) {
+      return;
+    }
+    setState(() => _initialSettings = request);
+  }
+
+  void _scheduleInitialSettings() {
+    final request = _initialSettings;
+    if (request == null ||
+        _initialSettingsScheduled ||
+        _initialSettingsFramePending) {
+      return;
+    }
+    _initialSettingsFramePending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      _initialSettingsFramePending = false;
+      final routeContext = _navigatorKey.currentContext;
+      if (!mounted) return;
+      if (routeContext == null || !routeContext.mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _scheduleInitialSettings();
+        });
+        return;
+      }
+      _initialSettingsScheduled = true;
+      final value = request['destination'] as String;
+      if (value == 'home') {
+        await showSettingsHome(routeContext);
+      } else {
+        final destination = SettingsDestination.values
+            .where((item) => item.name == value)
+            .firstOrNull;
+        if (destination == null) {
+          await showSettingsHome(routeContext);
+        } else {
+          final query = request['query'];
+          await showSettingsDestination(
+            routeContext,
+            destination,
+            initialSearch: query is String ? query : null,
+          );
+        }
+      }
+      if (mounted) await SystemNavigator.pop();
+    });
   }
 
   Locale? _localeFromWire(String? value) {
@@ -180,26 +245,69 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
   void _applyInitialAppearance() {
     final saved = widget.initialAppearance;
     if (saved == null) return;
+    final mode = saved['mode'];
+    final mood = saved['mood'];
     _themeMode =
-        ThemeMode.values.where((m) => m.name == saved['mode']).firstOrNull ??
+        ThemeMode.values.where((m) => m.name == mode).firstOrNull ??
         _themeMode;
     _mood =
-        DshMood.values.where((m) => m.name == saved['mood']).firstOrNull ??
+        DshMood.values.where((m) => m.name == mood).firstOrNull ??
         _mood;
+    final sidebar = _boolFromWire(saved['sessionSidebarOpen']);
+    if (sidebar != null) _sessionSidebarOpen = sidebar;
+  }
+
+  bool? _boolFromWire(Object? value) {
+    if (value is bool) return value;
+    if (value is String) {
+      switch (value.trim().toLowerCase()) {
+        case 'true':
+          return true;
+        case 'false':
+          return false;
+      }
+    }
+    return null;
   }
 
   Future<void> _readAppearance() async {
     final epoch = _appearanceEpoch;
     final saved = await HostBridge.readAppearance();
     if (!mounted || epoch != _appearanceEpoch || saved == null) return;
+    final mode = saved['mode'];
+    final mood = saved['mood'];
     setState(() {
       _themeMode =
-          ThemeMode.values.where((m) => m.name == saved['mode']).firstOrNull ??
+          ThemeMode.values.where((m) => m.name == mode).firstOrNull ??
           _themeMode;
       _mood =
-          DshMood.values.where((m) => m.name == saved['mood']).firstOrNull ??
+          DshMood.values.where((m) => m.name == mood).firstOrNull ??
           _mood;
+      if (!_sessionSidebarChanged && saved.containsKey('sessionSidebarOpen')) {
+        final sidebar = _boolFromWire(saved['sessionSidebarOpen']);
+        if (sidebar != null) _sessionSidebarOpen = sidebar;
+      }
     });
+  }
+
+  Future<void> _setSessionSidebar(bool open) async {
+    if (_sessionSidebarOpen == open) return;
+    final previous = _sessionSidebarOpen;
+    final epoch = ++_sessionSidebarWriteEpoch;
+    _sessionSidebarChanged = true;
+    setState(() => _sessionSidebarOpen = open);
+    final saved = await HostBridge.writeSessionSidebar(open);
+    if (saved || !mounted || epoch != _sessionSidebarWriteEpoch) return;
+    final persisted = await HostBridge.readAppearance();
+    if (!mounted || epoch != _sessionSidebarWriteEpoch) return;
+    final restored = _boolFromWire(persisted?['sessionSidebarOpen']) ?? previous;
+    setState(() => _sessionSidebarOpen = restored);
+    final context = _navigatorKey.currentContext;
+    if (context != null && context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('侧栏状态未能保存，已恢复原设置。')),
+      );
+    }
   }
 
   Future<void> _saveAppearance() async {
@@ -215,6 +323,32 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
   }
 
   final _navigatorKey = GlobalKey<NavigatorState>();
+
+  Future<void> _readSettingsIndexLayout() async {
+    final epoch = _settingsIndexLayoutEpoch;
+    final saved = await HostBridge.readSettingsIndexLayout();
+    if (!mounted || saved == null || epoch != _settingsIndexLayoutEpoch) return;
+    final layout = SettingsIndexLayout.fromWire(saved);
+    if (layout != _settingsIndexLayout) {
+      setState(() => _settingsIndexLayout = layout);
+    }
+  }
+
+  Future<void> _changeSettingsIndexLayout(SettingsIndexLayout layout) async {
+    if (_settingsIndexLayout == layout) return;
+    final epoch = ++_settingsIndexLayoutEpoch;
+    setState(() => _settingsIndexLayout = layout);
+    final saved = await HostBridge.writeSettingsIndexLayout(layout.name);
+    if (saved || !mounted || widget.preview || epoch != _settingsIndexLayoutEpoch) {
+      return;
+    }
+    final context = _navigatorKey.currentContext;
+    if (context != null && context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('未能保存设置布局，重新打开应用后可能恢复上一次选择。')),
+      );
+    }
+  }
 
   void _refreshHostInfo({bool refreshSettings = true}) {
     final readEpoch = ++_hostReadEpoch;
@@ -276,6 +410,7 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
     _hostPoll?.cancel();
     _controller.dispose();
     _settings.dispose();
+    _settingsBackground.dispose();
     super.dispose();
   }
 
@@ -283,6 +418,10 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return SettingsScope(
       controller: _settings,
+      indexLayout: _settingsIndexLayout,
+      onIndexLayoutChanged: (layout) =>
+          unawaited(_changeSettingsIndexLayout(layout)),
+      background: _settingsBackground,
       child: DshDisplayScope(
         size: _displaySize,
         onChanged: (value) {
@@ -321,40 +460,51 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
             // when the user chooses compact/relaxed display size.
             builder: (context, child) => DshChatLocale(
               languageCode: _locale?.languageCode ?? 'zh',
+              onLanguageChanged: (code) =>
+                  setState(() => _locale = Locale(code)),
               child: AnnotatedRegion<SystemUiOverlayStyle>(
                 value: _transparentSystemBars(Theme.of(context).brightness),
                 child: LaunchFade(
                   backdrop: widget.backdrop,
                   child: DshDisplayCanvas(
-                    child: child ?? const SizedBox.shrink(),
+                    child: SessionSidebarScope(
+                      open: _sessionSidebarOpen,
+                      onChanged: (open) => unawaited(_setSessionSidebar(open)),
+                      child: child ?? const SizedBox.shrink(),
+                    ),
                   ),
                 ),
               ),
             ),
             home: Builder(
-              builder: (context) => !_hostResolved
-                  ? const Scaffold(
-                      body: Center(child: CircularProgressIndicator()),
-                    )
-                  : _hostInfo != null
-                  ? buildEngineHome(_hostInfo!)
-                  : ChatShell(
-                      controller: _controller,
-                      hostInfo: _hostInfo,
-                      onOpenEngineSessions: _hostInfo?.available == true
-                          ? () => showEngineSessions(context, _hostInfo!)
-                          : null,
-                      onOpenWebFallback: () async {
-                        final opened = await HostBridge.openWebFallback();
-                        if (!opened && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Web 版入口由 Android HostBridge 提供。'),
-                            ),
-                          );
-                        }
-                      },
-                    ),
+              builder: (context) {
+                if (_hostResolved) _scheduleInitialSettings();
+                return !_hostResolved
+                    ? const Scaffold(
+                        body: Center(child: CircularProgressIndicator()),
+                      )
+                    : _hostInfo != null
+                    ? buildEngineHome(_hostInfo!)
+                    : ChatShell(
+                        controller: _controller,
+                        hostInfo: _hostInfo,
+                        onOpenEngineSessions: _hostInfo?.available == true
+                            ? () => showEngineSessions(context, _hostInfo!)
+                            : null,
+                        onOpenWebFallback: () async {
+                          final opened = await HostBridge.openWebFallback();
+                          if (!opened && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Web 版入口由 Android HostBridge 提供。',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                      );
+              },
             ),
           ),
         ),

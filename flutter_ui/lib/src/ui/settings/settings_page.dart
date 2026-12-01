@@ -6,6 +6,7 @@ import '../../model/settings_model.dart';
 import '../../theme/display_scale.dart';
 import '../../theme/dsh_theme.dart';
 import '../glass_panel.dart';
+import 'settings_background.dart';
 
 class SettingsDialogSurface extends StatelessWidget {
   const SettingsDialogSurface({
@@ -26,7 +27,6 @@ class SettingsDialogSurface extends StatelessWidget {
     elevation: 0,
     insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
     child: GlassPanel(
-      radius: 24,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
         child: Column(
@@ -101,6 +101,7 @@ class SettingsPage extends StatefulWidget {
     this.error,
     this.isDemo = false,
     this.onOpenUsage,
+    this.layout = SettingsIndexLayout.list,
   });
 
   final AccountProfile? profile;
@@ -111,6 +112,7 @@ class SettingsPage extends StatefulWidget {
   final Future<void> Function() onRefresh;
   final bool loading, busy, isDemo;
   final String? error;
+  final SettingsIndexLayout layout;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -123,6 +125,7 @@ class _SettingsPageState extends State<SettingsPage> {
   DateTime? _selectedDate;
   bool _refreshing = false;
   int _attempt = 0;
+  final _expandedGroups = <String>{};
 
   bool get _blocked => widget.busy || widget.loading || _refreshing;
 
@@ -176,76 +179,82 @@ class _SettingsPageState extends State<SettingsPage> {
         .toSet();
     return Scaffold(
       backgroundColor: colors.paper,
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final inset = constraints.maxWidth < 400 ? 16.0 : 24.0;
-            return Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
-                child: SingleChildScrollView(
-                  key: const PageStorageKey('settings-scroll'),
-                  padding: EdgeInsets.fromLTRB(inset, 6, inset, 28),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: _action(
-                          key: const ValueKey('settings-back'),
-                          label: '返回',
-                          onTap: () {
-                            Navigator.of(context).maybePop();
-                          },
-                          child: Icon(
-                            Icons.arrow_back_rounded,
-                            color: colors.ink,
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(4, 2, 4, 14),
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            '设置',
-                            style: TextStyle(
+      body: SettingsBackdrop(
+        child: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final inset = constraints.maxWidth < 400 ? 16.0 : 24.0;
+              return Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 760),
+                  child: SingleChildScrollView(
+                    key: const PageStorageKey('settings-scroll'),
+                    padding: EdgeInsets.fromLTRB(inset, 6, inset, 28),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: _action(
+                            key: const ValueKey('settings-back'),
+                            label: '返回',
+                            onTap: () {
+                              Navigator.of(context).maybePop();
+                            },
+                            child: Icon(
+                              Icons.arrow_back_rounded,
                               color: colors.ink,
-                              fontSize: 28,
-                              height: 1.15,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.6,
                             ),
                           ),
                         ),
-                      ),
-                      _searchField(colors),
-                      const SizedBox(height: 14),
-                      _profileSection(colors),
-                      const SizedBox(height: 10),
-                      _usageSection(colors),
-                      if (matches.isEmpty)
                         Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 32),
+                          padding: const EdgeInsets.fromLTRB(4, 2, 4, 14),
                           child: Semantics(
-                            liveRegion: true,
+                            header: true,
                             child: Text(
-                              '没有找到相关设置',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: colors.inkSoft),
+                              '设置',
+                              style: TextStyle(
+                                color: colors.ink,
+                                fontSize: 28,
+                                height: 1.15,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ),
-                      for (final group in _groups)
-                        if (group.destinations.any(matches.contains))
-                          _group(group, matches, colors),
-                    ],
+                        _searchField(colors),
+                        const SizedBox(height: 14),
+                        _profileSection(colors),
+                        const SizedBox(height: 10),
+                        _usageSection(colors),
+                        if (matches.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 32),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                '没有找到相关设置',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: colors.inkSoft),
+                              ),
+                            ),
+                          ),
+                        for (final group in _groups)
+                          if (group.destinations.any(matches.contains))
+                            _group(
+                              group,
+                              matches,
+                              colors,
+                              searching: query.isNotEmpty,
+                            ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
@@ -467,8 +476,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final error = _refreshError ?? widget.error;
     return Material(
       color: colors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+      shape: DshPanelShape.row.copyWith(
         side: BorderSide(color: colors.line.withValues(alpha: .34)),
       ),
       child: Padding(
@@ -823,59 +831,133 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _group(
     _SettingsGroup group,
     Set<SettingsDestination> matches,
-    DshColors colors,
-  ) {
+    DshColors colors, {
+    required bool searching,
+  }) {
     final rows = group.destinations.where(matches.contains).toList();
+    final collapsible =
+        !searching && widget.layout == SettingsIndexLayout.collapse;
+    final expanded = !collapsible || _expandedGroups.contains(group.id);
+    final title = Text(
+      group.title,
+      style: TextStyle(
+        color: colors.inkSoft,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.only(top: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
-            child: Semantics(
+          if (collapsible)
+            Semantics(
               header: true,
-              child: Text(
-                group.title,
-                style: TextStyle(
-                  color: colors.inkSoft,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.2,
+              expanded: expanded,
+              child: _action(
+                key: ValueKey('settings-group-${group.id}'),
+                label: group.title,
+                onTap: () => setState(() {
+                  if (!_expandedGroups.add(group.id)) {
+                    _expandedGroups.remove(group.id);
+                  }
+                }),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    children: [
+                      Expanded(child: title),
+                      Icon(
+                        expanded ? Icons.expand_less : Icons.expand_more,
+                        color: colors.inkSoft,
+                      ),
+                    ],
+                  ),
                 ),
               ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+              child: Semantics(header: true, child: title),
             ),
-          ),
-          Material(
-            color: colors.surface,
-            clipBehavior: Clip.antiAlias,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: colors.line.withValues(alpha: .34)),
+          if (expanded)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final textScale =
+                    MediaQuery.textScalerOf(context).scale(15) / 15;
+                return !searching &&
+                        widget.layout == SettingsIndexLayout.grid &&
+                        constraints.maxWidth >= 280 * textScale.clamp(1, 2)
+                    ? _directoryGrid(rows, colors)
+                    : _directoryList(rows, colors);
+              },
             ),
-            child: Column(
-              children: [
-                for (var index = 0; index < rows.length; index++) ...[
-                  _destination(rows[index], colors),
-                  if (index + 1 < rows.length)
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(start: 54),
-                      child: Divider(
-                        height: 1,
-                        thickness: 0.5,
-                        color: colors.line,
-                      ),
-                    ),
-                ],
-              ],
-            ),
-          ),
         ],
       ),
     );
   }
 
-  Widget _destination(SettingsDestination destination, DshColors colors) {
+  Widget _directoryList(List<SettingsDestination> rows, DshColors colors) =>
+      Material(
+        color: colors.surface,
+        clipBehavior: Clip.antiAlias,
+        shape: DshPanelShape.row.copyWith(
+          side: BorderSide(color: colors.line.withValues(alpha: .34)),
+        ),
+        child: Column(
+          children: [
+            for (var index = 0; index < rows.length; index++) ...[
+              _destination(rows[index], colors),
+              if (index + 1 < rows.length)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 54),
+                  child: Divider(height: 1, thickness: 0.5, color: colors.line),
+                ),
+            ],
+          ],
+        ),
+      );
+
+  Widget _directoryGrid(List<SettingsDestination> rows, DshColors colors) {
+    Widget cell(int index) => Expanded(
+      child: index >= rows.length
+          ? const SizedBox.shrink()
+          : Material(
+              color: colors.surface,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedSuperellipseBorder(
+                borderRadius: BorderRadius.circular(8),
+                side: BorderSide(color: colors.line.withValues(alpha: .34)),
+              ),
+              child: _destination(rows[index], colors, compact: true),
+            ),
+    );
+    return Column(
+      children: [
+        for (var index = 0; index < rows.length; index += 2) ...[
+          if (index > 0) const SizedBox(height: 8),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                cell(index),
+                const SizedBox(width: 8),
+                cell(index + 1),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _destination(
+    SettingsDestination destination,
+    DshColors colors, {
+    bool compact = false,
+  }) {
     final (icon, tint) = switch (destination) {
       SettingsDestination.models => (Icons.tune_rounded, colors.terminal),
       SettingsDestination.plugins => (Icons.extension_rounded, colors.thought),
@@ -884,17 +966,19 @@ class _SettingsPageState extends State<SettingsPage> {
       SettingsDestination.connections => (Icons.cable_rounded, colors.terminal),
       SettingsDestination.language => (Icons.language_rounded, colors.terminal),
       SettingsDestination.appearance => (Icons.palette_rounded, colors.thought),
+      SettingsDestination.instructions => (Icons.edit_note, colors.edit),
       SettingsDestination.pet => (Icons.pets_rounded, colors.thought),
       SettingsDestination.permissions => (Icons.shield_outlined, colors.good),
-      SettingsDestination.webUi => (
-        Icons.open_in_browser_rounded,
-        colors.terminal,
-      ),
       SettingsDestination.diagnostics => (
         Icons.monitor_heart_outlined,
         colors.edit,
       ),
       SettingsDestination.backup => (Icons.backup_outlined, colors.warn),
+      SettingsDestination.update => (Icons.system_update_outlined, colors.good),
+      SettingsDestination.feedback => (
+        Icons.feedback_outlined,
+        colors.terminal,
+      ),
       SettingsDestination.about => (Icons.info_outline_rounded, colors.inkSoft),
     };
     return _action(
@@ -933,24 +1017,28 @@ class _SettingsPageState extends State<SettingsPage> {
                         fontWeight: FontWeight.w500,
                       ),
                     ),
-                    const SizedBox(height: 1),
-                    Text(
-                      destination.subtitle,
-                      style: TextStyle(
-                        color: colors.inkSoft,
-                        fontSize: 12,
-                        height: 1.4,
+                    if (!compact) ...[
+                      const SizedBox(height: 1),
+                      Text(
+                        destination.subtitle,
+                        style: TextStyle(
+                          color: colors.inkSoft,
+                          fontSize: 12,
+                          height: 1.4,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: colors.inkSoft,
-              ),
+              if (!compact) ...[
+                const SizedBox(width: 8),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: colors.inkSoft,
+                ),
+              ],
             ],
           ),
         ),
@@ -995,31 +1083,36 @@ class _SettingsPageState extends State<SettingsPage> {
 }
 
 class _SettingsGroup {
-  const _SettingsGroup(this.title, this.destinations);
+  const _SettingsGroup(this.id, this.title, this.destinations);
+  final String id;
   final String title;
   final List<SettingsDestination> destinations;
 }
 
 const _groups = [
-  _SettingsGroup('运行与能力', [
+  _SettingsGroup('runtime', '运行与能力', [
     SettingsDestination.models,
     SettingsDestination.plugins,
     SettingsDestination.extensions,
     SettingsDestination.containers,
     SettingsDestination.connections,
   ]),
-  _SettingsGroup('显示与个性化', [
+  _SettingsGroup('appearance', '显示与个性化', [
     SettingsDestination.language,
     SettingsDestination.appearance,
+    SettingsDestination.instructions,
     SettingsDestination.pet,
   ]),
-  _SettingsGroup('系统与数据', [
+  _SettingsGroup('system', '系统与数据', [
     SettingsDestination.permissions,
-    SettingsDestination.webUi,
     SettingsDestination.diagnostics,
     SettingsDestination.backup,
   ]),
-  _SettingsGroup('更多', [SettingsDestination.about]),
+  _SettingsGroup('more', '更多', [
+    SettingsDestination.update,
+    SettingsDestination.feedback,
+    SettingsDestination.about,
+  ]),
 ];
 
 String _settingsSearchText(SettingsDestination destination) {
@@ -1027,15 +1120,18 @@ String _settingsSearchText(SettingsDestination destination) {
     SettingsDestination.models => '模型配置 模型 服务提供商 API Key API密钥 接口协议 服务地址 模型 ID',
     SettingsDestination.plugins => '插件管理 插件 社区插件 安装 更新',
     SettingsDestination.extensions => '扩展编译环境 编译器 SDK JDK Git Python',
-    SettingsDestination.containers => '容器环境选择 容器 Linux Alpine 运行环境',
-    SettingsDestination.connections => '连接与远程 SSH Windows Linux 主机 本机引擎',
+    SettingsDestination.containers => '容器环境选择 容器 Linux Ubuntu Alpine 运行环境',
+    SettingsDestination.connections =>
+      '连接与远程 SSH Windows Linux 主机 本机引擎 局域网 配对 下载代理',
     SettingsDestination.language => '语言 中文 English 应用显示语言',
-    SettingsDestination.appearance => '个性化主题 外观 显示大小 深浅模式 配色 主题 布局 横屏 全屏',
+    SettingsDestination.appearance => '个性化主题 外观 显示大小 深浅模式 配色 主题 设置目录 布局 网格 折叠',
+    SettingsDestination.instructions => '自定义指令 用户提示词 对话偏好',
     SettingsDestination.pet => '悬浮桌宠 桌宠 权限 资源包',
     SettingsDestination.permissions => '权限管理 对话工具 系统权限 设备能力 工具访问范围',
-    SettingsDestination.webUi => '切换 Web UI 网页 完整界面',
-    SettingsDestination.diagnostics => '诊断与日志 运行状态 日志',
+    SettingsDestination.diagnostics => '诊断与日志 运行状态 日志 启动详情 健康体检 一键修复 重启',
     SettingsDestination.backup => '备份与恢复 本地设置 数据',
+    SettingsDestination.update => '升级 检查更新 更新应用 APK 安装包 运行时',
+    SettingsDestination.feedback => '反馈问题 报告 诊断信息 建议',
     SettingsDestination.about => '关于 版本 许可 项目说明',
   };
   return (destination.title + ' ' + destination.subtitle + ' ' + terms)

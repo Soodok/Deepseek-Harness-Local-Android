@@ -73,7 +73,6 @@ class ComposerSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => GlassPanel(
-    radius: 22,
     composerGlass: true,
     child: Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 6, 6),

@@ -34,6 +34,29 @@ class ThrowingService extends Service {
       throw StateError('watch unavailable');
 }
 
+class _InterruptibleService extends Service {
+  int interrupts = 0, reads = 0, revision = 1;
+  bool running = true;
+  final receipt = Completer<void>();
+
+  SubagentConversation view(SubagentAddress address) => SubagentConversation(
+    address: address,
+    messages: const [],
+    revision: revision,
+    running: running,
+    interrupt: () {
+      interrupts++;
+      return receipt.future;
+    },
+  );
+
+  @override
+  Future<SubagentConversation> readSubagent(SubagentAddress address) async {
+    reads++;
+    return view(address);
+  }
+}
+
 void main() {
   test('subscription failure is visible and loading is released', () async {
     final s = ThrowingService();
@@ -54,6 +77,85 @@ void main() {
     childSessionId: 'child',
     mode: SubagentMode.continuable,
   );
+  test('one interrupt until authoritative terminal, including after admission', () async {
+    final s = _InterruptibleService();
+    final c = SubagentController(service: s, address: a);
+    addTearDown(s.changes.close);
+    addTearDown(c.dispose);
+    await c.start();
+    final first = c.stop();
+    await c.stop();
+    expect(s.interrupts, 1);
+    expect(c.canStop, isFalse);
+    s.receipt.complete();
+    await first;
+    expect(s.reads, 2);
+    expect(c.conversation!.running, isTrue);
+    expect(c.stopping, isTrue);
+    await c.stop();
+    expect(s.interrupts, 1);
+    s.running = false;
+    s.revision = 0;
+    s.changes.add(s.view(a));
+    expect(c.stopping, isTrue);
+    s.revision = 2;
+    s.changes.add(s.view(a));
+    expect(c.stopping, isFalse);
+    expect(c.canStop, isFalse);
+  });
+
+  test('post-admission idle read settles even without a follow event', () async {
+    final s = _InterruptibleService();
+    final c = SubagentController(service: s, address: a);
+    addTearDown(s.changes.close);
+    addTearDown(c.dispose);
+    await c.start();
+    final pending = c.stop();
+    s.running = false;
+    s.revision++;
+    s.receipt.complete();
+    await pending;
+    expect(s.reads, 2);
+    expect(c.conversation!.running, isFalse);
+    expect(c.stopping, isFalse);
+    expect(c.canStop, isFalse);
+  });
+
+  test('refused interrupt preserves the running turn and releases retry', () async {
+    final s = _InterruptibleService();
+    final c = SubagentController(service: s, address: a);
+    addTearDown(s.changes.close);
+    addTearDown(c.dispose);
+    await c.start();
+    final pending = c.stop();
+    s.receipt.completeError(StateError('remote-access/denied'));
+    await pending;
+    expect(c.error, contains('remote-access/denied'));
+    expect(c.canStop, isTrue);
+    expect(c.conversation!.running, isTrue);
+    expect(s.reads, 1);
+  });
+
+  test('terminal followed by a new turn ignores a late old receipt', () async {
+    final s = _InterruptibleService();
+    final c = SubagentController(service: s, address: a);
+    addTearDown(s.changes.close);
+    addTearDown(c.dispose);
+    await c.start();
+    final pending = c.stop();
+    s.running = false;
+    s.revision++;
+    s.changes.add(s.view(a));
+    s.running = true;
+    s.revision++;
+    s.changes.add(s.view(a));
+    s.receipt.completeError(StateError('late denial'));
+    await pending;
+    expect(c.canStop, isTrue);
+    expect(c.error, isNull);
+    expect(s.reads, 1);
+  });
+
   test(
     'send is once while pending, accepted text is not an assistant reply',
     () async {

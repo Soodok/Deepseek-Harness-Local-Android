@@ -15,6 +15,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import app.dsh.mobile.NativeChatActivity
 import app.dsh.mobile.R
 import org.json.JSONArray
 import org.json.JSONObject
@@ -246,9 +247,7 @@ class PetPackDownloadService : Service() {
     private fun openSettings(): PendingIntent = PendingIntent.getActivity(
         this,
         0,
-        Intent(this, PetSettingsActivity::class.java).addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP,
-        ),
+        NativeChatActivity.settingsIntent(this, "pet").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 

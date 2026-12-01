@@ -1,7 +1,6 @@
 package app.dsh.mobile
 
 import android.app.Activity
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
@@ -118,7 +117,7 @@ class RunModeOverlay(private val act: Activity) {
                 },
             )
             box.addView(actionText(act.getString(R.string.run_mode_download)) {
-                act.startActivity(Intent(act, LinuxActivity::class.java))
+                act.startActivity(NativeChatActivity.settingsIntent(act, "containers"))
             })
         } else {
             deployed.forEach { opt ->

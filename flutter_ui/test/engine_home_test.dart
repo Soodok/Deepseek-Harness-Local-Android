@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dsh_native_chat/src/bridge/engine_sessions_native.dart';
 import 'package:dsh_native_chat/src/bridge/engine_sessions_stub.dart' as stub;
 import 'package:dsh_native_chat/src/bridge/host_bridge.dart';
+import 'package:dsh_native_chat/src/model/composer_model.dart';
 import 'package:dsh_native_chat/src/state/settings_controller.dart';
 import 'package:dsh_native_chat/src/transport/dsh_rpc_connection.dart';
 import 'package:dsh_native_chat/src/transport/native_session_transport.dart';
@@ -23,6 +24,7 @@ class _Rpc extends DshRpcConnection {
   final streams = <StreamController<Map<String, Object?>>>[];
   Future<Object?>? catalog;
   Future<Object?>? creation;
+  Future<Object?>? promptReceipt;
   Object? workspaceRegistration;
   List<Map<String, Object?>>? workspaceItems;
   StreamController<Map<String, Object?>>? workspaceStream;
@@ -34,6 +36,7 @@ class _Rpc extends DshRpcConnection {
   bool failCreation = false;
   bool failCatalog = false;
   bool holdWorkspaceBaseline = false;
+  Map<String, Object?> sessionValues = {};
 
   void emitWorkspaceBaseline() => workspaceStream!.add({
     'type': 'baseline',
@@ -46,6 +49,13 @@ class _Rpc extends DshRpcConnection {
 
   @override
   Future<void> connect() async {}
+
+  @override
+  Future<Object?> callTrackingDelivery(
+    String endpoint,
+    Map<String, Object?> args, {
+    void Function()? checkPeer,
+  }) => call(endpoint, args);
 
   @override
   Future<Object?> call(String endpoint, Map<String, Object?> args) async {
@@ -80,6 +90,10 @@ class _Rpc extends DshRpcConnection {
           );
         }
         return creation == null ? {'sessionId': 'parent'} : await creation!;
+      case 'session/prompt':
+        return promptReceipt == null
+            ? {'accepted': true}
+            : await promptReceipt!;
       case 'session/state':
         return {
           'cursor': -1,
@@ -118,7 +132,7 @@ class _Rpc extends DshRpcConnection {
       });
     } else {
       sessionStream = stream;
-      final frame = snapshot(-1, []);
+      final frame = snapshot(-1, [], values: sessionValues);
       final request = args['request'] as Map;
       (frame['header'] as Map)['id'] = (request['address'] as Map)['sessionId'];
       stream.add(frame);
@@ -1240,7 +1254,7 @@ void main() {
       expect(_transport(tester).sessionId, 'cold-default');
       cold.creation = Future.value({'sessionId': 'cold-second'});
       await _ordinaryWorkspaceCreate(tester);
-      expect(_workspaceRequests(cold), [_alphaRequest, _alphaRequest]);
+      expect(_workspaceRequests(cold), [_alphaRequest]);
       expect(validations, [
         for (final generation in ['boot-1', 'boot-2', 'boot-2'])
           {
@@ -1249,7 +1263,7 @@ void main() {
             'path': '/engine/alpha',
           },
       ]);
-      expect(_transport(tester).sessionId, 'cold-second');
+      expect(_transport(tester).sessionId, 'cold-default');
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -1301,8 +1315,8 @@ void main() {
         _bravoRequest,
         _homeRequest,
         _homeRequest,
-        _homeRequest,
       ]);
+      expect(_transport(tester).sessionId, 'retried-home');
       expect(prefs.disk[_localDomain], _homeTarget);
       expect(prefs.writes, hasLength(1));
       expect(validations.map((c) => c['path']), ['/engine/bravo']);
@@ -1349,8 +1363,8 @@ void main() {
       expect(_workspaceRequests(catalog), [
         _homeRequest,
         _alphaRequest,
-        _alphaRequest,
       ]);
+      expect(_transport(tester).sessionId, 'retained-alpha');
       expect(prefs.disk[_localDomain], _alphaTarget);
       expect(
         validations.map((c) => c['path']),
@@ -1404,7 +1418,8 @@ void main() {
       expect(_workspaceRequests(catalog), [_homeRequest]);
       catalog.creation = Future.value({'sessionId': 'retried-home'});
       await _ordinaryWorkspaceCreate(tester);
-      expect(_workspaceRequests(catalog), [_homeRequest, _homeRequest]);
+      expect(_workspaceRequests(catalog), [_homeRequest]);
+      expect(_transport(tester).sessionId, 'recovered-home');
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -1652,7 +1667,7 @@ void main() {
     },
   );
 
-  testWidgets('persistent default drives two distinct ordinary creations', (
+  testWidgets('persistent default reuses an unsent session and its draft', (
     tester,
   ) async {
     nativeMessenger.setMockMethodCallHandler(nativeChannel, (call) async {
@@ -1679,33 +1694,23 @@ void main() {
       ),
     );
     await _settle(tester);
-    for (final id in ['default-first', 'default-second']) {
-      catalog.creation = Future.value({'sessionId': id});
-      await tester.tap(find.byKey(const ValueKey('session-menu')));
-      await _settle(tester);
-      await tester.tap(find.text('新建会话'));
-      await _settle(tester);
-      expect(_transport(tester).sessionId, id);
-    }
-    expect(
-      catalog.calls
-          .where((c) => c.endpoint == 'session/create')
-          .map((c) => c.args)
-          .toList(),
-      [
-        {
-          'request': {'workspaceId': 'alpha'},
-        },
-        {
-          'request': {'workspaceId': 'alpha'},
-        },
-      ],
-      reason: 'Saved native default must survive the first successful create',
-    );
+    catalog.creation = Future.value({'sessionId': 'default-first'});
+    await _ordinaryWorkspaceCreate(tester);
+    final original = _transport(tester);
+    expect(original.sessionId, 'default-first');
+    await tester.enterText(find.byType(EditableText), 'Unsent draft');
+    tester.testTextInput.hide();
+    catalog.creation = Future.value({'sessionId': 'unexpected'});
+    await _ordinaryWorkspaceCreate(tester);
+    expect(_transport(tester), same(original));
+    expect(find.text('Unsent draft'), findsOneWidget);
+    expect(find.text('新建会话').hitTestable(), findsNothing);
+    await _ordinaryWorkspaceCreate(tester);
+    expect(_workspaceRequests(catalog), [_alphaRequest]);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('welcome selection persists across two new sessions', (
+  testWidgets('welcome selection creates once for the chosen workspace', (
     tester,
   ) async {
     final catalog = _Rpc()
@@ -1757,10 +1762,43 @@ void main() {
     expect(find.text('工作区：Alpha'), findsOneWidget);
     expect(creates(), [homeRequest, alphaRequest]);
     await createFromDrawer('second-in-alpha');
-    expect(_transport(tester).sessionId, 'second-in-alpha');
-    expect(creates(), [homeRequest, alphaRequest, alphaRequest]);
+    expect(_transport(tester).sessionId, 'created-in-alpha');
+    expect(creates(), [homeRequest, alphaRequest]);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  for (final waiting in [false, true]) {
+    testWidgets('new Home session after a prompt ${waiting ? 'in flight' : 'is accepted'}', (
+      tester,
+    ) async {
+      final response = Completer<Object?>();
+      final catalog = _Rpc()..creation = Future.value({'sessionId': 'first'});
+      final chat = _Rpc()..promptReceipt = response.future;
+      var peerCount = 0;
+      await tester.pumpWidget(MaterialApp(
+        home: EngineHome(
+          host: _host('prompt-then-new'),
+          createRpc: (_) => peerCount++ == 0 ? catalog : chat,
+        ),
+      ));
+      await _settle(tester);
+      final sent = _transport(tester).sendPrompt('First message');
+      final settled = sent.then<void>((_) {}, onError: (Object _) {});
+      await _settle(tester);
+      expect(chat.calls.where((c) => c.endpoint == 'session/prompt'), hasLength(1));
+      if (!waiting) {
+        response.complete({'accepted': true});
+        await sent;
+      }
+      catalog.creation = Future.value({'sessionId': 'second'});
+      await _ordinaryWorkspaceCreate(tester);
+      expect(_workspaceRequests(catalog), [_homeRequest, _homeRequest]);
+      expect(_transport(tester).sessionId, 'second');
+      if (waiting) response.complete({'accepted': true});
+      await settled;
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 
   testWidgets(
     'late session creation keeps navigation and the persistent workspace selection',
@@ -1868,7 +1906,18 @@ void main() {
     final committed = Completer<String>();
     chat.selectedPreset = committed.future;
     final picker = find.byKey(const ValueKey('welcome-agent-preset'));
-    expect(find.text('对话模式：Host default'), findsOneWidget);
+    bool optionSelected(String id) => tester
+        .widget<Semantics>(
+          find.ancestor(
+            of: find.byKey(ValueKey('welcome-agent-option-$id')),
+            matching: find.byWidgetPredicate(
+              (widget) => widget is Semantics && widget.properties.selected != null,
+            ),
+          ).first,
+        )
+        .properties
+        .selected!;
+    expect(optionSelected('normal'), isTrue);
     final capsule = tester.widget<Container>(
       find.byKey(const ValueKey('welcome-agent-capsule')),
     );
@@ -1891,7 +1940,7 @@ void main() {
     expect(shell().onSelectAgentPreset, isNull);
     committed.complete('creative');
     await _settle(tester);
-    expect(find.text('对话模式：Creative'), findsOneWidget);
+    expect(optionSelected('creative'), isTrue);
     expect(
       chat.calls.singleWhere((c) => c.endpoint == 'agentPresets/select').args,
       {'agentId': 'blank', 'agentPreset': 'creative'},
@@ -1994,6 +2043,70 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('a local queue follows its session through the drawer and lost receipts', (
+    tester,
+  ) async {
+    final catalog = _Rpc()..catalog = Future.value({
+      'items': [_row('A', title: 'First', updatedAt: 2), _row('B', title: 'Second')],
+    });
+    final peers = <_Rpc>[];
+    await tester.pumpWidget(MaterialApp(home: EngineHome(
+      host: _host('queue'),
+      createRpc: (_) {
+        final peer = peers.isEmpty ? catalog : (_Rpc()..sessionValues = {
+          'permissions': {'currentValue': 'read-only'},
+        });
+        peers.add(peer);
+        return peer;
+      },
+    )));
+    await _settle(tester);
+    Future<void> open(String id) async {
+      await tester.tap(find.byKey(const ValueKey('session-menu')));
+      await _settle(tester);
+      await tester.tap(find.byKey(ValueKey('session-row-$id')));
+      await _settle(tester);
+      expect(_transport(tester).sessionId, id);
+    }
+    final shell = find.byType(ChatShell);
+    final original = tester.widget<ChatShell>(shell).controller;
+    await original.queuePrompt('only for A');
+    await original.queuePrompt('second draft');
+    await original.queuePrompt('discard third draft');
+    await tester.pump();
+    await tester.tap(find.byTooltip('移除待发消息'));
+    await _settle(tester);
+    await tester.tap(find.text('discard third draft'));
+    await _settle(tester);
+    expect(original.state.queuedPrompts, ['only for A', 'second draft']);
+    await tester.tap(find.byTooltip('移除待发消息'));
+    await _settle(tester);
+    await tester.tap(find.widgetWithText(PopupMenuItem<PromptSubmission>, 'second draft'));
+    await _settle(tester);
+    await open('B');
+    expect(tester.widget<ChatShell>(shell).controller.state.queuedPrompts, isEmpty);
+    await open('A');
+    expect(find.text('only for A'), findsOneWidget);
+    List<Map<String, Object?>> attempts() => peers.expand((p) => p.calls)
+        .where((c) => c.endpoint == 'session/prompt')
+        .map((c) => c.args['request'] as Map<String, Object?>).toList();
+    expect(attempts(), isEmpty);
+    peers.last.promptReceipt = Future.value({});
+    await tester.tap(find.widgetWithText(TextButton, '发送下一条'));
+    await _settle(tester);
+    expect(attempts(), hasLength(1));
+    await open('B');
+    await open('A');
+    expect(find.textContaining('尚未确认'), findsWidgets);
+    await tester.tap(find.widgetWithText(TextButton, '发送下一条'));
+    await _settle(tester);
+    expect(attempts().map((r) => r['sessionId']), ['A', 'A']);
+    expect(attempts().map((r) => r['requestId']).toSet(), hasLength(1));
+    expect(find.byKey(const ValueKey('queue-card')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _settle(tester);
+  });
 
   testWidgets('the drawer lists Sessions by title only and switches', (
     tester,

@@ -14,6 +14,13 @@ class DshRpcException implements Exception {
   String toString() => 'DshRpcException(' + code + '): ' + message;
 }
 
+class DshRpcUnconfirmed extends DshRpcException {
+  const DshRpcUnconfirmed() : super(
+    'connection/outcome-unknown',
+    'The request was dispatched without a confirmed result',
+  );
+}
+
 /// Native, memory-only Peer connection to one DSH deployment.
 class DshRpcConnection {
   DshRpcConnection({required String webUrl}) {
@@ -208,17 +215,59 @@ class DshRpcConnection {
     return cookies.join('; ');
   }
 
-  Future<Object?> call(String endpoint, Map<String, Object?> args) async {
+  Future<Object?> call(String endpoint, Map<String, Object?> args) =>
+      _call(endpoint, args);
+
+  /// Pins a multi-request operation to both its Peer and its owning session.
+  void Function() pinPeer(void Function() checkSession) {
+    final generation = _generation;
+    return () {
+      checkSession();
+      _check(generation);
+      if (_socket?.readyState != WebSocket.open) throw _lostError;
+    };
+  }
+
+  Future<Object?> callOnPeer(
+    String endpoint,
+    Map<String, Object?> args,
+    void Function() checkPeer,
+  ) => _call(endpoint, args, checkPeer: checkPeer);
+
+  Future<Object?> callTrackingDelivery(
+    String endpoint,
+    Map<String, Object?> args, {
+    void Function()? checkPeer,
+  }) => _call(endpoint, args, checkPeer: checkPeer, trackDelivery: true);
+
+  Future<Object?> _call(
+    String endpoint,
+    Map<String, Object?> args, {
+    void Function()? checkPeer,
+    bool trackDelivery = false,
+  }) async {
     _validateEndpoint(endpoint);
-    await connect();
+    if (checkPeer == null) {
+      await connect();
+    } else {
+      checkPeer();
+    }
     final generation = _generation;
     final client = _http!;
     final rpcId = _id('rpc');
     HttpClientRequest? request;
+    var timedOut = false;
+    var dispatched = false;
+    var confirmed = false;
     try {
       final operation = () async {
         request = await client.postUrl(_base.resolve('api/' + endpoint));
+        if (timedOut) {
+          request!.abort();
+          return null;
+        }
         _check(generation);
+        checkPeer?.call();
         request!.followRedirects = false;
         request!.headers.contentType = ContentType.json;
         request!.headers.set(HttpHeaders.cookieHeader, _cookie!);
@@ -236,6 +285,7 @@ class DshRpcConnection {
             'RPC request exceeds 64 MiB',
           );
         request!.add(body);
+        dispatched = true;
         final response = await request!.close();
         if (response.statusCode < 200 || response.statusCode >= 300) {
           throw DshRpcException(
@@ -249,21 +299,118 @@ class DshRpcConnection {
           bytes,
           response.headers.contentType,
         );
+        checkPeer?.call();
         if (envelope['type'] != 'server-response' || envelope['rpcId'] != rpcId)
           throw _protocolError;
         final result = _map(envelope['result']);
         if (result == null) throw _protocolError;
-        if (result['ok'] == true) return result['value'];
+        if (result['ok'] == true) {
+          confirmed = true;
+          return result['value'];
+        }
         if (result['ok'] != false) throw _protocolError;
-        throw _failure(result['error']);
+        final error = _failure(result['error']);
+        confirmed = !identical(error, _protocolError);
+        throw error;
       }();
       return await operation.timeout(
         _timeout,
         onTimeout: () {
+          timedOut = true;
           request?.abort();
           throw const DshRpcException(
             'connection/timeout',
             'Engine RPC timed out',
+          );
+        },
+      );
+    } on Object catch (error) {
+      if (trackDelivery && dispatched && !confirmed) {
+        throw const DshRpcUnconfirmed();
+      }
+      if (error is DshRpcException) rethrow;
+      if (error is FormatException) throw _protocolError;
+      if (_closed) throw _closedError;
+      throw const DshRpcException(
+        'connection/unavailable',
+        'Engine RPC is unavailable',
+      );
+    } finally {
+      request?.abort();
+    }
+  }
+
+  Future<String> uploadAttachment({
+    required String sessionId,
+    required String name,
+    required Uint8List bytes,
+    String? mediaType,
+    void Function()? checkPeer,
+  }) async {
+    if (checkPeer == null) {
+      await connect();
+    } else {
+      checkPeer();
+    }
+    final generation = _generation;
+    final client = _http!;
+    final target = _base.resolve('api/session/uploadFileBinary').replace(
+      queryParameters: {
+        'sessionId': sessionId,
+        'name': name,
+        'mediaType': ?mediaType,
+      },
+    );
+    HttpClientRequest? request;
+    var timedOut = false;
+    try {
+      final operation = () async {
+        final upload = await client.postUrl(target);
+        request = upload;
+        if (timedOut) {
+          upload.abort();
+          throw const DshRpcException(
+            'connection/timeout',
+            'Engine attachment upload timed out',
+          );
+        }
+        _check(generation);
+        checkPeer?.call();
+        upload.followRedirects = false;
+        upload.headers.contentType = ContentType.binary;
+        upload.headers.set(HttpHeaders.cookieHeader, _cookie!);
+        upload.contentLength = bytes.length;
+        upload.add(bytes);
+        final response = await upload.close();
+        _check(generation);
+        checkPeer?.call();
+        if (response.statusCode != HttpStatus.ok) {
+          throw DshRpcException(
+            'connection/http',
+            'Engine upload returned HTTP ${response.statusCode}',
+          );
+        }
+        final body = await _readBody(response);
+        _check(generation);
+        checkPeer?.call();
+        final result = _map(jsonDecode(utf8.decode(body)));
+        if (result?['ok'] == false) throw _failure(result?['error']);
+        final receipt = _map(result?['value'])?['receiptId'];
+        if (result?['ok'] != true ||
+            receipt is! String ||
+            receipt.trim().isEmpty) {
+          throw _protocolError;
+        }
+        return receipt;
+      }();
+      return await operation.timeout(
+        _timeout,
+        onTimeout: () {
+          timedOut = true;
+          request?.abort();
+          throw const DshRpcException(
+            'connection/timeout',
+            'Engine attachment upload timed out',
           );
         },
       );
@@ -272,10 +419,10 @@ class DshRpcConnection {
     } on FormatException {
       throw _protocolError;
     } on Object {
-      if (_closed) throw _closedError;
+      _check(generation);
       throw const DshRpcException(
         'connection/unavailable',
-        'Engine RPC is unavailable',
+        'Engine attachment upload is unavailable',
       );
     } finally {
       request?.abort();

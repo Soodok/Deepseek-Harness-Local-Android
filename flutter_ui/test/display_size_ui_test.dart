@@ -239,9 +239,11 @@ void main() {
     // can move it, so this fails if the switch merely restyles text.
     expect(compact.row, closeTo(standard.row * .9, .6));
     expect(relaxed.row, closeTo(standard.row * 1.1, .6));
-    // The same holds for a row inside the modal bottom sheet...
-    expect(compact.option, closeTo(standard.option * .9, .6));
-    expect(relaxed.option, closeTo(standard.option * 1.1, .6));
+    // The single-line model tile keeps its 48dp tap floor at every size;
+    // the 12dp vertical content padding and 4dp row gap still scale.
+    expect(standard.option, closeTo(48 + 16, .6));
+    expect(compact.option, closeTo(48 + 16 * .9, .6));
+    expect(relaxed.option, closeTo(48 + 16 * 1.1, .6));
     // ...and for the sheet's own heading, which is type, not a fixed extent.
     expect(compact.heading, closeTo(standard.heading * .9, .6));
     expect(relaxed.heading, closeTo(standard.heading * 1.1, .6));

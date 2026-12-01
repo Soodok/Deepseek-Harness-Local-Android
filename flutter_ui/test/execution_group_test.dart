@@ -7,6 +7,7 @@ import 'package:dsh_native_chat/src/state/chat_controller.dart';
 import 'package:dsh_native_chat/src/transport/fixture_transport.dart';
 import 'package:dsh_native_chat/src/theme/dsh_theme.dart';
 import 'package:dsh_native_chat/src/ui/chat_shell.dart';
+import 'package:dsh_native_chat/src/ui/execution_group.dart';
 
 class _Controller extends ChatController {
   _Controller() : super(FixtureTransport());
@@ -35,6 +36,30 @@ const _command = ToolRun(
   content: null,
 );
 void main() {
+  testWidgets('compact summary reports failure and cancellation together', (
+    tester,
+  ) async {
+    const key = ValueKey('execution-toggle-mixed');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DshTheme.light(),
+        home: Scaffold(
+          body: ExecutionGroupHeader(
+            groupId: 'mixed',
+            tools: [
+              _command.copyWith(status: ToolStatus.failed),
+              _command.copyWith(status: ToolStatus.cancelled),
+            ],
+            expanded: false,
+            onToggle: () {},
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byKey(key)).height, 32);
+    expect(find.text('1项失败 · 1项取消 · 已调用工具'), findsOneWidget);
+  });
+
   testWidgets(
     'one collapsed summary lazily reveals tools and keeps their full detail',
     (tester) async {
@@ -116,7 +141,7 @@ void main() {
         const ValueKey('execution-toggle-message-turn-1'),
       );
       expect(toggle, findsOneWidget);
-      expect(tester.getSize(toggle).height, greaterThanOrEqualTo(48));
+      expect(tester.getSize(toggle).height, 32);
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('tool-card-shell')), findsOneWidget);

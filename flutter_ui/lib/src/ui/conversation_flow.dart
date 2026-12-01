@@ -91,6 +91,8 @@ class _ConversationFlowState extends State<ConversationFlow> {
   Key? _selectedHit;
   final _rowAnchors = <Key, GlobalKey>{};
   Map<Key, int> _rowIndices = const {};
+  final _latestButtonKey = GlobalKey();
+  Timer? _latestHintTimer;
   bool _awayFromLatest = false;
   bool _hasNewMessages = false;
   bool _metricsScheduled = false;
@@ -125,10 +127,72 @@ class _ConversationFlowState extends State<ConversationFlow> {
       if (away != _awayFromLatest || (!away && _hasNewMessages)) {
         setState(() {
           _awayFromLatest = away;
-          if (!away) _hasNewMessages = false;
+          if (away) {
+            _showLatestHint();
+          } else {
+            _hasNewMessages = false;
+            _hideLatestHint();
+          }
         });
       }
     });
+  }
+
+  void _showLatestHint() {
+    if (_searchOpen) return;
+    _latestHintTimer?.cancel();
+    _latestHintTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _latestHintTimer = null);
+    });
+  }
+
+  void _hideLatestHint() {
+    _latestHintTimer?.cancel();
+    _latestHintTimer = null;
+  }
+
+  void _revealReasoning(BuildContext blockContext) {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    if (!position.hasContentDimensions) return;
+    final block = blockContext.findRenderObject();
+    if (block is! RenderBox || !block.attached || !block.hasSize) return;
+    final RenderObject? viewport = RenderAbstractViewport.maybeOf(block);
+    if (viewport is! RenderBox || !viewport.hasSize) return;
+
+    final button = _latestButtonKey.currentContext?.findRenderObject();
+    final viewportBottom = viewport
+        .localToGlobal(viewport.size.bottomLeft(Offset.zero))
+        .dy;
+    final bottomInset = widget.padding?.bottom ?? 0;
+    // Expansion can make the latest button appear on the following frame.
+    final visibleBottom = button is RenderBox && button.hasSize
+        ? button.localToGlobal(Offset.zero).dy
+        : viewportBottom - bottomInset - (_latestHintTimer == null ? 0 : 60);
+    final blockBottom = block
+        .localToGlobal(block.size.bottomLeft(Offset.zero))
+        .dy;
+    if (blockBottom <= visibleBottom) return;
+
+    final distance = blockBottom - visibleBottom + 8;
+    final delta = position.axisDirection == AxisDirection.up
+        ? -distance
+        : distance;
+    final target = (position.pixels + delta)
+        .clamp(position.minScrollExtent, position.maxScrollExtent)
+        .toDouble();
+    if ((target - position.pixels).abs() < .5) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      position.jumpTo(target);
+    } else {
+      unawaited(
+        position.animateTo(
+          target,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
   }
 
   void _resetSearch() {
@@ -260,6 +324,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
       _heldPageStartId = nextHeldPageStartId;
       _heldPageEndId = nextHeldPageEndId;
       _awayFromLatest = true;
+      _showLatestHint();
       _selectedHit = null;
     });
     // A page is a new chronological slice. Reset its viewport to the slice
@@ -285,6 +350,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
       _heldPageEndId = null;
       _awayFromLatest = false;
       _hasNewMessages = false;
+      _hideLatestHint();
       _seeking = false;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -306,6 +372,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
       _heldPageEndId = null;
       _hasNewMessages = false;
       _awayFromLatest = false;
+      _hideLatestHint();
       _resetSearch();
       _rowAnchors.clear();
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -332,13 +399,18 @@ class _ConversationFlowState extends State<ConversationFlow> {
           // Ordinary updates keep the current scroll direction. Only an
           // explicit jump to latest or a pending approval changes the anchor.
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted && _scroll.hasClients && !_seeking) {
-              _scroll.jumpTo(
-                _tailAnchored ? 0 : _scroll.position.maxScrollExtent,
-              );
+            if (mounted &&
+                _scroll.hasClients &&
+                !_seeking &&
+                !_scroll.position.isScrollingNotifier.value) {
+              final target = _tailAnchored
+                  ? 0.0
+                  : _scroll.position.maxScrollExtent;
+              if ((_scroll.offset - target).abs() >= .5) _scroll.jumpTo(target);
             }
           });
         } else {
+          if (!_hasNewMessages) _showLatestHint();
           _hasNewMessages = true;
           // Freeze the page boundary while reading: appended messages must not
           // evict the first visible row from a 48-message window.
@@ -364,6 +436,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
       _heldPageStartId = null;
       _heldPageEndId = null;
       _hasNewMessages = false;
+      _hideLatestHint();
       _resetSearch();
       final conversation = widget.conversationIdentity;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -381,6 +454,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
   @override
   void dispose() {
     _navigation++;
+    _hideLatestHint();
     _search.dispose();
     _scroll.dispose();
     super.dispose();
@@ -501,7 +575,12 @@ class _ConversationFlowState extends State<ConversationFlow> {
         build: (_) => child,
       ));
     }
-    void addMessage(ChatMessage message, {bool compactExecution = false}) {
+    void addMessage(
+      ChatMessage message, {
+      bool compactExecution = false,
+      bool afterExecution = false,
+      bool beforeExecution = false,
+    }) {
       if (message.role == ChatRole.assistant &&
           message.text.trim().isEmpty &&
           message.reasoning.trim().isEmpty) {
@@ -509,48 +588,37 @@ class _ConversationFlowState extends State<ConversationFlow> {
       }
       rows.add((
         key: ValueKey('message-' + message.id),
-        build: (_) => Opacity(
-          opacity:
-              widget.editingMessageId == null ||
-                  widget.editingMessageId == message.id
-              ? 1
-              : .45,
-          child: ConversationMessage(
-            key: ValueKey((widget.conversationIdentity, message.id)),
-            message: message,
-            actions: widget.actions,
-            onFileTap: widget.onFileTap,
-            onFileShare: widget.onFileShare,
-            editing: widget.editingMessageId == message.id,
-            compactExecution: compactExecution,
-          ),
-        ),
+        build: (_) {
+          return Opacity(
+            opacity:
+                widget.editingMessageId == null ||
+                    widget.editingMessageId == message.id
+                ? 1
+                : .45,
+            child: ConversationMessage(
+              key: ValueKey((widget.conversationIdentity, message.id)),
+              message: message,
+              actions: widget.actions,
+              onFileTap: widget.onFileTap,
+              onFileShare: widget.onFileShare,
+              editing: widget.editingMessageId == message.id,
+              compactExecution: compactExecution,
+              afterExecution: afterExecution,
+              beforeExecution: beforeExecution,
+            ),
+          );
+        },
       ));
     }
 
-    void addTools(List<ToolRun> tools, {String? executionReasoning}) {
-      for (var i = 0; i < tools.length; i++) {
-        final tool = tools[i];
+    void addTools(Iterable<ToolRun> tools) {
+      for (final tool in tools) {
         rows.add((
           key: ValueKey('row-tool-' + tool.id),
-          build: (context) => Padding(
-            padding: const EdgeInsets.only(left: 8),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border(
-                  left: BorderSide(color: DshPalette.of(context).line),
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: ToolRunCard(
-                  tool: tool,
-                  showPlan: tool.id != activePlanId,
-                  compact: true,
-                  executionReasoning: i == 0 ? executionReasoning : null,
-                ),
-              ),
-            ),
+          build: (_) => ToolRunCard(
+            tool: tool,
+            showPlan: tool.id != activePlanId,
+            compact: true,
           ),
         ));
       }
@@ -580,31 +648,19 @@ class _ConversationFlowState extends State<ConversationFlow> {
       // A call-only assistant creates no transcript row: its tools can belong
       // to the preceding user or prose. Keep those before later step thoughts.
       addTools(
-        leadingTools
-            .where((tool) => expanded || matchingTools.contains(tool.id))
-            .toList(),
+        leadingTools.where(
+          (tool) => expanded || matchingTools.contains(tool.id),
+        ),
       );
       for (final message in fragments) {
-        final messageTools = (byMessage[message.id] ?? const [])
-            .where((tool) => expanded || matchingTools.contains(tool.id))
-            .toList();
         final messageKey = ValueKey('message-' + message.id);
-        final attachReasoning =
-            message.text.trim().isEmpty &&
-            message.reasoning.trim().isNotEmpty &&
-            messageTools.isNotEmpty &&
-            !searchHits.containsKey(messageKey) &&
-            widget.editingMessageId != message.id;
-        // Fold a message's thought into its first visible tool row. A matching
-        // search result keeps the original message row so its hit stays indexed.
-        if (tools.isEmpty || expanded || searchHits.containsKey(messageKey)) {
-          if (!attachReasoning) {
-            addMessage(message, compactExecution: true);
-          }
+        if (expanded || searchHits.containsKey(messageKey)) {
+          addMessage(message, compactExecution: true);
         }
         addTools(
-          messageTools,
-          executionReasoning: attachReasoning ? message.reasoning : null,
+          (byMessage[message.id] ?? const []).where(
+            (tool) => expanded || matchingTools.contains(tool.id),
+          ),
         );
       }
     }
@@ -664,8 +720,9 @@ class _ConversationFlowState extends State<ConversationFlow> {
       return 'message-' + firstId;
     }
 
-    void flushExecution() {
-      if (fragments.isEmpty && leadingTools.isEmpty) return;
+    bool flushExecution() {
+      if (fragments.isEmpty && leadingTools.isEmpty) return false;
+      final previousCount = rows.length;
       final tools = <ToolRun>[
         ...leadingTools,
         for (final message in fragments) ...?byMessage[message.id],
@@ -678,20 +735,35 @@ class _ConversationFlowState extends State<ConversationFlow> {
       );
       leadingTools.clear();
       fragments.clear();
+      return rows.length != previousCount;
     }
 
-    for (final message in messages) {
-      if (message.role == ChatRole.assistant &&
-          message.text.trim().isEmpty &&
-          !message.isFinalAnswer) {
+    bool isExecutionFragment(ChatMessage message) =>
+        message.role == ChatRole.assistant &&
+        message.text.trim().isEmpty &&
+        !message.isFinalAnswer;
+
+    for (var index = 0; index < messages.length; index++) {
+      final message = messages[index];
+      if (isExecutionFragment(message)) {
         fragments.add(message);
         continue;
       }
       // Prose/final answers and every non-assistant role end the prior stack.
       // Their bound calls begin the next stack and may continue in later steps.
-      flushExecution();
-      addMessage(message);
-      leadingTools.addAll(byMessage[message.id] ?? const []);
+      final afterExecution = flushExecution();
+      final boundTools = byMessage[message.id] ?? const <ToolRun>[];
+      final following = index + 1 < messages.length
+          ? messages[index + 1]
+          : null;
+      addMessage(
+        message,
+        afterExecution: afterExecution,
+        beforeExecution:
+            boundTools.isNotEmpty ||
+            (following != null && isExecutionFragment(following)),
+      );
+      leadingTools.addAll(boundTools);
     }
     flushExecution();
     if (unbound.isNotEmpty) {
@@ -721,15 +793,20 @@ class _ConversationFlowState extends State<ConversationFlow> {
     _rowAnchors.removeWhere((key, _) => !indices.containsKey(key));
     final gutter = ChatLayout.gutter(MediaQuery.sizeOf(context).width);
     final list = NotificationListener<ScrollMetricsNotification>(
-      onNotification: (_) {
-        _scheduleReadingPosition();
+      onNotification: (notification) {
+        if (notification.depth == 0) _scheduleReadingPosition();
         return false;
       },
       child: NotificationListener<ScrollStartNotification>(
         onNotification: (notification) {
-          if (notification.dragDetails != null) {
+          if (notification.depth == 0 && notification.dragDetails != null) {
             _navigation++;
-            if (_seeking) setState(() => _seeking = false);
+            if (_seeking || (_awayFromLatest && !_searchOpen)) {
+              setState(() {
+                _seeking = false;
+                if (_awayFromLatest) _showLatestHint();
+              });
+            }
           }
           return false;
         },
@@ -740,7 +817,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: EdgeInsets.fromLTRB(
             gutter,
-            8 + (widget.padding?.top ?? 0),
+            8 + (_searchOpen ? 0 : (widget.padding?.top ?? 0)),
             gutter,
             24 + (widget.padding?.bottom ?? 0),
           ),
@@ -778,7 +855,9 @@ class _ConversationFlowState extends State<ConversationFlow> {
       child: widget.edgeBlurInsets == null
           ? list
           : ConversationEdgeBlur(
-              contentInsets: widget.edgeBlurInsets!,
+              contentInsets: _searchOpen
+                  ? widget.edgeBlurInsets!.copyWith(top: 0)
+                  : widget.edgeBlurInsets!,
               child: list,
             ),
     );
@@ -794,31 +873,32 @@ class _ConversationFlowState extends State<ConversationFlow> {
             key: const ValueKey('conversation-search-open'),
             tooltip: '搜索已加载消息',
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            onPressed: () => setState(() => _searchOpen = true),
+            onPressed: () => setState(() {
+              _searchOpen = true;
+              _hideLatestHint();
+            }),
             icon: const Icon(Icons.search),
           ),
         ),
-      if (_awayFromLatest || _hasNewMessages || page > 0 || heldEnd >= 0)
+      if (!_searchOpen && _latestHintTimer != null)
         Positioned(
           bottom: (widget.padding?.bottom ?? 0) + 12,
           left: gutter,
           right: gutter,
           child: Center(
             child: ConversationLatestButton(
+              key: _latestButtonKey,
               hasNewMessages: _hasNewMessages,
               onPressed: _goToLatest,
             ),
           ),
         ),
     ];
-    if (!_searchOpen) {
-      return Stack(fit: StackFit.expand, children: overlay);
-    }
     // An open search owns its own strip above the list instead of covering
     // transcript rows, and short screens scroll the bar inside that strip.
     return Column(
       children: [
-        Padding(
+        if (_searchOpen) Padding(
           padding: EdgeInsets.fromLTRB(
             gutter,
             (widget.padding?.top ?? 0) + 4,
@@ -853,6 +933,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
           ),
         ),
         Expanded(
+          key: const ValueKey('conversation-transcript'),
           child: Stack(fit: StackFit.expand, children: overlay),
         ),
       ],
@@ -869,6 +950,8 @@ class ConversationMessage extends StatelessWidget {
     this.onFileShare,
     this.editing = false,
     this.compactExecution = false,
+    this.afterExecution = false,
+    this.beforeExecution = false,
   });
 
   final ChatMessage message;
@@ -881,6 +964,7 @@ class ConversationMessage extends StatelessWidget {
 
   /// Reasoning inside an execution stack has no ordinary answer margins.
   final bool compactExecution;
+  final bool afterExecution, beforeExecution;
 
   @override
   Widget build(BuildContext context) {
@@ -924,7 +1008,11 @@ class ConversationMessage extends StatelessWidget {
         Align(
           alignment: Alignment.centerRight,
           child: Padding(
-            padding: const EdgeInsets.only(top: 18, bottom: 6, left: 32),
+            padding: EdgeInsets.only(
+              top: afterExecution ? 8 : 18,
+              bottom: beforeExecution ? 2 : 6,
+              left: 32,
+            ),
             child: canEdit
                 ? Semantics(
                     button: true,
@@ -969,8 +1057,11 @@ class ConversationMessage extends StatelessWidget {
         (message.messageId ?? '').isNotEmpty;
     return Padding(
       padding: compactExecution
-          ? const EdgeInsets.only(bottom: 2)
-          : const EdgeInsets.only(top: 22, bottom: 12),
+          ? EdgeInsets.zero
+          : EdgeInsets.only(
+              top: afterExecution ? 8 : 22,
+              bottom: beforeExecution ? 4 : 12,
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -984,15 +1075,10 @@ class ConversationMessage extends StatelessWidget {
                     : '思考过程',
                 id: 'message-reasoning-' + message.id,
               ),
-              compactExecution: compactExecution,
             ),
           if (message.text.trim().isNotEmpty ||
               message.reasoning.trim().isEmpty)
-            _MessageText(
-              key: ValueKey(('body', message.id)),
-              message: message,
-              compactExecution: compactExecution,
-            ),
+            _MessageText(key: ValueKey(('body', message.id)), message: message),
           for (final file in files)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -1034,13 +1120,8 @@ typedef _MessagePart = ({String text, String? label, String? id});
 
 /// Parsing is retained when tool/status updates rebuild an unchanged message.
 class _MessageText extends StatefulWidget {
-  const _MessageText({
-    super.key,
-    required this.message,
-    this.compactExecution = false,
-  });
+  const _MessageText({super.key, required this.message});
   final ChatMessage message;
-  final bool compactExecution;
   @override
   State<_MessageText> createState() => _MessageTextState();
 }
@@ -1066,8 +1147,7 @@ class _MessageTextState extends State<_MessageText> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.message.text != widget.message.text ||
         oldWidget.message.role != widget.message.role ||
-        oldWidget.message.isStreaming != widget.message.isStreaming ||
-        oldWidget.compactExecution != widget.compactExecution) {
+        oldWidget.message.isStreaming != widget.message.isStreaming) {
       _parts = _parseMessage(widget.message);
       _body = _buildBody(context);
     }
@@ -1088,11 +1168,7 @@ class _MessageTextState extends State<_MessageText> {
                 : part.text,
           )
         else
-          _MessageBlock(
-            key: ValueKey(part.id),
-            part: part,
-            compactExecution: widget.compactExecution,
-          ),
+          _MessageBlock(key: ValueKey(part.id), part: part),
     ],
   );
 }
@@ -1188,13 +1264,8 @@ List<_MessagePart> _parseMessage(ChatMessage message) {
 }
 
 class _MessageBlock extends StatefulWidget {
-  const _MessageBlock({
-    super.key,
-    required this.part,
-    this.compactExecution = false,
-  });
+  const _MessageBlock({super.key, required this.part});
   final _MessagePart part;
-  final bool compactExecution;
   @override
   State<_MessageBlock> createState() => _MessageBlockState();
 }
@@ -1202,6 +1273,16 @@ class _MessageBlock extends StatefulWidget {
 class _MessageBlockState extends State<_MessageBlock> {
   bool _expanded = false;
   bool _copying = false;
+
+  void _toggleReasoning() {
+    setState(() => _expanded = !_expanded);
+    if (!_expanded) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_expanded) return;
+      context.findAncestorStateOfType<_ConversationFlowState>()
+          ?._revealReasoning(context);
+    });
+  }
 
   Future<void> _copy() async {
     if (_copying) return;
@@ -1222,23 +1303,12 @@ class _MessageBlockState extends State<_MessageBlock> {
   Widget build(BuildContext context) {
     final part = widget.part;
     final isReasoning = part.id!.startsWith('message-reasoning-');
+    if (isReasoning) return _buildReasoning(context, part);
     final isJson = part.id!.startsWith('message-structured-');
-    final prefix = isReasoning
-        ? 'message-reasoning'
-        : isJson
-        ? 'message-structured'
-        : 'message-code';
+    final prefix = isJson ? 'message-structured' : 'message-code';
     final suffix = part.id!.substring(prefix.length + 1);
     final colors = DshPalette.of(context);
-    final compactReasoning = widget.compactExecution && isReasoning;
-    final preview = _messagePreview(
-      part.text,
-      maxLines: compactReasoning
-          ? 3
-          : isReasoning
-          ? 6
-          : 12,
-    );
+    final preview = _messagePreview(part.text);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -1267,7 +1337,7 @@ class _MessageBlockState extends State<_MessageBlock> {
                     part.label!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: compactReasoning ? 12 : 13),
+                    style: const TextStyle(fontSize: 13),
                   ),
                 ),
               ),
@@ -1285,29 +1355,18 @@ class _MessageBlockState extends State<_MessageBlock> {
         ),
         if (_expanded)
           Padding(
-            padding: EdgeInsets.only(
-              left: compactReasoning ? 6 : 8,
-              bottom: compactReasoning ? 0 : 4,
-            ),
+            padding: const EdgeInsets.only(left: 8, bottom: 4),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SelectableText(
                   preview,
-                  maxLines: compactReasoning
-                      ? 3
-                      : isReasoning
-                      ? 6
-                      : 12,
+                  maxLines: 12,
                   style: TextStyle(
                     color: colors.inkSoft,
-                    fontFamily: isReasoning ? null : 'monospace',
-                    fontSize: compactReasoning
-                        ? 12
-                        : isReasoning
-                        ? 12.5
-                        : 13,
-                    height: compactReasoning ? 1.3 : 1.45,
+                    fontFamily: 'monospace',
+                    fontSize: 13,
+                    height: 1.45,
                   ),
                 ),
                 if (isJson || preview.length < part.text.length)
@@ -1327,6 +1386,207 @@ class _MessageBlockState extends State<_MessageBlock> {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _buildReasoning(BuildContext context, _MessagePart part) {
+    final id = part.id!;
+    final suffix = id.substring('message-reasoning-'.length);
+    final colors = DshPalette.of(context);
+    final rowHeight = DshDisplayScope.executionRowHeightOf(context);
+    final actionWidth = DshDisplayScope.minTargetOf(context);
+    final summary = _expanded
+        ? ''
+        : _messagePreview(part.text, maxLines: 1).trim().replaceAll('**', '');
+    Widget action(
+      String name,
+      String tooltip,
+      IconData glyph,
+      VoidCallback? tap,
+    ) => IconButton(
+      key: ValueKey('message-reasoning-$name-$suffix'),
+      tooltip: tooltip,
+      icon: Icon(glyph, size: 16),
+      color: colors.inkSoft,
+      style: IconButton.styleFrom(
+        fixedSize: Size(actionWidth, rowHeight),
+        minimumSize: Size(actionWidth, rowHeight),
+        padding: EdgeInsets.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.standard,
+      ),
+      onPressed: tap,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                expanded: _expanded,
+                child: TextButton(
+                  key: ValueKey('message-reasoning-toggle-$suffix'),
+                  onPressed: _toggleReasoning,
+                  style: TextButton.styleFrom(
+                    minimumSize: Size(0, rowHeight),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.standard,
+                    alignment: Alignment.centerLeft,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    foregroundColor: colors.inkSoft,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_outlined,
+                        size: 17,
+                        color: colors.thought,
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          part.label!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      if (!_expanded) ...[
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            summary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colors.inkFaint,
+                            ),
+                          ),
+                        ),
+                      ] else
+                        const Spacer(),
+                      Icon(
+                        _expanded
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        size: 16,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            action(
+              'copy',
+              '复制思考过程',
+              Icons.copy_rounded,
+              _copying ? null : _copy,
+            ),
+          ],
+        ),
+        if (_expanded)
+          _ReasoningViewport(
+            key: ValueKey('message-reasoning-content-$suffix'),
+            text: part.text,
+          ),
+      ],
+    );
+  }
+}
+
+class _ReasoningViewport extends StatefulWidget {
+  const _ReasoningViewport({super.key, required this.text});
+
+  final String text;
+
+  @override
+  State<_ReasoningViewport> createState() => _ReasoningViewportState();
+}
+
+class _ReasoningViewportState extends State<_ReasoningViewport> {
+  final _scroll = ScrollController(keepScrollOffset: false);
+  final _lines = <String>[];
+  int _completedEnd = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _indexLines();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ReasoningViewport oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text == widget.text) return;
+    _lines.removeLast();
+    if (!widget.text.startsWith(oldWidget.text)) {
+      _lines.clear();
+      _completedEnd = 0;
+    }
+    _indexLines();
+  }
+
+  void _indexLines() {
+    final text = widget.text;
+    var start = _completedEnd;
+    for (var index = start; index < text.length; index++) {
+      final unit = text.codeUnitAt(index);
+      if (unit == 10) {
+        final end = index > start && text.codeUnitAt(index - 1) == 13
+            ? index - 1
+            : index;
+        _lines.add(text.substring(start, end));
+        start = index + 1;
+      } else if (index - start >= 1024 && (unit & 0xfc00) != 0xdc00) {
+        // Bound layout work even when the model streams one unbroken line.
+        _lines.add(text.substring(start, index));
+        start = index;
+      }
+    }
+    _completedEnd = start;
+    _lines.add(text.substring(start));
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = DshPalette.of(context);
+    final style = TextStyle(color: colors.inkSoft, fontSize: 12, height: 1.3);
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: (MediaQuery.sizeOf(context).height * .3).clamp(96, 192),
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.surfaceRaised.withValues(alpha: .45),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Scrollbar(
+          controller: _scroll,
+          child: ListView.builder(
+            controller: _scroll,
+            primary: false,
+            reverse: true,
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(0, 3, 8, 3),
+            itemCount: _lines.length,
+            itemBuilder: (context, index) {
+              final line = _lines[_lines.length - 1 - index];
+              return Text(line.isEmpty ? '\u00a0' : line, style: style);
+            },
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1352,7 +1612,6 @@ class _MessageContentPage extends StatelessWidget {
   final _MessagePart part;
   @override
   Widget build(BuildContext context) {
-    final isReasoning = part.id!.startsWith('message-reasoning-');
     return Scaffold(
       appBar: AppBar(title: Text(part.label!)),
       body: ListView.builder(
@@ -1368,8 +1627,8 @@ class _MessageContentPage extends StatelessWidget {
             end--;
           return SelectableText(
             part.text.substring(start, end),
-            style: TextStyle(
-              fontFamily: isReasoning ? null : 'monospace',
+            style: const TextStyle(
+              fontFamily: 'monospace',
               fontSize: 13,
               height: 1.5,
             ),

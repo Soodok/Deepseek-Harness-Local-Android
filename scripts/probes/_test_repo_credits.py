@@ -24,13 +24,17 @@ credits = io.open(
 
 # 收集全部被扫描的源文本（代码 + 构建脚本 + 资源）
 hay = []
-for base in ("app/src/main/java", "app/src/main/cpp", "app/src/main/assets/gates",
+for base in ("app/src/main/java", "app/src/main/cpp", "app/src/main/assets/extensions",
+             "app/src/main/assets/gates",
              "app/src/main/assets/tools", "app/src/main/assets/android-plugins",
-             "scripts"):
+             "scripts", "flutter_ui/lib", "flutter_ui/assets/about"):
     d = os.path.join(ROOT, base)
     for dirpath, _, files in os.walk(d):
+        if os.path.relpath(dirpath, ROOT).split(os.sep)[:2] == ["scripts", "probes"]:
+            continue
         for f in files:
-            if f.endswith((".kt", ".java", ".c", ".h", ".mjs", ".js", ".py", ".sh", ".json", ".yml", ".yaml")):
+            if f.endswith((".kt", ".java", ".c", ".h", ".mjs", ".js", ".py", ".sh", ".json",
+                           ".yml", ".yaml", ".dart", ".txt")):
                 p = os.path.join(dirpath, f)
                 if "RepoCredits.kt" in p:
                     continue
@@ -38,7 +42,7 @@ for base in ("app/src/main/java", "app/src/main/cpp", "app/src/main/assets/gates
                     hay.append(io.open(p, encoding="utf-8", errors="ignore").read())
                 except OSError:
                     pass
-for f in ("app/build.gradle.kts", "build.gradle.kts", "settings.gradle.kts"):
+for f in ("app/build.gradle.kts", "build.gradle.kts", "settings.gradle.kts", "flutter_ui/pubspec.yaml"):
     p = os.path.join(ROOT, f)
     if os.path.exists(p):
         hay.append(io.open(p, encoding="utf-8", errors="ignore").read())
@@ -68,9 +72,32 @@ EVIDENCE = {
     "dsh-pet-mobile-assets": ["dsh-pet-mobile-assets"],
     "dsh-solution-explorer": ["dsh-solution-explorer"],
     "dsh-hardssh": ["dsh-hardssh", "hardssh"],
+    "DSH ASR Service": ["app.dsh.asr.AsrRecognitionService"],
+    "dsh-mobile-layout": ["@xiaopb/dsh-mobile-layout"],
+    "Flutter": ["sdk: flutter"],
+    "material_ui": ["package:material_ui/"],
+    "file_selector": ["package:file_selector/"],
+    "dartssh2": ["package:dartssh2/"],
+    "Font Awesome": ["Font Awesome Free"],
+    "EdDSA-Java": ["net.i2p.crypto:eddsa:0.3.0"],
+    "ripgrep": ["rg-static-arm64"],
+    "Bash": ["bash readline ncurses"],
+    "curl": ["usr/bin/curl"],
+    "OpenSSL": ["libssl.so"],
+    "PCRE2": ["libpcre2-8.so"],
+    "SQLite": ["libsqlite"],
+    "dsh-pet-android": ["常量与 dsh-pet-android"],
+    "cloudflared": ['"id": "net-cloudflared"'],
+    "sherpa-onnx": ["app.dsh.asr.AsrRecognitionService"],
+    "ONNX Runtime": ["app.dsh.asr.AsrRecognitionService"],
 }
 
-repos = re.findall(r'Repo\(\s*\n?\s*"([^"]+)"', credits)
+repos = {
+    name: category or "BUNDLED"
+    for name, category in re.findall(
+        r'Repo\(\s*"([^"]+)",\s*"[^"]+"(?:,\s*Category\.(\w+))?', credits
+    )
+}
 print("清单条目数：%d" % len(repos))
 
 # 1. 每个条目都要有证据
@@ -92,9 +119,6 @@ for name in repos:
 
 # 2. 明确不该出现的（已判定为「没用过」）
 FORBIDDEN = {
-    "cloudflared": "只在一句 UI 提示里出现，既非依赖也未打包",
-    "onnxruntime": "是 dsh-asr-service 的依赖，不在本仓",
-    "sherpa-onnx": "是 dsh-asr-service 的依赖，不在本仓",
     "dsh-web-mobile-fix": "只存在于插件市场目录数据里",
     "dsh-ai-providers": "只存在于插件市场目录数据里",
     "dsh-plugin-kit": "只存在于插件市场目录数据里",
@@ -102,6 +126,17 @@ FORBIDDEN = {
 }
 for k, why in FORBIDDEN.items():
     check("不再列出 %s" % k, k not in credits, why)
+
+for category, names in {
+    "BUNDLED": ("Flutter", "material_ui", "file_selector", "dartssh2",
+                "Font Awesome", "EdDSA-Java", "ripgrep", "Bash",
+                "OpenSSL", "PCRE2", "SQLite"),
+    "OPTIONAL": ("cloudflared", "sherpa-onnx", "ONNX Runtime", "llama.cpp", "dsh-hardssh", "curl"),
+    "REFERENCE": ("dsh-pet-android", "edge-tts"),
+}.items():
+    for name in names:
+        check("%s 属于 %s" % (name, category),
+              any(title.startswith(name) and group == category for title, group in repos.items()))
 
 # 3. 贡献者名单：每个人都要有可核对的贡献痕迹
 #    （提交作者 或 PR 作者）。致谢写错人比漏写更糟。

@@ -4,7 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
-import app.dsh.mobile.MainActivity
+import app.dsh.mobile.NativeChatActivity
 import app.dsh.mobile.R
 import app.dsh.mobile.download.DownloadNotifier
 import app.dsh.mobile.download.DownloadSession
@@ -220,7 +220,7 @@ class AppUpdateDownloadService : DownloadSession() {
     private fun successResult(info: UpdateInfo) = TaskResult.Success(
         title = getString(R.string.app_update_done_title, info.versionName),
         text = getString(R.string.app_update_done_text),
-        click = installIntent(info.versionCode),
+        click = openApp(),
     )
 
     private fun progressText(info: UpdateInfo, bytes: Long, speed: Float): String {
@@ -237,22 +237,13 @@ class AppUpdateDownloadService : DownloadSession() {
     private fun openApp(): PendingIntent = PendingIntent.getActivity(
         this,
         0,
-        Intent(this, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
-
-    private fun installIntent(versionCode: Int): PendingIntent = PendingIntent.getActivity(
-        this,
-        versionCode,
-        Intent(this, MainActivity::class.java)
-            .setAction(ACTION_OPEN_INSTALL)
+        NativeChatActivity.settingsIntent(this, "update")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
     companion object {
-        /** 点击「已下载」通知时带着它进入 App，由 UI 直接弹安装确认。 */
+        /** Compatibility with notifications posted before the Flutter update page. */
         const val ACTION_OPEN_INSTALL = "app.dsh.mobile.update.OPEN_INSTALL"
 
         /** 拼安装包下载地址（tag 来自索引，edge/preview 是 rolling tag）。 */

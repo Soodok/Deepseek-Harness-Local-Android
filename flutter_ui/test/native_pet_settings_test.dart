@@ -1,10 +1,9 @@
-import 'package:dsh_native_chat/src/bridge/host_bridge.dart';
 import 'package:dsh_native_chat/src/model/settings_model.dart';
 import 'package:dsh_native_chat/src/state/chat_controller.dart';
 import 'package:dsh_native_chat/src/state/settings_controller.dart';
 import 'package:dsh_native_chat/src/theme/dsh_theme.dart';
 import 'package:dsh_native_chat/src/transport/fixture_transport.dart';
-import 'package:dsh_native_chat/src/ui/settings/settings_detail_pages.dart';
+import 'package:dsh_native_chat/src/ui/settings/pet_settings_pages.dart';
 import 'package:dsh_native_chat/src/ui/settings/settings_home.dart';
 import 'package:dsh_native_chat/src/ui/settings/settings_scope.dart';
 import 'package:flutter/services.dart';
@@ -117,16 +116,16 @@ void main() {
       expect(tester.getSize(pet).height, greaterThanOrEqualTo(48));
       expect(calls, isEmpty, reason: 'listing settings must not enable a pet');
       await _tapPet(tester);
-      expect(calls.map((call) => call.method), ['openSettingsSection']);
-      expect(calls.single.arguments, {'section': 'pet'});
-      expect(find.byKey(_petKey), findsOneWidget);
+      expect(
+        calls.where((call) => call.method == 'openSettingsSection'),
+        isEmpty,
+      );
+      expect(find.byType(PetSettingsPage), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
 
-  testWidgets('searching pet reaches the same existing host bridge', (
-    tester,
-  ) async {
+  testWidgets('searching pet opens the same Flutter page', (tester) async {
     await _openHome(tester);
     await tester.enterText(find.byKey(const ValueKey('settings-search')), '桌宠');
     await tester.pumpAndSettle();
@@ -136,8 +135,11 @@ void main() {
       findsNothing,
     );
     await _tapPet(tester);
-    expect(calls.map((call) => call.method), ['openSettingsSection']);
-    expect(calls.single.arguments, {'section': 'pet'});
+    expect(
+      calls.where((call) => call.method == 'openSettingsSection'),
+      isEmpty,
+    );
+    expect(find.byType(PetSettingsPage), findsOneWidget);
   });
 
   for (final failure in ['false', 'missing-plugin', 'platform-error']) {
@@ -153,19 +155,23 @@ void main() {
       });
       await _openHome(tester);
       await _tapPet(tester);
-      expect(calls.map((call) => call.method), ['openSettingsSection']);
-      expect(calls.single.arguments, {'section': 'pet'});
-      expect(find.text('无法打开悬浮桌宠，请从 Android 设置重试。'), findsOneWidget);
-      expect(find.byKey(_petKey), findsOneWidget);
+      expect(
+        calls.where((call) => call.method == 'openSettingsSection'),
+        isEmpty,
+      );
+      expect(find.byType(PetSettingsPage), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
 
-  testWidgets('demo pet entry never invokes the Android host', (tester) async {
+  testWidgets('demo pet entry opens the Flutter page', (tester) async {
     await _openHome(tester, demo: true);
     await _tapPet(tester);
-    expect(calls, isEmpty);
-    expect(find.byType(UnavailableSettingsPage), findsOneWidget);
+    expect(
+      calls.where((call) => call.method == 'openSettingsSection'),
+      isEmpty,
+    );
+    expect(find.byType(PetSettingsPage), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -176,13 +182,7 @@ void main() {
     expect(find.byKey(_petKey), findsOneWidget);
   });
 
-  test('pet destination uses the existing named section contract', () async {
+  test('pet destination keeps its settings label', () {
     expect(SettingsDestination.pet.title, '悬浮桌宠');
-    expect(
-      await HostBridge.openSettingsSection(SettingsDestination.pet),
-      isTrue,
-    );
-    expect(calls.single.method, 'openSettingsSection');
-    expect(calls.single.arguments, {'section': 'pet'});
   });
 }

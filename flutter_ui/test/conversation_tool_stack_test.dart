@@ -8,6 +8,7 @@ import 'package:dsh_native_chat/src/ui/action_cards.dart';
 import 'package:dsh_native_chat/src/ui/conversation_flow.dart';
 import 'package:dsh_native_chat/src/ui/execution_group.dart';
 import 'package:dsh_native_chat/src/ui/tool_run_card.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -36,22 +37,32 @@ Future<void> _pumpFlow(
   WidgetTester tester, {
   required List<ChatMessage> messages,
   required List<ToolRun> tools,
+  List<Widget> leading = const [],
   List<Widget> trailing = const [],
   (int, String)? pendingApproval,
   int? historyPageSize,
+  double width = 420,
+  double height = 1200,
+  double textScale = 1,
 }) async {
-  tester.view.physicalSize = const Size(420, 1200);
+  tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
     MaterialApp(
       theme: DshTheme.light(),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
       home: Scaffold(
         body: ConversationFlow(
           conversationIdentity: 'stack',
           messages: messages,
           tools: tools,
+          leading: leading,
           trailing: trailing,
           pendingApproval: pendingApproval,
           historyPageSize: historyPageSize,
@@ -330,11 +341,12 @@ void main() {
     expect(tester.widget<Text>(commandLabel).style?.fontSize, 12);
     final summary = find.text('已调用工具，已运行命令');
     expect(tester.widget<Text>(summary).style?.fontSize, 12);
-    expect(tester.getSize(first).height, greaterThanOrEqualTo(48));
-    expect(tester.getSize(second).height, greaterThanOrEqualTo(48));
+    expect(tester.getSize(find.byType(ExecutionGroupHeader)).height, 32);
+    expect(tester.getSize(first).height, 32);
+    expect(tester.getSize(second).height, 32);
     expect(
       tester.getTopLeft(second).dy - tester.getTopLeft(first).dy,
-      lessThanOrEqualTo(50),
+      lessThanOrEqualTo(34),
     );
 
     await tester.tap(first);
@@ -429,15 +441,15 @@ void main() {
       for (final id in ['projected-one', 'projected-two', 'projected-three']) {
         expect(_card(id), findsOneWidget);
       }
-      expect(_thought(journal, 'STEP-2-THOUGHT'), findsNothing);
-      expect(_thought(journal, 'STEP-3-THOUGHT'), findsNothing);
-      expect(
-        tester.widget<ToolRunCard>(_card('projected-two')).executionReasoning,
-        'STEP-2-THOUGHT',
+      _expectGap(
+        tester,
+        _thought(journal, 'STEP-2-THOUGHT'),
+        _card('projected-two'),
       );
-      expect(
-        tester.widget<ToolRunCard>(_card('projected-three')).executionReasoning,
-        'STEP-3-THOUGHT',
+      _expectGap(
+        tester,
+        _thought(journal, 'STEP-3-THOUGHT'),
+        _card('projected-three'),
       );
       expect(
         tester.getRect(_card('projected-one')).bottom,
@@ -465,88 +477,155 @@ void main() {
       // Deliberately open all old summaries so this is a geometry assertion, not
       // an early failure caused by an unopened second group.
       await _openGroups(tester);
-      _expectGap(tester, _card('projected-one'), _card('projected-two'));
-      _expectGap(tester, _card('projected-two'), _card('projected-three'));
-      expect(_thought(journal, 'STEP-2-THOUGHT'), findsNothing);
-      expect(_thought(journal, 'STEP-3-THOUGHT'), findsNothing);
+      final secondThought = _thought(journal, 'STEP-2-THOUGHT');
+      final thirdThought = _thought(journal, 'STEP-3-THOUGHT');
+      _expectGap(tester, _card('projected-one'), secondThought);
+      _expectGap(tester, secondThought, _card('projected-two'));
+      _expectGap(tester, _card('projected-two'), thirdThought);
+      _expectGap(tester, thirdThought, _card('projected-three'));
       expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets(
-    'projected commands use one compact 48dp row before output disclosure',
-    (tester) async {
-      await _pumpJournal(tester, _multiStepJournal());
-      await _openGroups(tester);
-      for (final id in ['projected-one', 'projected-two', 'projected-three']) {
-        expect(_card(id), findsOneWidget);
-        expect(tester.widget<ToolRunCard>(_card(id)).compact, isTrue);
-        final height = tester.getSize(_card(id)).height;
-        expect(
-          height,
-          greaterThanOrEqualTo(48),
-          reason: 'Keep an accessible touch target',
-        );
-        expect(
-          height,
-          lessThanOrEqualTo(48),
-          reason: 'Raw parameter/result reasoning must not add a second row',
-        );
-      }
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('projected commands use one 32dp row before output disclosure', (
+    tester,
+  ) async {
+    await _pumpJournal(tester, _multiStepJournal());
+    await _openGroups(tester);
+    for (final id in ['projected-one', 'projected-two', 'projected-three']) {
+      expect(_card(id), findsOneWidget);
+      expect(tester.widget<ToolRunCard>(_card(id)).compact, isTrue);
+      final height = tester.getSize(_card(id)).height;
+      expect(
+        height,
+        32,
+        reason: 'Raw parameter/result reasoning must not add a second row',
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
-    'execution-stack thoughts use the compact preview and typography',
+    'one tap opens complete independently scrollable thoughts in place',
     (tester) async {
       final journal = _StackJournal()
         ..user('COMPACT-THOUGHT-PROMPT')
         ..start(1)
-        ..step(1, 1, 'compact-thought-tool', reasoning: _longThought())
+        ..step(
+          1,
+          1,
+          'compact-thought-tool',
+          reasoning: List.generate(
+            100,
+            (index) => 'THOUGHT-${index + 1}',
+          ).join('\n'),
+        )
         ..answer(1, 2, 'COMPACT-THOUGHT-FINAL');
       await _pumpJournal(tester, journal);
       await _openGroups(tester);
 
-      await tester.tap(
-        find.byKey(const ValueKey('process-command-compact-thought-tool')),
+      final message = journal.state.messages.singleWhere(
+        (message) => message.reasoning.startsWith('THOUGHT-1\n'),
       );
+      final row = _thought(journal, message.reasoning);
+      final toggle = find.byKey(
+        ValueKey('message-reasoning-toggle-${message.id}'),
+      );
+      final copy = find.byKey(ValueKey('message-reasoning-copy-${message.id}'));
+      final full = find.byKey(ValueKey('message-reasoning-full-${message.id}'));
+      _expectGap(tester, row, _card('compact-thought-tool'));
+      expect(tester.getSize(row).height, 32);
+      expect(find.text('THOUGHT-1'), findsOneWidget);
+      String? copied;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.tap(copy);
       await tester.pumpAndSettle();
-      final thought = find.byKey(
-        const ValueKey(
-          'process-output-compact-thought-tool-execution-reasoning',
-        ),
+      expect(copied, message.reasoning);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      final viewport = find.byKey(
+        ValueKey('message-reasoning-content-${message.id}'),
+      );
+      expect(viewport, findsOneWidget);
+      expect(tester.getSize(viewport).height, lessThanOrEqualTo(192));
+      final thought = find.descendant(
+        of: row,
+        matching: find.text('THOUGHT-100').hitTestable(),
       );
       expect(thought, findsOneWidget);
-      expect(tester.widget<Text>(thought).maxLines, 3);
-      expect(tester.widget<Text>(thought).style?.fontSize, 12);
-      expect(find.text('THOUGHT-4'), findsNothing);
-      final command = find.byKey(
-        const ValueKey('process-output-compact-thought-tool-command'),
-      );
       expect(
-        tester.getTopLeft(command).dy - tester.getBottomLeft(thought).dy,
+        tester.getTopLeft(_card('compact-thought-tool')).dy -
+            tester.getBottomLeft(viewport).dy,
         inInclusiveRange(0, 4),
-        reason: 'Read-only previews must not reserve space for action rows',
       );
-      final menu = find.byKey(
-        const ValueKey('process-menu-compact-thought-tool-command'),
+      expect(tester.getTopLeft(viewport).dx, tester.getTopLeft(row).dx);
+      expect(full, findsNothing);
+      expect(
+        find.byKey(
+          const ValueKey('process-output-compact-thought-tool-command'),
+        ),
+        findsNothing,
       );
-      expect(tester.getSize(menu).shortestSide, greaterThanOrEqualTo(48));
-      await tester.tap(menu);
+      final innerScroll = tester.state<ScrollableState>(
+        find.descendant(of: viewport, matching: find.byType(Scrollable)),
+      );
+      await tester.drag(viewport, const Offset(0, 120));
       await tester.pumpAndSettle();
-      expect(find.text('复制思考过程'), findsOneWidget);
-      await tester.tap(find.text('查看完整思考过程'));
-      await tester.pumpAndSettle();
-      final fullThought = find.byWidgetPredicate(
-        (widget) =>
-            widget is SelectableText &&
-            widget.data?.contains('THOUGHT-4') == true,
-      );
-      expect(fullThought, findsOneWidget);
+      expect(innerScroll.position.pixels, greaterThan(0));
+      expect(find.byType(ConversationFlow), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('expanding clipped reasoning reveals it above the latest button', (
+    tester,
+  ) async {
+    await _pumpFlow(
+      tester,
+      height: 400,
+      leading: const [SizedBox(height: 260)],
+      messages: [
+        ChatMessage(
+          id: 'clipped-thought',
+          role: ChatRole.assistant,
+          text: '',
+          reasoning: List.generate(40, (i) => 'THOUGHT-$i').join('\n'),
+        ),
+        for (var i = 0; i < 12; i++)
+          ChatMessage(id: 'tail-$i', role: ChatRole.user, text: 'Tail $i'),
+      ],
+      tools: const [],
+    );
+    final toggle = find.byKey(
+      const ValueKey('message-reasoning-toggle-clipped-thought'),
+    );
+    await tester.pumpAndSettle();
+    final latest = find.byKey(const ValueKey('conversation-scroll-bottom'));
+    expect(latest, findsOneWidget);
+    expect(
+      tester.getTopLeft(latest).dy - tester.getBottomLeft(toggle).dy,
+      inExclusiveRange(0, 120),
+    );
+    await tester.tapAt(tester.getTopLeft(toggle) + const Offset(16, 16));
+    await tester.pumpAndSettle();
+    final content = find.byKey(
+      const ValueKey('message-reasoning-content-clipped-thought'),
+    );
+    expect(
+      tester.getTopLeft(latest).dy - tester.getBottomLeft(content).dy,
+      inInclusiveRange(4, 12),
+    );
+  });
 
   testWidgets(
     'projected prose and real turn boundaries keep separate execution summaries',
@@ -601,6 +680,43 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('compact thought actions fit at 360dp and 2x text', (
+    tester,
+  ) async {
+    await _pumpFlow(
+      tester,
+      width: 360,
+      textScale: 2,
+      messages: [
+        ChatMessage(
+          id: 'large-thought',
+          role: ChatRole.assistant,
+          text: '',
+          reasoning: _longThought(),
+        ),
+      ],
+      tools: [
+        _command('large-one', 'large-thought'),
+        _command('large-two', 'large-thought'),
+      ],
+    );
+    expect(tester.getSize(find.byType(ExecutionGroupHeader)).height, 48);
+    await _openGroups(tester);
+    final toggle = find.byKey(
+      const ValueKey('message-reasoning-toggle-large-thought'),
+    );
+    expect(tester.getSize(toggle).height, 48);
+    expect(tester.getSize(_card('large-one')).height, 48);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    final copy = find.byKey(
+      const ValueKey('message-reasoning-copy-large-thought'),
+    );
+    expect(tester.getSize(copy), const Size(48, 48));
+    expect(find.textContaining('THOUGHT-4'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'projected live steps keep disclosure identity and pending approval actionable',
@@ -744,7 +860,7 @@ void main() {
       expect(_card('window-a'), findsNothing);
       expect(find.byType(ExecutionGroupHeader), findsNothing);
       expect(_card('window-b'), findsOneWidget);
-      expect(_thought(journal, 'WINDOW-R1'), findsNothing);
+      expect(_thought(journal, 'WINDOW-R1'), findsOneWidget);
       expect(find.text('WINDOW-R1'), findsOneWidget);
       expect(tester.state(_card('window-b')), same(toolState));
       expect(_thought(journal, 'WINDOW-R2'), findsOneWidget);
@@ -781,14 +897,17 @@ void main() {
         find.byKey(const ValueKey('process-reasoning-read-file')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('参数与结果'), findsOneWidget);
       expect(
-        tester
-            .widget<Text>(
-              find.byKey(const ValueKey('process-output-read-file-reasoning')),
-            )
-            .data,
-        contains('FILE-OUTPUT'),
+        find.descendant(of: row, matching: find.text('参数')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row, matching: find.text('结果')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row, matching: find.text('FILE-OUTPUT')),
+        findsOneWidget,
       );
     },
   );
@@ -810,45 +929,22 @@ void main() {
       await _openGroups(tester);
       await tester.tap(find.byKey(const ValueKey('process-command-long-two')));
       await tester.pumpAndSettle();
-      final preview = tester.widget<Text>(
-        find.byKey(const ValueKey('process-output-long-two-stdout')),
+      final inline = find.byKey(
+        const ValueKey('process-inline-scroll-long-two-stdout'),
       );
-      expect(preview.data, startsWith('LONG-OUTPUT-0\n'));
-      expect(preview.data, isNot(contains('LONG-OUTPUT-199')));
-      final full = find.byKey(const ValueKey('process-full-long-two-stdout'));
-      final transcript = _transcriptScroll(tester);
-      for (var i = 0; i < 6 && full.evaluate().isEmpty; i++) {
-        await tester.drag(transcript, const Offset(0, -320));
-        await tester.pumpAndSettle();
-      }
-      expect(full, findsNothing);
-      await tester.tap(
-        find.byKey(const ValueKey('process-menu-long-two-command')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.ancestor(
-          of: find.text('查看完整输出'),
-          matching: find.byType(PopupMenuItem<String>),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final fullList = find.byKey(
-        const ValueKey('process-full-list-long-two-command-full'),
-      );
-      expect(fullList, findsOneWidget);
+      expect(inline, findsOneWidget);
+      expect(tester.getSize(inline).height, lessThanOrEqualTo(160));
+      expect(find.textContaining('LONG-OUTPUT-0'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('LONG-OUTPUT-199'),
-        500,
+        find.textContaining('LONG-OUTPUT-199'),
+        120,
         scrollable: find.descendant(
-          of: fullList,
+          of: inline,
           matching: find.byType(Scrollable),
         ),
-        maxScrolls: 30,
+        maxScrolls: 40,
       );
-      expect(find.text('LONG-OUTPUT-199'), findsOneWidget);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
+      expect(find.textContaining('LONG-OUTPUT-199'), findsOneWidget);
       expect(
         tester
             .widget<ConversationFlow>(find.byType(ConversationFlow))
@@ -934,7 +1030,7 @@ void main() {
   );
 
   testWidgets(
-    'step reasoning shares its tool row instead of adding a second 48dp row',
+    'plain and structured reads keep separate compact thinking rows in order',
     (tester) async {
       await _pumpFlow(
         tester,
@@ -980,21 +1076,23 @@ void main() {
       );
       await _openGroups(tester);
 
-      expect(
-        find.byKey(const ValueKey(('reasoning', 'read-one-message'))),
-        findsNothing,
+      final firstThought = find.byKey(
+        const ValueKey(('reasoning', 'read-one-message')),
       );
-      expect(
-        tester.getRect(_card('read-one')).height,
-        greaterThanOrEqualTo(48),
+      final secondThought = find.byKey(
+        const ValueKey(('reasoning', 'read-two-message')),
       );
-      expect(tester.getRect(_card('read-one')).height, lessThanOrEqualTo(48));
-      expect(
-        tester.getRect(_card('read-two')).top -
-            tester.getRect(_card('read-one')).top,
-        lessThanOrEqualTo(52),
-        reason: 'A step thought must not add a second collapsed row',
-      );
+      for (final row in [
+        firstThought,
+        _card('read-one'),
+        secondThought,
+        _card('read-two'),
+      ]) {
+        expect(tester.getSize(row).height, 32);
+      }
+      _expectGap(tester, firstThought, _card('read-one'));
+      _expectGap(tester, _card('read-one'), secondThought);
+      _expectGap(tester, secondThought, _card('read-two'));
 
       await tester.tap(
         find.byKey(const ValueKey('process-reasoning-read-one')),
@@ -1002,11 +1100,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('ASSISTANT-THOUGHT-ONE'), findsOneWidget);
       expect(find.text('TOOL-DETAIL-read-one'), findsOneWidget);
-      expect(
-        tester.getTopLeft(_card('read-two')).dy -
-            tester.getBottomLeft(find.text('ASSISTANT-THOUGHT-ONE')).dy,
-        inInclusiveRange(0, 4),
-      );
+      _expectGap(tester, _card('read-one'), secondThought);
       await tester.tap(find.byKey(const ValueKey('tool-card-read-two')));
       await tester.pumpAndSettle();
       expect(find.text('ASSISTANT-THOUGHT-TWO'), findsOneWidget);
@@ -1047,10 +1141,10 @@ void main() {
       final betweenThought = find.byKey(
         const ValueKey(('reasoning', 'between')),
       );
-      expect(find.byKey(const ValueKey(('reasoning', 'first'))), findsNothing);
-      expect(
-        tester.widget<ToolRunCard>(_card('one')).executionReasoning,
-        'FIRST-THOUGHT',
+      _expectGap(
+        tester,
+        find.byKey(const ValueKey(('reasoning', 'first'))),
+        _card('one'),
       );
       _expectGap(tester, _card('one'), betweenThought);
       _expectGap(tester, betweenThought, _card('two'));
@@ -1094,6 +1188,45 @@ void main() {
     _expectGap(tester, _card('one'), _card('two'));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'expanded plain tool shows complete output with compact spacing',
+    (tester) async {
+      await _pumpFlow(
+        tester,
+        messages: const [
+          ChatMessage(id: 'read-message', role: ChatRole.assistant, text: ''),
+          ChatMessage(id: 'next', role: ChatRole.assistant, text: ''),
+        ],
+        tools: [
+          const ToolRun(
+            id: 'plain-read',
+            name: 'read',
+            messageId: 'read-message',
+            status: ToolStatus.complete,
+            detail: 'READ-1\nREAD-2\nREAD-3\nREAD-4',
+          ),
+          _command('next-command', 'next'),
+        ],
+      );
+      await _openGroups(tester);
+      await tester.tap(find.text('read'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(_card('next-command')).dy -
+            tester
+                .getBottomLeft(find.text('READ-1\nREAD-2\nREAD-3\nREAD-4'))
+                .dy,
+        inInclusiveRange(0, 4),
+      );
+      final menu = find.byKey(
+        const ValueKey('process-menu-plain-read-details'),
+      );
+      expect(tester.getSize(menu).height, 32);
+      expect(tester.getSize(menu).width, greaterThanOrEqualTo(48));
+      expect(find.textContaining('READ-4'), findsOneWidget);
+    },
+  );
 
   testWidgets('a user turn or a real answer terminates the execution stack', (
     tester,

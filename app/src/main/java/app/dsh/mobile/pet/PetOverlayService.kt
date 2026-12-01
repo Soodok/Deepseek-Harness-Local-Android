@@ -30,6 +30,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
 import app.dsh.mobile.LocaleHelper
+import app.dsh.mobile.NativeChatActivity
 import app.dsh.mobile.R
 import app.dsh.mobile.service.EngineService
 import java.io.File
@@ -1294,7 +1295,7 @@ class PetOverlayService : Service() {
             onSettings = {
                 runCatching {
                     startActivity(
-                        Intent(this, PetSettingsActivity::class.java)
+                        NativeChatActivity.settingsIntent(this, "pet")
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     )
                 }
@@ -1388,9 +1389,7 @@ class PetOverlayService : Service() {
         val open = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, PetSettingsActivity::class.java).addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP,
-            ),
+            NativeChatActivity.settingsIntent(this, "pet").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val stop = PendingIntent.getService(

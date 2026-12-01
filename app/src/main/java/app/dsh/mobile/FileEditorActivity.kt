@@ -39,6 +39,7 @@ class FileEditorActivity : ThemedActivity() {
     companion object {
         /** 目标文件绝对路径（由桥传入）。 */
         const val EXTRA_PATH = "path"
+        internal const val EXTRA_WORKSPACE_ROOT = "workspaceRoot"
 
         /**
          * 可直接编辑的上限。
@@ -59,6 +60,7 @@ class FileEditorActivity : ThemedActivity() {
 
     /** 目标文件；null 表示入口参数无效（页面只展示错误）。 */
     private var target: File? = null
+    private var workspaceEdit: WorkspaceTextEdit? = null
 
     /** 载入时的内容快照，用于判断「有没有改过」。 */
     private var loadedText: String = ""
@@ -87,6 +89,15 @@ class FileEditorActivity : ThemedActivity() {
             return
         }
         val f = File(raw)
+        intent?.getStringExtra(EXTRA_WORKSPACE_ROOT)?.let { root ->
+            val edit = WorkspaceTextEdit.resolve(File(root), f)
+            if (edit == null || edit.root.path != root || edit.target.path != raw) {
+                Toast.makeText(this, R.string.file_editor_read_failed, Toast.LENGTH_LONG).show()
+                finish()
+                return
+            }
+            workspaceEdit = edit
+        }
         target = f
         txtTitle.text = f.name
         txtPath.text = f.absolutePath
@@ -117,6 +128,14 @@ class FileEditorActivity : ThemedActivity() {
      */
     private fun load(reloading: Boolean) {
         val f = target ?: return
+        workspaceEdit?.let { edit ->
+            val text = runCatching { edit.read() }.getOrElse {
+                markUneditable(getString(R.string.file_editor_read_failed), displayFile = false)
+                return
+            }
+            setLoadedText(text, reloading)
+            return
+        }
         if (!f.isFile) {
             markUneditable(getString(R.string.file_editor_read_failed))
             return
@@ -147,11 +166,16 @@ class FileEditorActivity : ThemedActivity() {
             return
         }
 
+        setLoadedText(text, reloading)
+    }
+
+    private fun setLoadedText(text: String, reloading: Boolean) {
         editable = true
         loadedText = text
         editor.setText(text)
         editor.isEnabled = true
         editor.isFocusable = true
+        txtNotice.visibility = android.view.View.GONE
         btnSave.visibility = android.view.View.VISIBLE
         btnReload.visibility = android.view.View.VISIBLE
         if (reloading) {
@@ -160,14 +184,14 @@ class FileEditorActivity : ThemedActivity() {
     }
 
     /** 文件不可编辑：展示原因、隐藏保存、编辑框设为只读并展示已读到的内容（若有）。 */
-    private fun markUneditable(reason: String) {
+    private fun markUneditable(reason: String, displayFile: Boolean = true) {
         editable = false
         txtNotice.text = reason
         txtNotice.visibility = android.view.View.VISIBLE
         btnSave.visibility = android.view.View.GONE
         editor.isEnabled = false
         val f = target
-        if (f != null && f.isFile && f.length() <= MAX_EDIT_BYTES) {
+        if (displayFile && f != null && f.isFile && f.length() <= MAX_EDIT_BYTES) {
             runCatching { editor.setText(String(f.readBytes(), StandardCharsets.UTF_8)) }
         }
     }
@@ -186,6 +210,20 @@ class FileEditorActivity : ThemedActivity() {
         val f = target ?: return
         if (!editable) return
         val text = editor.text.toString()
+        workspaceEdit?.let { edit ->
+            try {
+                edit.save(loadedText, text)
+                loadedText = text
+                Toast.makeText(this, R.string.file_editor_saved, Toast.LENGTH_SHORT).show()
+            } catch (_: WorkspaceTextChanged) {
+                Toast.makeText(this, R.string.file_editor_changed, Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(this,
+                    getString(R.string.file_editor_save_failed, e.message ?: e.javaClass.simpleName),
+                    Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         val tmp = File(f.parentFile, ".${f.name}.dsh-tmp")
         try {
             tmp.writeText(text, StandardCharsets.UTF_8)

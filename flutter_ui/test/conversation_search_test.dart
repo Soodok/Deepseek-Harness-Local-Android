@@ -143,6 +143,10 @@ void main() {
     expect(tester.getRect(listFinder).top, greaterThan(viewport.top));
     expect(tester.getRect(listFinder).bottom, viewport.bottom);
     expect(
+      tester.widget<ListView>(listFinder).padding,
+      const EdgeInsets.fromLTRB(18, 8, 18, 172),
+    );
+    expect(
       tester.widget<ListView>(listFinder).controller,
       same(list.controller),
     );
@@ -497,6 +501,28 @@ void main() {
       );
     },
   );
+
+  testWidgets('back to latest hides after four seconds without scrolling', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(_history(96), pageSize: 48));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('history-older')));
+    await tester.pump();
+    final button = find.byKey(const ValueKey('conversation-scroll-bottom'));
+    expect(button, findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 3999));
+    expect(button, findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(button, findsNothing);
+    _expectSlice(tester, 0, 48, 96);
+    await tester.drag(find.byType(ListView), const Offset(0, -180));
+    await tester.pumpAndSettle();
+    expect(button, findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Entry 95'), findsOneWidget);
+  });
 
   testWidgets(
     'conversation changes clear search and pending approvals preempt a seek',

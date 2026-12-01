@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:dsh_native_chat/main.dart';
+import 'package:dsh_native_chat/src/bridge/host_bridge.dart';
 import 'package:dsh_native_chat/src/theme/dsh_theme.dart';
 
 void main() {
@@ -9,7 +10,11 @@ void main() {
     tester,
   ) async {
     const channel = MethodChannel('app.dsh.mobile/native_chat');
-    final values = <String, Object?>{'mode': 'light', 'mood': 'sand'};
+    final values = <String, Object?>{
+      'mode': 'light',
+      'mood': 'sand',
+      'sessionSidebarOpen': false,
+    };
     final writes = <Map<Object?, Object?>>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
@@ -28,6 +33,7 @@ void main() {
       () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, null),
     );
+    expect((await HostBridge.readAppearance())?['sessionSidebarOpen'], false);
     await tester.pumpWidget(const DshApp());
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));

@@ -1,21 +1,294 @@
 # DSH Android · 交接文档
 
+## 2026-12-01 权限目录刷新并发回归收尾
+
+- `NativeSessionTransport` 恢复公开 `refreshCapabilities()`，该入口并行重新读取模型目录与权限目录。权限目录增加完成状态，连接时仍在后台读取，不阻塞继承当前会话配置的普通发送。
+- `ChatController` 在权限目录读取期间允许暂存权限选择，实际立即写入会等待目录完成并按 Host 广播结果校验。目录完成前不会把空缓存误判为“不支持”，目录失败后仍可使用已回读的会话权限发送。
+- 失败用例 `test/session_permission_persistence_test.dart` 修复后输出 `9` 项通过。原生传输专项 `test/native_session_transport_test.dart` 的丢回执重试用例通过。
+- 相关回归命令覆盖 `native_session_transport_test.dart`、`session_permission_persistence_test.dart`、`settings_integration_test.dart`、`host_settings_bridge_test.dart`、`chat_screen_test.dart`、`composer_controls_test.dart`、`composer_options_test.dart`、`connection_recovery_test.dart`，输出 `110` 项通过。
+- `E:/tools/flutter/bin/flutter.bat analyze --no-pub` 输出 `No issues found!`，仓库根目录 `git diff --check` 通过。
+- 版本载体递增为 `1.6.0-beta.180` / `555`。使用 `PUB_CACHE=E:/tmp/pub-cache-native-chat` 执行 x86_64 noruntime Debug 构建，输出 `BUILD SUCCESSFUL in 22s`。APK 为 `E:/tmp/wt-flutter-native-chat/app/build/outputs/apk/debug/app-debug.apk`，大小 `220222579` bytes，SHA-256 为 `7A72649611D39051EA91A548D614260753979FE4741B4B1010622D0CF84E15B6`，`aapt2` 回读 `versionCode=555`、`versionName=1.6.0-beta.180`、ABI `x86_64`。
+- 未安装 APK，未提交或推送，工作树中的既有 WIP 继续保留。
+
+## 2026-12-01 构建与回归验证
+
+- Android Debug 构建已通过。命令使用 `E:/tmp/pub-cache-native-chat` 作为 `PUB_CACHE`，避免 Flutter 插件源码位于 `C:`、工程位于 `E:` 时触发 Kotlin 增量缓存跨盘异常。命令为 `flutter_ui/.android/gradlew.bat -p . :app:assembleDebug -Pabi=x86_64 -Ppackage=noruntime --no-daemon -Pkotlin.incremental=false -Pkotlin.incremental.useClasspathSnapshot=false --console=plain`，输出 `BUILD SUCCESSFUL in 1m 49s`。
+- 构建期间暴露的 `LinuxSandbox.kt:253` Kotlin 类型错误已修复。`parseEnvironment(extraEnv)` 返回 `Map`，调用 `mergedEnvironment` 时现在显式传入 `.entries`。修复前探针为 `46 checks, 1 failed`，修复后 `$env:PYTHONIOENCODING='utf-8'; python scripts/probes/_test_linux_chroot_sandbox.py` 为 `46 checks, 0 failed`。
+- Flutter 定向回归 `settings_integration_test.dart`、`host_settings_bridge_test.dart`、`chat_screen_test.dart`、`linux_settings_test.dart`、`chat_tablet_layout_test.dart` 输出 `51` 项通过。Linux 容器探针 `38 checks, 0 failed`，灵动岛展开探针 `18 checks passed`，灵动岛侧板状态探针通过，Node 契约测试 `11 pass / 0 fail`。
+- Android 单测 `NativeWorkspacePublicationTest` 单独构建通过。全量 `:app:testDebugUnitTest` 为 `239 tests completed, 3 failed, 1 skipped`，剩余 3 项均在 Windows `Files.createSymbolicLink` 创建阶段抛出 `FileSystemException`，未进入业务断言，位置为 `NativeWorkspacePathsTest.kt:38`、`:90`、`:125`。
+- 版本载体已递增为 `1.6.0-beta.179` / `554`，用于最终构建回读。工作树仍保留全部既有 WIP，未执行 reset、stash、clean、提交或推送。
+
+## 2026-12-01 Web UI / Linux 兼容性修复第一批
+
+- 在 `E:/tmp/wt-flutter-native-chat`、分支 `feat/flutter-native-chat` 保留全部既有 WIP，未 reset、stash、clean、提交或推送。当前源码版本递增为 `1.6.0-beta.179` / `554`。
+- Flutter 初始设置路由增加逐帧重试。Navigator context 尚未挂载时不会永久消耗调度标志。无 `SettingsScope` 的独立调用上下文改为创建离线设置控制器后进入设置首页，不再静默跳到连接页。
+- 新增设置回归覆盖无 `SettingsScope` 的入口。`E:/tools/flutter/bin/flutter.bat test --no-pub --concurrency=2 --reporter=expanded test/settings_integration_test.dart test/host_settings_bridge_test.dart` 输出 `31` 项通过。
+- CHROOT 执行器把 `extraEnv` 传给 guest。`ChrootArgv` 统一合并 `PATH`、`HOME`、`TMPDIR`、`TERM` 与调用方环境，同名键只保留一项且调用方值优先。CHROOT 引擎使用同一环境合并逻辑。
+- Linux CHROOT 引擎的 `LaunchSpec`、`EngineProcess.Override` 标记是否已由 `su` 包装。已包装的 argv 不再二次套 `su`，停止时仍按 root 进程回收。Root 引擎在确认进程退出且端口释放后执行 `Privilege.fixHomeOwnership`，维护停止路径同步执行同样的属主回收。
+- `$env:PYTHONIOENCODING='utf-8'; python scripts/probes/_test_linux_chroot_sandbox.py` 输出 `46 checks, 0 failed`。设置专项已通过，Android Kotlin/Gradle 编译尚待执行。
+
+## 2026-12-01 Web UI / 灵动岛 / Linux 兼容性修复进行中
+
+- 当前工作区为 `E:/tmp/wt-flutter-native-chat`、分支 `feat/flutter-native-chat`，保留全部既有 WIP；未 reset、stash、clean、提交或推送。
+- 灵动岛双展开根因已确认：展开分支先 `renderIslandVisibility()`，120ms 后才把 `row` 压到 `0.7 x 0.4 / alpha=0`，旧 `handle.animate()` 结束回调又触发第二次渲染。已将起点属性移到首次渲染前，删除把手动画时序门；`python scripts/probes/_test_island_expand_once.py` 输出 `OK all 18 checks passed`。
+- 现有历史提交 `fc0c62fe` 包含同一修复，但当前源码未保留该 hunk，属于后续覆盖/回归；具体覆盖提交尚未单独归因。
+- 只读对账发现 Web UI 顶部设置、底部工具栏设置、灵动岛设置仍启动旧 `SettingsActivity`，而 Flutter 设置页已经有完整 `SettingsDestination` 与原生 bridge；当前测试 `app/src/test/flutter-settings-entrypoints.mjs` 仍把旧入口固定为通过，需先改契约再改实现。
+- 只读对账发现 Flutter `writeAppearance` 写入 `native_chat_ui/mode`，原生主题读取 `dsh_ui/theme_mode`；这会造成设置页回显成功但原生壳主题不生效。`sessionSidebarOpen` 目前也以字符串返回，写入使用异步 `apply()` 且未回读确认。
+- 只读对账发现 ROOT + Linux + SECCOMP 时引擎经 `su` 为 uid 0，但 `LinuxContainerRunner` 仍继承 App uid；ROOT + CHROOT 的引擎路径疑似存在 `ChrootArgv.buildEngine()` 已包 `su`、`EngineProcess.spawn()` 再包一次的双重提权风险，尚未真机验证。
+- 只读对账发现 ROOT 引擎停止后没有统一 ownership 回收，当前修复依赖下一次启动/插件操作/维护页；需补停止后回收与跨模式 UID 回归验证。
+
+## 2026-11-29 功能盘点第一批开发
+
+- 分支 `feat/flutter-native-chat`。在 `flutter_ui` 执行 `E:/tools/flutter/bin/flutter.bat test --no-pub test/engine_home_test.dart --plain-name "a local queue follows its session through the drawer and lost receipts"`。修改前返回 A 找不到待发文本，修改后输出 `+1: All tests passed!`。用例从侧栏切换 A/B，模拟丢失回执并检查再次手动发送使用同一个 A 会话和请求编号。
+- 当前队列保存在 `EngineHome` 的宿主内容实例中，保留整个 `PromptSubmission`。恢复范围是同一宿主下的会话切换。关键路径为 `flutter_ui/lib/src/state/session_prompt_queue.dart` 和 `flutter_ui/lib/src/bridge/engine_sessions_native.dart`。
+- `flutter test --no-pub --concurrency=2 test/native_subagent_transport_test.dart test/subagent_controller_test.dart test/subagent_panel_test.dart` 输出 `+59: All tests passed!`，覆盖用户停止操作、重复点击、拒绝、回读运行态、一次性及可继续子会话。设备运行中的实际代理尚待点验。测试入口对应 `native_subagent_transport.dart`、`subagent_controller.dart`、`subagent_panel.dart`。
+- `flutter test --no-pub --concurrency=3 test/shared_draft_import_test.dart test/engine_home_test.dart test/native_session_transport_test.dart test/composer_options_test.dart test/chat_screen_test.dart test/mobile_geometry_test.dart` 输出 `+108: All tests passed!`。侧栏回归包括从菜单移除列表中第三条消息、A/B 隔离和丢回执后复用 `requestId`。打包 DSH `dsh-api-session-controller/src/commands.ts` 的 `hasPromptRequest` 按会话自身历史的 `source.rpcId` 检查是否接纳过输入。
+- `node --test app/src/test/share-inbox-draft.mjs app/src/test/startup-critical-path.mjs` 输出 `pass 5 / fail 0`。覆盖私有文件实际读写、批次重放、启动去重及入口接线。`python scripts/probes/_test_share_inbox.py` 输出 `34/34 checks passed`。最终另跑 `flutter test --no-pub test/shared_draft_import_test.dart`，包含已入队附件收到旧文件清单的回归，输出 `+3: All tests passed!`。
+- 追加的 Flutter 定向命令 `flutter test --no-pub --reporter expanded test/shared_draft_import_test.dart test/engine_home_test.dart --name "draft|local queue|existing text|share"` 输出 `+6: All tests passed!`，其中包含已有文本和普通附件的分享导入用例。`dart analyze` 检查 `session_prompt_queue.dart`、`composer_share_inbox.dart` 和其测试输出 `No issues found!`，`git diff --check` 通过。
+- 关键文件有 `ShareInboxActivity.kt`、`SharedDraftFiles.java`、`SharedDraftLaunch.java`、`MainActivity.kt`、`NativeChatActivity.kt`、`composer_share_inbox.dart`。本轮轻量验证，未构建 APK 或操作设备。设备验收先从文件管理器对原生聊天分享两个同名文件，核对冷启动、热启动、旋转恢复、原有草稿及待发队列，再检验 Web 聊天收件路径。功能表已回写 `docs/reports/2026-11-29-feature-parity-audit.md`。
+
+## 2026-11-29 Anthropic 工具消息配对诊断
+
+- 用户截图提出 `session.deriveMessages()` 可能留下无 `tool_result` 的 `tool_use`。截图没有模型路由、原始报错或操作步骤。`feat/flutter-native-chat` 的 ARM64 release APK 和 PLZ110 上安装的 `1.6.0-beta.177` / `552` 均回读运行时 `2026.11.19-ff5488e9` / DSH `0.2.2-rc.2`。手机的 `dsh-agent-loop` 和 pi-ai Anthropic 序列化文件 SHA-256 与 APK 对应条目相同，APK 内 `@earendil-works/pi-ai` 为 `1.3.0`。
+- 本地用 `node --expose-internals --input-type=module -` 运行合成会话，从 `Session.deriveMessages()` 经 `PiAiAdapter.stream()` 到 Anthropic 请求体，仅用本地 mock `fetch`。正常并行调用输出 `a:ok,b:ok`，缺少 `b` 时适配器输出 `a:ok,b:error`，模拟恢复开放回合时引擎补齐并输出 `a:ok,b:error`。手工在两条工具结果之间插入用户消息时，请求体输出 `a:ok,b:error,b:ok`，其中 `b` 重复。尚未复现正常 App 操作产生这种事件顺序。
+- 真机只读统计最近两天内修改的会话日志。在设备上用 Node 解压和投影，仅输出计数。17 份文件、1780 行、20 个闭合回合，当前会话表面配对 180 次，缺失调用结果、意外结果、匹配目标报错和读取错误均为 0。现有 `engine.log` 也未命中工具配对报错。结果只覆盖扫描样本的当前会话表面和已保存错误。
+- 本轮仅诊断。当前缺少失败会话的错误原文、模型路由或触发步骤。下次复现从失败回合对照 `assistant/message`、`tool/result`、`deriveMessages()` 和最终请求的工具 ID 顺序。关键运行时路径为 `lib/node_modules/@deepseek-ai/dsh-session/lib/index.js`、`lib/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js`、`lib/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js` 和 `lib/node_modules/@earendil-works/pi-ai/dist/api/{transform-messages,anthropic-messages}.js`。
+
+## 2026-11-29 原生端功能盘点
+
+- 调查入口为 `docs/reports/2026-11-29-feature-parity-audit.md`，已记录上轮三个候选方向。本次对照当前分支工作树、打包 DSH、DSH Go 和其他同类产品。
+- DSH Go 远端 `main` 回读 `2068c27e`。报告已记录 GitHub Mobile/Copilot 的 Issue 工作流和 Claude Code 的审阅与远程接续流程。`node --test app/src/test/flutter-settings-entrypoints.mjs app/src/test/startup-critical-path.mjs` 本次输出 `pass 6 / fail 0`。
+- 当前主要原生差距已归档：聊天远程主机选择、会话检索/组织、跨会话发送队列生命周期、工作区文件树与终端、整回合改动审阅、子代理停止、从外部 App 将文件送入 Flutter composer、选段引用/语音输入、整段对话回放分享、定时任务/jobs/team 面板及细分通知。11 月 24 日旧清单的会话内搜索、错误恢复、草稿持久化和单回合回滚条目需按当前实现更新。
+- 只读现有 release APK 元数据为 `1.6.0-beta.177` / `552`；内嵌 DSH CLI/Web frontend `0.2.2-rc.2`。回滚与分享契约测试另输出 `pass 46 / fail 0`。尝试运行 8 个定向 Flutter 测试文件，但 `flutter` 不在当前 shell PATH，命令未启动。本轮未构建和未操作设备；Host optional provider 和实际设备投递率仍未验证。
+- 下一步首要任务：按报告中 P1 顺序先复核/补子代理停止与附件导入/队列生命周期；跨会话搜索利用 runtime 已有的 `sessionQuery` provider，先确认 Android profile 如何从默认 `openAt: never` 改为按需启用。报告记录了每项的证据、依赖和验收边界。
+
+## 2026-11-28 运行模式重启确认
+
+- 运行模式待重启提示改为黄字与小型重启图标同行，图标保留 48dp 触控目标；运行中显示重启进度及重试 Tooltip。聊天页的两个运行环境入口均把 `ChatController.isBusy` 传入面板。
+- 点击时若会话处于 streaming 或 waitingAction，先显示应用现有玻璃确认弹窗。取消不会调用引擎重启；确认后继续原有重启及 Host 状态回读流程。
+- `flutter_ui` 下 `flutter test --no-pub test/runtime_mode_switch_test.dart` 输出 `+14: All tests passed!`；`dart analyze lib/src/ui/runtime_panel.dart lib/src/ui/chat_shell.dart test/runtime_mode_switch_test.dart` 输出 `No issues found!`。回归覆盖窄屏同一行、图标 48dp 点击目标、活动对话取消及确认。
+- 关键文件：`flutter_ui/lib/src/ui/runtime_panel.dart`、`flutter_ui/lib/src/ui/chat_shell.dart`、`flutter_ui/test/runtime_mode_switch_test.dart`。未构建或安装 APK。
+
+## 2026-11-28 启动路径修复
+
+- 普通启动读取 DSH Home 关键目录及文件，读失败才调用原权限修复。维护页和实际运行时换装继续使用完整扫描。自动更新及待下载恢复在聊天界面就绪后延迟 20 秒启动，期间首个 `onResume` 不会触发联网。模型目录在用户打开模型选择器时读取，或在提交显式模型且需要核验时读取。继承当前配置的普通发送只依赖会话快照。
+- 改动前 `node --test app/src/test/startup-critical-path.mjs` 两项失败。Flutter 假 Host 挂住两个目录 RPC 时，启动回归在 2 秒超时。改动后 Node 契约 2 项及 Flutter 的 `native_session_transport_test.dart`、`composer_controls_test.dart`、`launch_fade_handshake_test.dart` 共 53 项通过。约 21:38（+08:00）递增为 `1.6.0-beta.175` / `550`，开始本地 ARM64 release 构建。PLZ110 冷启待复测。
+- 第一份 ARM64 产物受并行版本修改影响，回读为 beta.176 / 551，未安装。首次校验还用了错误的 ZIP 条目路径，不能据此判断该包是否缺运行时。21:47（+08:00）递增至 beta.177 / 552 后串行构建，`.scratch/beta177-arm64-startup-signed.log` 输出 `BUILD SUCCESSFUL in 30s`。`app/build/outputs/apk/release/app-release.apk` 为 166254479 字节，含 `assets/runtime.zip` 和 ARM64 Flutter AOT，v2/v3 验签通过。
+- PLZ110 `adb install -r -t` 返回 `Success`，回读 beta.177 / 552、`arm64-v8a`，首次安装时间仍为 `2026-11-20 21:35:03`。11 月 28 日 21:51:14、21:51:21、21:51:27 的 `am start -S -W` 均回报 `COLD`，系统窗口耗时 320、242、208 ms。`boot.log` 的 Home 检查为 6、1、1 ms，引擎 ready 为 5347、3983、3891 ms，Web `onPageFinished` 累计为 6277、4629、4878 ms。本地 `health-poll` 仍为 3271、2432、2376 ms。
+- 同一台手机的三次基线相比，引擎 ready 中位数 5554 → 3983 ms，Web 回调中位数 6360 → 4878 ms。`logcat -d -v time -s UpdateScheduler:I` 记录更新检查在 21:52:22 返回 `UpToDate`。未抓包，未量原生首条真实消息发送延迟。普通发送独立于未返回目录的行为用 Flutter 假 Host 验证。指定 Dart 文件静态分析为一项原有 `use_null_aware_elements` 提示，无错误或警告。
+- 关键路径为 `engine/Privilege.kt`、`engine/EngineSupervisor.kt`、`update/AppUpdateScheduler.kt`、`MainActivity.kt`、`NativeChatActivity.kt`、`flutter_ui/lib/src/transport/native_session_transport.dart` 和 `flutter_ui/lib/src/ui/launch_fade.dart`。
+
+## 2026-11-28 原生悬浮界面细节
+
+- 在 `feat/flutter-native-chat` 参考 `Costben/coui17` 的 `BottomFloatingAccessoryNavigationBar` 文档，采用共用连续轮廓及上下边缘高光。Flutter 使用自身的 `RSuperellipse`，沿用 DSH 现有色板和布局。
+- 新增 Widget 红测确认原面板在 32dp 系统底栏下仅留 14dp，原玻璃裁剪为 `ClipRRect`。修改后玻璃与输入框专项 15 项通过。关键路径为 `flutter_ui/lib/src/ui/glass_panel.dart`、`composer_surface.dart`、`composer_sheets.dart`、`runtime_panel.dart` 和 `settings/settings_page.dart`。
+- 扩展回归首次为 111 通过、1 失败，紧凑档单行模型选项测得 62.4dp（48dp 点击区 + 缩放后 14.4dp 留白）。按三个显示档均保留 48dp 物理目标修正旧断言。`flutter test --no-pub --concurrency=3 --reporter=expanded` 定向 12 个文件输出 `+122: All tests passed!`，涵盖平板双栏、键盘、高对比度、2 倍字号和边缘模糊。指定 Dart 文件的 `dart analyze` 输出 `No issues found!`，`git diff --check` 通过。
+- 21:34（+08:00）递增 Android 版本至 `1.6.0-beta.174` / `549`。构建时与 beta.175 ARM64 构建并行，`mergeDebugAssets` 找不到生成的 `runtime/MANIFEST.json`，`file_selector_android` Kotlin 增量缓存关闭失败。21:41（+08:00）递增至 `1.6.0-beta.176` / `551`，使用非增量 Kotlin 重试 x86_64。本轮使用专用 `emulator-5570`，原安装回读 `542` / `beta.167` / `x86_64`。
+- `:app:assembleDebug -Pabi=x86_64 -Ppackage=noruntime` 输出 `BUILD SUCCESSFUL in 3m 51s`，日志 `.scratch/beta176-x86_64-floating-build.log`。覆盖安装返回 `Success`，回读 beta.176 / 551 / x86_64，首次安装时间仍为 `2026-11-22 01:09:10`。解包发现该 APK 混入另一构建的 ARM64 `assets/runtime.zip`，其运行时 `MANIFEST.json` 声明 `arm64-v8a / full`，常规启动出现架构不匹配。该 APK 仅用于本地定位，不可用作交付包。
+- 独立打开 `NativeChatActivity`，从引擎等待页进入并点验原生设置首页。截图 `.scratch/dsh-beta176-settings.png`。启用阴影的 Flutter 预览单测输出 `+1: All tests passed!`，检查 390dp 聊天及 1100dp 双栏模型面板，截图 `.scratch/floating-phone-preview.png` 和 `.scratch/floating-tablet-preview.png`。预览使用 Flutter 测试字体，仅用于轮廓、阴影及布局。下一步设备验收使用含匹配运行时的包，核对真实聊天顶栏、输入区和模型／权限选择面板。此项改动未提交或推送。
+- 共用工作树随后构建的 `app/build/outputs/apk/release/app-release.apk` 经 `aapt2 dump badging` 回读为 beta.177 / 552 / arm64-v8a，内置运行时为 arm64-v8a / full。`libapp.so` 包含 `FloatingSheetInsets`、`RSuperellipse`、`_GlassShadowPainter`，`apksigner verify --verbose` 的 v2/v3 均为 true。
+- PLZ110 真机使用 `adb install -r -t --no-streaming` 覆盖，输出 `Success`。包管理器回读 `1.6.0-beta.177` / `552` / `arm64-v8a`，用户 0 的首次安装时间仍为 `2026-11-20 21:35:03`。冷启动输出 `Status: ok`，随后确认 `NativeChatActivity` 在前台，22:20:55 启动样本中引擎就绪耗时 5187ms。`.scratch/dsh-beta177-chat.png` 核对浅色聊天顶栏与输入区的圆角、外阴影和系统底栏留白。真机随后反复切到 QQ，暂停远程操作。模型、权限与键盘交互待手机空闲且 DSH 保持前台后点验。
+
+## 2026-11-28 原生聊天平板双栏
+
+- `feat/flutter-native-chat`（HEAD `411fa453`）。对照 DSH Go `97635eb8` 的 `app/lib/state/adaptive_layout_state.dart`，原生聊天使用默认展开的会话侧栏。可用布局宽度达到 840dp 时显示 280dp 侧栏，窄窗使用抽屉。聊天保持 720dp 最大正文宽度，宽窄切换复用聊天组件树。侧栏的展开状态存到 Android `native_chat_ui`。
+- `flutter test --no-pub --concurrency=3 --reporter=expanded` 运行平板、聊天、引擎主页、顶栏、设置、欢迎页、输入框和边缘模糊八个文件，输出 `+122: All tests passed!`。平板专项包含 840dp 竖屏、1280dp 横屏、缩窄到 839dp、原输入组件和草稿保留、工作区新建、会话点击、设置返回和偏好读写。
+- 20:58（+08:00）按本次平板适配构建递增到 `1.6.0-beta.173` / `548`。关键路径为 `flutter_ui/lib/src/ui/chat_shell.dart`、`session_drawer.dart`、`flutter_ui/lib/main.dart`、`app/src/main/java/app/dsh/mobile/NativeChatActivity.kt` 和 `flutter_ui/test/chat_tablet_layout_test.dart`。
+- `flutter test --no-pub test/widget_test.dart` 另通过 10 项，`dart analyze` 检查本次 Dart 文件输出 `No issues found!`。`gradle :app:assembleDebug -Pabi=x86_64 -Ppackage=noruntime` 输出 `BUILD SUCCESSFUL in 1m 44s`，`app/build/outputs/apk/debug/app-debug.apk` 元数据为 beta.173 / 548，大小 119578427 字节。平板专项通过 Flutter 测试验证，设备验收待补。设备点验应覆盖横竖屏、原生分屏缩放和应用重启后恢复侧栏状态。
+
+## 2026-11-28 PLZ110 冷启动诊断
+
+- PLZ110 当前版本 `1.6.0-beta.172` / `547`。从系统 `wm_activity_launch_time` 与应用 `files/engine/boot.log` 对齐 20:46:15、20:46:35、20:46:48 三次冷启。`MainActivity` 窗口显示为 225、224、195 ms。引擎从 `BootTrace` 起点到 ready 为 6846、5554、4818 ms。WebView `onPageFinished` 的累计标记为 7660、6360、5614 ms，晚于引擎 ready 814、806、796 ms。随后 `SplashController` 另有 180 ms 的撤罩延迟，标记包含页面回调，未测第一条消息实际发送时间。
+- 同三次的 `home-owner-check` 是 2340、1370、1146 ms，`spawn` 是 808、806、697 ms，`health-poll` 是 2874、2539、2206 ms。20:22:53 覆盖安装后的冷启样本为 owner 3293 ms、spawn 1001 ms、health 3431 ms、引擎 ready 8764 ms、Web 回调累计 9964 ms。`hardssh-install` 记录的 414–425 ms 是 hardssh、Gradle 扩展迁移、用户数据迁移三项任务的并行段，日志不足以归到其中任一项。
+- `EngineSupervisor.kt` 在起 Node 前等待 Home 权限检查。`Privilege.kt` 先读关键文件，再按环境走特权 `find` 与插件目录扫描，必要时修复。此阶段的设备记录未进一步拆分扫描与修复。`health-poll` 查同机回环 HTTP 和本次引擎启动证据。后续仍等本地插件健康标记，源码配置上限 20 秒。三次冷启从 `health-poll` 结束到引擎 ready 的总间隔为 108、158、108 ms，含标记等待及该段其他工作。实测未拆开 Node 内部的插件加载时序。
+- `AppUpdateScheduler.kt` 的冷启动检查在引擎就绪后延迟 20 秒。`MainActivity.onResume` 也可在上次检查超过 24 小时时立即排队后台检查，启动没有等待其结果，资源争用未测。WebView 版本门槛读取设备本地包信息。原生聊天需进一步等会话快照，`NativeSessionTransport.connect()` 仍把模型及权限目录纳入连接完成条件，实际发送也会等待该 `connect()`。模型目录是否等待外部提供商取决于对应适配器，本轮未测真机出站流量。
+- 本轮是诊断。证据读取命令为 `adb logcat -d -b events -s wm_activity_launch_time` 和 `adb shell "su -c 'tail -n 105 /data/user/0/app.dsh.mobile/files/engine/boot.log'"`，仅读启动记录。下一步首要任务为保留关键文件快检与按需修复，从普通冷启移出全树所有权扫描。关键文件为 `app/src/main/java/app/dsh/mobile/engine/EngineSupervisor.kt`、`Privilege.kt`、`MainActivity.kt`、`ui/SplashController.kt` 及 `update/AppUpdateScheduler.kt`。
+
+## 2026-11-28 平板适配核对
+
+- `feat/flutter-native-chat`（HEAD `411fa453`）的 Flutter 聊天正文和输入框居中限宽 720dp，会话仍通过抽屉打开。Flutter 设置首页限宽 760dp，可选两列网格，详情仍为独立页面。关键文件为 `flutter_ui/lib/src/ui/chat_shell.dart`、`composer_surface.dart`、`settings/settings_page.dart` 和 `settings/settings_home.dart`。
+- Android 旧设置在可用宽度达到竖屏 600dp 或横屏 840dp 时切换双列。首次引导宽度达到 600dp 时显示常驻步骤栏。WebView 在横屏桌面模式和移动布局之间切换，小窗宽度低于 768dp 时使用移动布局，视口按 WebView 尺寸重算。对应 `SettingsActivity.kt`、`OnboardingActivity.kt`、`MainActivity.kt`。
+- `python scripts/probes/_test_responsive_native_ui.py` 退出码 0，输出 `OK: responsive native UI checks passed`。本轮核对覆盖源码与旧 Android 静态契约，Flutter 平板横竖屏和分屏尚无本轮运行验证。若继续做设备验收，先在平板模拟器验证原生会话抽屉、输入框、设置导航和分屏缩窄。
+
+## 2026-11-28 原生聊天模型强度选择
+
+- beta.171 真机反馈点模型直接关闭。解包 ARM64 运行时确认 `session/modelCatalog` 的档位在 `groups[].models[].reasoning.efforts`。用该结构的定向测试复现档位为空，已改为读取嵌套字段，模型列表打开时保持折叠，首次点击该模型即展开档位。20:18（+08:00）递增至 `1.6.0-beta.172` / `547`。
+- `flutter test --no-pub` 按名称定向运行 `native_session_transport_test.dart` 和 `composer_controls_test.dart` 的新增用例，各通过 1 项。传输回归核对 `session/selectModel` 的 `reasoningEffort` 请求与回执。界面回归核对点击模型展开、选档才关闭弹窗，以及模型灰字不显示。
+- beta.172 ARM64 release 构建输出 `BUILD SUCCESSFUL in 2m 1s`，日志 `.scratch/beta172-arm64-signed-build.log`。APK `app/build/outputs/apk/release/app-release.apk` 通过 v2/v3 验签。20:22:52（+08:00）PLZ110 覆盖安装返回 `Success`，回读 `arm64-v8a`、`1.6.0-beta.172` / `547`，首次安装时间仍为 `2026-11-20 21:35:03`。已打开原生活动，手机随后切到其他应用，实机档位点验待补。
+- 模型弹窗移除模型副标题和通用灰色说明。支持推理强度的模型行可展开引擎声明的档位，选中模型的档位会回显。无档位的模型仍可直接选择。
+- 对照 DSH Go 的 `app/lib/state/models_state.dart` 和打包 Host 的 `dsh-api-session-controller/src/catalog.ts`、`commands.ts`。原生端读取目录 `efforts` 与投影 `modelSelection.next.reasoningEffort`，随模型保存待发及排队快照，发送前提交 `session/selectModel` 并核对显式档位回执。
+- 关键文件位于 `flutter_ui/lib/src/`，分别为 `ui/composer_sheets.dart`、`model/composer_model.dart`、`state/chat_controller.dart`、`transport/native_session_transport.dart`。`git diff --check` 退出码 0。按用户要求跳过功能测试。设备验收待核对选档发送后重新打开弹窗的回显。
+- 20:06（+08:00）将 Android 版本递增至 `1.6.0-beta.171` / `546`，用于 ARM64 release 真机包。构建前 PLZ110 `192.168.101.21:9000` 回读为 `1.6.0-beta.169` / `544`，首次安装时间 `2026-11-20 21:35:03`。
+- `:app:assembleRelease -Pabi=arm64-v8a -Ppackage=full` 使用原 release 签名，跳过 release lint，输出 `BUILD SUCCESSFUL in 1m 28s`，日志 `.scratch/beta171-arm64-signed-build.log`。产物 `app/build/outputs/apk/release/app-release.apk` 通过 v2/v3 验签，证书与 beta.169 一致。
+- 20:12:44（+08:00）PLZ110 通过 `adb -s 192.168.101.21:9000 install -r -t` 覆盖安装，输出 `Success`。回读 `arm64-v8a`、`1.6.0-beta.171` / `546`，首次安装时间仍为 `2026-11-20 21:35:03`。待核对模型强度选档与回显。
+
+## 2026-11-28 DSH Go 对照修复
+
+- 分支 `feat/flutter-native-chat`，工作树 `E:/tmp/wt-flutter-native-chat`，起始 HEAD `411fa453`。本次版本 `1.6.0-beta.170` / `545`，于 19:51（+08:00）用于本地验证。
+- 应用 ZIP 备份升至 schema 2，增加 `app-preferences.json`。仅迁移白名单中的语言、主题、显示尺寸、设置布局和部分显示选项。导入补齐缺失值，保留本机已有值。API 密钥、登录态、权限、草稿及设备绑定设置不纳入该条目。关键路径 `app/src/main/java/app/dsh/mobile/engine/DataExport.kt`、`BackupPreferences.kt`、`NativeMaintenanceSettings.kt`。
+- 聊天已发出请求但未确认回执时保留草稿。原提交重试复用 `requestId`，不会自动重发。对照 `E:/tmp/dshgo-probe/app/lib/state/chat_state.dart`，并核对打包的 DSH `0.2.2-rc.2` 的 `dsh-api-session-controller/src/commands.ts`，重复请求身份命中后返回 `accepted: true`。关键路径 `flutter_ui/lib/src/transport/native_session_transport.dart`、`dsh_rpc_connection.dart`、`flutter_ui/lib/src/state/chat_controller.dart`。
+- 两条发送红测分别出现不同请求 ID 和通用 `connection/timeout`。修复后 Flutter 七个定向文件 133 项通过，改动 Dart 文件静态检查无问题。备份版本红测通过独立 Kotlin/JUnit 执行复现 `expected:<2> but was:<1>`。
+- Gradle 9.5.0 执行 `:app:testDebugUnitTest --tests app.dsh.mobile.engine.DataExportPreferencesTest :app:assembleDebug -Pabi=x86_64 -Ppackage=noruntime`，输出 `BUILD SUCCESSFUL in 1m 10s`。JUnit XML 记录 4 通过、0 失败，覆盖 ZIP 往返、保留已有偏好、旧包恢复和无效偏好条目写前拒绝。`app/build/outputs/apk/debug/app-debug.apk` 的元数据为 `1.6.0-beta.170` / `545`，SHA-256 为 `965DF21894E88142ACD014D7C3284783F381B70DCBC5EADFF697172036E2A02B`。
+- 当前无构建阻塞。本轮未安装或操作设备。后续设备验收可在独立模拟器快照中通过系统文件选择器完成一次导出与导入，再验证聊天断线后原草稿重试。
+
+## 2026-11-28 开源致谢清单核对
+
+- `NativeMaintenanceSettings.kt` 的 `aboutInfo` 原样传递 `RepoCredits.REPOS`，Flutter `maintenance_settings_pages.dart` 和旧 `AboutActivity.kt` 均使用这份手写表。`python scripts/probes/_test_repo_credits.py` 对 34 条记录输出 `passes=26 fails=14`，7 个条目各触发两条旧规则。4 个项目 `dsh-web-mobile-fix`、`dsh-ai-providers`、`dsh-plugin-kit`、`DeepSeek-Harness-Desktop-Ultra` 在主应用源码中只找到 `assets/market/catalog.json` 的目录记录；`cloudflared` 已在 Termux 扩展目录提供按需安装；`sherpa-onnx`、`ONNX Runtime` 属于独立的离线识别组件这一层，主 APK 未看到对应引擎资产。
+- 解包现有 `app/build/outputs/apk/release/app-release.apk` 的 `assets/flutter_assets/NOTICES.Z`，确认 Flutter、`material_ui`、`file_selector`、`dartssh2`、`mime`、`path`、`cupertino_icons` 等许可存在于包内，致谢页没显示。`assets/flutter_assets/assets/about/NOTICE.txt` 已记录随包的 Font Awesome 品牌图标，页面未列。Gradle 的 `net.i2p.crypto:eddsa` 用于 SSH 的 Ed25519 支持，也未列。根 `NOTICE` 记录桌宠物理公式源自 `dsh-pet-android`，页面未列。
+- 该 ARM64 完整包的 `runtime.zip` 确认包含 Node.js、pnpm、ripgrep、Bash、OpenSSL、PCRE2、SQLite。`bin/curl` 是本应用写的兼容脚本，Linux 容器另有真正的 `usr/bin/curl`。APK 包含 `dsh-mobile-layout` 资产，当前样本的 `runtime/MANIFEST.json` 报告 `hardssh.bundled: false`，CI 另外有 hardssh 和 `dsh-solution-explorer` 打包任务。`llama.cpp` 与 bge 模型由 `LocalModel.kt` 的扩展及按需下载路径实际接入。
+- 清单现为 43 条，移除 4 个纯市场目录条目，新增已核实署名。Flutter 致谢页按应用与运行时组件、可选组件与集成、代码与协议来源展示，并接入 `material_ui` 的许可证页。更新后的源码探针 `python scripts/probes/_test_repo_credits.py` 改动前 `passes=29 fails=27`，改动后 `passes=67 fails=0`。`flutter test --no-pub --concurrency=1 --reporter=expanded test/maintenance_settings_test.dart` 输出 `+11: All tests passed!`，含 320dp 双倍字号、深浅主题、分组和许可证导航。`git diff --check` 通过。当前无阻塞，下一次打包时核对 Android 宿主返回的分类和设备上的许可证入口。
+- 关键路径 `app/src/main/java/app/dsh/mobile/RepoCredits.kt`、`NativeMaintenanceSettings.kt`、`flutter_ui/lib/src/ui/settings/maintenance_settings_pages.dart`、`scripts/probes/_test_repo_credits.py`。
+
+## 2026-11-28 原生会话去重与搜索
+
+- 同一工作区再次新建会复用未发送会话与草稿，首条消息正在提交或已被 Host 接收时仍可新建。匹配工作区的既存空会话也可复用。历史记录未删除。
+- PLZ110 的原生搜索截图 `.scratch/dsh-search-phone.png` 显示输入框双重边框与搜索条下方重复的正文模糊。展开态已去掉重复边框、顶部占位和模糊，回到底部提示 4 秒自动隐藏，滑动可唤出。
+- 19:31（+08:00）递增至 `1.6.0-beta.168` / `543`。关键文件 `flutter_ui/lib/src/bridge/engine_sessions_native.dart`、`flutter_ui/lib/src/transport/native_session_transport.dart`、`flutter_ui/lib/src/ui/conversation_flow.dart`、`flutter_ui/lib/src/ui/conversation_search.dart`。
+- `flutter test --no-pub --concurrency=3 --reporter=expanded test/conversation_search_test.dart test/conversation_edge_blur_test.dart test/engine_home_test.dart test/top_bar_entry_test.dart` 输出 `+86: All tests passed!`。包含 3999ms 仍显示、4000ms 隐藏、滑动后重现、复用草稿和首条消息提交中仍可新建。此前单批运行的 26 项原生传输测试也已通过。ARM64 构建日志 `.scratch/beta168-arm64-build.log`，下一步覆盖安装到 PLZ110。
+- beta.168 在 Android `lintVitalAnalyzeRelease` 分析并行修改的 `RepoCredits.kt` 时崩溃，未生成该版本 APK。改用 beta.169 / 544，跳过本地出包的 `lintVitalRelease`、`lintVitalAnalyzeRelease` 和 `lintVitalReportRelease`。
+- 根据未分组预览无法编辑的反馈，Android 编辑桥纳入既有公开文件根，并允许 DSH Home 的固定 `workspaces` 链接解析到应用管理的旧工作区。编辑时以目标目录 canonical 路径复验，拒绝越界及保存冲突。`org.junit.runner.JUnitCore app.dsh.mobile.WorkspaceTextEditTest` 输出 `OK (3 tests)`。新构建日志 `.scratch/beta169-arm64-build.log`。用户原文件的设备复验待完成。
+- beta.169 ARM64 `:app:assembleRelease` 输出 `BUILD SUCCESSFUL in 5m 15s`。APK `D:/dsh-native-chat-validation/beta169-arm64/dsh-native-chat-beta169-arm64-release.apk`，v2/v3 验签通过，SHA-256 `71722fd99ddd52fc54d942ebfd8b8101511f1e7a7254e1901f9204fedd879975`。19:55:08 在 PLZ110 `192.168.101.21:9000` 执行 `adb install -r -t`，返回 `Success`，回读 `arm64-v8a`、`1.6.0-beta.169` / `544`，首次安装时间仍为 `2026-11-20 21:35:03`。待用户原未分组文件从预览打开编辑器并确认保存。
+
+## 2026-11-28 Flutter 思考消息展开
+
+- `feat/flutter-native-chat` 的思考正文从末尾展开，仍可向上翻阅。展开正文低于对话可见区域时，外层只滚动所需距离，目标为悬浮按钮上方 8dp。关键文件为 `flutter_ui/lib/src/ui/conversation_flow.dart`。
+- `flutter_ui/test/conversation_tool_stack_test.dart` 增补了末行与悬浮按钮遮挡的回归用例。从 `flutter_ui` 执行 `dart analyze lib/src/ui/conversation_flow.dart test/conversation_tool_stack_test.dart` 输出 `No issues found!`，`git diff --check` 通过。PowerShell 位移公式探针覆盖完整可见、正向遮挡、反向遮挡、反向触及滚动边界，四组均通过。未执行编译、Widget 测试或设备验证。
+
+## 2026-11-28 Flutter 关于页改版
+
+- 分支 `feat/flutter-native-chat`，工作树 `E:/tmp/wt-flutter-native-chat`。旧版截图 `.scratch/beta161-settings-about.png`，页面由 `flutter_ui/lib/src/ui/settings/maintenance_settings_pages.dart` 和 `app/src/main/java/app/dsh/mobile/NativeMaintenanceSettings.kt` 提供。
+- `flutter test --no-pub --concurrency=1 --reporter=expanded test/maintenance_settings_test.dart` 改版前 5 通过、5 失败。新增回归确认 320dp 双倍字号时旧版 `ListTile` 尾部版本号占满行宽，旧版也缺少新版入口和加载状态。
+- 已实现纵向品牌与版本、复制版本号、Flutter 升级入口、独立 Flutter 开源致谢页及错误重试。定向维护、设置集成和升级测试共 44 项通过。2026-11-28 18:53（+08:00）递增为 beta.164 / 539，x86_64 `:app:assembleDebug` 输出 `BUILD SUCCESSFUL in 1m 28s`，此包未安装。
+- 按反馈改为 Android 启动器原图，补 GitHub、QQ 和 Telegram 标识，备注明细在 `flutter_ui/assets/about/NOTICE.txt`。新增真实图标数据和品牌资产回归先失败再通过。`dart analyze lib/src/ui/settings/maintenance_settings_pages.dart test/maintenance_settings_test.dart` 输出 `No issues found!`。2026-11-28 18:59（+08:00）递增为 beta.165 / 540，准备在 `emulator-5570` 安装并逐项核对关于页。
+- beta.165 的 Flutter 三文件定向 45 项通过，Node 契约 8 项通过，x86_64 `:app:assembleDebug` 输出 `BUILD SUCCESSFUL in 2m 18s`。`adb install -r -t --no-streaming` 成功，回读版本 540。经原生对话 → 会话抽屉 → 账号 → 设置 → 关于正常进入，`NativeChatActivity` 内点验复制、跳转升级、致谢和返回。`.scratch/beta165-settings-about.png` 显示 DSH 启动图标和社区图标，后者有约 1px 的矩形细边。下一步重截调整着色方式后的页面并比对图标区域像素。
+- 已为社区图标加入透明留边，并将着色移到独立的 `ColorFiltered`。`flutter test --no-pub --concurrency=1 --reporter=expanded test/maintenance_settings_test.dart test/settings_integration_test.dart test/update_settings_page_test.dart` 输出 `+45: All tests passed!`，指定 Dart 文件静态分析 `No issues found!`。并行 ARM64 构建结束后，于 19:12（+08:00）递增为 beta.167 / 542。
+- beta.167 的 x86_64 `:app:assembleDebug -Pabi=x86_64 -Ppackage=noruntime` 输出 `BUILD SUCCESSFUL in 1m 14s`，同一专用模拟器覆盖安装 `Success`，设备回读 542。在原生对话内重新打开 Flutter 关于页，确认品牌、版本、更新和三个社区入口。最终截图 `.scratch/beta167-settings-about.png`，对照 beta.165 的三个细边采样点与相邻背景色，RGB 绝对差之和从 282、321、260 分别降到 0。当前无阻塞；下一版出包时沿用工作树中的关于页和图标资产。
+
+## 2026-11-28 原生欢迎页真机布局复核
+
+- 19:04（+08:00）递增为 beta.166 / 541，开始 ARM64 签名包构建。快捷入口改为单行「代码 / 聊天 / 计划 / 无障碍」，鲸鱼宽度最多 268dp、居中且完整位于视口内。模式使用一块 240ms 滑动高亮，收到 Host 确认才移动，系统减少动态效果开启时直接更新。`flutter test --no-pub --concurrency=1 --reporter=expanded test/welcome_layout_test.dart test/chat_screen_test.dart test/inline_approval_visibility_test.dart test/engine_home_test.dart` 70 项通过，日志 `.scratch/beta166-welcome-targeted.log`。待构建和覆盖安装。
+- beta.163 / 538 ARM64 已验签和覆盖 PLZ110，保留原安装时间。真机欢迎页截图 `.scratch/beta163-welcome-clean.png` 验证四卡横排、工作区单层边框和间距；反馈卡片断行、底纹超宽、模式切换较生硬，由 beta.166 修正。WebUI 设置入口通过 Node 契约和 release 字节码核对，暂未在真机点验。
+- PLZ110 `192.168.101.21:9000` 旧版 beta.160 / 535 原生欢迎页截图 `.scratch/beta160-welcome-before.png` 显示工作区双重轮廓、模式与工作区相贴、四条纵向长卡及偏右的底纹。Widget 红测测得两选择器间距 2dp，鲸鱼中心右偏 100.5dp。
+- 欢迎页已改为四个等宽正方形同排，保持 16sp，大字号时横向滚动。普通高度欢迎语下移 36dp，紧凑高度缩小顶部留白；鲸鱼居中，上下渐隐。工作区与模式相隔 14dp，复用单层玻璃且箭头右对齐。
+- `.scratch/welcome-arm64-targeted.log` 记录 `flutter test --no-pub --concurrency=1 --reporter=expanded test/welcome_layout_test.dart test/chat_screen_test.dart test/engine_home_test.dart test/native_workspace_directory_ui_test.dart` 的 74 项全部通过，含 320dp、双倍字号、键盘、草稿和 Host 目录选择。当前阻塞为真机包尚未生成。下一步跑静态分析及全量，构建、验签并覆盖 PLZ110 后重截原生欢迎页。
+- 全量 `.scratch/welcome-arm64-full.log` 为 901 通过、1 跳过、4 失败。其中 1.6 倍字号下「无障碍操作」意外换成三行，扩大字体取整余量后，`inline_approval_visibility_test.dart` 定向复跑已通过。剩余 3 项为 `widget_test.dart` 的 Host 断开、返回设置后的运行环境刷新、已保存主题首帧，复跑仍失败。
+- WebUI 的侧边悬浮窗、底部工具栏及顶部齿轮设置入口恢复 `SettingsActivity`，Flutter 聊天入口仍走 `showSettingsHome`。`node --test app/src/test/flutter-settings-entrypoints.mjs app/src/test/native-pet-settings-contract.mjs` 8 项通过。beta.162 编译产物的 `javap` 仍读到了 WebUI 旧路由，未安装。18:33（+08:00）递增为 beta.163 / 538 重打 ARM64。
+- 关键文件：`flutter_ui/lib/src/ui/message_list.dart`、`flutter_ui/lib/src/ui/native_workspace_picker.dart`、`flutter_ui/test/welcome_layout_test.dart`、`flutter_ui/test/chat_screen_test.dart`。
+
+## 2026-11-28 Flutter 设置专项适配
+
+- 续接检查中，`settings-ui-red.log` 的 32 项通过、2 项失败。新增失败覆盖 Linux 页重开时不跟随引擎启动，以及 Flutter 设置未读取既有目录布局。已将宿主快捷入口回归扩展到全部 15 个一级目的地，该组均通过。当前工作树版本回读为 beta.160 / 535。
+- 续接已实现容器独立发行版选项与固定操作区；定向回归通过启动状态跟随、320dp／2 倍字体、失败重试和进度状态。目录布局读取宿主原偏好，支持列表、网格、折叠，搜索绕过折叠；目录持久化回归已通过。已接入 Flutter 设置背景页与系统选图，测试待复跑。2026-11-28 18:18（+08:00）递增至 beta.161 / 536，准备构建 x86_64 debug 验证包。
+- beta.161 执行设置及运行模式定向 `flutter test --no-pub --concurrency=1 --reporter=expanded`，`.scratch/beta161-flutter-settings.log` 为 `+205: All tests passed!`。涵盖目录布局持久化、设置背景选图和取消、Linux 状态和全部入口。指定设置源码静态分析 `No issues found!`，Node 入口及桌宠契约 7 项通过。Android 首次调用因 PowerShell 拆分 Gradle 参数停在配置，改用参数数组后已运行 Flutter 编译和 Android 编译。全量 Flutter 已启动。
+- beta.161 的 x86_64 debug `:app:assembleDebug` 与定向 JUnit 输出 `BUILD SUCCESSFUL in 2m 47s`，JUnit 21 项通过。`adb install -r -t --no-streaming` 返回 `Success`，专用 `emulator-5570` 回读 536。从 Web 齿轮分两轮点验全部 15 个入口，均在 `NativeChatActivity`；还见到 Flutter 首页布局、背景、语音、高级维护和系统备份选择器取消。证据 `.scratch/beta161-settings-device.log` 和 `.scratch/beta161-settings-*.png`。
+- beta.161 全量 Flutter 901 通过、1 跳过、4 失败。三个宿主测试因新背景桥接用 `invokeMapMethod` 解析测试宿主的布尔回执抛 `TypeError`，单独复现。新增回归先因同一类型异常失败，桥接已改为校验形状后解析。另一个失败为 `inline_approval_visibility_test.dart` 的聊天界面纵向溢出，单独复跑通过。并行欢迎页任务已占用 beta.162 / 537。
+- 18:38（+08:00）最终源码执行 `flutter test --no-pub --concurrency=3 --reporter=expanded`，`.scratch/settings-final-flutter-full.log` 为 906 通过、1 跳过、0 失败。背景桥接、宿主、Linux 和设置集成定向 49 项通过。最终设置静态分析 `No issues found!`。并行任务恢复 WebUI 设置入口后，Node 入口和桌宠契约 8 项通过。Flutter 聊天设置仍走 `showSettingsHome`。
+- beta.161 / 536 在 `emulator-5570` 已装好两种发行版，从 Ubuntu 点一次「使用 Alpine」，再点一次「使用 Ubuntu」。两次分别回读 Alpine 3.22 和 Ubuntu 24.04 base 为「当前环境」，`EngineSupervisor` 两次 `engine healthy on :3080` 分别耗时 87674 和 37554 ms。截图 `.scratch/beta161-linux-alpine-current.png`、`.scratch/beta161-linux-ubuntu-current.png`。实际打开 Android 照片选择器，点 `Cancel` 后 `NativeChatActivity` 显示「设置背景 / 选择图片」。
+- 设置改动仍在 `feat/flutter-native-chat` 工作树，未提交或推送。设备验证为 beta.161，最终背景桥接修正已通过源码回归。当前工作树版本由并行欢迎页任务递增至 beta.163 / 538，模拟器未覆盖该包。本轮未在真实数据上触发清理或重置，也未重做两款发行版的首次下载。如后续需要补端到端验收，首要任务是在独立模拟器快照内走首次下载自动启动和背景图片真实保存，使用新版包。
+- 新增关键路径 `flutter_ui/lib/src/ui/settings/settings_background.dart`、`flutter_ui/lib/src/ui/settings/settings_scope.dart`、`app/src/main/java/app/dsh/mobile/NativeAppearanceExtras.kt`。目录偏好沿用宿主存储。背景图片在 Flutter 中限制叠加强度，高对比度模式下隐藏。
+- 分支 `feat/flutter-native-chat`，工作树 `E:/tmp/wt-flutter-native-chat`。beta.156 / 531 的 x86_64 debug 构建输出 `BUILD SUCCESSFUL in 2m 37s`。仅覆盖专用 `emulator-5570`，`adb install -r -t --no-streaming` 为 `Success`，包信息回读 `531` / `1.6.0-beta.156`。
+- beta.156 源码阶段全量 Flutter 回归为 832 通过、1 跳过，静态分析无问题，Android 快照和切换契约通过。模拟器走 Web 顶栏时，`uiautomator` 报 `could not get idle state`，尚无该版本全页点验或容器安装证据。
+- 工作树追加 Flutter 升级页、诊断总览与共享连接设置。诊断总览进入健康体检、启动阶段、一键修复及日志专页；升级从设置和运行时通知进入，显示应用包和运行时进度；连接页区分局域网 Web、设备配对、下载线路与出站 SSH。新增「启动引擎」动作覆盖 Linux 已选用但已停机的状态。
+- 升级快捷入口和容器停机启动回归已见红灯，失效分别为未注册 `update` 路由、缺少按钮。升级通知契约修改前同样失败。新接线待全量复跑。
+- 自定义指令、反馈、开发者选项、Web 外观和无障碍子页已接入设置索引或对应父页。备份、日志、配置详情展示并支持复制宿主路径。`flutter test --no-pub --concurrency=1` 定向五文件 31 项通过，设置集成另 15 项通过。`node --test app/src/test/flutter-settings-entrypoints.mjs app/src/test/native-pet-settings-contract.mjs` 6 项通过。beta.156 的备份文件选择器取消已回到 `NativeChatActivity`，Flutter 层级显示「已取消选择」。
+- beta.156 在专用 `emulator-5570` 的 Flutter 容器页首次安装 Alpine 3.22、Ubuntu 24.04 base，分别手点启动，两者页面回读「当前环境」，日志 `engine healthy on :3080`。重启耗时分别为 32711 ms、18616 ms。
+- 2026-11-28 17:37（+08:00）递增至 beta.158 / 533，用 `:app:assembleDebug` 生成 x86_64 debug 包，`aapt2` 核对版本，`adb install -r -t --no-streaming` 成功。Flutter 设置由 Web 顶栏实际齿轮进入，逐项打开全部 15 个目的地，确认前台一直是 `NativeChatActivity`。实际检查 Web 外观和高级维护，系统备份文件选择器取消后回到 Flutter 并显示「已取消选择」。beta.158 已安装的两发行版双向切换，每次只点一次「使用」，回读为当前环境，日志重启耗时 44635 ms / 44957 ms。截图在 `.scratch/beta158-settings-*.png`。
+- beta.158 设置定向 166 项通过（`.scratch/beta158-flutter-settings.log`），`flutter analyze --no-pub` 无问题，两套 Android JUnit 共 21 项通过，Node 入口及桌宠契约 7 项通过。完整 Flutter `.scratch/beta158-flutter-retest.log` 为 887 通过、1 跳过、4 失败，失败为 `chat_screen_test.dart` 两条欢迎建议、`engine_home_test.dart` 欢迎模式、`welcome_layout_test.dart` 双行欢迎语。高级维护的删除、清理和重置仅执行 mock 测试。
+- 插件分类、详情、扩展检测和批量安装已接入 Flutter。高级维护入口包含删除对话、带校验备份的清理和重置、插件应急停用恢复。应用升级与连接通知已接 Flutter。网页切换位于运行面板。双端同步在旧设置本身关闭。
+- 2026-11-28 17:58（+08:00）递增至 beta.159 / 534。Flutter 语音页加入离线识别安装、更新及配置、自检、设为系统默认入口，返回只刷新伴侣应用状态，保留未保存的表单。新 widget 回归先因缺少入口失败，接线后设置定向 167 项通过（`.scratch/beta159-flutter-settings.log`），设置静态分析 `No issues found!`。
+- beta.159 执行 `:app:testDebugUnitTest --tests app.dsh.mobile.NativeChatRuntimeSwitchContractTest --tests app.dsh.mobile.engine.NativeHostInfoSnapshotTest :app:assembleDebug` 为 `BUILD SUCCESSFUL in 3m 26s`，JUnit XML 21 项通过。`adb install -r -t --no-streaming` 为 `Success`，`emulator-5570` 回读 534。APK `app/build/outputs/apk/debug/app-debug.apk` 为 x86_64，SHA-256 `3BB1B3ECAA2D6E7EC52037A4A5AC08480CA7EF7E53FC43A9A0A9DAD768F26C73`。实点设置齿轮、权限管理、应用权限中心、无障碍服务、语音服务，`NativeChatActivity` 显示「DSH 离线识别 / 下载安装包」，截图 `.scratch/beta159-settings-voice.png`。设备未装离线语音伴侣，已安装后的配置、自检、默认识别和返回刷新仅用 mock 回归。
+- beta.159 完整 Flutter 为 890 通过、1 跳过、2 失败（`.scratch/beta159-flutter-full.log`）。失败均在 `chat_screen_test.dart` 的欢迎页建议卡片，设置专项全部通过。未提交或推送。未迁入的旧 Android 专属偏好为设置背景图和旧设置页布局模式。若继续做设备验证，下一步在可回滚的新模拟器快照中验证离线语音伴侣已安装分支，以及高级维护的真实恢复闭环。
+- 关键路径：`flutter_ui/lib/src/ui/settings/settings_home.dart`、`settings_detail_pages.dart`、`update_settings_page.dart`、`diagnostics_overview_page.dart`、`connection_settings_pages.dart`、`app/src/main/java/app/dsh/mobile/NativeChatActivity.kt`。
+
+## 2026-11-28 原生聊天附件、网页链接与文件编辑
+
+- 工作树 `E:/tmp/wt-flutter-native-chat`，分支 `feat/flutter-native-chat`。助手正文的 Markdown 链接和裸 HTTP(S) 地址复用浏览器桥。成功点赞、点踩和取消评价只更新图标，保存失败继续提示。
+- 串行定向测试中，正文、评价、文件预览及编辑桥接六个文件通过 58 项。附件相关五个文件通过 75 项，覆盖原始字节、Cookie、上传回执、纯附件、第二次上传失败不发送、重连不串用回执和历史文件名。
+- `flutter test --no-pub --concurrency=1 --reporter=expanded` 为 832 项通过、1 项跳过。`flutter analyze --no-pub` 输出 `No issues found!`。Kotlin 编译器及 `org.junit.runner.JUnitCore app.dsh.mobile.WorkspaceTextEditTest` 输出 `OK (2 tests)`，覆盖原文件保存、外部修改冲突、越界文件及二进制拒绝。
+- `1.6.0-beta.157` / `532` 用于 ARM64 构建。Astra 明暗示意为 `D:/dsh-native-chat-validation/astra-welcome-preview.png`，同目录有 `astra-welcome-preview.html`。欢迎页代码尚未应用此方案。
+- 随包 DSH `0.2.2-rc.2` 的 `workspaceFiles` 只有读与监听接口。原生文件支持走应用内编辑器，要求本机会话目录和有效权限。关键路径为 `flutter_ui/lib/src/ui/assistant_rich_text.dart`、`flutter_ui/lib/src/ui/file_preview_sheet.dart`、`flutter_ui/lib/src/ui/chat_shell.dart`、`app/src/main/java/app/dsh/mobile/WorkspaceTextEdit.kt`。
+
+## 2026-11-28 原生聊天边缘、执行详情与重启
+
+- `E:/tmp/wt-flutter-native-chat`，`feat/flutter-native-chat`。顶部模糊覆盖实测浮动栏占位与外侧间隙，渐变回落到清晰正文。思考一次展开后在 192dp 上限的框内滚动，保留完整原文复制。普通和结构化工具展开支持行内滚动，参数、结果、退出码与输出分开，移除执行轨道与左缩进，缩小执行摘要邻接正文的空白。
+- Host 助手流仍逐片校验序号与应用到尝试记录，32ms 合并投影发布。已有活跃思考行只刷新该行，拖动正文时不强制跳回底部。
+- 欢迎页由 `gpt-6.2-astra` 先做设计。建议复用鲸鱼标记作半露出渐隐底纹，随主题使用黑白色，透明度 8% 至 12%。四条横向快捷项以 52dp 起步，模式为半透明分段控件，工作区紧接模式下方。窄屏和大字号允许换行，键盘出现后缩减装饰区。Astra 终端不可用，设计依据截图与需求。欢迎页实现留待下一轮。
+- 切换环境的黄色提醒旁提供重启引擎按钮。宿主接受有待生效目标的两个切换方向，Flutter 等待引擎可用与新状态回读。失败保留重试入口，窄屏允许按钮折到下一行。
+- `flutter test --no-pub --concurrency=1 --reporter=expanded` 的 9 个定向文件输出 `+121: All tests passed!`。包含顶部像素、一次展开读到第 100 行思考、命令框内滚到第 200 行、1200 段思考分两批发布且内容有序，以及审批、重启失败重试与回读。`flutter analyze --no-pub` 输出 `No issues found!`。`git diff --check` 无输出。
+- Flutter 全量结果为 814 通过、1 跳过、5 失败。失败为 `pet_settings_pages_test.dart` 的权限入口与桥接入口两项，以及 `widget_test.dart` 的宿主断线、运行环境刷新、保存的主题首帧三项。单独复跑时，测试编译被工作树中的 `pet_settings_pages.dart:472` 缺少 `_PetReadinessPanel` 阻断。失败归因尚未验证。
+- ARM64 release `1.6.0-beta.155` / `530` 使用本机 release 签名，构建输出 `BUILD SUCCESSFUL in 5m 48s`。APK 为 `D:/dsh-native-chat-validation/beta155-arm64/dsh-native-chat-beta155-arm64-release.apk`，165593152 字节。v2/v3 验签通过，证书 SHA-256 与 beta151 一致。
+- PLZ110（`192.168.101.21:9000`）于 15:47:29 +08:00 从 beta151 覆盖到 beta155，`adb install -r -t` 返回 `Success`。回读 `530` / `1.6.0-beta.155` / `arm64-v8a`，首次安装时间仍为 `2026-11-20 21:35:03`。设备与交付包 SHA-256 均为 `59614e0c23e0c27359d5fd3c0e36078938add726030c364f0587e816e570b541`。真机模型长思考与实际环境切换重启待手测。
+- 关键路径：`flutter_ui/lib/src/ui/conversation_edge_blur.dart`、`conversation_flow.dart`、`tool_process_card.dart`、`runtime_panel.dart`、`flutter_ui/lib/src/transport/dsh_session_projection.dart`、`native_session_transport.dart`。
+
+## 2026-11-28 beta151 ARM64 真机安装
+
+- `1.6.0-beta.151` / `526` 于 14:24 +08:00 完成 ARM64 release 打包，内含已用于 beta111 真机包的 `dsh-0.2.2-rc.2-20261119` 运行时。构建命令为 `gradle :app:assembleRelease -Pabi=arm64-v8a -Ppackage=full -PruntimeZip=E:/tmp/dsh-arm64-runtime-20261119/runtime-arm64-v8a-dsh-0.2.2-rc.2-20261119.zip -PrequireReleaseSigning=true --no-daemon -Pkotlin.incremental=false -Pkotlin.incremental.useClasspathSnapshot=false --console=plain`。结果 `BUILD SUCCESSFUL in 9m 50s`。`lintVitalRelease` 报 `MockLocation` 和 `ExpiredTargetSdkVersion` 两项，未阻断本地出包。
+- 交付 APK 为 `D:/dsh-native-chat-validation/beta151-arm64/dsh-native-chat-beta151-arm64-release.apk`，165527615 字节。`aapt dump badging` 回读 `526` / `1.6.0-beta.151` / `arm64-v8a`。`apksigner verify --verbose --print-certs` 的 v2、v3 验证通过，签名证书 SHA-256 与设备安装前的 beta111 对应包一致。
+- PLZ110（`192.168.101.21:9000`）原装 `1.6.0-beta.111` / `486`，其 APK 哈希与已归档 beta111 包一致。`adb -s 192.168.101.21:9000 install -r -t` 返回 `Success`。14:29:29 +08:00 回读 `526` / `1.6.0-beta.151` / `arm64-v8a`，首次安装时间保留为 `2026-11-20 21:35:03`，设备 APK 与交付包 SHA-256 同为 `9ae28f7f8977d2080efcaaf0e239af1f5f42d916c781288b198564c66e780c57`。
+- 本轮验证范围为构建、覆盖安装和设备回读。真机原生工具及思考行的视觉与交互仍待手测。
+
+## 2026-11-28 beta152 Flutter 设置专页迁移
+
+- `feat/flutter-native-chat`（`E:/tmp/wt-flutter-native-chat`）。`1.6.0-beta.149` / `524` 首次编译发现扩展回执字段类型和桌宠旧样式引用错误，未产出 APK。修正后 beta150 / 525 已构建并安装。随后设备点验发现 IslandSidePanel 仍直接打开旧 `SettingsActivity`，现改为从 Flutter 到对应的原生设置路由，版本递增到 `1.6.0-beta.151` / `526` 待构建。
+- 聊天设置、引擎未连接时的设置、故障提示、运行面板和 IslandSidePanel 的插件、扩展、设置入口已接入 Flutter 设置路由。Native Chat Activity 从 IslandSidePanel 打开时读取 destination/query，并在首屏后打开指定 Flutter 页。宿主已移除 `openSettingsSection`、`openRuntimeSettings` 以及旧 Activity 的 Flutter 调色板注入。
+- 诊断、备份、关于通过 `NativeMaintenanceSettings.kt` 复用日志、数据备份、会话恢复和应用信息。插件、扩展、桌宠与应用权限由各自 Flutter 页面和宿主桥接处理。
+- 诊断日志切换、取消备份导入、关于隐私开关三项定向验证通过，命令为 `flutter test --no-pub --concurrency=1 test/maintenance_settings_test.dart`。
+- beta151 `:app:assembleDebug -Pabi=x86_64 -Ppackage=noruntime --no-daemon -Pkotlin.incremental=false` 输出 `BUILD SUCCESSFUL in 5m 17s`，96 个任务。`adb -s emulator-5570 install -r -t --no-streaming` 返回 `Success`，读回 `versionCode=526`、`1.6.0-beta.151`、`x86_64`。已点进 Native Chat 和会话抽屉。
+- beta151 设置、引擎、运行与恢复 17 个测试文件共 186 项通过，包含 4 项外部打开 Flutter 设置、预填插件搜索和退回宿主的验证。`flutter analyze --no-pub` 输出 `No issues found!`；两个桌宠 Node 契约共 11 项通过。
+- beta152（527，2026-11-28 +08:00）将顶部齿轮和底部设置按钮改为打开 Flutter 设置首页。桌宠浮窗菜单、两处桌宠通知均接到 Flutter 桌宠页，故障凭据入口打开 Flutter 模型页。
+- beta152 Linux 状态以监督器实际启动批次的发行版为准。可区分未启动、启动中、引擎正在使用其他环境和启动失败；失败后更新安装状态并可重试。重启失败新增控件断言在修复前失败，修复后定向测试和打包待运行。Ubuntu、Alpine 的真实安装和逐项设备点验仍待验证。
+- 关键路径：`flutter_ui/lib/src/ui/settings/settings_home.dart`、`flutter_ui/lib/src/ui/settings/maintenance_settings_pages.dart`、`app/src/main/java/app/dsh/mobile/NativeChatActivity.kt`、`app/src/main/java/app/dsh/mobile/NativeMaintenanceSettings.kt`。
+
+## 2026-11-28 工具与思考行压缩回归
+
+- 默认字号下，执行摘要、普通工具、结构化命令和独立思考行共用 32dp 行高；12sp 字号按系统缩放到 18sp 时回到触控尺寸下限。执行栈内思考保持独立并按时间顺序显示，不折入工具行。
+- 思考行保留复制、展开预览和查看完整内容入口；展开预览为最多 3 行、12sp、1.3 行高，完整内容页采用紧凑排版。工具命令展开内容保留原始输出和全文入口。
+- 360dp 宽、2 倍系统字号的回归曾出现命令标题行横向溢出；`_ProcessSection` 标题现在可收缩并省略。修复后的执行栈、工具卡、性能及摘要行定向测试输出 `+50: All tests passed!`。
+- `flutter test --no-pub --concurrency=1 --reporter=expanded` 全量结果为 796 通过、1 跳过、4 失败：`pet_settings_pages_test.dart` 编译错误（`PluginSettingsPage.initialSearch` 未定义），`system_permissions_page_test.dart` 两项文案断言失败；`native_session_transport_test.dart` 的并发全量失败在单独复跑时 `+22: All tests passed!`。
+- `flutter analyze --no-pub` 输出 12 项：`pet_settings_pages.dart` 有 8 个错误和 3 条信息，`maintenance_settings_test.dart` 有 1 条警告。`git diff --check` 无输出。以上设置相关文件属于并行 WIP，本轮未改动。
+- 本轮未构建或安装 APK，未做模拟器视觉复核。关键文件：`flutter_ui/lib/src/theme/display_scale.dart`、`flutter_ui/lib/src/ui/conversation_flow.dart`、`flutter_ui/lib/src/ui/execution_group.dart`、`flutter_ui/lib/src/ui/tool_process_card.dart`、`flutter_ui/lib/src/ui/tool_run_card.dart` 及 `flutter_ui/test/conversation_tool_stack_test.dart`。
+
+## 2026-11-28 beta148 原生设置统一
+
+- 工作分支 `feat/flutter-native-chat`，工作树 `E:/tmp/wt-flutter-native-chat`，基线 `411fa453`。版本 `1.6.0-beta.148` / `523`，用于本轮本地验证。
+- 已接入 Flutter 语言设置与 Ubuntu / Alpine 容器页。设置首页、引擎首页和运行面板共用 Flutter 路由。容器安装过程绑定所选发行版，运行前置检查通过后才写入当前选择；需要时提供显式重启。
+- `flutter test --no-pub --concurrency=1` 跑 `linux_settings_test.dart`、`runtime_mode_switch_test.dart`、`floating_runtime_test.dart`、`recovery_actions_integration_test.dart`、`native_pet_settings_test.dart`，输出 `+35: All tests passed!`。
+- Android 编译与安装已通过。设置页面的端到端验证不在下方工具行实测范围内。
+- 关键文件：`flutter_ui/lib/src/ui/settings/settings_detail_pages.dart`、`flutter_ui/lib/src/ui/settings/settings_home.dart`、`app/src/main/java/app/dsh/mobile/NativeChatActivity.kt`、`app/src/main/java/app/dsh/mobile/engine/LinuxContainerRunner.kt`、`app/src/main/java/app/dsh/mobile/NativeChatSettingsStyle.kt`。
+
+## 2026-11-28 beta148 原生工具单行高度
+
+- `NativeChatActivity` 会话 `QA Native Tools 06163ce362` 已完成前后对照。指定 AVD `dsh_flutter_20261116`（`emulator-5570`）在 440dpi、系统字体缩放 1.0 时，beta145 两条 `read` 各高 132px（48dp），beta148 两条各高 99px（36dp），边界依次为 `[50,1079][1031,1178]` 和 `[50,1178][1031,1277]`，相邻行无额外间隙。
+- 普通工具与结构化工具的紧凑行使用 36dp。标准字号下，工具行及行内菜单的触控高度也是 36dp，行内菜单宽度及弹出选项高度至少 48dp。12sp 标题缩放到至少 18sp 时回到 48dp 行高下限。
+- 在模拟器点击 `read` 展开后能看到参数、结果和思考，右侧菜单有复制、查看完整思考和查看完整内容。已点开完整内容并读到原始参数和结果。普通工具高度、大字号、复制与审批另有 Flutter 控件测试覆盖，本次未在模拟器单独触发审批。
+- `E:/tools/flutter/bin/flutter.bat test --no-pub --concurrency=1 test/conversation_tool_stack_test.dart test/tool_process_card_test.dart test/tool_performance_test.dart test/execution_group_test.dart` 输出 `+49: All tests passed!`。此前的 777 项全量通过发生在单行高度修改前。
+- `:app:assembleDebug` x86_64 noruntime 首次在 `:app:packageDebug` 缺失 strip 输出后失败，重跑 `:app:stripDebugDebugSymbols --rerun :app:packageDebug --rerun :app:assembleDebug` 得到 `BUILD SUCCESSFUL in 1m 30s`。APK 为 `E:/tmp/wt-flutter-native-chat/app/build/outputs/apk/debug/app-debug.apk`。流式安装完整性校验超时，`install -r -t --no-streaming` 成功，设备读回 `1.6.0-beta.148` / `523`。
+- 前后截图为 `.scratch/beta145-tool-row-baseline.png` 和 `.scratch/beta148-tool-row-measured.png`，新版本边界记录为 `.scratch/beta148-tool-rows.xml`。展开详情与菜单截图为 `.scratch/beta148-tool-detail-expanded.png` 和 `.scratch/beta148-tool-action-menu.png`。
+
+## 2026-11-28 beta146 原生工具展开密度
+
+- `1.6.0-beta.146` / `521`：把展开预览中的思考复制、思考全文和普通工具全文入口移至工具行右侧菜单。覆盖结构化命令、投影后的普通工具和旧格式普通工具。菜单仍有 48dp 触控目标。
+- `test/conversation_tool_stack_test.dart` 的三个布局回归在修改前实测空白为 50dp、16dp、32dp。修改后均通过 `0–4dp` 断言，仍可从菜单打开全文并读取预览之外的行。
+- 串行 Flutter 验证：工具、执行组定向测试 49 项通过；`flutter analyze --no-pub` 输出 `No issues found!`；`flutter test --no-pub --concurrency=1` 为 777 通过、1 条件跳过、0 失败。
+- beta146 的上述测试只量了预览间距，单条工具仍占 48dp。单行高度改动与设备验证记录在上方 beta148 条目。
+- 关键文件：`flutter_ui/lib/src/ui/tool_process_card.dart`、`flutter_ui/lib/src/ui/tool_run_card.dart`、`flutter_ui/test/conversation_tool_stack_test.dart`、`flutter_ui/test/tool_performance_test.dart`。
+
 ## 2026-11-28 分支统一与验证状态
 
-- 更新时间为 `2026-11-28 10:52:32 +08:00`。当前工作分支为 `feat/flutter-native-chat`，HEAD 为 `f81c726e`。
-- `main` 与 `origin/main` 均为 `3eb2fa5c`。`git rev-list --left-right --count feat/flutter-native-chat...main` 输出 `40 0`，当前分支包含主线且主线没有独有提交。
-- 当前分支包含同步主线的提交 `6e4a51e5`、Flutter 测试 WIP 快照 `26280921`、引擎门禁整合提交 `82840ab1` 和重复状态分支修复提交 `f81c726e`。
+- 更新时间为 `2026-11-28 11:09:55 +08:00`。当前工作分支为 `feat/flutter-native-chat`，HEAD 为 `411fa453`。
+- `main` 与 `origin/main` 均为 `3eb2fa5c`。`git rev-list --left-right --count feat/flutter-native-chat...main` 输出 `41 0`，当前分支包含主线且主线没有独有提交。
+- 当前分支最近包含紧凑执行行统一提交 `411fa453`，其父提交为重复状态分支修复 `f81c726e`。提交 `411fa453` 更新了步骤思考折叠、版本号、仓库致谢和对应 Flutter 测试。
 - `wip/ui-btn-20261128`、`wip/ui-report-20261128`、`wip/ui-shots-20261128`、`wip/engine-gate-20261128` 均保留在各自 worktree。相对当前分支的 `git rev-list --left-right --count` 分别为 `346 2`、`96 1`、`141 1`、`356 2`，它们的主体差异已按当前较新实现统一到当前分支，原分支快照没有被删除。
 - `spike/pi-fast-mode` 暂不合并，仍保留在 `E:/tmp/wt-pi-fast-mode`。相对当前分支的计数为 `2 3`，且 `git merge-base --is-ancestor spike/pi-fast-mode HEAD` 返回 `1`，确认该 spike 没有并入当前分支。
 - `main` 工作树 `E:/Deepeek harness/dsh-android` 仍停在 `3eb2fa5c`，只保留原先未跟踪文件 `docs/ui-preview/probe-opacity.mjs`，本轮没有修改主仓。
-- 当前目标工作树的 7 个已修改文件为 `AI_CONTEXT.md`、`app/build.gradle.kts`、`app/src/main/java/app/dsh/mobile/RepoCredits.kt`、`flutter_ui/lib/src/ui/conversation_flow.dart`、`flutter_ui/lib/src/ui/tool_process_card.dart`、`flutter_ui/lib/src/ui/tool_run_card.dart` 和 `flutter_ui/test/conversation_tool_stack_test.dart`。另有 Gradle 生成的未跟踪错误日志 `.kotlin/errors/errors-1795833908639.log`，本轮未删除。
+- 当前目标工作树有 1 个未提交修改文件 `flutter_ui/test/conversation_tool_stack_test.dart`，以及 Gradle 生成的未跟踪错误日志 `.kotlin/errors/errors-1795833908639.log`。本轮未删除或回退它们。
 - 当前版本载体在 `app/build.gradle.kts` 中为 `1.6.0-beta.145` / `versionCode 520`，记录时间为 `2026-11-28`，摘要为“将步骤思考内容折叠进紧凑工具行”。
 - `RepoCredits.kt` 已移除重复的 Kotlin Coroutines、Java-WebSocket、Apache MINA SSHD、XZ、Material Components 和 Edge TTS 条目，简单名称重复检查输出为 `0 duplicates across 29 one-line entries`。
-- 已验证当前目标工作树无冲突标记，`git diff --check` 无输出。临时整合 worktree `E:/tmp/wt-unify-flutter-native-chat` 仍为 detached `f81c726e`，其中保留一份已暂存的 `RepoCredits.kt` WIP。
-- Flutter 验证：`E:/tools/flutter/bin/flutter.bat analyze` 输出 `No issues found!`；`flutter test --no-pub --concurrency=1 test/conversation_tool_stack_test.dart` 输出 `17` 项全部通过。
+- 当前目标工作树无冲突标记，最近一次 `git diff --check` 无输出。临时整合 worktree `E:/tmp/wt-unify-flutter-native-chat` 仍为 detached `f81c726e`，其中保留一份已暂存的 `RepoCredits.kt` WIP。
+- 已有 Flutter 验证记录为 `E:/tools/flutter/bin/flutter.bat analyze` 输出 `No issues found!`，以及 `flutter test --no-pub --concurrency=1 test/conversation_tool_stack_test.dart` 输出 `17` 项全部通过。当前测试文件有未提交改动，当前工作树尚未重新运行该测试。
 - Android 验证：`gradle :app:compileDebugKotlin -Ppackage=noruntime -Pkotlin.incremental=false --no-daemon --console=plain` 输出 `BUILD SUCCESSFUL in 2m 48s`。
 - Android 单测：`gradle :app:testDebugUnitTest -Ppackage=noruntime -Pkotlin.incremental=false --no-daemon --console=plain` 输出 `231 tests completed, 3 failed`。失败均为 `NativeWorkspacePathsTest` 在 `NativeWorkspacePathsTest.kt:38`、`:90`、`:125` 创建 Windows 符号链接时的 `FileSystemException`，系统提示“客户端没有所需的特权”，未进入业务断言。
-- 当前没有待执行的分支合并动作。后续修改应继续保留当前 7 个 WIP 文件，不提交、不推送、不重置、不 stash、不执行 Git clean，也不合并 `spike/pi-fast-mode`。
+- 当前没有待执行的分支合并动作。后续修改应继续保留 `flutter_ui/test/conversation_tool_stack_test.dart` 的未提交改动和 `.kotlin/errors/errors-1795833908639.log`，不合并 `spike/pi-fast-mode`。
 - 关键分支路径为 `E:/tmp/wt-flutter-native-chat`、`E:/tmp/wt-btn`、`E:/tmp/wt-rep`、`E:/tmp/wt-shots`、`E:/tmp/wt-gate` 和 `E:/tmp/wt-pi-fast-mode`。
 
 ## 2026-11-27 私人反馈库两条真实 bug 修复（ask 提问接管 + 移动端插话）

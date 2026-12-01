@@ -8,6 +8,7 @@ Future<void> showFilePreviewSheet(
   FilePreviewData data, {
   required VoidCallback onOpen,
   required VoidCallback onShare,
+  VoidCallback? onEdit,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -78,6 +79,16 @@ Future<void> showFilePreviewSheet(
                     },
                     icon: const Icon(Icons.open_in_new_rounded),
                   ),
+                  if (onEdit != null && data.isText)
+                    IconButton(
+                      key: const ValueKey('file-preview-edit'),
+                      tooltip: '编辑文件',
+                      onPressed: () {
+                        Navigator.of(sheetContext).pop();
+                        onEdit();
+                      },
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
                   IconButton(
                     key: const ValueKey('file-preview-share'),
                     tooltip: '分享文件',

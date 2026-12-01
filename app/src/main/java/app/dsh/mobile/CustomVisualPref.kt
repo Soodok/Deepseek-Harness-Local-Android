@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.AtomicFile
 import java.io.File
 
 /**
@@ -156,6 +157,7 @@ object CustomVisualPref {
 
     /** 背景图画布上限宽度：超出按比例缩小，避免整屏 4K 图解码占内存 */
     private const val BG_MAX_WIDTH = 1440
+    private const val BG_MAX_HEIGHT = 2160
 
     fun settingsBgFile(context: Context): File? = file(context, KEY_SETTINGS_BG)
 
@@ -163,7 +165,7 @@ object CustomVisualPref {
 
     /** 导入设置页背景图。@return true = 已保存 */
     fun importSettingsBg(context: Context, uri: Uri): Boolean =
-        import(context, uri, KEY_SETTINGS_BG, "settings_bg", BG_MAX_WIDTH, 0)
+        import(context, uri, KEY_SETTINGS_BG, "settings_bg", BG_MAX_WIDTH, BG_MAX_HEIGHT)
 
     fun clearSettingsBg(context: Context) = clear(context, KEY_SETTINGS_BG)
 
@@ -198,8 +200,19 @@ object CustomVisualPref {
         if (scaled !== raw) raw.recycle()
 
         val target = File(dir(context), "$baseName.png")
-        target.outputStream().use { out -> scaled.compress(Bitmap.CompressFormat.PNG, 100, out) }
-        if (!scaled.isRecycled) scaled.recycle()
+        val atomic = AtomicFile(target)
+        try {
+            val out = atomic.startWrite()
+            try {
+                check(scaled.compress(Bitmap.CompressFormat.PNG, 100, out))
+                atomic.finishWrite(out)
+            } catch (error: Throwable) {
+                atomic.failWrite(out)
+                throw error
+            }
+        } finally {
+            if (!scaled.isRecycled) scaled.recycle()
+        }
 
         prefs(context).edit().putString(key, target.name).apply()
         true
@@ -213,7 +226,9 @@ object CustomVisualPref {
         val scaleH = if (maxH > 0 && h > maxH) maxH.toFloat() / h else 1f
         val scale = minOf(scaleW, scaleH)
         if (scale >= 1f) return src
-        return Bitmap.createScaledBitmap(src, (w * scale).toInt(), (h * scale).toInt(), true)
+        return Bitmap.createScaledBitmap(
+            src, (w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), true,
+        )
     }
 
     /** 降低采样倍率：保证降采样后的**宽高都**仍 >= 各自目标（否则会缩得比目标还小）。 */

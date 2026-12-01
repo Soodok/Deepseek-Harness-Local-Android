@@ -10,6 +10,7 @@ import 'package:dsh_native_chat/src/transport/dsh_transport.dart';
 import 'package:dsh_native_chat/src/model/composer_model.dart';
 import 'package:dsh_native_chat/src/ui/chat_shell.dart';
 import 'package:dsh_native_chat/src/ui/composer.dart';
+import 'package:dsh_native_chat/src/ui/composer_sheets.dart';
 import 'package:dsh_native_chat/src/ui/composer_surface.dart';
 import 'package:dsh_native_chat/src/theme/dsh_theme.dart';
 
@@ -39,6 +40,21 @@ class FailingOnceFixture extends FixtureTransport {
   }
 }
 
+class ReasoningModelFixture extends FixtureTransport {
+  @override
+  List<ComposerModel> get models => const [
+    ComposerModel(
+      'reasoning-model',
+      'Reasoning model',
+      'Provider description',
+      efforts: [
+        ComposerModelEffort('low', 'Low'),
+        ComposerModelEffort('high', 'High'),
+      ],
+    ),
+  ];
+}
+
 /// 顶栏标题溢出时 OverflowTitle 会持续平移，pumpAndSettle 永远等不到静止；
 /// 这里只推进固定帧数，让弹层动画走完就断言。
 Future<void> frames(WidgetTester tester, [int count = 8]) async {
@@ -48,6 +64,78 @@ Future<void> frames(WidgetTester tester, [int count = 8]) async {
 }
 
 void main() {
+  testWidgets('floating model sheet clears system navigation on phone and tablet', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(bottom: 32);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 32);
+    addTearDown(tester.view.reset);
+    final controller = ChatController(ReasoningModelFixture());
+    for (final size in [const Size(320, 640), const Size(1100, 800)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DshTheme.light(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: const TextScaler.linear(2),
+            ),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showModelSelector(context, controller),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      final glass = find.byKey(const ValueKey('glass-panel'));
+      final bounds = tester.getRect(glass);
+      expect(size.height - bounds.bottom, greaterThanOrEqualTo(32));
+      expect(bounds.center.dx, closeTo(size.width / 2, 1));
+      expect(bounds.width, lessThanOrEqualTo(560));
+      expect(find.byTooltip('关闭').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+    controller.dispose();
+  });
+
+  testWidgets('model row opens effort choices before confirming', (tester) async {
+    final controller = ChatController(ReasoningModelFixture());
+    controller.selectModel('reasoning-model', reasoningEffort: 'low');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DshTheme.light(),
+        home: ChatShell(controller: controller),
+      ),
+    );
+    await frames(tester);
+    await tester.tap(find.byKey(const ValueKey('composer-model')));
+    await frames(tester);
+    expect(find.text('Provider description'), findsNothing);
+    expect(find.text('High'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('model-option-reasoning-model')));
+    await frames(tester);
+    expect(find.text('推理强度'), findsOneWidget);
+    expect(controller.selectedReasoningEffort, 'low');
+    await tester.tap(find.text('High'));
+    await frames(tester);
+    expect(find.text('推理强度'), findsNothing);
+    expect(controller.selectedReasoningEffort, 'high');
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+  });
+
   testWidgets('long draft scrolls inside a complete glass panel with IME', (
     tester,
   ) async {
@@ -129,6 +217,8 @@ void main() {
     );
     update(() => editing = true);
     await tester.pump();
+    final attachButton = find.byKey(const ValueKey('composer-attach'));
+    expect(tester.widget<IconButton>(attachButton).onPressed, isNull);
     expect(find.text('正在编辑这条消息，发送会从这里继续'), findsNothing);
     expect(tester.getRect(surface).height, closeTo(initial.height, .01));
     expect(initial.height, lessThanOrEqualTo(110));
@@ -153,6 +243,7 @@ void main() {
     await tester.pump();
     expect(cancelled, 1);
     expect(find.byKey(const ValueKey('composer-editing')), findsNothing);
+    expect(tester.widget<IconButton>(attachButton).onPressed, isNotNull);
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
   });

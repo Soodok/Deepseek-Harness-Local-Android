@@ -245,4 +245,36 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('glass keeps its continuous outline in high contrast', (
+    tester,
+  ) async {
+    Widget app({required bool highContrast}) => MaterialApp(
+      theme: DshTheme.dark(),
+      home: MediaQuery(
+        data: MediaQueryData(highContrast: highContrast),
+        child: const Scaffold(
+          body: GlassPanel(radius: 26, child: Text('glass content')),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(app(highContrast: false));
+    final clip = find.byType(ClipRSuperellipse);
+    expect(
+      tester.widget<ClipRSuperellipse>(clip).borderRadius,
+      const BorderRadius.all(Radius.circular(26)),
+    );
+    final clipElement = tester.element(clip);
+    await tester.pumpWidget(app(highContrast: true));
+    expect(tester.element(clip), same(clipElement));
+    expect(
+      tester.widget<BackdropFilter>(find.byType(BackdropFilter)).enabled,
+      isFalse,
+    );
+    final fill = tester.widget<ColoredBox>(
+      find.descendant(of: clip, matching: find.byType(ColoredBox)),
+    );
+    expect(fill.color.a, 1);
+  });
 }

@@ -371,7 +371,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('no backdrop leaves the page and readiness signals alone', (
+  testWidgets('no backdrop reports content readiness once without a cover', (
     tester,
   ) async {
     final calls = <String>[];
@@ -382,10 +382,12 @@ void main() {
     });
     await _pumpCover(tester, withoutBackdrop: true);
     expect(find.byType(Opacity), findsNothing);
+    expect(calls, isEmpty);
+    expect(LaunchFade.markContentReady(_contentContext(tester)), isTrue);
     expect(LaunchFade.markContentReady(_contentContext(tester)), isFalse);
     expect(LaunchFade.markContentFailed(_contentContext(tester)), isFalse);
     await tester.pump(LaunchFade.readyTimeout);
-    expect(calls, isEmpty);
+    expect(calls, ['nativeContentReady']);
     await _unmount(tester);
   });
 }

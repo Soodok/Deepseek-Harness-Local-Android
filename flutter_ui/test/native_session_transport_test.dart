@@ -204,6 +204,13 @@ void main() {
                 'id': 'm',
                 'name': 'Visible Model',
                 'description': 'real catalog model',
+                'reasoning': {
+                  'efforts': [
+                    {'id': 'low', 'name': 'Low'},
+                    {'id': 'high', 'name': 'High'},
+                  ],
+                  'defaultEffort': 'low',
+                },
               },
             ],
           },
@@ -257,6 +264,58 @@ void main() {
     await changed.close();
   });
 
+  test('inherited prompt does not depend on optional catalogs', () async {
+    final models = Completer<Object?>();
+    final permissions = Completer<Object?>();
+    final original = host.onCall!;
+    final modelEntered = Completer<void>();
+    host.onCall = (call) {
+      if (call.endpoint == 'session/modelCatalog') {
+        modelEntered.complete();
+        return models.future;
+      }
+      if (call.endpoint == 'permissionPresets/catalog') {
+        return permissions.future;
+      }
+      return original(call);
+    };
+    host.onFrame = (frame) {
+      if (frame.frame['type'] == 'open') {
+        host.item(frame, snapshot(0, [user(0, 'initial')], values: {
+          'permissions': {'currentValue': 'read-only'},
+        }));
+      }
+    };
+    try {
+      await transport.connect().timeout(const Duration(seconds: 2));
+      expect(
+        host.requests.where((call) => call.endpoint == 'session/modelCatalog'),
+        isEmpty,
+      );
+      final loading = transport.loadModelCatalog();
+      await modelEntered.future.timeout(const Duration(seconds: 2));
+      await transport.sendSubmission(
+        PromptSubmission(
+          text: 'use current configuration',
+          modelId: null,
+          permission: ComposerPermission.readOnly,
+          applyModel: false,
+          applyPermission: false,
+        ),
+      ).timeout(const Duration(seconds: 2));
+      expect(host.requests.where((call) => call.endpoint == 'session/prompt'),
+          hasLength(1));
+      models.complete(await original(
+        host.requests.singleWhere((call) => call.endpoint == 'session/modelCatalog'),
+      ));
+      await loading;
+      expect(transport.models.single.label, 'Visible Model');
+    } finally {
+      if (!models.isCompleted) models.complete(null);
+      permissions.complete(null);
+    }
+  });
+
   test(
     'list uses _request, follow stays addressed and real events become visible',
     () async {
@@ -301,6 +360,7 @@ void main() {
     () async {
       await transport.connect();
       await transport.sendPrompt('hello');
+      expect(host.uploads, isEmpty);
       await transport.stop();
       final prompt = request(
         host.requests.singleWhere((r) => r.endpoint == 'session/prompt'),
@@ -325,6 +385,65 @@ void main() {
       );
     },
   );
+
+  test('retry after a lost prompt receipt keeps the same request identity', () async {
+    host.onFrame = (r) {
+      if (r.frame['type'] == 'open') {
+        host.item(r, snapshot(0, [user(0, 'initial')], values: {
+          'permissions': {'currentValue': 'read-only'},
+        }));
+      }
+    };
+    final original = host.onCall!;
+    final accepted = <Object?>{};
+    host.onCall = (r) async {
+      if (r.endpoint == 'session/prompt') {
+        accepted.add(request(r)['requestId']);
+        host.wrongRpcId = host.requests.where(
+          (call) => call.endpoint == 'session/prompt',
+        ).length == 1;
+        return {'accepted': true};
+      }
+      return original(r);
+    };
+    final live = NativeSessionTransport(rpc: rpc, sessionId: 'parent');
+    addTearDown(live.close);
+    final controller = ChatController(live);
+    addTearDown(controller.dispose);
+    await controller.start();
+    expect(await controller.sendPrompt('keep this draft'), isFalse);
+    final error = controller.state.error;
+    // A clean response to the second call simulates the Host accepting a
+    // duplicate request ID without creating another user message.
+    host.wrongRpcId = false;
+    await controller.reconnect();
+    expect(await controller.sendPrompt('keep this draft'), isTrue);
+    expect(accepted, hasLength(1));
+    expect(error, contains('尚未确认'));
+    expect(await controller.sendPrompt('keep this draft'), isTrue);
+    expect(accepted, hasLength(2));
+  });
+
+  test('a prompt that times out is not automatically replayed', () async {
+    await transport.connect();
+    final original = host.onCall!;
+    final delayed = Completer<void>();
+    addTearDown(() => delayed.complete());
+    host.onCall = (r) async {
+      if (r.endpoint == 'session/prompt') await delayed.future;
+      return original(r);
+    };
+    await expectLater(
+      transport.sendPrompt('slow receipt'),
+      throwsA(isA<DshRpcException>().having(
+        (e) => e.code, 'code', 'session/prompt-outcome-unknown',
+      )),
+    );
+    expect(
+      host.requests.where((r) => r.endpoint == 'session/prompt'),
+      hasLength(1),
+    );
+  });
 
   test('reopening a real read-only session displays its model and never upgrades on send', () async {
     final original = host.onCall!;
@@ -370,6 +489,8 @@ void main() {
     await controller.start();
     await Future<void>.delayed(Duration.zero);
     expect(controller.selectedModelId, '["provider","m"]');
+    expect(controller.modelLabel, 'm');
+    await controller.loadModelCatalog();
     expect(controller.modelLabel, 'Restored Session Model');
     expect(controller.permission, ComposerPermission.readOnly);
     expect(await controller.sendPrompt('保留 Host 只读权限'), isTrue);
@@ -387,6 +508,40 @@ void main() {
     );
     await live.close();
   });
+
+  test(
+    'reads nested catalog efforts and applies the selected effort before sending',
+    () async {
+      final original = host.onCall!;
+      host.onCall = (r) async => r.endpoint == 'session/selectModel'
+          ? {
+              'selected': {
+                'provider': 'provider',
+                'model': 'm',
+                'reasoningEffort': 'high',
+              },
+            }
+          : await original(r);
+      await transport.loadModelCatalog();
+      expect(transport.models.single.efforts.map((effort) => effort.label), [
+        'Low',
+        'High',
+      ]);
+      await transport.sendSubmission(
+        PromptSubmission(
+          text: 'with effort',
+          modelId: transport.models.single.id,
+          reasoningEffort: 'high',
+          permission: ComposerPermission.readOnly,
+        ),
+      );
+      final selection = host.requests.singleWhere(
+        (r) => r.endpoint == 'session/selectModel',
+      );
+      expect(request(selection)['reasoningEffort'], 'high');
+      expect(transport.composerConfiguration.reasoningEffort, 'high');
+    },
+  );
 
   test(
     'opening snapshot restores next model and current session permission',
@@ -542,7 +697,7 @@ void main() {
     final sending = transport.sendSubmission(
       PromptSubmission(
         text: 'must remain blocked',
-        modelId: transport.models.single.id,
+        modelId: '["provider","m"]',
         permission: ComposerPermission.readOnly,
         applyModel: true,
         applyPermission: false,
@@ -783,9 +938,15 @@ void main() {
   );
 
   test('composer exposes models and sends verified permission command before prompt', () async {
-    await transport.connect();
+    await transport.loadModelCatalog();
+    if (transport.permissions.length != ComposerPermission.values.length) {
+      await transport.composerConfigurationChanges
+          .firstWhere((_) =>
+              transport.permissions.length == ComposerPermission.values.length)
+          .timeout(const Duration(seconds: 2));
+    }
     expect(transport.models.single.label, 'Visible Model');
-    expect(transport.supportsAttachments, isFalse);
+    expect(transport.supportsAttachments, isTrue);
     expect(transport.permissions, ComposerPermission.values);
     expect(transport.models.single.description, contains('real catalog model'));
     expect(() => transport.models.clear(), throwsUnsupportedError);
@@ -859,20 +1020,21 @@ void main() {
           text: 'blocked',
           modelId: null,
           permission: ComposerPermission.workspaceWrite,
-          attachments: [
-            PromptAttachment(
-              id: 'f',
+          attachments: List.generate(
+            6,
+            (i) => PromptAttachment(
+              id: 'file-$i',
               name: 'data.bin',
-              bytes: Uint8List.fromList([1, 2]),
+              bytes: Uint8List(0),
             ),
-          ],
+          ),
         ),
       ),
       throwsA(
         isA<DshRpcException>().having(
           (e) => e.code,
           'code',
-          'session/unsupported',
+          'session/invalid-attachments',
         ),
       ),
     );
@@ -888,6 +1050,130 @@ void main() {
           ),
       isEmpty,
     );
+  });
+
+  PromptSubmission attached(String text, List<PromptAttachment> files) =>
+      PromptSubmission(
+        text: text,
+        modelId: null,
+        permission: ComposerPermission.workspaceWrite,
+        applyModel: false,
+        applyPermission: true,
+        attachments: files,
+      );
+
+  PromptAttachment file(String name, List<int> bytes) => PromptAttachment(
+    id: name,
+    name: name,
+    bytes: Uint8List.fromList(bytes),
+  );
+
+  test('uploads files before sending an ordered attachment-only prompt', () async {
+    final original = host.onCall!;
+    int? uploadsAtPrompt;
+    host.onCall = (r) async {
+      if (r.endpoint == 'session/prompt') uploadsAtPrompt = host.uploads.length;
+      return original(r);
+    };
+    await transport.sendSubmission(attached('', [
+      file('report.pdf', [37, 80, 68, 70]),
+      file('audio.png', [73, 68, 51]),
+      file('photo', [137, 80, 78, 71, 13, 10, 26, 10]),
+    ]));
+    expect(uploadsAtPrompt, 3);
+    expect(host.uploads.map((upload) => upload.uri.queryParameters), [
+      {'sessionId': 'parent', 'name': 'report.pdf'},
+      {'sessionId': 'parent', 'name': 'audio.png'},
+      {'sessionId': 'parent', 'name': 'photo', 'mediaType': 'image/png'},
+    ]);
+    expect(
+      request(host.requests.singleWhere((r) => r.endpoint == 'session/prompt')),
+      {
+        'sessionId': 'parent',
+        'requestId': isA<String>(),
+        'mode': 'queue',
+        'content': [
+          for (var i = 1; i <= 3; i++) {'type': 'file', 'receiptId': 'receipt-$i'},
+        ],
+      },
+    );
+  });
+
+  test('rejects aggregate attachment size before uploading', () async {
+    final full = PromptAttachment(
+      id: 'full',
+      name: 'full.bin',
+      bytes: Uint8List(20 * 1024 * 1024),
+    );
+    await expectLater(
+      transport.sendSubmission(attached('blocked', [full, file('extra', [1])])),
+      throwsA(isA<DshRpcException>().having(
+        (e) => e.code, 'code', 'session/invalid-attachments',
+      )),
+    );
+    expect(host.uploads, isEmpty);
+    expect(
+      host.requests.where(
+        (r) => [
+          'session/prompt',
+          'session/selectModel',
+          'commands/execute',
+        ].contains(r.endpoint),
+      ),
+      isEmpty,
+    );
+  });
+
+  test('second upload rejection prevents prompt and retry uses new receipts', () async {
+    host.onUpload = (_) async => host.uploads.length == 2
+        ? {
+            'ok': false,
+            'error': {'code': 'upload/rejected', 'message': 'rejected', 'details': {}},
+          }
+        : {
+            'ok': true,
+            'value': {'receiptId': 'receipt-${host.uploads.length}'},
+          };
+    final submission = attached('keep text', [file('one', [1]), file('two', [2])]);
+    await expectLater(
+      transport.sendSubmission(submission),
+      throwsA(isA<DshRpcException>().having(
+        (e) => e.code, 'code', 'upload/rejected',
+      )),
+    );
+    expect(host.requests.where((r) => r.endpoint == 'session/prompt'), isEmpty);
+    expect(host.requests.where((r) => r.endpoint == 'commands/execute'), isEmpty);
+    await transport.sendSubmission(submission);
+    expect(
+      request(host.requests.singleWhere((r) => r.endpoint == 'session/prompt'))['content'],
+      [
+        {'type': 'file', 'receiptId': 'receipt-3'},
+        {'type': 'file', 'receiptId': 'receipt-4'},
+        {'type': 'text', 'text': 'keep text'},
+      ],
+    );
+  });
+
+  test('reconnect during an upload prevents stale prompt submission', () async {
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    host.onUpload = (_) async {
+      entered.complete();
+      await release.future;
+      return {'ok': true, 'value': {'receiptId': 'old-receipt'}};
+    };
+    final rejected = expectLater(
+      transport.sendSubmission(attached('', [file('one', [1])])),
+      throwsA(isA<DshRpcException>()),
+    );
+    try {
+      await entered.future.timeout(const Duration(seconds: 3));
+      await transport.reconnect();
+    } finally {
+      release.complete();
+    }
+    await rejected;
+    expect(host.requests.where((r) => r.endpoint == 'session/prompt'), isEmpty);
   });
 
   test('business failures and malformed receipts propagate instead of appearing accepted', () async {

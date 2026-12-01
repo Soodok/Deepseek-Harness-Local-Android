@@ -202,12 +202,15 @@ class EngineSupervisor(private val ctx: Context) {
     // 与 stopping/restarting 同理需要 @Volatile 保证可见性。
     @Volatile private var process: EngineProcess? = null
     @Volatile private var launchedWorkspaceScope: NativeWorkspaceScope? = null
+    private var launchedLinuxFamily: LinuxRootfsCatalog.Family? = null
+    private var launchedAsRoot = false
 
     /** Immutable native metadata; missing persistence scope must not disable ordinary chat. */
     class NativeHostSnapshot(
         val state: State,
         val webUrl: String,
         val workspaceScope: NativeWorkspaceScope?,
+        val linuxFamily: LinuxRootfsCatalog.Family?,
     ) {
         val available: Boolean get() = webUrl.isNotEmpty()
     }
@@ -224,10 +227,11 @@ class EngineSupervisor(private val ctx: Context) {
         }
         val ready = publishedState.coldEntrySnapshot()
         val bootId = ready.epoch?.takeIf { it.isNotBlank() }
-        val workspaceScope = if (scopeAllowed && ready.hasLoadableUrl && bootId != null && entryBootId == bootId) {
+        val ownsReadyBoot = scopeAllowed && ready.hasLoadableUrl && bootId != null && entryBootId == bootId
+        val workspaceScope = if (ownsReadyBoot) {
             launchedWorkspaceScope?.takeIf { it.generation == bootId }
         } else null
-        NativeHostSnapshot(publishedState, webUrl, workspaceScope)
+        NativeHostSnapshot(publishedState, webUrl, workspaceScope, launchedLinuxFamily.takeIf { ownsReadyBoot })
     }
 
     /** Read ownership, readiness and scope under the same publication lock. */
@@ -241,10 +245,17 @@ class EngineSupervisor(private val ctx: Context) {
     }
 
     /** A late spawn must not overwrite the storage identity of a newer or stopped Host. */
-    private fun publishWorkspaceScope(bootId: String, domain: String?) {
+    private fun publishWorkspaceScope(
+        bootId: String,
+        domain: String?,
+        linuxFamily: LinuxRootfsCatalog.Family? = null,
+        asRoot: Boolean = false,
+    ) {
         synchronized(entryPublicationLock) {
             if (entryBootId == bootId && !stopping && !maintenanceStop) {
                 launchedWorkspaceScope = domain?.let { NativeWorkspaceScope(it, bootId) }
+                launchedLinuxFamily = linuxFamily
+                launchedAsRoot = asRoot
             }
         }
     }
@@ -369,6 +380,7 @@ class EngineSupervisor(private val ctx: Context) {
      * 在删除过程中写文件。
      */
     @Volatile private var maintenanceStop = false
+    private var verifiedMaintenanceActive = false
     /** 用户重启的起点时间戳（healthy 时打印总耗时，用于定位「重启很久」这类反馈） */
     @Volatile private var restartStartedAt: Long? = null
     private val guardian by lazy { ProfileGuardian(ctx) }
@@ -413,12 +425,15 @@ class EngineSupervisor(private val ctx: Context) {
         // EngineService.start() 与保活看门狗都被它拦住，引擎**永久不再启动**，
         // 直到用户手动点「重启」。用户感知是「打开 App 也不转、一直空转」。
         if (explicit) userStop = true
-        val proc = synchronized(entryPublicationLock) {
+        val (proc, wasRoot) = synchronized(entryPublicationLock) {
             stopping = true
             entryBootId = null
             launchedWorkspaceScope = null
+            launchedLinuxFamily = null
+            val root = launchedAsRoot
+            launchedAsRoot = false
             _state.value = State.Stopped
-            process.also { process = null }
+            process.also { process = null } to root
         }
         loopJob?.cancel()
         proc?.stop(graceMs)
@@ -454,6 +469,13 @@ class EngineSupervisor(private val ctx: Context) {
         if (alive || !portFree) {
             Log.w(TAG, "stop incomplete: alive=$alive portFree=$portFree (engine may still hold files)")
         }
+        if (wasRoot && !alive && portFree) {
+            runCatching {
+                if (!Privilege.fixHomeOwnership(ctx)) {
+                    Log.w(TAG, "root stop: dsh-home ownership repair was unavailable")
+                }
+            }.onFailure { Log.w(TAG, "root stop: ownership repair failed: ${it.message}") }
+        }
         return !alive && portFree
     }
 
@@ -482,14 +504,15 @@ class EngineSupervisor(private val ctx: Context) {
      */
     fun restart() {
         val scope = scopeRef ?: return
-        if (restarting) {
-            Log.i(TAG, "restart already in progress, ignoring duplicate tap")
-            return
+        synchronized(entryPublicationLock) {
+            if (restarting || verifiedMaintenanceActive) {
+                Log.i(TAG, "restart ignored: restart or maintenance already in progress")
+                return
+            }
+            maintenanceStop = false
+            restarting = true
         }
         Log.i(TAG, "restart: hot restart requested by user")
-        // 维护窗口结束：用户点了重启，说明清理已完成
-        maintenanceStop = false
-        restarting = true
         val t0 = System.currentTimeMillis()
         restartStartedAt = t0
         scope.launch(Dispatchers.IO) {
@@ -545,10 +568,12 @@ class EngineSupervisor(private val ctx: Context) {
     fun stopForMaintenance(graceMs: Long = 4_000) {
         maintenanceStop = true
         Log.i(TAG, "maintenance stop: halting engine before dsh-home surgery")
-        val proc = synchronized(entryPublicationLock) {
+        val (proc, wasRoot) = synchronized(entryPublicationLock) {
             entryBootId = null
+            val root = launchedAsRoot
+            launchedAsRoot = false
             _state.value = State.Stopped
-            process.also { process = null }
+            process.also { process = null } to root
         }
         if (proc == null) return
         // 直接在当前线程等它退干净（调用方已在后台线程）
@@ -557,12 +582,43 @@ class EngineSupervisor(private val ctx: Context) {
         // Ownership and readiness were revoked before waiting; no late clear of a newer process.
         // 释放端口，避免重启时抢不到
         runCatching { reclaimPort() }
+        val portFree = awaitPortFree(800)
+        if (wasRoot && (proc == null || proc.exitFuture.isDone) && portFree) {
+            runCatching {
+                if (!Privilege.fixHomeOwnership(ctx)) {
+                    Log.w(TAG, "maintenance stop: dsh-home ownership repair was unavailable")
+                }
+            }.onFailure { Log.w(TAG, "maintenance stop: ownership repair failed: ${it.message}") }
+        }
         Log.i(TAG, "maintenance stop: engine is down, safe to modify dsh-home")
     }
 
     /** 维护完成：允许下一次 [start] 正常拉起引擎。 */
     fun allowStartAfterMaintenance() {
         maintenanceStop = false
+    }
+
+    class MaintenanceStopException(val busy: Boolean) : IllegalStateException(
+        if (busy) "Engine is busy" else "Engine could not be stopped safely",
+    )
+
+    fun <T> withStoppedEngineForMaintenance(graceMs: Long = 3_500, operation: () -> T): T {
+        synchronized(entryPublicationLock) {
+            if (restarting || maintenanceStop || verifiedMaintenanceActive ||
+                _state.value is State.Installing || _state.value == State.Starting
+            ) throw MaintenanceStopException(busy = true)
+            verifiedMaintenanceActive = true
+            maintenanceStop = true
+        }
+        try {
+            if (!stop(graceMs)) throw MaintenanceStopException(busy = false)
+            return operation()
+        } finally {
+            synchronized(entryPublicationLock) {
+                maintenanceStop = false
+                verifiedMaintenanceActive = false
+            }
+        }
     }
 
     /** 手动导出引擎日志（用户反馈通道） */
@@ -846,7 +902,7 @@ class EngineSupervisor(private val ctx: Context) {
                     }
                     val ownerJob = async(Dispatchers.IO) {
                         val t0 = System.currentTimeMillis()
-                        val needFix = Privilege.dshHomeNeedsOwnershipFix(ctx)
+                        val needFix = Privilege.dshHomeHasUnreadableStartupEntries(ctx)
                         if (needFix) {
                             Log.w(TAG, "found files with broken ownership/permissions (root residue or bad labels); healing")
                             val fixed = Privilege.fixHomeOwnership(ctx)
@@ -1572,10 +1628,19 @@ class EngineSupervisor(private val ctx: Context) {
                     // dsh-home 的文件，容器以 App uid 写会 EACCES（实测
                     // profiles/web/cordis.yml）。普通模式下 suPath 为 null，
                     // 容器直接以 App uid 起 —— 免 root 能力不受影响。
-                    suPath = suPath,
-                    override = EngineProcess.Companion.Override(argv = spec.argv, cwd = spec.cwd),
+                    suPath = suPath.takeUnless { spec.privilegeWrapped },
+                    override = EngineProcess.Companion.Override(
+                        argv = spec.argv,
+                        cwd = spec.cwd,
+                        privilegeWrapped = spec.privilegeWrapped,
+                    ),
                 ).also {
-                    publishWorkspaceScope(bootId, spec.nativeWorkspaceDomain)
+                    publishWorkspaceScope(
+                        bootId,
+                        spec.nativeWorkspaceDomain,
+                        spec.linuxFamily,
+                        asRoot = mode == PrivMode.ROOT,
+                    )
                 }
             }.onFailure { e ->
                 // 容器启动失败 → 回退原生（可观测，不静默）
@@ -1622,7 +1687,7 @@ class EngineSupervisor(private val ctx: Context) {
                 nativeFlusher?.let { add("--require"); add(it) }
             },
         ).also {
-            publishWorkspaceScope(bootId, nativeDomain)
+            publishWorkspaceScope(bootId, nativeDomain, asRoot = mode == PrivMode.ROOT)
         }
     }
 

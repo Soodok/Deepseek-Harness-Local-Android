@@ -61,13 +61,20 @@ class _ToolRunCardState extends State<ToolRunCard> {
       ToolStatus.cancelled => DshPalette.of(context).inkFaint,
     };
     final detail = tool.detail;
-    final detailPreview = toolOutputPreview(
-      detail,
-      maxLines: widget.compact ? 3 : 12,
-      maxCharacters: widget.compact ? 480 : 1200,
-    );
+    final executionReasoning = widget.executionReasoning ?? '';
+    final hasDetailsMenu =
+        widget.compact && (detail.isNotEmpty || executionReasoning.isNotEmpty);
     return Theme(
-      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      data: Theme.of(context).copyWith(
+        dividerColor: Colors.transparent,
+        listTileTheme: widget.compact
+            ? Theme.of(context).listTileTheme.copyWith(
+                minVerticalPadding: 4,
+                minLeadingWidth: 17,
+                horizontalTitleGap: 8,
+              )
+            : null,
+      ),
       child: ExpansionTile(
         key: ValueKey('tool-card-${tool.id}'),
         onExpansionChanged: (value) => setState(() => _expanded = value),
@@ -75,16 +82,13 @@ class _ToolRunCardState extends State<ToolRunCard> {
             ? const EdgeInsets.only(right: 4)
             : const EdgeInsets.fromLTRB(10, 0, 6, 0),
         minTileHeight: widget.compact
-            ? DshDisplayScope.minTargetOf(context)
+            ? DshDisplayScope.executionRowHeightOf(context)
             : null,
         shape: widget.compact ? const Border() : null,
         collapsedShape: widget.compact ? const Border() : null,
-        childrenPadding: EdgeInsets.fromLTRB(
-          widget.compact ? 8 : 10,
-          0,
-          widget.compact ? 8 : 10,
-          widget.compact ? 0 : 12,
-        ),
+        childrenPadding: widget.compact
+            ? EdgeInsets.zero
+            : const EdgeInsets.fromLTRB(10, 0, 10, 12),
         leading: running
             ? SizedBox(
                 width: 15,
@@ -131,6 +135,22 @@ class _ToolRunCardState extends State<ToolRunCard> {
                   fontSize: 12,
                 ),
               ),
+        trailing: hasDetailsMenu
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    _expanded ? Icons.expand_less : Icons.expand_more,
+                    size: 17,
+                    color: DshPalette.of(context).inkFaint,
+                  ),
+                  ToolRunDetailsMenu(
+                    tool: tool,
+                    executionReasoning: executionReasoning,
+                  ),
+                ],
+              )
+            : null,
         children: !_expanded
             ? const []
             : [
@@ -141,21 +161,30 @@ class _ToolRunCardState extends State<ToolRunCard> {
                     showAgents: false,
                     onOpenResource: HostBridge.openResource,
                   ),
-                if (detail.isNotEmpty)
+                if (widget.compact && detail.isNotEmpty)
+                  ToolInlineOutput(
+                    id: tool.id + '-detail',
+                    text: detail,
+                    monospace: false,
+                  )
+                else if (detail.isNotEmpty)
                   Align(
                     alignment: Alignment.centerLeft,
                     child: SelectableText(
-                      detailPreview,
-                      maxLines: widget.compact ? 3 : 12,
+                      toolOutputPreview(
+                        detail,
+                        maxLines: 12,
+                        maxCharacters: 1200,
+                      ),
+                      maxLines: 12,
                       style: TextStyle(
                         color: DshPalette.of(context).inkSoft,
-                        fontSize: widget.compact ? 12 : 13,
-                        height: widget.compact ? 1.35 : 1.5,
+                        fontSize: 13,
+                        height: 1.5,
                       ),
                     ),
                   ),
-                if (detail.isNotEmpty &&
-                    (!widget.compact || detailPreview.length < detail.length))
+                if (!widget.compact && detail.isNotEmpty)
                   Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton(
@@ -172,13 +201,15 @@ class _ToolRunCardState extends State<ToolRunCard> {
                       child: const Text('查看完整输出'),
                     ),
                   ),
-                if (widget.executionReasoning?.isNotEmpty == true)
+                if (executionReasoning.isNotEmpty)
                   ToolExecutionReasoningDetail(
                     id: tool.id + '-execution-reasoning',
-                    text: widget.executionReasoning!,
+                    text: executionReasoning,
                     compact: widget.compact,
                   ),
-                if (detail.isEmpty && tool.content == null)
+                if (detail.isEmpty &&
+                    tool.content == null &&
+                    executionReasoning.isEmpty)
                   Text(
                     running ? '等待结果…' : '没有附加输出',
                     style: TextStyle(

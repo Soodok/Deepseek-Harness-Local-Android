@@ -15,27 +15,26 @@ import 'conversation_flow.dart';
 import 'file_delivery_card.dart';
 import 'glass_panel.dart';
 
-const _welcomeBrand = Size(60, 45);
-// Brand and greeting are one lockup: the gap is tight enough that they read as
-// a single focal block instead of two centred rows.
-const _welcomeBrandGap = 8.0;
-const _welcomeGreetingSize = 24.0;
-// Must match the greeting's own line height: reserving less than it paints
-// leaves a two-line greeting 2.4dp taller than the space budgeted for it, which
-// is enough to make the first screen scroll at 360x396.
-const _welcomeGreetingHeight = 1.25;
-// The card grid is the only other thing on the page, so it gets a full breath of
-// air instead of the 10dp that visually glued it to the greeting.
-const _welcomeGridTopGap = 22.0;
-const _welcomeCardSize = 132.0;
-const _welcomeCardRadius = 18.0;
-const _welcomeCardGap = 12.0;
-const _welcomeCardLabelGap = 8.0;
-const _welcomeCardLabelSize = 16.0;
-// Secondary controls: smaller type, faded ink, and a gap that separates them
-// from the focus instead of stacking another dashed outline right under it.
-const _welcomePickerGap = 14.0;
-const _welcomeScrollPadding = EdgeInsets.symmetric(horizontal: 18, vertical: 7);
+const _welcomeBrand = Size(268, 197);
+const _welcomeGreetingSize = 32.0;
+const _welcomeGreetingHeight = 1.2;
+const _welcomeScrollPadding = EdgeInsets.symmetric(
+  horizontal: 18,
+  vertical: 10,
+);
+const _welcomeTopGap = 72.0;
+const _welcomeCompactTopGap = 30.0;
+const _welcomeStarterGap = 7.0;
+const _welcomeStarterRadius = 8.0;
+const _welcomeStarterIconSize = 20.0;
+const _welcomeStarterLabelGap = 4.0;
+const _welcomeStarterLabelSize = 16.0;
+const _welcomeStarterLabelHeight = 1.1;
+const _welcomeStarterPadding = EdgeInsets.symmetric(horizontal: 6, vertical: 2);
+const _welcomeControlGap = 18.0;
+const _welcomeWorkspaceGap = 14.0;
+const _welcomeModeGap = 2.0;
+const _welcomeModeDuration = Duration(milliseconds: 240);
 
 /// Narrowest a workspace pill may get before the pair stops sharing a row.
 ///
@@ -52,6 +51,7 @@ const _welcomeWorkspaceMinWidth = 150.0;
 /// it ellipsises instead of forcing the row apart. What actually stacks the
 /// pair is a narrow screen or a large text scale — the cases where even that
 /// minimum no longer fits beside the mode pill.
+// ignore: unused_element
 bool _pillsShareOneRow(
   BuildContext context, {
   required String modeText,
@@ -81,8 +81,8 @@ bool _pillsShareOneRow(
     _welcomeWorkspaceMinWidth,
     math.min(textWidth(workspaceText) + workspaceChrome, 240.0),
   );
-  return mode + _welcomePickerGap + workspace <= contentWidth ||
-      mode + _welcomePickerGap + _welcomeWorkspaceMinWidth <= contentWidth;
+  return mode + _welcomeControlGap + workspace <= contentWidth ||
+      mode + _welcomeControlGap + _welcomeWorkspaceMinWidth <= contentWidth;
 }
 
 class MessageList extends StatelessWidget {
@@ -259,13 +259,13 @@ class _EmptyConversation extends StatelessWidget {
   final DateTime Function() now;
 
   static const _starters = [
-    ('code', Icons.code_rounded, '编写代码', '帮我编写或修改代码。先确认目标和已有代码，再提出最小可验证的改动。'),
-    ('chat', Icons.chat_bubble_outline_rounded, '轻松聊天', '我们轻松聊一会儿吧。'),
-    ('plan', Icons.checklist_rounded, '整理计划', '帮我把这件事拆成几个可执行的步骤：'),
+    ('code', Icons.code_rounded, '代码', '帮我编写或修改代码。先确认目标和已有代码，再提出最小可验证的改动。'),
+    ('chat', Icons.chat_bubble_outline_rounded, '聊天', '我们轻松聊一会儿吧。'),
+    ('plan', Icons.checklist_rounded, '计划', '帮我把这件事拆成几个可执行的步骤：'),
     (
       'access',
       Icons.accessibility_new_rounded,
-      '无障碍操作',
+      '无障碍',
       '我想用无障碍功能完成手机上的一项操作。先帮我确认目标和所需权限。',
     ),
   ];
@@ -282,124 +282,25 @@ class _EmptyConversation extends StatelessWidget {
           0.0,
           bounds.maxHeight - padding.vertical,
         );
-        final widthLimit = math.max(
-          0.0,
-          bounds.maxWidth - padding.horizontal - _welcomeScrollPadding.horizontal,
+        final contentWidth = math.min(
+          420.0,
+          math.max(
+            0.0,
+            bounds.maxWidth -
+                padding.horizontal -
+                _welcomeScrollPadding.horizontal,
+          ),
         );
-        final labelSize = MediaQuery.textScalerOf(context).scale(_welcomeCardLabelSize);
-        final largeText = labelSize > _welcomeCardLabelSize * 1.3;
         final hasMode = presets.isNotEmpty || selected != null;
         final hasWorkspace = onSelectWorkspace != null;
-        final contentWidth = math.min(420.0, widthLimit);
-        // Measured once, used by both the paint and the reservation: a second
-        // copy of this rule would let the grid be sized for a row the strings do
-        // not actually fit on. A long translation, a long directory name or a
-        // large text scale each stack the pair by itself.
-        final stackPickers =
-            hasMode &&
-            hasWorkspace &&
-            !_pillsShareOneRow(
-              context,
-              modeText: strings.agentMode(selected, activePreset?.label),
-              workspaceText: _workspacePillText(context),
-              contentWidth: contentWidth,
-            );
-        // The selectors share the card grid's two edges: the left pill starts
-        // where the first card starts, the right pill ends where the last card
-        // ends.
-        Widget pickerBar(List<Widget> pickers) {
-          if (pickers.length == 1) {
-            return Align(alignment: Alignment.center, child: pickers.single);
-          }
-          if (stackPickers) {
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Align(alignment: Alignment.center, child: pickers[0]),
-                const SizedBox(height: _welcomePickerGap),
-                Align(alignment: Alignment.center, child: pickers[1]),
-              ],
-            );
-          }
-          // Sharing a row means sharing the remaining width: the workspace name
-          // ellipsises rather than pushing its pill onto a second line, and the
-          // full path stays available through the semantic label and the menu.
-          return Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(child: pickers[0]),
-              const SizedBox(width: _welcomePickerGap),
-              Flexible(child: pickers[1]),
-            ],
-          );
-        }
-
-        final pillRowBudget = stackPickers
-            ? 2 * kMinInteractiveDimension + _welcomePickerGap
-            : kMinInteractiveDimension;
-        final greetingLineHeight =
-            MediaQuery.textScalerOf(context).scale(_welcomeGreetingSize) *
-            _welcomeGreetingHeight;
-        // Reserve two greeting lines, brand lockup, grid gaps, pill row and
-        // scroll padding.
-        final chromeHeight =
-            _welcomeScrollPadding.vertical +
-            _welcomeBrand.height +
-            _welcomeBrandGap +
-            2 * greetingLineHeight +
-            (onStarter == null ? 0 : _welcomeGridTopGap + 2 * _welcomeCardGap) +
-            (hasMode || hasWorkspace
-                ? _welcomePickerGap + pillRowBudget
-                : 0);
-        final preferredSize = math.min(
-          _welcomeCardSize,
-          (availableHeight - chromeHeight) / 2,
-        );
-        const regularPadding = 16.0;
-        const regularIcon = 28.0;
-        final regularMin =
-            regularPadding * 2 + regularIcon + _welcomeCardLabelGap + labelSize * 2;
-        // A short viewport sheds padding before dropping the decorative icon,
-        // and it must also shed it as soon as the regular metrics cannot hold
-        // icon + label: otherwise a card that is 8dp too short loses its icon
-        // instead of tightening its padding.
-        const tightPadding = 8.0;
-        const tightIcon = 24.0;
-        final preferredCard = math.min(
-          preferredSize,
-          (widthLimit - _welcomeCardGap) / 2,
-        );
-        final tight =
-            largeText ||
-            bounds.maxWidth < 300 ||
-            preferredCard < regularMin + regularIcon + 8;
-        final starterPadding = tight ? tightPadding : regularPadding;
-        final starterIcon = tight ? tightIcon : regularIcon;
-        final contentHeight =
-            starterPadding * 2 +
-            starterIcon +
-            _welcomeCardLabelGap +
-            labelSize * (largeText ? 4 : 2);
-        final cardLimit = math.max(
-          math.max(80.0, contentHeight),
-          preferredSize,
-        );
-        final gridWidth = math.min(
-          contentWidth,
-          cardLimit * 2 + _welcomeCardGap,
-        );
-        final cardSize = math.max(
-          0.0,
-          (gridWidth - _welcomeCardGap) / 2,
-        );
-        // 键盘弹出后可用高度骤减，卡片会被压到 label 放不下两行的地步（实测：
-        // 80dp 卡片里「无障碍操作」折成两行，「作」被裁掉一半）。图标是装饰、文案是信息，
-        // 空间不够时先让图标让位，别去截断用户要读的字。
-        final labelNeeds = starterPadding * 2 + _welcomeCardLabelGap + labelSize * 2;
-        // 留一点余量：正好等于「图标 + 两行字 + 内边距」时，卡片实际会被字宽挤成三行，
-        // 末行被裁掉（设备实测「无障碍操作」只剩「无障碍操」）。宁可少个图标。
-        final iconFits = cardSize >= labelNeeds + starterIcon + 8;
+        final brandWidth = math.min(_welcomeBrand.width, contentWidth * .9);
+        final brandHeight = brandWidth * _welcomeBrand.height / _welcomeBrand.width;
+        final topGap = availableHeight < 380
+            ? _welcomeCompactTopGap
+            : _welcomeTopGap;
+        final whaleColor = Theme.of(context).brightness == Brightness.light
+            ? Colors.black
+            : Colors.white;
         return Padding(
           padding: padding,
           child: SingleChildScrollView(
@@ -407,176 +308,80 @@ class _EmptyConversation extends StatelessWidget {
             padding: _welcomeScrollPadding,
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                minHeight: math.max(0.0, availableHeight - _welcomeScrollPadding.vertical),
+                minHeight: math.max(
+                  0.0,
+                  availableHeight - _welcomeScrollPadding.vertical,
+                ),
               ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: contentWidth),
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      top: math.min(
-                        32.0,
-                        math.max(
-                              0.0,
-                              availableHeight - (cardSize * 2 + chromeHeight),
-                            ) /
-                            2,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned(
+                    top: 14,
+                    left: 0,
+                    right: 0,
+                    height: brandHeight,
+                    child: IgnorePointer(
+                      child: Center(
+                        child: SizedBox(
+                          key: const ValueKey('welcome-brand'),
+                          width: brandWidth,
+                          height: brandHeight,
+                          child: CustomPaint(
+                            painter: _DeepSeekWhalePainter(whaleColor),
+                          ),
+                        ),
                       ),
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Center(
-                          child: Semantics(
-                            label: 'DeepSeek',
-                            child: SizedBox(
-                              key: const ValueKey('welcome-brand'),
-                              width: _welcomeBrand.width,
-                              height: _welcomeBrand.height,
-                              child: CustomPaint(
-                                painter: _DeepSeekWhalePainter(
-                                  DshPalette.of(context).sendBlue,
+                  ),
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      width: contentWidth,
+                      child: Padding(
+                        padding: EdgeInsets.only(top: topGap),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 320,
                                 ),
+                                child: _HourlyGreeting(now: now),
                               ),
                             ),
-                          ),
-                        ),
-                        const SizedBox(height: _welcomeBrandGap),
-                        Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 280),
-                            child: _HourlyGreeting(now: now),
-                          ),
-                        ),
-                        if (onStarter != null) ...[
-                          const SizedBox(height: _welcomeGridTopGap),
-                          for (var i = 0; i < _starters.length; i += 2)
-                            Align(
-                              alignment: Alignment.center,
-                              child: SizedBox(
-                                width: gridWidth,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(bottom: _welcomeCardGap),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: _starter(
-                                          context,
-                                          _starters[i],
-                                          cardSize,
-                                          padding: starterPadding,
-                                          iconSize: starterIcon,
-                                          showIcon: iconFits,
-                                        ),
-                                      ),
-                                      const SizedBox(width: _welcomeCardGap),
-                                      Expanded(
-                                        child: _starter(
-                                          context,
-                                          _starters[i + 1],
-                                          cardSize,
-                                          padding: starterPadding,
-                                          iconSize: starterIcon,
-                                          showIcon: iconFits,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                            if (onStarter != null) ...[
+                              const SizedBox(height: _welcomeControlGap),
+                              _starterRow(context, contentWidth),
+                            ],
+                            if (hasMode) ...[
+                              const SizedBox(height: _welcomeControlGap),
+                              _agentPresetPicker(
+                                context,
+                                width: contentWidth,
+                                strings: strings,
+                                activePreset: activePreset,
+                              ),
+                            ],
+                            if (hasWorkspace) ...[
+                              const SizedBox(height: _welcomeWorkspaceGap),
+                              GlassPanel(
+                                radius: 14,
+                                blurScale: .5,
+                                child: SizedBox(
+                                  width: double.infinity,
+                                  child: _workspacePicker(context, wide: true),
                                 ),
                               ),
-                            ),
-                        ],
-                        if (hasMode || hasWorkspace) ...[
-                          const SizedBox(height: _welcomePickerGap),
-                          Align(
-                            alignment: Alignment.center,
-                            child: pickerBar([
-                              if (hasMode)
-                                PopupMenuButton<String>(
-                                  key: const ValueKey('welcome-agent-preset'),
-                                  enabled:
-                                      onSelect != null &&
-                                      presets.any((p) => p.broken == null),
-                                   tooltip: strings.selectAgentMode,
-                                  color: Colors.transparent,
-                                  surfaceTintColor: Colors.transparent,
-                                  shadowColor: Colors.transparent,
-                                  elevation: 0,
-                                  padding: EdgeInsets.zero,
-                                  position: PopupMenuPosition.under,
-                                  onSelected: (id) async {
-                                     if (await onSelect?.call(id) == true ||
-                                        !context.mounted)
-                                      return;
-                                    ScaffoldMessenger.maybeOf(
-                                      context,
-                                    )?.showSnackBar(
-                                       SnackBar(
-                                         content: Text(
-                                           strings.agentModeSwitchFailed,
-                                         ),
-                                       ),
-                                    );
-                                  },
-                                  itemBuilder: (_) => [
-                                    _WelcomePresetMenu(
-                                      presets: presets,
-                                      selected: selected,
-                                      strings: strings,
-                                    ),
-                                  ],
-                                  child: Container(
-                                    key: const ValueKey(
-                                      'welcome-agent-capsule',
-                                    ),
-                                    constraints: const BoxConstraints(
-                                       minHeight: kMinInteractiveDimension,
-                                       maxWidth: 320,
-                                    ),
-                                    padding: EdgeInsets.symmetric(
-                                      vertical: 10,
-                                      horizontal: hasWorkspace ? 12 : 16,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: DshPalette.of(context).surface,
-                                      border: Border.all(
-                                        color: DshPalette.of(context).line,
-                                      ),
-                                      borderRadius: BorderRadius.circular(24),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            strings.agentMode(selected, activePreset?.label),
-                                            maxLines:
-                                                hasWorkspace && !stackPickers
-                                                ? 1
-                                                : 2,
-                                            softWrap:
-                                                !hasWorkspace || stackPickers,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        const Icon(
-                                          Icons.keyboard_arrow_down_rounded,
-                                          size: 20,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              if (hasWorkspace) _workspacePicker(context),
-                            ]),
-                          ),
-                        ],
-                      ],
+                            ],
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                ],
               ),
             ),
           ),
@@ -587,34 +392,209 @@ class _EmptyConversation extends StatelessWidget {
 
   /// The value the welcome pills measure. It comes from the same rule the
   /// picker paints, so the two can never disagree about how wide it is.
+  // ignore: unused_element
   String _workspacePillText(BuildContext context) =>
       DshChatStrings.of(context).workspaceCapsule(
         workspaceCapsuleLabels(
-        context,
-        workspaces: workspaceOptions,
-        selected: selectedWorkspaceId,
+          context,
+          workspaces: workspaceOptions,
+          selected: selectedWorkspaceId,
           status: workspaceStatus,
           confirmed: workspaceConfirmed,
         ).name,
       );
 
-  Widget _workspacePicker(BuildContext context) => NativeWorkspacePicker(
-    workspaces: workspaceOptions,
-    selected: selectedWorkspaceId,
-    confirmed: workspaceConfirmed,
-    onSelect: onSelectWorkspace!,
-    onRetry: onRetryWorkspace,
-    status: workspaceStatus,
-  );
+  Widget _agentPresetPicker(
+    BuildContext context, {
+    required double width,
+    required DshChatStrings strings,
+    required EngineAgentPreset? activePreset,
+  }) {
+    final palette = DshPalette.of(context);
+    final selectedIndex = presets.indexWhere((preset) => preset.id == selected);
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : _welcomeModeDuration;
+    return SizedBox(
+      width: width,
+      child: Tooltip(
+        message: strings.selectAgentMode,
+        child: Semantics(
+          container: true,
+          label: strings.agentModeSemantics(selected, activePreset?.label),
+          child: KeyedSubtree(
+            key: const ValueKey('welcome-agent-preset'),
+            child: GlassPanel(
+              key: const ValueKey('welcome-agent-glass'),
+              radius: 24,
+              blurScale: .7,
+              child: Container(
+                key: const ValueKey('welcome-agent-capsule'),
+                constraints: const BoxConstraints(
+                  minHeight: kMinInteractiveDimension,
+                ),
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: palette.surface.withValues(alpha: .34),
+                  border: Border.all(color: palette.line),
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                child: LayoutBuilder(
+                  builder: (context, bounds) {
+                    final optionWidth = presets.isEmpty
+                        ? 0.0
+                        : (bounds.maxWidth - (presets.length - 1) * _welcomeModeGap) /
+                            presets.length;
+                    return Stack(
+                      children: [
+                        if (selectedIndex >= 0)
+                          AnimatedPositionedDirectional(
+                            duration: duration,
+                            curve: Curves.easeInOutCubic,
+                            start: selectedIndex * (optionWidth + _welcomeModeGap),
+                            top: 0,
+                            bottom: 0,
+                            width: optionWidth,
+                            child: IgnorePointer(
+                              key: const ValueKey('welcome-agent-indicator'),
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: palette.surface,
+                                  borderRadius: BorderRadius.circular(21),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: palette.ink.withValues(alpha: .08),
+                                      blurRadius: 8,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        Row(
+                          children: [
+                            for (var index = 0; index < presets.length; index++) ...[
+                              if (index > 0) const SizedBox(width: _welcomeModeGap),
+                              Expanded(
+                                child: _agentPresetOption(
+                                  context,
+                                  presets[index],
+                                  selected: selected,
+                                  onSelect: onSelect,
+                                  strings: strings,
+                                  duration: duration,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _agentPresetOption(
+    BuildContext context,
+    EngineAgentPreset preset, {
+    required String? selected,
+    required Future<bool> Function(String)? onSelect,
+    required DshChatStrings strings,
+    required Duration duration,
+  }) {
+    final palette = DshPalette.of(context);
+    final chosen = preset.id == selected;
+    return Semantics(
+      button: true,
+      selected: chosen,
+      label: strings.agentPresetLabel(preset.id, preset.label),
+      child: InkWell(
+        key: ValueKey('welcome-agent-option-${preset.id}'),
+        borderRadius: BorderRadius.circular(21),
+        splashFactory: NoSplash.splashFactory,
+        highlightColor: Colors.transparent,
+        onTap: onSelect == null || preset.broken != null
+            ? null
+            : () async {
+                if (await onSelect(preset.id) || !context.mounted) return;
+                ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                  SnackBar(content: Text(strings.agentModeSwitchFailed)),
+                );
+              },
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 42),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: AnimatedDefaultTextStyle(
+            duration: duration,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: kWelcomePickerTextSize,
+              fontWeight: FontWeight.w600,
+              color: chosen ? palette.ink : palette.inkSoft,
+            ),
+            child: Text(strings.agentPresetShortLabel(preset.id, preset.label)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _workspacePicker(BuildContext context, {bool wide = false}) =>
+      NativeWorkspacePicker(
+        workspaces: workspaceOptions,
+        selected: selectedWorkspaceId,
+        confirmed: workspaceConfirmed,
+        onSelect: onSelectWorkspace!,
+        onRetry: onRetryWorkspace,
+        status: workspaceStatus,
+        wide: wide,
+      );
+
+  Widget _starterRow(BuildContext context, double width) {
+    final scaledLabel =
+        MediaQuery.textScalerOf(context).scale(_welcomeStarterLabelSize);
+    final lineHeight = (scaledLabel * _welcomeStarterLabelHeight).ceilToDouble();
+    final minimumExtent = math.max(
+      // Reserve three glyphs with room for fractional font metrics.
+      scaledLabel.ceilToDouble() * 3 + 1 + _welcomeStarterPadding.horizontal,
+      _welcomeStarterIconSize +
+          _welcomeStarterLabelGap +
+          lineHeight +
+          _welcomeStarterPadding.vertical,
+    );
+    final gaps = (_starters.length - 1) * _welcomeStarterGap;
+    final extent = math.max(minimumExtent, (width - gaps) / _starters.length);
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var index = 0; index < _starters.length; index++) ...[
+          if (index > 0) const SizedBox(width: _welcomeStarterGap),
+          _starter(context, _starters[index], extent),
+        ],
+      ],
+    );
+    if (minimumExtent * _starters.length + gaps <= width) return row;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: row,
+    );
+  }
 
   Widget _starter(
     BuildContext context,
     (String, IconData, String, String) item,
-    double cardSize, {
-    required double padding,
-    required double iconSize,
-    bool showIcon = true,
-  }) {
+    double extent,
+  ) {
     final palette = DshPalette.of(context);
     final color = switch (item.$1) {
       'code' => palette.terminal,
@@ -624,40 +604,39 @@ class _EmptyConversation extends StatelessWidget {
     };
     return GlassPanel(
       key: ValueKey('welcome-starter-glass-${item.$1}'),
-      radius: _welcomeCardRadius,
+      radius: _welcomeStarterRadius,
       blurScale: .5,
-      child: SizedBox(
-        height: cardSize,
+      child: SizedBox.square(
+        key: ValueKey('welcome-starter-row-${item.$1}'),
+        dimension: extent,
         child: OutlinedButton(
           key: ValueKey('welcome-suggestion-' + item.$1),
           style: OutlinedButton.styleFrom(
             minimumSize: Size.zero,
-            padding: EdgeInsets.all(padding),
+            padding: _welcomeStarterPadding,
             foregroundColor: palette.ink,
             backgroundColor: Colors.transparent,
             side: BorderSide.none,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(_welcomeCardRadius),
+              borderRadius: BorderRadius.circular(_welcomeStarterRadius),
             ),
           ),
           onPressed: () => onStarter?.call(item.$4),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              if (showIcon) ...[
-                Icon(item.$2, size: iconSize, color: color),
-                const SizedBox(height: _welcomeCardLabelGap),
-              ],
-              Flexible(
-                child: Text(
-                  item.$3,
-                  textAlign: TextAlign.center,
-                  maxLines: 3,
-                  style: const TextStyle(
-                    fontSize: _welcomeCardLabelSize,
-                    fontWeight: FontWeight.w600,
-                  ),
+              Icon(item.$2, size: _welcomeStarterIconSize, color: color),
+              const SizedBox(height: _welcomeStarterLabelGap),
+              Text(
+                item.$3,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: _welcomeStarterLabelSize,
+                  height: _welcomeStarterLabelHeight,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0,
                 ),
               ),
             ],
@@ -756,7 +735,20 @@ class _DeepSeekWhalePainter extends CustomPainter {
       ..relativeCubicTo(.4123, .6196, .7878, 1.2573, 1.0442, 1.9863)
       ..relativeCubicTo(.1557, .4556, -.0458, .8291, -.5862, 1.0569)
       ..close();
-    canvas.drawPath(path, Paint()..color = color);
+    final paint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          color.withValues(alpha: 0),
+          color.withValues(alpha: 0),
+          color.withValues(alpha: .085),
+          color.withValues(alpha: .035),
+          color.withValues(alpha: 0),
+        ],
+        stops: const [0, .18, .43, .7, 1],
+      ).createShader(const Rect.fromLTWH(0, 0, 56.2, 41.36));
+    canvas.drawPath(path, paint);
   }
 
   @override
@@ -788,31 +780,31 @@ class _WelcomePresetMenu extends PopupMenuEntry<String> {
 class _WelcomePresetMenuState extends State<_WelcomePresetMenu> {
   @override
   Widget build(BuildContext context) => GlassPanel(
-      key: const ValueKey('welcome-agent-glass'),
-      radius: 16,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final preset in widget.presets)
-            PopupMenuItem<String>(
-              value: preset.id,
-              enabled: preset.broken == null,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      widget.strings.agentPresetLabel(preset.id, preset.label),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+    key: const ValueKey('welcome-agent-glass'),
+    radius: 16,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final preset in widget.presets)
+          PopupMenuItem<String>(
+            value: preset.id,
+            enabled: preset.broken == null,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.strings.agentPresetLabel(preset.id, preset.label),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  if (preset.id == widget.selected)
-                    const Icon(Icons.check_rounded, size: 18),
-                ],
-              ),
+                ),
+                if (preset.id == widget.selected)
+                  const Icon(Icons.check_rounded, size: 18),
+              ],
             ),
-        ],
-      ),
+          ),
+      ],
+    ),
   );
 }
 
@@ -883,8 +875,8 @@ class _HourlyGreetingState extends State<_HourlyGreeting>
     key: const ValueKey('welcome-greeting'),
     textAlign: TextAlign.center,
     style: TextStyle(
-      fontSize: 24,
-      height: 1.25,
+      fontSize: _welcomeGreetingSize,
+      height: _welcomeGreetingHeight,
       color: DshPalette.of(context).ink,
     ),
   );

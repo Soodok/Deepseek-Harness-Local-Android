@@ -13,6 +13,7 @@ import '../theme/dsh_theme.dart';
 import 'chat_strings.dart';
 import 'composer_surface.dart';
 import 'composer_sheets.dart';
+import 'composer_share_inbox.dart';
 import 'interaction_haptics.dart';
 import 'composer_dock.dart';
 import 'permission_icon.dart';
@@ -29,6 +30,7 @@ class Composer extends StatefulWidget {
     this.onEditChanged,
     this.editText,
     this.inlineApproval = false,
+    this.sharedSessionId,
   });
   final ChatController controller;
   final double? availableHeight;
@@ -46,6 +48,7 @@ class Composer extends StatefulWidget {
   final ValueChanged<String>? onEditChanged;
   final String? editText;
   final bool inlineApproval;
+  final String? sharedSessionId;
   @override
   State<Composer> createState() => _ComposerState();
 }
@@ -113,7 +116,8 @@ class _ComposerState extends State<Composer> {
     final value = _textController.text;
     if (_sending ||
         !widget.controller.canSend ||
-        (value.trim().isEmpty && widget.controller.attachments.isEmpty))
+        (value.trim().isEmpty &&
+            (widget.editing || widget.controller.attachments.isEmpty)))
       return;
     setState(() => _sending = true);
     var accepted = false;
@@ -152,15 +156,18 @@ class _ComposerState extends State<Composer> {
   }
 
   Future<void> _pick() async {
-    if (_picking) return;
+    if (_picking || widget.editing) return;
     setState(() => _picking = true);
+    final controller = widget.controller;
     try {
-      final current = widget.controller.attachments;
+      final current = controller.attachments;
       final files = await AttachmentPicker.pick(
         remainingFiles: ChatController.maxFiles - current.length,
         remainingBytes: AttachmentPicker.remainingBytes(current),
       );
-      if (mounted) widget.controller.addAttachments(files);
+      if (mounted && !widget.editing && identical(controller, widget.controller)) {
+        controller.addAttachments(files);
+      }
     } on Object catch (error) {
       if (mounted)
         ScaffoldMessenger.of(context)
@@ -171,7 +178,15 @@ class _ComposerState extends State<Composer> {
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: _buildComposer);
+  Widget build(BuildContext context) {
+    final child = LayoutBuilder(builder: _buildComposer);
+    final session = widget.sharedSessionId;
+    if (session == null) return child;
+    return ComposerShareInbox(
+      key: ObjectKey(widget.controller),
+      sessionId: session, controller: widget.controller, editing: widget.editing, child: child,
+    );
+  }
 
   Widget _buildComposer(
     BuildContext context,
@@ -211,8 +226,9 @@ class _ComposerState extends State<Composer> {
             const SizedBox(height: 6),
             if (state.queuedPrompts.isNotEmpty)
               _QueueTray(
+                controller: controller,
                 prompts: state.queuedPrompts,
-                error: controller.queuedDispatchError,
+                error: controller.queuedDispatchError ?? controller.queueNotice,
                 onSend: controller.canDispatchQueued
                     ? controller.sendNextQueued
                     : null,
@@ -240,7 +256,7 @@ class _ComposerState extends State<Composer> {
                 }
               },
               leading: [
-                if (controller.attachments.isNotEmpty)
+                if (!widget.editing && controller.attachments.isNotEmpty)
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 130),
                     child: SingleChildScrollView(
@@ -305,10 +321,12 @@ class _ComposerState extends State<Composer> {
               controls: [
                 IconButton(
                   key: const ValueKey('composer-attach'),
-                  tooltip: !controller.supportsAttachments
+                  tooltip: widget.editing
+                      ? '编辑消息时无法添加附件'
+                      : !controller.supportsAttachments
                       ? '当前引擎尚未接入附件'
                       : (_picking ? '正在选择文件' : '添加文件'),
-                  onPressed: _picking || !controller.supportsAttachments
+                  onPressed: _picking || widget.editing || !controller.supportsAttachments
                       ? null
                       : _pick,
                   style: IconButton.styleFrom(
@@ -381,7 +399,7 @@ class _ComposerState extends State<Composer> {
                   builder: (context, value, _) {
                     final hasContent =
                         value.text.trim().isNotEmpty ||
-                        controller.attachments.isNotEmpty;
+                        (!widget.editing && controller.attachments.isNotEmpty);
                     return ComposerActionButton(
                       sendKey: const ValueKey('composer-send'),
                       stopKey: const ValueKey('composer-stop'),
@@ -406,8 +424,9 @@ class _ComposerState extends State<Composer> {
 }
 
 class _QueueTray extends StatelessWidget {
-  const _QueueTray({required this.prompts, this.onSend, this.error});
+  const _QueueTray({required this.controller, required this.prompts, this.onSend, this.error});
 
+  final ChatController controller;
   final List<String> prompts;
   final VoidCallback? onSend;
   final String? error;
@@ -481,6 +500,20 @@ class _QueueTray extends StatelessWidget {
                   ),
               ],
             ),
+          ),
+          PopupMenuButton<PromptSubmission>(
+            tooltip: '移除待发消息',
+            icon: const Icon(Icons.playlist_remove_rounded),
+            onSelected: controller.removeQueued,
+            itemBuilder: (_) => [
+              for (final entry in controller.queuedSubmissions)
+                PopupMenuItem(
+                  value: entry,
+                  enabled: controller.canRemoveQueued(entry),
+                  child: Text(entry.displayText, maxLines: 2,
+                      overflow: TextOverflow.ellipsis),
+                ),
+            ],
           ),
           Tooltip(
             message: error ?? (onSend == null ? '当前轮结束后可发送' : '立即发送队首消息'),

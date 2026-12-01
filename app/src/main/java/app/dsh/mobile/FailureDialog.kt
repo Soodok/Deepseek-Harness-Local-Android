@@ -200,7 +200,7 @@ object FailureDialog {
         if (fix.kind == EngineTriage.Fix.Kind.OPEN_CREDENTIALS) {
             runCatching {
                 activity.startActivity(
-                    android.content.Intent(activity, SettingsActivity::class.java),
+                    NativeChatActivity.settingsIntent(activity, "models"),
                 )
             }.onFailure { Log.w(TAG, "open settings failed: ${it.message}") }
             return

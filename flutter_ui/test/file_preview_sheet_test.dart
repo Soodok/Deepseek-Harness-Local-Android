@@ -130,4 +130,43 @@ void main() {
     expect(opened, 1);
     expect(shared, 1);
   });
+
+  testWidgets('text previews expose an edit action and dismiss before editing', (
+    tester,
+  ) async {
+    const data = FilePreviewData(
+      displayName: 'report.txt',
+      target: 'report.txt',
+      mime: 'text/plain',
+      absolutePath: '/work/report.txt',
+      text: 'Report',
+    );
+    var edited = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DshTheme.light(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showFilePreviewSheet(
+                context,
+                data,
+                onOpen: () {},
+                onShare: () {},
+                onEdit: () => edited++,
+              ),
+              child: const Text('show'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('show'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('file-preview-edit')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('file-preview-edit')));
+    await tester.pumpAndSettle();
+    expect(edited, 1);
+    expect(find.byKey(const ValueKey('file-preview-text')), findsNothing);
+  });
 }

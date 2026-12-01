@@ -15,11 +15,7 @@ import 'package:material_ui/material_ui.dart';
 /// The native host channel the recovery actions route through.
 const _hostChannel = MethodChannel('app.dsh.mobile/native_chat');
 
-/// Records which settings section the shell asked the host to open.
-///
-/// Returning true stands for a host that accepted the request: that receipt is
-/// what the banner and the turn card must report as "opened". A surface without
-/// this channel is covered by connection_recovery_test instead.
+/// Detects any attempts to open a legacy settings Activity.
 class _HostRecorder {
   _HostRecorder({required this.accepts});
 
@@ -261,7 +257,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('connection-action-settings')));
     await tester.pump();
     await _hostRoundTrip(tester);
-    expect(host.sections.single, 'connections');
+    expect(host.sections, isEmpty);
+    final pageTitle = find.text('连接与远程');
+    expect(pageTitle, findsOneWidget);
+    Navigator.of(tester.element(pageTitle)).pop();
+    await _settle(tester);
     expect(
       _feedback(tester, 'connection-action-feedback'),
       contains('已打开连接与远程'),
@@ -288,7 +288,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('connection-action-settings')));
     await tester.pump();
     await _hostRoundTrip(tester);
-    expect(host.sections.single, 'permissions');
+    expect(host.sections, isEmpty);
+    final title = find.widgetWithText(AppBar, '权限管理');
+    expect(title, findsOneWidget);
+    Navigator.of(tester.element(title)).pop();
+    await _settle(tester);
     expect(
       _feedback(tester, 'connection-action-feedback'),
       contains('已打开权限管理'),
@@ -367,7 +371,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('turn-notice-action-settings')));
     await tester.pump();
     await _hostRoundTrip(tester);
-    expect(host.sections.single, 'models');
+    expect(host.sections, isEmpty);
+    final title = find.widgetWithText(AppBar, '模型配置');
+    expect(title, findsOneWidget);
+    Navigator.of(tester.element(title)).pop();
+    await _settle(tester);
     expect(
       _feedback(tester, 'turn-notice-action-feedback'),
       contains('已打开模型配置'),

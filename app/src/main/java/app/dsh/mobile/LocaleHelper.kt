@@ -27,8 +27,10 @@ object LocaleHelper {
         return if (v in SUPPORTED) v else DEFAULT
     }
 
-    fun set(ctx: Context, value: String) {
-        prefs(ctx).edit().putString(KEY, value).apply()
+    fun set(ctx: Context, value: String): Boolean {
+        val preferences = prefs(ctx)
+        return preferences.edit().putString(KEY, value).commit() &&
+            preferences.getString(KEY, null) == value
     }
 
     private fun prefs(ctx: Context): SharedPreferences =

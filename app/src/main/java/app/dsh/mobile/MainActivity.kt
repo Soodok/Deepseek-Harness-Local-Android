@@ -65,7 +65,7 @@ import kotlinx.coroutines.launch
  * UI 策略：不重写官方 WebUI（上游 developer preview 迭代快，追协议是无底洞），
  * 只做原生外壳 —— 引擎 Healthy 后加载 127.0.0.1 回环页面，状态条显示引擎生命周期。
  *
- * 设置入口：右上角 ⋯ 跳转独立设置页（SettingsActivity，MIUI 风格分组卡片），
+ * 设置入口：右上角按钮打开独立设置页（SettingsActivity），
  * 不再使用悬浮弹窗菜单。
  */
 class MainActivity : ThemedActivity() {
@@ -186,6 +186,8 @@ class MainActivity : ThemedActivity() {
     private var splashController: app.dsh.mobile.ui.SplashController? = null
     /** 是否已经淡出（幂等） */
     private var splashDismissed = false
+    private var startupWebReady = false
+    private var forwardedShare: String? = null
     private var splashMinMs = 700L
     /** 当前 Activity 已应用的主题；从设置页返回时检测变化并 recreate。 */
     private var appliedTheme: ThemeMode? = null
@@ -209,6 +211,7 @@ class MainActivity : ThemedActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        forwardedShare = savedInstanceState?.getString("share.forwarded")
         nativeEntryResults.restore(
             savedInstanceState?.getInt(ENTRY_NEXT_CODE, 0) ?: 0,
             savedInstanceState?.getInt(ENTRY_CHILD_CODE, 0)?.takeIf { it != 0 },
@@ -277,7 +280,7 @@ class MainActivity : ThemedActivity() {
         findViewById<View>(R.id.btnNativeChat).setOnClickListener { requestNativeChat() }
         // 齿轮按钮：跳转独立设置页
         findViewById<View>(R.id.btnMore).setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
+            startActivity(NativeChatActivity.settingsIntent(this, "home"))
         }
         setupIslandDock()
         // 保持 false。岛的层次现在只由 alpha 分档表达（见 islandIdleAlphaFor）——
@@ -312,11 +315,6 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             app.supervisor.state.collectLatest {
                 coldEntryCoordinator.onHostChanged(it.coldEntrySnapshot())
                 render(it)
-                // 自动更新的检查时机（R9）：引擎就绪才算"应用打开了"，
-                // 首启可能正在解压 580MB 运行时，此时抢网络/IO 只会拖慢启动。
-                if (it is EngineSupervisor.State.Healthy || it is EngineSupervisor.State.SafeMode) {
-                    AppUpdateScheduler.onEngineReady(this@MainActivity)
-                }
             }
         }
         // 下载完成 / 需要二选一时弹窗（服务在后台把状态推到总线）
@@ -414,6 +412,12 @@ runCatching { (application as DshApp).supervisor.webUrl() }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.action == ShareInboxActivity.ACTION_WEB_INBOX && ::webView.isInitialized &&
+            startupWebReady && webView.progress == 100) {
+            val url = webView.url?.let(Uri::parse)
+            if (url?.scheme == "http" && url.host in setOf("127.0.0.1", "localhost") &&
+                url.port == (application as DshApp).supervisor.healthyPort) deliverInboxFiles(webView)
+        }
     }
 
     private val nativeEntryResults get() = NativeEntryProcess.results
@@ -587,9 +591,10 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         // ⚠️ 原注释写「按新图片/形状/尺寸重绘」——v1.7.6 删掉外观里的圆点
         // 配置项后已不成立，那个入口也早已是空壳。
         val dock = CustomVisualPref.islandDock(this)
-        if (dock != islandDock) closeSidePanelImmediately()
+        if (dock != islandDock) resetSidePanel(animate = false)
         islandDock = dock
         runCatching { applyDock() }
+        if (sidePanelOpen) sideHost?.let { if (it.alpha < 1f) it.alpha = 1f }
         val currentTheme = ThemePref.get(this)
         val currentAccent = Accent.current(this).argb
         if ((appliedTheme != null && appliedTheme != currentTheme) || appliedAccent != currentAccent) {
@@ -674,11 +679,25 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         }
         sessionHandoff.resume()
         coldEntryCoordinator.onResume()
+        if (intent?.action == NativeChatActivity.ACTION_SHARED_DRAFT) {
+            if (RuntimeInstaller(this).needsRuntimeDownload()) return
+            val batch = intent.getStringExtra(NativeChatActivity.EXTRA_SHARE_BATCH) ?: return
+            intent.action = null
+            if (forwardedShare == batch) return
+            forwardedShare = batch
+            startActivityForResult(Intent(this, NativeChatActivity::class.java).apply {
+                action = NativeChatActivity.ACTION_SHARED_DRAFT
+                addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }, REQ_NATIVE_CHAT)
+        } else {
+            NativeChatActivity.returnedToWeb(this)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         sessionHandoff.save(outState)
+        outState.putString("share.forwarded", forwardedShare)
         outState.putInt(ENTRY_NEXT_CODE, nativeEntryResults.nextCode)
         nativeEntryResults.launchedCode?.let { outState.putInt(ENTRY_CHILD_CODE, it) }
     }
@@ -1182,6 +1201,15 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                 // v1.4.8：首屏 Paint 是用户体感的一部分 —— 引擎 healthy 到页面可用之间
                 // 还有加载 WebUI 与执行客户端插件的空档。补记进 boot.log 便于对比。
                 BootTrace.noteWebViewLoaded(this@MainActivity)
+                val readyUri = url?.let(Uri::parse)
+                val enginePort = (application as DshApp).supervisor.healthyPort
+                if (view === webView && readyUri?.scheme == "http" &&
+                    readyUri.host in setOf("127.0.0.1", "localhost") &&
+                    enginePort > 0 && readyUri.port == enginePort
+                ) {
+                    startupWebReady = true
+                    if (splashController == null) AppUpdateScheduler.onStartupUiReady(this@MainActivity)
+                }
                 dismissSplash()
             }
 
@@ -1405,6 +1433,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
     /** 缓存的侧面板是按哪个停靠边构造的；与当前 dock 不一致时必须重建。 */
     private var sidePanelDock: IslandDock? = null
     private var sideHost: android.widget.FrameLayout? = null
+    private var sidePanelOpen = false
     private var bottomToolbar: DshBottomToolbarController? = null
     private var bottomMenu: DshBottomMenu? = null
     private var bottomToolbarCollapsed = false
@@ -1441,14 +1470,16 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             layoutInflater, parent,
             object : DshBottomToolbarController.Callbacks {
                 override fun onHome() {
-                    closeSidePanelImmediately()
+                    resetSidePanel(animate = false)
                     hideRunModeOverlay()
                     val url = (application as DshApp).supervisor.webUrl()
                     if (url.isNotEmpty()) loadLocalUrl(url)
                     else Toast.makeText(this@MainActivity, R.string.status_idle, Toast.LENGTH_SHORT).show()
                 }
                 override fun onMenu() { showBottomMenu() }
-                override fun onSettings() { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+                override fun onSettings() {
+                    startActivity(NativeChatActivity.settingsIntent(this@MainActivity, "home"))
+                }
                 override fun onExpand() { bottomToolbarCollapsed = false; renderBottomToolbar() }
                 override fun onCollapse() { bottomToolbarCollapsed = true; renderBottomToolbar() }
                 override fun onDragRatio(ratio: Float) {
@@ -1527,7 +1558,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         val ratio = CustomVisualPref.islandAlongRatio(this)
 
         if (islandDock == IslandDock.TOP || islandDock == IslandDock.BOTTOM) {
-            closeSidePanelImmediately()
+            resetSidePanel(animate = false)
         } else {
             // ⚠️ 侧面板是按构造时的 dock 算圆角的（贴边侧平直、外侧圆角）。用户从
             // 一条边拖到另一条边之后，缓存里的旧面板仍按旧 dock 绘制 —— 表现就是
@@ -1570,7 +1601,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         val handle = findViewById<View>(R.id.handleBar) ?: return
         val bottom = islandDock == IslandDock.BOTTOM
         val side = islandDock == IslandDock.LEFT || islandDock == IslandDock.RIGHT
-        val panelOpen = sideHost?.visibility == View.VISIBLE
+        val panelOpen = sidePanelOpen
         val showOverlay = !bottom && !side && !islandCollapsed
         val showHandle = !bottom && !panelOpen && (side || islandCollapsed)
         overlay.visibility = if (showOverlay) View.VISIBLE else View.GONE
@@ -1727,35 +1758,40 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         (h.parent as? ViewGroup)?.removeView(h)
     }
 
-    private fun closeSidePanelImmediately() {
-        sideHost?.let { host ->
-            host.animate().cancel()
-            host.visibility = View.GONE
-            host.alpha = 1f
+    private fun closeSidePanelImmediately() = resetSidePanel(animate = false)
+
+    private fun resetSidePanel(animate: Boolean) {
+        sidePanelOpen = false
+        val h = sideHost ?: run {
+            renderIslandVisibility()
+            return
         }
+        h.animate().cancel()
+        if (!animate || h.visibility != View.VISIBLE) {
+            h.visibility = View.GONE
+            h.alpha = 1f
+            renderIslandVisibility()
+            return
+        }
+        h.animate().alpha(0f).setDuration(120L).withEndAction {
+            h.visibility = View.GONE
+            h.alpha = 1f
+            renderIslandVisibility()
+        }.start()
     }
 
     /** 收起侧面板但不触发"展开"分支（拖动/开浮层时需要强制关）。 */
     private fun closeSidePanelNow() {
-        val h = sideHost ?: return
-        if (h.visibility != View.VISIBLE) return
-        h.animate().alpha(0f).setDuration(120L).withEndAction {
-            h.visibility = View.GONE
-            // v1.7.13：可见性统一走唯一入口（不再这里单独点亮把手）
-            renderIslandVisibility()
-        }.start()
+        if (!sidePanelOpen) return
+        resetSidePanel(animate = true)
     }
 
     private fun dpV(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun toggleSidePanel() {
         val existing = sideHost
-        if (existing != null && existing.visibility == View.VISIBLE) {
-            existing.animate().alpha(0f).setDuration(120L).withEndAction {
-                existing.visibility = View.GONE
-                // v1.7.13：同上，统一走唯一入口
-                renderIslandVisibility()
-            }.start()
+        if (sidePanelOpen) {
+            resetSidePanel(animate = true)
             return
         }
         val panel = sidePanel ?: IslandSidePanel(this, islandDock).also { sp ->
@@ -1833,6 +1869,8 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         }
         host.visibility = View.VISIBLE
         host.alpha = 0f
+        sidePanelOpen = true
+        host.animate().cancel()
         host.animate().alpha(1f).setDuration(120L).start()
         val headText = findViewById<android.widget.TextView>(R.id.statusBar)?.text?.toString()
         panel.update(
@@ -1885,34 +1923,28 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         } else {
             // 展开：从把手位置撑开成岛（灵动岛展开的观感）
             //
-            // ★ v1.7.13：同样先改状态、先渲染，动画只做观感。
+            // 起点必须在设为 VISIBLE 前就位，否则整条岛会先闪现，再缩小后展开。
             islandCollapsed = false
+            row.scaleX = 0.7f
+            row.scaleY = 0.4f
+            row.alpha = 0f
+            handle.scaleX = 1f
+            handle.scaleY = 1f
+            handle.alpha = 1f
+            handle.translationX = 0f
+            handle.translationY = 0f
             renderIslandVisibility()
-            handle.animate().scaleX(0.4f).scaleY(0.4f).alpha(0f).setDuration(120L)
-                .withEndAction {
-                    handle.scaleX = 1f; handle.scaleY = 1f; handle.alpha = 1f
-                    // 展开态不需要对齐挖孔（全宽胶囊本来就罩住顶部），
-                    // 但下次收起要重新按当前挖孔算位置，故清掉临时位移
-                    handle.translationX = 0f
-                    handle.translationY = 0f
-                    row.scaleX = 0.7f; row.scaleY = 0.4f; row.alpha = 0f
-                    renderIslandVisibility()
-                    // ⚠️ 必须等一次布局后再取 width：GONE → VISIBLE 的同一帧里
-                    // row.width 还是 0，pivotX 会被算成 0.5px，岛就从左上角展开
-                    // 而不是从中心撑开。post 到下一帧即可拿到真实宽度。
-                    row.post {
-                        row.pivotX = row.width / 2f
-                        row.pivotY = 0f
-                        // ★不能硬用 alpha(1f)：那会把「活跃度透明度」覆盖掉
-                        //   （引擎空闲时岛本应退到 0.55）。用当前状态的目标值收尾，
-                        //   否则每次手动收起再展开，岛都会变回满不透明。
-                        val targetAlpha = islandIdleAlphaFor(lastRenderedState)
-                        row.animate().scaleX(1f).scaleY(1f).alpha(targetAlpha)
-                            .setDuration(180L)
-                            .setInterpolator(android.view.animation.OvershootInterpolator(0.9f))
-                            .start()
-                    }
-                }.start()
+            // GONE -> VISIBLE 后等布局完成再取 width，避免从左上角展开。
+            row.post {
+                row.pivotX = if (row.width > 0) row.width / 2f
+                else resources.displayMetrics.widthPixels / 2f
+                row.pivotY = 0f
+                val targetAlpha = islandIdleAlphaFor(lastRenderedState)
+                row.animate().scaleX(1f).scaleY(1f).alpha(targetAlpha)
+                    .setDuration(180L)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(0.9f))
+                    .start()
+            }
         }
     }
 
@@ -2024,7 +2056,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         // 先把拖拽位移收回，再由 applyDock 按新停靠边重新摆位
         v.translationX = 0f
         v.translationY = 0f
-        sideHost?.visibility = View.GONE
+        resetSidePanel(animate = false)
         // 下面这行按新停靠边重摆把手（含 TOP 的 44x26 长方形）。
         // 不再有「恢复圆点外观」这一步 —— 圆点外观随 v1.7.6 的配置项一起没了。
         applyDock()
@@ -2297,6 +2329,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             onHidden = {
                 splash = null
                 splashController = null
+                if (startupWebReady) AppUpdateScheduler.onStartupUiReady(this)
             },
         )
     }
@@ -2358,7 +2391,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                 getString(R.string.degraded_body, degraded.missingServices.size, detail),
             )
             .setPositiveButton(R.string.degraded_open_maintenance) { _, _ ->
-                startActivity(android.content.Intent(this, MaintenanceActivity::class.java))
+                startActivity(NativeChatActivity.settingsIntent(this, "diagnostics"))
             }
             .setNegativeButton(android.R.string.ok, null)
             .show()
@@ -3213,6 +3246,14 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             }
         }
         applyIslandActivity(state)
+        if (sidePanelOpen) {
+            sidePanel?.update(
+                state = statusBar.text.toString(),
+                detail = "",
+                dotColor = islandPal().dot,
+                statusClickable = state is EngineSupervisor.State.Failed,
+            )
+        }
     }
 
     /**
@@ -3276,6 +3317,9 @@ runCatching { (application as DshApp).supervisor.webUrl() }
      * WebView 历史短暂不同步时，宁可提示一次，也不能退到未知条目上。
      */
     override fun onBackPressed() {
+        if (bottomMenu?.isShowing == true) { bottomMenu?.dismiss(); return }
+        if (runModeHost != null) { hideRunModeOverlay(); return }
+        if (sidePanelOpen) { closeSidePanelNow(); return }
         // v1.6.15：先问页面「有没有东西可关」，再考虑历史，最后才退出。
         //
         // 顺序为什么是这样：WebUI 是单页应用，切页面不写浏览器历史（实测

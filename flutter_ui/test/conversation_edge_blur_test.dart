@@ -193,6 +193,62 @@ void main() {
     },
   );
 
+  testWidgets('top panel side gaps are softened inside its full footprint', (
+    tester,
+  ) async {
+    const capture = ValueKey('header-footprint-capture');
+    const insets = EdgeInsets.only(top: 76);
+    final scroll = ScrollController(initialScrollOffset: 480);
+    final draft = TextEditingController();
+    final focus = FocusNode();
+    Future<Uint8List> render({bool calm = false}) async {
+      await tester.pumpWidget(
+        _harness(
+          scroll: scroll,
+          draft: draft,
+          focus: focus,
+          onTap: () {},
+          media: MediaQueryData(highContrast: calm),
+          contentInsets: insets,
+          captureKey: capture,
+        ),
+      );
+      await tester.pump();
+      return _pixels(tester, capture);
+    }
+
+    final normal = await render();
+    final sharp = await render(calm: true);
+    int red(Uint8List capture, int x, int y) => capture[(320 * y + x) * 4];
+    for (final y in [8, 38, 68, 83]) {
+      expect((red(normal, 10, y) - red(sharp, 10, y)).abs(), greaterThan(8));
+      final strip = [for (var x = 28; x <= 44; x++) red(normal, x, y)];
+      final low = strip.reduce(math.min);
+      final range = strip.reduce(math.max) - low;
+      expect(
+        strip
+            .where(
+              (value) => value > low + .2 * range && value < low + .8 * range,
+            )
+            .length,
+        greaterThanOrEqualTo(3),
+        reason: 'header side gap at y=$y needs actual blur',
+      );
+    }
+    for (var y = 76; y < 147; y++) {
+      expect(
+        (red(normal, 34, y) - red(normal, 34, y + 1)).abs(),
+        lessThanOrEqualTo(14),
+        reason: 'top feather has a hard transition at y=$y',
+      );
+    }
+    expect(red(normal, 34, 149), red(sharp, 34, 149));
+    await tester.pumpWidget(const SizedBox());
+    scroll.dispose();
+    draft.dispose();
+    focus.dispose();
+  });
+
   testWidgets('visible chrome gaps feather continuously into sharp body', (
     tester,
   ) async {
@@ -354,7 +410,9 @@ void main() {
       await tester.pump();
       final filters = find.descendant(
         of: _edgeViewport(),
-        matching: find.byWidgetPredicate((w) => w is BackdropFilter && w.enabled),
+        matching: find.byWidgetPredicate(
+          (w) => w is BackdropFilter && w.enabled,
+        ),
       );
       expect(tester.widgetList(filters), hasLength(8));
       if (const bool.fromEnvironment('EDGE_BLUR_SCREENSHOTS')) {
@@ -483,10 +541,12 @@ void main() {
 
     await render(calm: false);
     final list = tester.state<ScrollableState>(
-      find.descendant(
-        of: find.byKey(const ValueKey('conversation-list')),
-        matching: find.byType(Scrollable),
-      ).first,
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('conversation-list')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
     list.position.jumpTo(1);
     await tester.pump();

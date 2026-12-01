@@ -6,10 +6,10 @@ import '../model/chat_model.dart';
 import '../model/engine_agent_preset.dart';
 import '../model/engine_session.dart';
 import '../model/engine_workspace.dart';
-import '../model/settings_model.dart';
 import '../state/chat_controller.dart';
 import '../state/composer_draft.dart';
 import '../state/session_drafts.dart';
+import '../state/session_prompt_queue.dart';
 import '../state/native_conversation_actions.dart';
 import '../transport/dsh_rpc_connection.dart';
 import '../transport/native_action_transport.dart';
@@ -18,10 +18,7 @@ import '../transport/native_session_transport.dart';
 import '../ui/chat_shell.dart';
 import '../ui/native_workspace_directory_sheet.dart';
 import '../ui/session_drawer.dart';
-import '../ui/settings/settings_detail_pages.dart';
 import '../ui/settings/settings_home.dart';
-import '../ui/settings/settings_page.dart';
-import '../ui/settings/settings_scope.dart';
 import 'host_bridge.dart';
 import 'native_workspace_directories.dart';
 import 'native_workspace_policy.dart';
@@ -246,6 +243,8 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
   DshRpcConnection? _chatRpc;
   NativeConversationActions? _actions;
   NativeFileDeliveryService? _fileDelivery;
+  final _queues = <String, SessionPromptQueue>{};
+  final _pendingReceiptIds = Expando<String>();
 
   final _drafts = SessionDrafts(
     read: HostBridge.readSessionDraft,
@@ -255,6 +254,9 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
   ComposerDraft? _draft;
   int _openRequest = 0;
   String? _currentSessionId;
+  WorkspaceTarget? _currentBlankTarget;
+  String? _hostHomeCwd;
+  final _usedBlankSessions = <String>{};
   List<EngineSession> _sessions = const [];
   bool _sessionsLoading = false;
   String? _sessionsError;
@@ -279,7 +281,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
   bool _agentPresetReady = false;
   bool _selectingPreset = false;
   Future<void>? _presetRead;
-  Future<String?>? _initialSessionFuture;
+  Future<({String id, bool preferred})?>? _initialSessionFuture;
   ({
     EngineWorkspace expected,
     int afterRevision,
@@ -358,6 +360,9 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       _creating = false;
       _controller = null;
       _currentSessionId = null;
+      _currentBlankTarget = null;
+      _hostHomeCwd = null;
+      _usedBlankSessions.clear();
       _openRequest++;
       _sessions = const [];
       _sessionsError = null;
@@ -388,8 +393,8 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
     _bootstrapping = true;
     try {
       // Read the catalogue and handoff together, retaining the original handoff
-      // across retries. A timeout means the identity is still pending; only a
-      // completed null result permits choosing a default Session.
+      // across retries. An unresolved handoff waits; a missing share hint
+      // falls back to the catalogue default.
       final handoff =
           (_initialSessionFuture ??= HostBridge.readInitialSessionId()).timeout(
             const Duration(milliseconds: 400),
@@ -397,7 +402,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       final results = await Future.wait<Object?>([_loadSessions(rpc), handoff]);
       if (!_currentCatalog(rpc) || _awaitingExplicitCreate) return;
       final rows = results[0] as List<EngineSession>?;
-      final handedOver = results[1] as String?;
+      final handedOver = results[1] as ({String id, bool preferred})?;
       if (rows == null) {
         _scheduleCatalogRetry(rpc);
         return;
@@ -405,14 +410,16 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       _catalogRetrySeconds = 1;
       if (handedOver != null) {
         final carried = rows
-            .where((row) => row.openable && row.id == handedOver)
+            .where((row) => row.openable && row.id == handedOver.id)
             .firstOrNull;
-        if (carried == null) {
-          _scheduleCatalogRetry(rpc);
-        } else {
+        if (carried != null) {
           unawaited(_open(carried));
+          return;
         }
-        return;
+        if (!handedOver.preferred) {
+          _scheduleCatalogRetry(rpc);
+          return;
+        }
       }
       final target = rows.where((row) => row.openable).firstOrNull;
       if (target != null) {
@@ -775,12 +782,12 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
     }
   }
 
-  Future<void> _createBlank(
+  Future<bool> _createBlank(
     DshRpcConnection rpc, {
     EngineWorkspace? workspace,
     bool explicitWorkspace = false,
   }) async {
-    if (!_currentCatalog(rpc) || _workspaceBusy) return;
+    if (!_currentCatalog(rpc) || _workspaceBusy) return false;
     final intent = _openRequest;
     try {
       final explicit = explicitWorkspace
@@ -798,14 +805,37 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       if (resolvedWorkspace != null) {
         await NativeWorkspaceDirectories(widget.host)
             .validateRegistered(resolvedWorkspace.path);
-        if (!_currentCatalog(rpc)) return;
+        if (!_currentCatalog(rpc)) return false;
         _requireCurrentWorkspace(resolvedWorkspace);
+      }
+      if (_openRequest != intent) return false;
+      final target = resolvedWorkspace == null
+          ? const WorkspaceTarget.home()
+          : WorkspaceTarget.workspace(
+              resolvedWorkspace.id, resolvedWorkspace.path);
+      final currentId = _currentSessionId;
+      final listed = _sessions.where((row) => row.id == currentId).firstOrNull;
+      final transport = _controller?.transport as NativeSessionTransport?;
+      if (!_agentPresetLocked &&
+          transport?.canReuseBlank == true &&
+          (listed == null || _isReusableBlankRow(listed)) &&
+          (_currentBlankTarget == target ||
+              (listed != null && _matchesBlankWorkspace(listed, target)))) {
+        return true;
+      }
+      final existing = _sessions.where((row) =>
+          row.id != currentId &&
+          _isReusableBlankRow(row) &&
+          _matchesBlankWorkspace(row, target)).firstOrNull;
+      if (existing != null) {
+        await _open(existing, blankTarget: target);
+        return _currentCatalog(rpc) && _currentSessionId == existing.id;
       }
       final row = await EngineSessionService(rpc)
           .createSession(workspace: resolvedWorkspace);
-      if (!_currentCatalog(rpc)) return;
-      if (_openRequest != intent) return;
-      await _open(row);
+      if (!_currentCatalog(rpc) || _openRequest != intent) return false;
+      await _open(row, blankTarget: target);
+      return _currentCatalog(rpc) && _currentSessionId == row.id;
     } on Object catch (error) {
       if (_currentCatalog(rpc)) {
         setState(() => _sessionsError = '新建会话失败：' + error.toString());
@@ -814,12 +844,32 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
               .showSnackBar(SnackBar(content: Text(_sessionsError!)));
         }
       }
+      return false;
     } finally {
       if (_currentCatalog(rpc)) setState(() => _creating = false);
     }
   }
 
-  Future<void> _open(EngineSession row) async {
+  bool _isReusableBlankRow(EngineSession row) =>
+      row.openable &&
+      row.blank &&
+      !row.running &&
+      row.title == null &&
+      !_usedBlankSessions.contains(row.id) &&
+      !_workspaces.archived.contains(row.id);
+
+  bool _matchesBlankWorkspace(EngineSession row, WorkspaceTarget target) {
+    if (target.id == null) {
+      return _hostHomeCwd == row.cwd &&
+          !_workspaces.workspaces.any((group) =>
+              group.sessionIds.contains(row.id));
+    }
+    return target.path == row.cwd &&
+        _workspaces.workspaces.any((group) =>
+            group.id == target.id && group.sessionIds.contains(row.id));
+  }
+
+  Future<void> _open(EngineSession row, {WorkspaceTarget? blankTarget}) async {
     if (!mounted || !widget.current() || !row.openable) return;
     final request = ++_openRequest;
     if (row.id == _currentSessionId && _controller != null) return;
@@ -840,11 +890,19 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       }
     }
     if (!mounted || !widget.current() || request != _openRequest) return;
+    final previous = _controller?.transport as NativeSessionTransport?;
+    if (!_agentPresetLocked && previous != null && !previous.canReuseBlank) {
+      _usedBlankSessions.add(previous.sessionId);
+    }
+    if (blankTarget == const WorkspaceTarget.home() && workspaceRoot.isNotEmpty) {
+      _hostHomeCwd = workspaceRoot;
+    }
     final rpc = widget.createPeer();
     final controller = ChatController(
       NativeSessionTransport(
         rpc: rpc,
         sessionId: row.id,
+        pendingReceiptIds: _pendingReceiptIds,
         enableInteractions: true,
         activateBlankSession: row.blank,
         onAgentPresetState: (id, started) {
@@ -853,10 +911,14 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
           setState(() {
             _agentPresetReady = true;
             if (id != null) _selectedAgentPresetId = id;
-            if (started) _agentPresetLocked = true;
+            if (started) {
+              _agentPresetLocked = true;
+              _usedBlankSessions.add(row.id);
+            }
           });
         },
       ),
+      queue: _queues.putIfAbsent(row.id, SessionPromptQueue.new),
     );
     _closeChatPeer();
     _chatRpc = rpc;
@@ -873,6 +935,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       _controller = controller;
       _actions = actions;
       _currentSessionId = row.id;
+      _currentBlankTarget = blankTarget;
       _selectedAgentPresetId = row.agentPresetId;
       _agentPresetLocked = !row.blank || row.running;
       _agentPresetReady = false;
@@ -937,10 +1000,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
   }
 
   void _settings() {
-    unawaited(
-      Navigator.of(context)
-          .push<void>(MaterialPageRoute(builder: (_) => const _HomeSettings())),
-    );
+    unawaited(showSettingsHome(context, _controller));
   }
 
   @override
@@ -1071,7 +1131,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
           onOpenSession: (row) => unawaited(_open(row)),
           onNewSession: _workspaceBusy
               ? null
-              : () => unawaited(_createBlank(rpc)),
+              : () => _createBlank(rpc),
           workspaceOptions: _workspaces.workspaces,
           selectedWorkspaceId: _displayWorkspace?.id,
           onSelectWorkspace: _selectWelcomeWorkspace,
@@ -1094,63 +1154,6 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
           onOpenWebFallback: () => openSettingsWeb(context),
         ),
       ),
-    );
-  }
-}
-
-/// Uses the same account/settings state and page as the conversation drawer.
-/// With no selected Session, Session-specific settings go to the host manager.
-class _HomeSettings extends StatelessWidget {
-  const _HomeSettings();
-  @override
-  Widget build(BuildContext context) {
-    final settings = SettingsScope.maybeOf(context);
-    if (settings == null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('设置')),
-        body: Center(
-          child: FilledButton(
-            onPressed: () async {
-              final opened = await HostBridge.openRuntimeSettings();
-              if (!opened && context.mounted) await openSettingsWeb(context);
-            },
-            child: const Text('打开 Android 设置'),
-          ),
-        ),
-      );
-    }
-    return SettingsPage(
-      profile: settings.profile,
-      usage: settings.usage,
-      loading: settings.loading,
-      busy: settings.busy,
-      error: settings.error,
-      isDemo: settings.isDemo,
-      onLogin: () => startAccountSignIn(context, settings),
-      onLogout: () => confirmAccountSignOut(context, settings),
-      onRefresh: settings.refresh,
-      onOpenUsage: () => openOfficialUsage(context, settings),
-      onOpen: (destination) async {
-        if (destination == SettingsDestination.appearance) {
-          await Navigator.of(context).push<void>(
-            MaterialPageRoute(builder: (_) => const PersonalizationPage()),
-          );
-        } else if (destination == SettingsDestination.connections) {
-          await Navigator.of(context).push<void>(
-            MaterialPageRoute(builder: (_) => const ConnectionsPage()),
-          );
-        } else if (destination == SettingsDestination.webUi ||
-            destination == SettingsDestination.models) {
-          await openSettingsWeb(context);
-        } else {
-          final opened = await HostBridge.openSettingsSection(destination);
-          if (!opened && context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('请在 Android 应用设置中配置；也可以打开完整 Web。')),
-            );
-          }
-        }
-      },
     );
   }
 }

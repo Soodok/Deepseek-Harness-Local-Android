@@ -13,10 +13,22 @@ enum ComposerPermission {
 }
 
 class ComposerModel {
-  const ComposerModel(this.id, this.label, this.description);
+  const ComposerModel(
+    this.id,
+    this.label,
+    this.description, {
+    this.efforts = const [],
+  });
   final String id;
   final String label;
   final String description;
+  final List<ComposerModelEffort> efforts;
+}
+
+class ComposerModelEffort {
+  const ComposerModelEffort(this.id, this.label);
+  final String id;
+  final String label;
 }
 
 class PromptAttachment {
@@ -35,6 +47,7 @@ class PromptSubmission {
     required this.text,
     required this.modelId,
     required this.permission,
+    this.reasoningEffort,
     this.applyModel = true,
     this.applyPermission = true,
     this.modelRevision = 0,
@@ -43,6 +56,7 @@ class PromptSubmission {
   }) : attachments = List.unmodifiable(attachments);
   final String text;
   final String? modelId;
+  final String? reasoningEffort;
   final ComposerPermission permission;
 
   /// False means inherit the Host value, even when a display value was captured.
@@ -62,11 +76,13 @@ class ComposerConfiguration {
   const ComposerConfiguration({
     this.modelId,
     this.modelLabel,
+    this.reasoningEffort,
     this.permissionPreset,
   });
 
   final String? modelId;
   final String? modelLabel;
+  final String? reasoningEffort;
   final String? permissionPreset;
   ComposerPermission? get permission => ComposerPermission.values
       .where((mode) => mode.wireValue == permissionPreset)
@@ -79,9 +95,14 @@ abstract interface class SessionComposerTransport {
   Stream<ComposerConfiguration> get composerConfigurationChanges;
 }
 
+abstract interface class ModelCatalogTransport {
+  Future<void> loadModelCatalog();
+}
+
 /// Explicit restrictions advertised by transports with partial composer support.
 abstract interface class ComposerCapabilities {
   bool get supportsAttachments;
+  bool get permissionCatalogReady;
   List<ComposerPermission> get permissions;
 }
 

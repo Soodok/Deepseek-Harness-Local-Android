@@ -4,8 +4,28 @@ import '../model/engine_session.dart';
 import '../model/engine_workspace.dart';
 import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
+import 'chat_strings.dart';
 import 'overflow_title.dart';
 import 'settings/account_footer.dart';
+
+class SessionSidebarScope extends InheritedWidget {
+  const SessionSidebarScope({
+    super.key,
+    required this.open,
+    required this.onChanged,
+    required super.child,
+  });
+
+  final bool open;
+  final ValueChanged<bool> onChanged;
+
+  static SessionSidebarScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<SessionSidebarScope>();
+
+  @override
+  bool updateShouldNotify(SessionSidebarScope oldWidget) =>
+      open != oldWidget.open || onChanged != oldWidget.onChanged;
+}
 
 /// The hosted drawer receives live grouping without coupling the ChatShell
 /// to the workspace feed or its connection lifecycle.
@@ -51,9 +71,10 @@ class SessionDrawer extends StatelessWidget {
     this.onRefreshSessions,
     this.isFixture = false,
     this.sessionsLabel = '连接本机引擎',
+    this.onCollapse,
   });
 
-  final VoidCallback? onNewSession;
+  final Future<bool> Function()? onNewSession;
   final VoidCallback? onOpenSettings;
   final VoidCallback? onShowcase;
   final VoidCallback? onOpenEngineSessions;
@@ -69,6 +90,7 @@ class SessionDrawer extends StatelessWidget {
   final String? sessionsError;
   final VoidCallback? onRefreshSessions;
   final bool isFixture;
+  final VoidCallback? onCollapse;
 
   /// A hosted Android conversation lists sessions in place, so the entry keeps
   /// its identity as the session list. The fixture preview keeps the older
@@ -78,15 +100,21 @@ class SessionDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final workspaces = SessionWorkspaceScope.maybeOf(context);
-    final width = MediaQuery.sizeOf(context).width;
+    final scaffold = Scaffold.maybeOf(context);
+    final strings = DshChatStrings.of(context);
+    void dismissDrawer() {
+      if (onCollapse == null && scaffold?.mounted == true) {
+        scaffold!.closeDrawer();
+      }
+    }
+
     final title = (currentTitle == null || currentTitle!.trim().isEmpty)
         ? '新的对话'
         : currentTitle!.trim();
-    return Drawer(
-      width: width < 420 ? width * 0.84 : 320,
-      backgroundColor: DshPalette.of(context).paperDeep,
-      shape: const RoundedRectangleBorder(),
+    return _frame(
+      context,
       child: SafeArea(
+        right: onCollapse == null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -107,9 +135,11 @@ class SessionDrawer extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    tooltip: '关闭会话抽屉',
+                    tooltip: onCollapse == null
+                        ? strings.closeSessionDrawer
+                        : strings.hideSessionSidebar,
                     icon: const Icon(Icons.close_rounded, size: 20),
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: onCollapse ?? dismissDrawer,
                   ),
                 ],
               ),
@@ -128,7 +158,11 @@ class SessionDrawer extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: TextButton.icon(
-                onPressed: onNewSession,
+                onPressed: onNewSession == null
+                    ? null
+                    : () async {
+                        if (await onNewSession!()) dismissDrawer();
+                      },
                 style: TextButton.styleFrom(
                   alignment: Alignment.centerLeft,
                   foregroundColor: DshPalette.of(context).ink,
@@ -201,6 +235,7 @@ class SessionDrawer extends StatelessWidget {
                 onOpen: onOpenSession,
                 onRetry: onRefreshSessions,
                 workspaceScope: workspaces,
+                onNavigate: dismissDrawer,
               ),
             ),
             // 抽屉只留「新建会话 + 会话列表」：工具展示、引擎跳转这类入口
@@ -211,7 +246,7 @@ class SessionDrawer extends StatelessWidget {
                 child: TextButton(
                   key: const ValueKey('tool-showcase'),
                   onPressed: () {
-                    Navigator.of(context).pop();
+                    dismissDrawer();
                     onShowcase!();
                   },
                   child: const Text('工具展示演示'),
@@ -223,7 +258,7 @@ class SessionDrawer extends StatelessWidget {
                 child: TextButton(
                   key: const ValueKey('engine-sessions'),
                   onPressed: () {
-                    Navigator.of(context).pop();
+                    dismissDrawer();
                     onOpenEngineSessions!();
                   },
                   child: Text(sessionsLabel),
@@ -232,11 +267,39 @@ class SessionDrawer extends StatelessWidget {
             // 外观与自然配色已经搬进「设置 · 个性化主题」，这里不再重复一份：
             // 同一个开关有两个入口，两边显示的当前值迟早会不一致。
             if (onOpenSettings != null)
-              AccountFooter(onOpenSettings: onOpenSettings!),
+              AccountFooter(
+                onOpenSettings: () {
+                  dismissDrawer();
+                  onOpenSettings!();
+                },
+              ),
             const Divider(height: 1),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _frame(BuildContext context, {required Widget child}) {
+    final palette = DshPalette.of(context);
+    if (onCollapse != null) {
+      return Material(
+        key: const ValueKey('session-sidebar'),
+        color: palette.paperDeep,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(right: BorderSide(color: palette.line)),
+          ),
+          child: child,
+        ),
+      );
+    }
+    final width = MediaQuery.sizeOf(context).width;
+    return Drawer(
+      width: width < 420 ? width * 0.84 : 320,
+      backgroundColor: palette.paperDeep,
+      shape: const RoundedRectangleBorder(),
+      child: child,
     );
   }
 }
@@ -255,6 +318,7 @@ class _SessionList extends StatefulWidget {
     required this.onOpen,
     required this.onRetry,
     required this.workspaceScope,
+    required this.onNavigate,
   });
 
   final List<EngineSession> sessions;
@@ -265,6 +329,7 @@ class _SessionList extends StatefulWidget {
   final ValueChanged<EngineSession>? onOpen;
   final VoidCallback? onRetry;
   final SessionWorkspaceScope? workspaceScope;
+  final VoidCallback onNavigate;
 
   @override
   State<_SessionList> createState() => _SessionListState();
@@ -391,7 +456,7 @@ class _SessionListState extends State<_SessionList> {
                       onPressed: create == null
                           ? null
                           : () {
-                              Navigator.of(context).pop();
+                              widget.onNavigate();
                               create(workspace);
                             },
                     ),
@@ -416,7 +481,7 @@ class _SessionListState extends State<_SessionList> {
               onTap: widget.onOpen == null || !row.openable
                   ? null
                   : () {
-                      Navigator.of(context).pop();
+                      widget.onNavigate();
                       widget.onOpen!(row);
                     },
               child: Padding(

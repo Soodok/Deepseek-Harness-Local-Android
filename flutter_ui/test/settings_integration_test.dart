@@ -1,11 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:dsh_native_chat/main.dart';
-import 'package:dsh_native_chat/src/bridge/host_bridge.dart';
 import 'package:dsh_native_chat/src/model/settings_model.dart';
-import 'package:dsh_native_chat/src/ui/settings/settings_home.dart';
 import 'package:dsh_native_chat/src/ui/settings/settings_detail_pages.dart';
+import 'package:dsh_native_chat/src/ui/settings/settings_home.dart';
 import 'package:dsh_native_chat/src/state/settings_controller.dart';
 import 'package:dsh_native_chat/src/state/chat_controller.dart';
 import 'package:dsh_native_chat/src/transport/fixture_transport.dart';
@@ -16,6 +17,12 @@ import 'package:dsh_native_chat/src/transport/dsh_rpc_connection.dart';
 import 'package:dsh_native_chat/src/transport/native_settings_service.dart';
 
 import 'settings_controller_test.dart' show FakeService;
+
+String _pageTitle(SettingsDestination destination) => switch (destination) {
+  SettingsDestination.plugins => '插件',
+  SettingsDestination.extensions => '扩展',
+  _ => destination.title,
+};
 
 class _ProviderRpc extends DshRpcConnection {
   _ProviderRpc() : super(webUrl: 'http://localhost:1234/?token=test');
@@ -117,6 +124,285 @@ Future<void> _fillProvider(WidgetTester tester, String id, String text) async {
 }
 
 void main() {
+  for (final destination in [
+    'home',
+    for (final destination in SettingsDestination.values) destination.name,
+  ]) {
+    testWidgets(
+      'settings shortcut opens $destination once and returns to host',
+      (tester) async {
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        const channel = MethodChannel('app.dsh.mobile/native_chat');
+        const query = '@test/pet-plugin';
+        var consumed = 0;
+        var hostPops = 0;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'consumeInitialSettings') {
+            consumed++;
+            return {
+              'destination': destination,
+              if (destination == 'plugins') 'query': query,
+            };
+          }
+          return null;
+        });
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'SystemNavigator.pop') hostPops++;
+          return null;
+        });
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(channel, null);
+          messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+        });
+
+        await tester.pumpWidget(const DshApp(preview: true));
+        await settle(tester);
+        await settle(tester);
+        if (destination == 'home') {
+          expect(find.byKey(const ValueKey('settings-search')), findsOneWidget);
+          await tester.tap(find.byKey(const ValueKey('settings-back')));
+        } else {
+          expect(
+            find.widgetWithText(
+              AppBar,
+              _pageTitle(SettingsDestination.values.byName(destination)),
+            ),
+            findsOneWidget,
+          );
+          if (destination == 'plugins') {
+            final search = tester.widget<TextField>(
+              find.byKey(const ValueKey('store-search')),
+            );
+            expect(search.controller?.text, query);
+          }
+          await tester.pageBack();
+        }
+        await settle(tester);
+        await settle(tester);
+        expect(hostPops, 1);
+        expect(find.byType(AppBar), findsNothing);
+        expect(find.byKey(const ValueKey('settings-search')), findsNothing);
+        expect(consumed, 1);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  testWidgets('unknown settings destinations fall back to the settings home', (
+    tester,
+  ) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('app.dsh.mobile/native_chat');
+    var hostPops = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'consumeInitialSettings') {
+        return {'destination': 'removed-destination'};
+      }
+      return null;
+    });
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemNavigator.pop') hostPops++;
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
+    await tester.pumpWidget(const DshApp(preview: true));
+    await settle(tester);
+    await settle(tester);
+    expect(find.byKey(const ValueKey('settings-search')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('settings-back')));
+    await settle(tester);
+    expect(hostPops, 1);
+  });
+
+  testWidgets(
+    'directory layout applies to a live route and survives reopening',
+    (tester) async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('app.dsh.mobile/native_chat');
+      var saved = 'grid';
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'consumeInitialSettings':
+            return {'destination': 'home'};
+          case 'readSettingsIndexLayout':
+            return saved;
+          case 'writeSettingsIndexLayout':
+            saved = call.arguments['layout'] as String;
+            return true;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      Future<void> openHome() async {
+        await tester.pumpWidget(const DshApp(preview: true));
+        await settle(tester);
+        await settle(tester);
+      }
+
+      await openHome();
+      final models = find.byKey(const ValueKey('settings-destination-models'));
+      final plugins = find.byKey(
+        const ValueKey('settings-destination-plugins'),
+      );
+      expect(tester.getTopLeft(plugins).dy, tester.getTopLeft(models).dy);
+
+      final search = find.byKey(const ValueKey('settings-search'));
+      await tester.enterText(search, '个性化');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await settle(tester);
+      final appearance = find.byKey(
+        const ValueKey('settings-destination-appearance'),
+      );
+      await tester.ensureVisible(appearance);
+      await tester.tap(appearance);
+      await settle(tester);
+      final directory = find.byKey(const ValueKey('settings-index-appearance'));
+      await tester.scrollUntilVisible(
+        directory,
+        200,
+        scrollable: find.descendant(
+          of: find.byType(PersonalizationPage),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.tap(directory);
+      await settle(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('settings-index-layout-collapse')),
+      );
+      await settle(tester);
+      expect(saved, 'collapse');
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(appearance, findsOneWidget);
+      final clear = find.byKey(const ValueKey('settings-clear-search'));
+      await tester.ensureVisible(clear);
+      await tester.tap(clear);
+      await settle(tester);
+      expect(models, findsNothing);
+      final group = find.byKey(const ValueKey('settings-group-runtime'));
+      await tester.ensureVisible(group);
+      await tester.tap(group);
+      await settle(tester);
+      expect(models, findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      await openHome();
+      expect(models, findsNothing);
+      await tester.enterText(search, '模型');
+      await settle(tester);
+      expect(models, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'settings opened outside a scope keeps the settings home route',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showSettingsHome(context),
+              child: const Text('打开设置'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开设置'));
+      await settle(tester);
+      expect(find.byKey(const ValueKey('settings-search')), findsOneWidget);
+      expect(find.text('连接'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('settings-back')));
+      await settle(tester);
+      expect(find.text('打开设置'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'setting a background updates Flutter routes and cancel keeps it',
+    (tester) async {
+      const channel = MethodChannel('app.dsh.mobile/native_chat');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final photo = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8'
+        '/x8AAwMCAO+a+e0AAAAASUVORK5CYII=',
+      );
+      var hasPhoto = false;
+      var cancelPick = false;
+      Map<String, Object?> style() => {
+        if (hasPhoto) 'photo': photo,
+        'alpha': 75,
+        'blur': 0,
+      };
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'consumeInitialSettings':
+            return {'destination': 'appearance'};
+          case 'appearanceExtrasBackgroundGet':
+            return style();
+          case 'appearanceExtrasBackgroundPick':
+            if (cancelPick) return {'cancelled': true};
+            hasPhoto = true;
+            return style();
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(const DshApp(preview: true));
+      await settle(tester);
+      await settle(tester);
+      final entry = find.byKey(const ValueKey('settings-background-entry'));
+      await tester.scrollUntilVisible(
+        entry,
+        180,
+        scrollable: find.descendant(
+          of: find.byType(PersonalizationPage),
+          matching: find.byType(Scrollable),
+        ),
+      );
+    await tester.ensureVisible(entry);
+    await tester.pump();
+      await tester.tap(entry);
+      await settle(tester);
+      final choose = find.byKey(const ValueKey('settings-background-choose'));
+    await tester.ensureVisible(choose);
+    await tester.pump();
+      await tester.tap(choose);
+      await settle(tester);
+      final preview = find.byKey(const ValueKey('settings-background-preview'));
+      expect(preview, findsOneWidget);
+      cancelPick = true;
+      await tester.tap(choose);
+      await settle(tester);
+      expect(preview, findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(
+        find.descendant(
+          of: find.byType(PersonalizationPage),
+          matching: find.byKey(const ValueKey('settings-background-layer')),
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets(
     'native provider edit retains settings that the form does not own',
     (tester) async {
@@ -338,14 +624,20 @@ void main() {
       c.dispose();
     },
   );
-  testWidgets('hosted drawer opens each Android management section', (
+  testWidgets('hosted drawer opens every destination on the Flutter stack', (
     tester,
   ) async {
     final calls = <MethodCall>[];
     const channel = MethodChannel('app.dsh.mobile/native_chat');
+    final languages = <String>[];
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'readLocale') return 'en';
+      if (call.method == 'writeLocale') {
+        languages.add(call.arguments['language'] as String);
+        return true;
+      }
       if (call.method == 'openSettingsSection' ||
           call.method == 'openWebFallback') {
         calls.add(call);
@@ -373,16 +665,7 @@ void main() {
     await settle(tester);
 
     final search = find.byKey(const ValueKey('settings-search'));
-    const destinations = [
-      SettingsDestination.plugins,
-      SettingsDestination.extensions,
-      SettingsDestination.containers,
-      SettingsDestination.language,
-      SettingsDestination.diagnostics,
-      SettingsDestination.backup,
-      SettingsDestination.about,
-    ];
-    for (final destination in destinations) {
+    for (final destination in SettingsDestination.values) {
       await tester.ensureVisible(search);
       await tester.enterText(search, destination.title);
       await settle(tester);
@@ -393,25 +676,32 @@ void main() {
       await settle(tester);
       await tester.tap(row);
       await settle(tester);
+      expect(calls, isEmpty, reason: destination.name);
       expect(
-        calls.lastOrNull?.method,
-        'openSettingsSection',
+        find.widgetWithText(AppBar, _pageTitle(destination)),
+        findsOneWidget,
         reason: destination.name,
       );
-      expect(calls.last.arguments, {'section': destination.name});
+      if (destination == SettingsDestination.language) {
+        final language = find.byKey(const ValueKey('settings-language-zh'));
+        await tester.tap(language);
+        await settle(tester);
+        expect(languages, ['zh']);
+        expect(tester.widget<ListTile>(language).selected, isTrue);
+      }
+      await tester.pageBack();
+      await settle(tester);
       expect(
         search,
         findsOneWidget,
         reason: 'the underlying settings route stays mounted',
       );
     }
-    expect(calls, hasLength(destinations.length));
+    expect(calls, isEmpty);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('preview settings stay on local pages or explicit placeholders', (
-    tester,
-  ) async {
+  testWidgets('preview settings reuse the local pages', (tester) async {
     final calls = <MethodCall>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
@@ -436,9 +726,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('设置'));
     await settle(tester);
-    for (final destination in SettingsDestination.values.where(
-      (d) => d != SettingsDestination.webUi,
-    )) {
+    for (final destination in SettingsDestination.values) {
       await tester.ensureVisible(find.byKey(const ValueKey('settings-search')));
       await tester.enterText(
         find.byKey(const ValueKey('settings-search')),
@@ -455,7 +743,7 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       expect(find.byType(AppBar), findsOneWidget, reason: destination.name);
       expect(
-        find.text(destination.title),
+        find.widgetWithText(AppBar, _pageTitle(destination)),
         findsOneWidget,
         reason: destination.name,
       );
@@ -469,28 +757,5 @@ void main() {
       expect(find.byKey(const ValueKey('settings-search')), findsOneWidget);
     }
     await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  test('native management section calls only its typed destination', () async {
-    final calls = <MethodCall>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('app.dsh.mobile/native_chat'),
-          (call) async {
-            calls.add(call);
-            return true;
-          },
-        );
-    expect(
-      await HostBridge.openSettingsSection(SettingsDestination.plugins),
-      isTrue,
-    );
-    expect(calls.single.method, 'openSettingsSection');
-    expect(calls.single.arguments, {'section': 'plugins'});
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('app.dsh.mobile/native_chat'),
-          null,
-        );
   });
 }

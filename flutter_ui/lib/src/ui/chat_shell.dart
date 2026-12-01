@@ -29,7 +29,6 @@ import 'share_preview.dart';
 import 'file_delivery_card.dart';
 import 'file_preview_sheet.dart';
 import 'settings/settings_home.dart';
-import 'settings/settings_scope.dart';
 import '../model/turn_notice.dart';
 import 'turn_notice_card.dart';
 import '../theme/display_scale.dart';
@@ -47,6 +46,8 @@ class ChatLayout {
   const ChatLayout._();
 
   static const double maxColumn = 720;
+  static const double sidebarBreakpoint = 840;
+  static const double sidebarWidth = 280;
 
   static double gutter(double width) {
     if (width < 380) return 14;
@@ -90,7 +91,7 @@ class ChatShell extends StatefulWidget {
   final ChatController controller;
   final VoidCallback? onOpenWebFallback;
   final VoidCallback? onOpenEngineSessions;
-  final VoidCallback? onNewSession;
+  final Future<bool> Function()? onNewSession;
 
   /// Switches the open Session from a drawer row. Null leaves rows read-only.
   final ValueChanged<EngineSession>? onOpenSession;
@@ -154,6 +155,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
   bool _ownsDraft = false;
   MessageActions? _actions;
   bool _reportedLaunchReady = false;
+  bool _sidebarOpen = true;
 
   void _reportLaunchReady() {
     if (!mounted || _reportedLaunchReady) return;
@@ -680,17 +682,46 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
     if (!mounted || !identical(widget.fileDelivery, service)) return;
     if (external) return _openFile(file);
     if (data == null) return;
+    final previewData = data;
+    final host = widget.hostInfo;
     await showFilePreviewSheet(
       context,
-      data,
+      previewData,
       onOpen: () {
         if (identical(widget.fileDelivery, service)) unawaited(_openFile(file));
       },
+      onEdit:
+          previewData.isText &&
+              previewData.byteLength <= 1000000 &&
+              host != null &&
+              host.workspaceGeneration.isNotEmpty
+          ? () {
+              if (mounted && identical(widget.fileDelivery, service)) {
+                unawaited(_editFile(service, host, previewData.absolutePath));
+              }
+            }
+          : null,
       onShare: () {
         if (identical(widget.fileDelivery, service))
           unawaited(_shareFile(file));
       },
     );
+  }
+
+  Future<void> _editFile(
+    NativeFileDeliveryService service,
+    HostInfo host,
+    String path,
+  ) async {
+    final opened = await HostBridge.editWorkspaceFile(
+      host,
+      path: path,
+      workspaceRoot: service.workspaceRoot,
+      sessionId: service.sessionId,
+    );
+    if (!opened && mounted && identical(widget.fileDelivery, service)) {
+      _notice('无法编辑此文件。请确认当前工作区和文件仍可读写。', isError: true);
+    }
   }
 
   Future<void> _openFile(FileDelivery file) =>
@@ -795,31 +826,12 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
     }
   }
 
-  /// Opens the page that owns [notice]. The host channel goes first (it can
-  /// reach sections this Flutter surface does not draw); the in-app page is the
-  /// fallback, and with neither the answer is a failure, not a silent no-op.
   Future<ChatActionReport> _openSettingsFor(TurnNotice notice) async {
     final destination = _destinationFor(notice);
     if (destination == null) {
       return const ChatActionReport(ok: false, message: '这一轮没有对应的设置项');
     }
-    if (!mounted) return const ChatActionReport(ok: false, message: '页面已经关闭');
-    try {
-      if (await HostBridge.openSettingsSection(destination)) {
-        return ChatActionReport(ok: true, message: '已打开' + destination.title);
-      }
-    } on Object {
-      // No host channel on this surface; fall through to the in-app page.
-    }
-    if (!mounted) return const ChatActionReport(ok: false, message: '页面已经关闭');
-    if (SettingsScope.maybeOf(context) == null) {
-      return ChatActionReport(
-        ok: false,
-        message: '这个入口打不开设置，请在 Android 应用里打开' + destination.title,
-      );
-    }
-    await showSettingsHome(context, widget.controller);
-    return ChatActionReport(ok: true, message: '已打开设置');
+    return _openSettingsDestination(destination);
   }
 
   /// One copy-ready block with the facts a support answer needs: what ended,
@@ -906,6 +918,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
         context,
         hostInfo: widget.hostInfo,
         isFixture: widget.controller.transport.isFixture,
+        isConversationBusy: () => widget.controller.isBusy,
         onOpenWebFallback: widget.onOpenWebFallback,
       );
     } on Object catch (error) {
@@ -934,25 +947,22 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
       ? SettingsDestination.permissions
       : SettingsDestination.connections;
 
-  Future<ChatActionReport> _openBannerSettings(ChatState state) async {
-    final destination = _bannerDestination(state);
+  Future<ChatActionReport> _openBannerSettings(ChatState state) =>
+      _openSettingsDestination(_bannerDestination(state));
+
+  Future<ChatActionReport> _openSettingsDestination(
+    SettingsDestination destination,
+  ) async {
     if (!mounted) return const ChatActionReport(ok: false, message: '页面已经关闭');
-    try {
-      if (await HostBridge.openSettingsSection(destination)) {
-        return ChatActionReport(ok: true, message: '已打开' + destination.title);
-      }
-    } on Object {
-      // No host channel on this surface; fall through to the in-app page.
+    if (Navigator.maybeOf(context) == null) {
+      return ChatActionReport(ok: false, message: '无法打开${destination.title}');
     }
-    if (!mounted) return const ChatActionReport(ok: false, message: '页面已经关闭');
-    if (SettingsScope.maybeOf(context) == null) {
-      return ChatActionReport(
-        ok: false,
-        message: '这个入口打不开设置，请在 Android 应用里打开' + destination.title,
-      );
-    }
-    await showSettingsHome(context, widget.controller);
-    return const ChatActionReport(ok: true, message: '已打开设置');
+    await showSettingsDestination(
+      context,
+      destination,
+      chat: widget.controller,
+    );
+    return ChatActionReport(ok: true, message: '已打开${destination.title}');
   }
 
   @override
@@ -971,127 +981,166 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
           MediaQuery.viewInsetsOf(context).bottom,
           MediaQuery.viewPaddingOf(context).bottom,
         );
-        return Scaffold(
-          resizeToAvoidBottomInset: false,
-          backgroundColor: DshPalette.of(context).paper,
-          drawer: SessionDrawer(
-            currentTitle: _titleOf(firstPrompt),
-            currentSessionId: widget.currentSessionId,
-            sessions: widget.sessions,
-            sessionsLoading: widget.sessionsLoading,
-            sessionsError: widget.sessionsError,
-            onRefreshSessions: widget.onRefreshSessions,
-            onOpenSession: widget.onOpenSession,
-            sessionsLabel: '会话列表',
-            onNewSession: widget.onNewSession,
-            onOpenSettings: () => showSettingsHome(context, widget.controller),
-            onOpenEngineSessions: widget.onOpenEngineSessions,
-            onShowcase:
-                widget.controller.transport is FixtureTransport &&
-                    state.status == ChatStatus.ready
-                ? (widget.controller.transport as FixtureTransport).emitShowcase
-                : null,
-            isFixture: widget.controller.transport.isFixture,
-          ),
-          body: DshBackdrop(
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: EdgeInsets.only(bottom: bottomInset),
-                child: LayoutBuilder(
-                  builder: (context, viewport) => FloatingConversationLayout(
-                    onContentLaidOut:
-                        !_reportedLaunchReady &&
-                            state.generation >= 0 &&
-                            !state.needsResync &&
-                            !_linkBroken
-                        ? _reportLaunchReady
-                        : null,
-                    header: Opacity(
-                      key: editing
-                          ? const ValueKey('edit-dimmed-chrome')
-                          : null,
-                      opacity: editing ? .45 : 1,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _TopBar(
-                            controller: widget.controller,
-                            title: title,
-                            hostInfo: widget.hostInfo,
-                            onOpenWebFallback: widget.onOpenWebFallback,
-                          ),
-                          if (state.status == ChatStatus.reconnecting ||
-                              state.status == ChatStatus.error ||
-                              state.error != null)
-                            _ConnectionBanner(
-                              controller: widget.controller,
-                              status: state.status,
-                              detail: state.error,
-                              destination: _bannerDestination(state),
-                              retry: _linkBroken ? _retryConnection : null,
-                              diagnostics: () => _diagnosticsFor(null),
-                              onOpenRuntime: _openRuntimePanel,
-                              onOpenSettings: () => _openBannerSettings(state),
-                            ),
-                          if (_recoveredDraft != null)
-                            _RecoveredDraftBanner(
-                              text: _recoveredDraft!,
-                              // Read live: text typed while the offer is
-                              // showing decides whether the draft is appended
-                              // or replaces an empty field.
-                              appends: !_draft.isBlank,
-                              onRestore: _restoreParkedDraft,
-                              onDiscard: _discardParkedDraft,
-                            ),
-                        ],
-                      ),
-                    ),
-                    composer: Composer(
-                      controller: widget.controller,
-                      availableHeight: viewport.maxHeight,
-                      draft: _draft,
-                      editing: _actions?.isEditing ?? false,
-                      editText: _actions?.editingText,
-                      inlineApproval: true,
-                      onEditChanged: _actions?.recordEditText,
-                      onCancelEdit: () => _actions?.cancelEdit(),
-                      onSubmitEdit: _submitEdit,
-                    ),
-                    transcriptBuilder: (context, insets) =>
-                        TurnNoticeActionScope(
-                          actions: _noticeActions,
-                          child: MessageList(
-                            controller: widget.controller,
-                            actions: _bindings,
-                            onFileTap: widget.fileDelivery == null
-                                ? null
-                                : (file, action) =>
-                                      unawaited(_handleFileTap(file, action)),
-                            onFileShare: widget.fileDelivery == null
-                                ? null
-                                : (file) => unawaited(_shareFile(file)),
-                            editingMessageId: _actions?.editing?.messageId,
-                            padding: insets,
-                            edgeBlurInsets: insets,
-                            onStarter: _draft.append,
-                            agentPresets: widget.agentPresets,
-                            selectedAgentPresetId: widget.selectedAgentPresetId,
-                            onSelectAgentPreset: widget.agentPresetLocked
-                                ? null
-                                : widget.onSelectAgentPreset,
-                            workspaceOptions: widget.workspaceOptions,
-                            selectedWorkspaceId: widget.selectedWorkspaceId,
-                            onSelectWorkspace: widget.onSelectWorkspace,
-                            onRetryWorkspace: widget.onRetryWorkspace,
-                            workspaceStatus: widget.workspaceStatus,
-                            workspaceConfirmed: widget.workspaceConfirmed,
-                          ),
+        final media = MediaQuery.of(context);
+        final wide =
+            media.size.width - media.viewPadding.horizontal >=
+            ChatLayout.sidebarBreakpoint;
+        final sidebar = SessionSidebarScope.maybeOf(context);
+        final sidebarOpen = sidebar?.open ?? _sidebarOpen;
+        final showSidebar = wide && sidebarOpen;
+        void toggleSidebar() {
+          if (sidebar != null) {
+            sidebar.onChanged(!sidebarOpen);
+          } else {
+            setState(() => _sidebarOpen = !sidebarOpen);
+          }
+        }
+
+        final navigation = SessionDrawer(
+          currentTitle: title,
+          currentSessionId: widget.currentSessionId,
+          sessions: widget.sessions,
+          sessionsLoading: widget.sessionsLoading,
+          sessionsError: widget.sessionsError,
+          onRefreshSessions: widget.onRefreshSessions,
+          onOpenSession: widget.onOpenSession,
+          sessionsLabel: '会话列表',
+          onNewSession: widget.onNewSession,
+          onOpenSettings: () => showSettingsHome(context, widget.controller),
+          onOpenEngineSessions: widget.onOpenEngineSessions,
+          onShowcase:
+              widget.controller.transport is FixtureTransport &&
+                  state.status == ChatStatus.ready
+              ? (widget.controller.transport as FixtureTransport).emitShowcase
+              : null,
+          isFixture: widget.controller.transport.isFixture,
+          onCollapse: wide ? toggleSidebar : null,
+        );
+        final conversation = DshBackdrop(
+          child: SafeArea(
+            left: !showSidebar,
+            bottom: false,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: bottomInset),
+              child: LayoutBuilder(
+                builder: (context, viewport) => FloatingConversationLayout(
+                  onContentLaidOut:
+                      !_reportedLaunchReady &&
+                          state.generation >= 0 &&
+                          !state.needsResync &&
+                          !_linkBroken
+                      ? _reportLaunchReady
+                      : null,
+                  header: Opacity(
+                    key: editing ? const ValueKey('edit-dimmed-chrome') : null,
+                    opacity: editing ? .45 : 1,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _TopBar(
+                          controller: widget.controller,
+                          title: title,
+                          hostInfo: widget.hostInfo,
+                          onOpenWebFallback: widget.onOpenWebFallback,
+                          onToggleSidebar: wide ? toggleSidebar : null,
+                          sidebarOpen: showSidebar,
                         ),
+                        if (state.status == ChatStatus.reconnecting ||
+                            state.status == ChatStatus.error ||
+                            state.error != null)
+                          _ConnectionBanner(
+                            controller: widget.controller,
+                            status: state.status,
+                            detail: state.error,
+                            destination: _bannerDestination(state),
+                            retry: _linkBroken ? _retryConnection : null,
+                            diagnostics: () => _diagnosticsFor(null),
+                            onOpenRuntime: _openRuntimePanel,
+                            onOpenSettings: () => _openBannerSettings(state),
+                          ),
+                        if (_recoveredDraft != null)
+                          _RecoveredDraftBanner(
+                            text: _recoveredDraft!,
+                            // Read live: text typed while the offer is
+                            // showing decides whether the draft is appended
+                            // or replaces an empty field.
+                            appends: !_draft.isBlank,
+                            onRestore: _restoreParkedDraft,
+                            onDiscard: _discardParkedDraft,
+                          ),
+                      ],
+                    ),
+                  ),
+                  composer: Composer(
+                    sharedSessionId: widget.currentSessionId,
+                    controller: widget.controller,
+                    availableHeight: viewport.maxHeight,
+                    draft: _draft,
+                    editing: _actions?.isEditing ?? false,
+                    editText: _actions?.editingText,
+                    inlineApproval: true,
+                    onEditChanged: _actions?.recordEditText,
+                    onCancelEdit: () => _actions?.cancelEdit(),
+                    onSubmitEdit: _submitEdit,
+                  ),
+                  transcriptBuilder: (context, insets) => TurnNoticeActionScope(
+                    actions: _noticeActions,
+                    child: MessageList(
+                      controller: widget.controller,
+                      actions: _bindings,
+                      onFileTap: widget.fileDelivery == null
+                          ? null
+                          : (file, action) =>
+                                unawaited(_handleFileTap(file, action)),
+                      onFileShare: widget.fileDelivery == null
+                          ? null
+                          : (file) => unawaited(_shareFile(file)),
+                      editingMessageId: _actions?.editing?.messageId,
+                      padding: insets,
+                      edgeBlurInsets: insets,
+                      onStarter: _draft.append,
+                      agentPresets: widget.agentPresets,
+                      selectedAgentPresetId: widget.selectedAgentPresetId,
+                      onSelectAgentPreset: widget.agentPresetLocked
+                          ? null
+                          : widget.onSelectAgentPreset,
+                      workspaceOptions: widget.workspaceOptions,
+                      selectedWorkspaceId: widget.selectedWorkspaceId,
+                      onSelectWorkspace: widget.onSelectWorkspace,
+                      onRetryWorkspace: widget.onRetryWorkspace,
+                      workspaceStatus: widget.workspaceStatus,
+                      workspaceConfirmed: widget.workspaceConfirmed,
+                    ),
                   ),
                 ),
               ),
             ),
+          ),
+        );
+        return Scaffold(
+          resizeToAvoidBottomInset: false,
+          backgroundColor: DshPalette.of(context).paper,
+          drawer: wide ? null : navigation,
+          body: Row(
+            children: [
+              SizedBox(
+                width: showSidebar ? ChatLayout.sidebarWidth : 0,
+                child: showSidebar ? navigation : null,
+              ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, pane) {
+                    final media = MediaQuery.of(context);
+                    return MediaQuery(
+                      data: media.copyWith(
+                        size: Size(pane.maxWidth, media.size.height),
+                      ),
+                      child: conversation,
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
         );
       },
@@ -1105,6 +1154,8 @@ class _TopBar extends StatelessWidget {
     required this.title,
     this.hostInfo,
     this.onOpenWebFallback,
+    this.onToggleSidebar,
+    required this.sidebarOpen,
   });
   final ChatController controller;
 
@@ -1113,6 +1164,8 @@ class _TopBar extends StatelessWidget {
   final String title;
   final HostInfo? hostInfo;
   final VoidCallback? onOpenWebFallback;
+  final VoidCallback? onToggleSidebar;
+  final bool sidebarOpen;
   @override
   Widget build(BuildContext context) {
     final host = hostInfo ?? HostInfo.preview;
@@ -1128,7 +1181,6 @@ class _TopBar extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: ChatLayout.maxColumn),
           child: GlassPanel(
             key: const ValueKey('floating-header'),
-            radius: 25,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6),
               child: Row(
@@ -1137,10 +1189,18 @@ class _TopBar extends StatelessWidget {
                   // child conversation uses a back arrow (SubagentChatPage).
                   IconButton(
                     key: const ValueKey('session-menu'),
-                    tooltip: strings.openSessionDrawer,
-                    onPressed: () => Scaffold.of(context).openDrawer(),
+                    tooltip: onToggleSidebar == null
+                        ? strings.openSessionDrawer
+                        : sidebarOpen
+                        ? strings.hideSessionSidebar
+                        : strings.showSessionSidebar,
+                    onPressed:
+                        onToggleSidebar ??
+                        () => Scaffold.of(context).openDrawer(),
                     icon: Icon(
-                      Icons.menu_rounded,
+                      onToggleSidebar == null
+                          ? Icons.menu_rounded
+                          : Icons.view_sidebar_outlined,
                       size: 23,
                       color: DshPalette.of(context).inkSoft,
                     ),
@@ -1184,6 +1244,7 @@ class _TopBar extends StatelessWidget {
                             context,
                             hostInfo: hostInfo,
                             isFixture: controller.transport.isFixture,
+                            isConversationBusy: () => controller.isBusy,
                             onOpenWebFallback: onOpenWebFallback,
                           ),
                           style: TextButton.styleFrom(

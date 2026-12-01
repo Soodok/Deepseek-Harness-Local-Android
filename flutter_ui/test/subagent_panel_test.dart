@@ -85,6 +85,7 @@ class _ChildService implements SubagentTransport, DshTransport {
       tools: initial.tools,
       revision: initial.revision,
       running: initial.running,
+      interrupt: initial.interrupt,
       modelLabel: initial.modelLabel,
     );
   }
@@ -235,6 +236,49 @@ Future<ChatController> _openPanel(
 }
 
 void main() {
+  for (final mode in [SubagentMode.oneShot, SubagentMode.continuable]) {
+    testWidgets('$mode child stop waits for terminal and preserves send policy', (tester) async {
+      final address = SubagentAddress(
+        parentSessionId: 'p', childSessionId: 'c', mode: mode,
+      );
+      var calls = 0;
+      final receipt = Completer<void>();
+      final service = _ChildService(SubagentConversation(
+        address: address,
+        messages: const [],
+        revision: 1,
+        running: true,
+        interrupt: () {
+          calls++;
+          return receipt.future;
+        },
+      ));
+      await _pumpPage(tester, _agent('c', '子会话', address: address), service);
+      final stop = find.byKey(const ValueKey('subagent-stop'));
+      final input = find.byKey(const ValueKey('subagent-input'));
+      expect(input, mode == SubagentMode.oneShot ? findsNothing : findsOneWidget);
+      await tester.tap(stop);
+      await tester.pump();
+      expect(tester.widget<IconButton>(stop).onPressed, isNull);
+      receipt.complete();
+      await tester.pump();
+      expect(calls, 1);
+      expect(service.reads, 2);
+      expect(tester.widget<IconButton>(stop).onPressed, isNull);
+      service.initial = SubagentConversation(address: address, messages: const [], revision: 2);
+      if (mode == SubagentMode.oneShot) {
+        service.changes.add(service.initial);
+      } else {
+        await tester.pump(const Duration(seconds: 8));
+        expect(service.reads, 3);
+      }
+      await tester.pump();
+      expect(stop, findsNothing);
+      expect(calls, 1);
+      expect(input, mode == SubagentMode.oneShot ? findsNothing : findsOneWidget);
+    });
+  }
+
   testWidgets('child guard hides input for a self-address', (tester) async {
     final service = FixtureTransport();
     await tester.pumpWidget(

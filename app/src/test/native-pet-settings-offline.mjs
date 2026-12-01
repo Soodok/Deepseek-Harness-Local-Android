@@ -7,10 +7,12 @@ const root = new URL('../../../', import.meta.url);
 const paths = {
   model: 'flutter_ui/lib/src/model/settings_model.dart',
   page: 'flutter_ui/lib/src/ui/settings/settings_page.dart',
-  bridge: 'flutter_ui/lib/src/bridge/host_bridge.dart',
+  routes: 'flutter_ui/lib/src/ui/settings/settings_home.dart',
   native: 'app/src/main/java/app/dsh/mobile/NativeChatActivity.kt',
   detector: 'app/src/main/java/app/dsh/mobile/pet/PetPluginDetector.kt',
   service: 'app/src/main/java/app/dsh/mobile/pet/PetOverlayService.kt',
+  download: 'app/src/main/java/app/dsh/mobile/pet/PetPackDownloadService.kt',
+  appearance: 'app/src/main/java/app/dsh/mobile/AppearanceActivity.kt',
 };
 const sources = Object.fromEntries(Object.entries(paths).map(([key, path]) => [
   key, readFileSync(new URL(path, root), 'utf8')
@@ -24,24 +26,21 @@ const contracts = {
     const group = s.page.match(/_SettingsGroup\('显示与个性化',\s*\[([^\]]*)\]/)?.[1];
     assert.ok(group, 'display and personalization group exists');
     assert.equal((group.match(/SettingsDestination\.pet\b/g) ?? []).length, 1);
-    const groups = s.page.slice(s.page.indexOf('const _groups ='));
+    const groups = s.page.match(/const _groups = \[([\s\S]*?)\n\];/)?.[1];
+    assert.ok(groups, 'settings groups exist');
     assert.equal((groups.match(/SettingsDestination\.pet\b/g) ?? []).length, 1);
     assert.match(s.page, /SettingsDestination\.pet\s*=>\s*\(Icons\.pets_rounded,\s*colors\.thought\)/);
   },
-  'the existing bridge forwards the destination name and fails closed': s => {
-    assert.match(s.bridge, /openSettingsSection\(SettingsDestination destination\)\s*=>\s*_open\('openSettingsSection',\s*\{'section': destination\.name\}\)/);
-    assert.match(s.bridge, /invokeMethod<bool>\(method, arguments\) == true/);
-    assert.match(s.bridge, /on MissingPluginException\s*\{\s*return false;/);
-    assert.match(s.bridge, /on PlatformException\s*\{\s*return false;/);
+  'the pet destination opens its Flutter page': s => {
+    assert.match(s.routes, /SettingsDestination\.pet\s*=>\s*const PetSettingsPage\(\)/);
   },
-  'Android routes pet to the existing settings Activity only': s => {
-    const body = s.native.match(/private fun openSettingsSection\(section: String\?\): Boolean \{([\s\S]*?)\n    \}/)?.[1];
-    assert.ok(body, 'existing section dispatcher exists');
-    assert.match(body, /"pet"\s*->\s*Intent\(this, app\.dsh\.mobile\.pet\.PetSettingsActivity::class\.java\)/);
-    assert.equal((body.match(/"pet"\s*->/g) ?? []).length, 1);
-    assert.match(body, /else -> return false/);
-    assert.match(body, /return runCatching \{ startActivity\(destination\) \}\.isSuccess/);
-    assert.doesNotMatch(s.native, /PetPrefs|PetOverlayService|TYPE_APPLICATION_OVERLAY|ACTION_MANAGE_OVERLAY_PERMISSION/);
+  'pet overlay and notifications open the Flutter destination': s => {
+    const petShortcut = /NativeChatActivity\.settingsIntent\(this, "pet"\)/g;
+    assert.equal((s.service.match(petShortcut) ?? []).length, 2);
+    assert.equal((s.download.match(petShortcut) ?? []).length, 1);
+    for (const source of [s.native, s.service, s.download, s.appearance]) {
+      assert.doesNotMatch(source, /PetSettingsActivity::class|openSettingsSection/);
+    }
   },
   'the shared detector retains all three hard gates and bridge minimum': s => {
     assert.match(s.detector, /MIN_BRIDGE_VERSION = "0\.3\.1"/);
@@ -65,10 +64,9 @@ test('each smallest wiring or gate mutation is rejected without editing the work
     ['model', /^\s*pet\([^\n]+\n/m, '', 'remove destination'],
     ['page', /    SettingsDestination\.pet,/, '', 'remove visible row'],
     ['page', /Icons\.pets_rounded/, 'Icons.palette_rounded', 'remove dedicated icon'],
-    ['bridge', /'section': destination\.name/, "'section': 'plugins'", 'misroute bridge'],
-    ['native', /"pet" -> Intent\(this, app\.dsh\.mobile\.pet\.PetSettingsActivity::class\.java\)/, '"pet" -> Intent(this, PluginStoreActivity::class.java)', 'wrong Activity'],
-    ['native', /else -> return false/, 'else -> Intent(this, app.dsh.mobile.pet.PetSettingsActivity::class.java)', 'unknown route bypass'],
-    ['native', /private fun openSettingsSection/, 'private fun autoEnablePet() { PetPrefs.setEnabled(this, true) }\n    private fun openSettingsSection', 'auto enable bypass'],
+    ['routes', /SettingsDestination\.pet => const PetSettingsPage\(\)/, 'SettingsDestination.pet => const PluginSettingsPage()', 'misroute Flutter destination'],
+    ['service', /NativeChatActivity\.settingsIntent\(this, "pet"\)/, 'Intent(this, PetSettingsActivity::class.java)', 'legacy overlay entry'],
+    ['download', /NativeChatActivity\.settingsIntent\(this, "pet"\)/, 'Intent(this, PetSettingsActivity::class.java)', 'legacy download notification'],
     ['detector', /Settings\.canDrawOverlays\(ctx\) && /, '', 'drop permission gate'],
     ['detector', /bridgeInstalled && bridgeEnabled && bridgeVersionOk/, 'bridgeInstalled && bridgeVersionOk', 'drop enabled bridge gate'],
     ['detector', /&& packReady\(ctx\)/, '', 'drop pack gate'],

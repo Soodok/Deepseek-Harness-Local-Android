@@ -7,9 +7,13 @@ import '../model/composer_model.dart';
 import '../transport/dsh_transport.dart';
 import 'chat_reducer.dart';
 import 'chat_state.dart';
+import 'session_prompt_queue.dart';
 
 class ChatController extends ChangeNotifier {
-  ChatController(this.transport) {
+  ChatController(this.transport, {SessionPromptQueue? queue})
+      : _queue = queue ?? SessionPromptQueue() {
+    _queue.addListener(_syncQueue);
+    _syncQueue();
     if (transport is SessionComposerTransport) {
       _permission = ComposerPermission.readOnly;
       _restoreComposerConfiguration(
@@ -31,7 +35,6 @@ class ChatController extends ChangeNotifier {
   bool _started = false;
   bool _disposed = false;
   bool _resyncInFlight = false;
-  bool _queuedDispatchInFlight = false;
   bool _permissionWriteInFlight = false;
   String? _permissionWriteError;
   String? _pendingAction;
@@ -41,24 +44,43 @@ class ChatController extends ChangeNotifier {
 
   ChatState get state => _state;
   final List<PromptAttachment> _attachments = [];
-  final List<PromptSubmission> _queuedSubmissions = [];
+  final SessionPromptQueue _queue;
+  List<PromptSubmission> get queuedSubmissions => _queue.items;
+  String? get queueNotice => _queue.notice;
+  bool canRemoveQueued(PromptSubmission item) => !_disposed && _queue.canRemove(item);
+  void removeQueued(PromptSubmission item) {
+    if (!_disposed) _queue.remove(item);
+  }
+  PromptSubmission? _unconfirmedDraft;
   String? _modelId;
+  String? _reasoningEffort;
   ComposerPermission _permission = ComposerPermission.workspaceWrite;
   List<ComposerModel> get models => transport is ComposerTransport
       ? List.unmodifiable((transport as ComposerTransport).models)
       : const [];
+
+  Future<void>? loadModelCatalog() {
+    final current = transport;
+    return current is ModelCatalogTransport
+        ? (current as ModelCatalogTransport).loadModelCatalog()
+        : null;
+  }
   bool get supportsComposerOptions => transport is ComposerTransport;
   bool get supportsAttachments =>
       supportsComposerOptions &&
       (transport is! ComposerCapabilities ||
           (transport as ComposerCapabilities).supportsAttachments);
-  bool supportsPermission(ComposerPermission mode) =>
-      supportsComposerOptions &&
-      (transport is! ComposerCapabilities ||
-          (transport as ComposerCapabilities).permissions.contains(mode));
+  bool supportsPermission(ComposerPermission mode) {
+    if (!supportsComposerOptions || transport is! ComposerCapabilities)
+      return supportsComposerOptions;
+    final capabilities = transport as ComposerCapabilities;
+    return !capabilities.permissionCatalogReady ||
+        capabilities.permissions.contains(mode);
+  }
   bool get supportsStructuredQuestions =>
       transport is StructuredQuestionTransport;
   String? get selectedModelId => _modelId;
+  String? get selectedReasoningEffort => _reasoningEffort;
   String get modelLabel =>
       models.where((m) => m.id == _modelId).firstOrNull?.label ??
       (transport is SessionComposerTransport
@@ -165,14 +187,28 @@ class ChatController extends ChangeNotifier {
 
   int _modelRevision = 0;
   int _permissionRevision = 0;
+  // Pending submissions may outlive this controller and its draft selections.
+  static int _nextSelectionRevision = 0;
   List<PromptAttachment> get attachments => List.unmodifiable(_attachments);
   static const maxFiles = 5;
   static const maxAttachmentBytes = 20 * 1024 * 1024;
-  void selectModel(String id) {
-    if (!models.any((m) => m.id == id)) throw ArgumentError.value(id, 'model');
+  void selectModel(String id, {String? reasoningEffort}) {
+    final model = models.where((m) => m.id == id).firstOrNull;
+    if (model == null) throw ArgumentError.value(id, 'model');
+    if (reasoningEffort != null &&
+        !model.efforts.any((effort) => effort.id == reasoningEffort)) {
+      throw ArgumentError.value(reasoningEffort, 'reasoningEffort');
+    }
+    if (_modelId == id && reasoningEffort == null) {
+      reasoningEffort = model.efforts
+          .where((effort) => effort.id == _reasoningEffort)
+          .firstOrNull
+          ?.id;
+    }
     _modelId = id;
+    _reasoningEffort = reasoningEffort;
     _modelChanged = true;
-    ++_modelRevision;
+    _modelRevision = ++_nextSelectionRevision;
     if (!_disposed) notifyListeners();
   }
 
@@ -181,7 +217,7 @@ class ChatController extends ChangeNotifier {
       throw const TransportException('当前引擎未提供此权限模式，请使用 Web 版查看');
     _permission = mode;
     _permissionChanged = true;
-    ++_permissionRevision;
+    _permissionRevision = ++_nextSelectionRevision;
     if (transport is SessionComposerTransport) {
       _restoreComposerConfiguration(
         (transport as SessionComposerTransport).composerConfiguration,
@@ -238,9 +274,9 @@ class ChatController extends ChangeNotifier {
   bool get stopInFlight => _stopInFlight;
 
   String? get queuedDispatchError {
-    if (_queuedSubmissions.isEmpty || transport is! SessionComposerTransport)
+    final queued = _queue.first;
+    if (queued == null || transport is! SessionComposerTransport)
       return null;
-    final queued = _queuedSubmissions.first;
     if (!queued.applyPermission &&
         (transport as SessionComposerTransport)
                 .composerConfiguration
@@ -254,8 +290,8 @@ class ChatController extends ChangeNotifier {
   }
 
   bool get canDispatchQueued =>
-      !_queuedDispatchInFlight &&
-      _queuedSubmissions.isNotEmpty &&
+      !_queue.sending &&
+      _queue.first != null &&
       queuedDispatchError == null &&
       _state.status == ChatStatus.ready;
 
@@ -283,9 +319,10 @@ class ChatController extends ChangeNotifier {
 
   Future<bool> sendPrompt(String text) async {
     if (!canSend || _disposed) return false;
-    final submission = PromptSubmission(
+    final current = PromptSubmission(
       text: text.trim(),
       modelId: _modelId,
+      reasoningEffort: _reasoningEffort,
       permission: _permission,
       applyModel: transport is! SessionComposerTransport || _modelChanged,
       applyPermission:
@@ -294,21 +331,33 @@ class ChatController extends ChangeNotifier {
       permissionRevision: _permissionRevision,
       attachments: _attachments,
     );
+    final pending = _unconfirmedDraft;
+    final retry = pending != null &&
+        pending.text == current.text &&
+        pending.modelRevision == current.modelRevision &&
+        pending.permissionRevision == current.permissionRevision &&
+        listEquals(pending.attachments, current.attachments);
+    final submission = retry ? pending : current;
     if (submission.text.isEmpty && submission.attachments.isEmpty) return false;
-    final queued =
-        _queuedDispatchInFlight ||
+    final queued = !retry && (
+        _queue.sending ||
         _state.status == ChatStatus.streaming ||
-        _state.status == ChatStatus.waitingAction;
+        _state.status == ChatStatus.waitingAction);
     try {
       if (queued) {
-        _queuedSubmissions.add(submission);
-        _syncQueue();
+        _queue.add(submission);
       } else {
         await _dispatch(submission);
+        if (retry) _unconfirmedDraft = null;
+        _clearPromptNotice();
       }
       _attachments.removeWhere((f) => submission.attachments.contains(f));
       if (!_disposed) notifyListeners();
       return true;
+    } on PromptOutcomeUnknown {
+      _unconfirmedDraft = submission;
+      _setState(_state.copyWith(error: PromptOutcomeUnknown.notice));
+      return false;
     } on Object catch (error) {
       _setError(error.toString());
       return false;
@@ -343,15 +392,16 @@ class ChatController extends ChangeNotifier {
 
   void _syncQueue() => _setState(
     _state.copyWith(
-      queuedPrompts: _queuedSubmissions.map((s) => s.displayText).toList(),
+      queuedPrompts: _queue.items.map((s) => s.displayText).toList(),
     ),
   );
   Future<void> queuePrompt(String text) async {
     if (text.trim().isEmpty || _disposed) return;
-    _queuedSubmissions.add(
+    _queue.add(
       PromptSubmission(
         text: text.trim(),
         modelId: _modelId,
+        reasoningEffort: _reasoningEffort,
         permission: _permission,
         applyModel: transport is! SessionComposerTransport || _modelChanged,
         applyPermission:
@@ -360,23 +410,26 @@ class ChatController extends ChangeNotifier {
         permissionRevision: _permissionRevision,
       ),
     );
-    _syncQueue();
   }
 
   Future<void> sendNextQueued() async {
-    if (_queuedSubmissions.isEmpty || !canDispatchQueued || _disposed) return;
-    final submission = _queuedSubmissions.first;
-    _queuedDispatchInFlight = true;
-    notifyListeners();
+    if (!canDispatchQueued || _disposed) return;
+    final submission = _queue.begin();
+    if (submission == null) return;
     try {
       await _dispatch(submission);
-      _queuedSubmissions.removeAt(0);
-      _syncQueue();
+      _queue.finish(submission);
+      _clearPromptNotice();
+    } on PromptOutcomeUnknown {
+      _queue.finish(submission, error: PromptOutcomeUnknown.notice);
     } on Object catch (error) {
-      _setError(error.toString());
-    } finally {
-      _queuedDispatchInFlight = false;
-      if (!_disposed) notifyListeners();
+      _queue.finish(submission, error: error.toString());
+    }
+  }
+
+  void _clearPromptNotice() {
+    if (_state.error == PromptOutcomeUnknown.notice) {
+      _setState(_state.copyWith(clearError: true));
     }
   }
 
@@ -475,7 +528,10 @@ class ChatController extends ChangeNotifier {
     bool notify = true,
   }) {
     if (_disposed) return;
-    if (!_modelChanged) _modelId = configuration.modelId;
+    if (!_modelChanged) {
+      _modelId = configuration.modelId;
+      _reasoningEffort = configuration.reasoningEffort;
+    }
     final previousError = _configurationError;
     if (!_permissionChanged) {
       _permission = configuration.permission ?? ComposerPermission.readOnly;
@@ -538,6 +594,7 @@ class ChatController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _queue.removeListener(_syncQueue);
     unawaited(_eventsSubscription?.cancel());
     unawaited(_configurationSubscription?.cancel());
     unawaited(transport.close());

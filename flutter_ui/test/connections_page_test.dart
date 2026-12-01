@@ -69,8 +69,10 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('已连接'), findsNothing);
-    // 页面只读引擎信息，不会偷偷去建连接或读凭据。
-    expect(calls.map((call) => call.method), ['engineInfo']);
+    expect(calls.map((call) => call.method), [
+      'engineInfo',
+      'connectionSettingsStatus',
+    ]);
   });
 
   testWidgets('an observed Host names its runtime instead of a fake peer', (
@@ -117,7 +119,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('connections-status')), findsOneWidget);
     }
-    expect(calls.map((call) => call.method), ['engineInfo']);
+    expect(calls.map((call) => call.method), [
+      'engineInfo',
+      'connectionSettingsStatus',
+    ]);
   });
 
   test('the destination names the connection work, not the engine internals', () {

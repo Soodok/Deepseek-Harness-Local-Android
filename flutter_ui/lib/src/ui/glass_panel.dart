@@ -55,7 +55,7 @@ class DshGlassStyle {
         fill: palette.surface.withValues(alpha: .34),
         fallbackFill: palette.surface.withValues(alpha: .97),
         hairline: Colors.transparent,
-        rim: Colors.transparent,
+        rim: Colors.white.withValues(alpha: light ? .55 : .16),
         blurSigma: 8 * scale,
         saturation: 1,
         shadows: [
@@ -111,6 +111,29 @@ class DshGlassStyle {
   }
 }
 
+abstract final class DshPanelShape {
+  static const row = RoundedSuperellipseBorder(
+    borderRadius: BorderRadius.all(Radius.circular(16)),
+  );
+}
+
+/// Route bounds and system-bar clearance for detached glass sheets.
+class FloatingSheetInsets extends StatelessWidget {
+  const FloatingSheetInsets({super.key, required this.child});
+
+  static const constraints = BoxConstraints(maxWidth: 560);
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    left: false,
+    right: false,
+    minimum: const EdgeInsets.fromLTRB(12, 8, 12, 14),
+    child: child,
+  );
+}
+
 /// A bounded floating pane over scrolling content.
 ///
 /// The subtree keeps its element and State when the material changes: editors,
@@ -136,17 +159,20 @@ class GlassPanel extends StatelessWidget {
       scale: blurScale,
       composer: composerGlass,
     );
-    final calm =
-        MediaQuery.disableAnimationsOf(context) ||
-        MediaQuery.highContrastOf(context);
+    final highContrast = MediaQuery.highContrastOf(context);
+    final calm = MediaQuery.disableAnimationsOf(context) || highContrast;
     final useBlur = !calm && style.blurs;
     final borderRadius = BorderRadius.circular(radius);
-    final fill = useBlur ? style.fill : style.fallbackFill;
+    final fill = highContrast
+        ? DshPalette.of(context).surface
+        : useBlur
+        ? style.fill
+        : style.fallbackFill;
 
     // The widget structure is identical for both materials so switching to the
     // calm fallback keeps every descendant's element, State, focus and scroll
-    // offset. Only the blur's [enabled] flag and the fill color change.
-    final pane = ClipRRect(
+    // offset.
+    final pane = ClipRSuperellipse(
       borderRadius: borderRadius,
       child: BackdropFilter(
         enabled: useBlur,
@@ -159,20 +185,22 @@ class GlassPanel extends StatelessWidget {
         ),
         child: CustomPaint(
           foregroundPainter: _GlassEdgePainter(
-            radius: radius,
-            hairline: style.hairline,
-            rim: style.rim,
+            borderRadius: borderRadius,
+            hairline: highContrast
+                ? DshPalette.of(context).ink.withValues(alpha: .55)
+                : style.hairline,
+            rim: highContrast ? Colors.transparent : style.rim,
           ),
-          child: DecoratedBox(
-            decoration: BoxDecoration(color: fill, borderRadius: borderRadius),
-            child: child,
-          ),
+          child: ColoredBox(color: fill, child: child),
         ),
       ),
     );
     return CustomPaint(
       key: const ValueKey('glass-panel'),
-      painter: _GlassShadowPainter(radius: radius, shadows: style.shadows),
+      painter: _GlassShadowPainter(
+        borderRadius: borderRadius,
+        shadows: style.shadows,
+      ),
       child: pane,
     );
   }
@@ -191,15 +219,15 @@ class GlassPanel extends StatelessWidget {
   }
 }
 
-/// Hairline plus a top rim highlight that fades out by 45% height.
+/// Hairline with a brighter top rim and a softer reflection on the bottom.
 class _GlassEdgePainter extends CustomPainter {
   const _GlassEdgePainter({
-    required this.radius,
+    required this.borderRadius,
     required this.hairline,
     required this.rim,
   });
 
-  final double radius;
+  final BorderRadius borderRadius;
   final Color hairline;
   final Color rim;
 
@@ -207,17 +235,11 @@ class _GlassEdgePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final rect = Offset.zero & size;
-    final width = math.max(0.5, 0.6);
-    final path = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          rect.deflate(width / 2),
-          Radius.circular(radius),
-        ),
-      );
+    const width = .8;
+    final outline = borderRadius.toRSuperellipse(rect).deflate(width / 2);
     if (hairline.a > 0) {
-      canvas.drawPath(
-        path,
+      canvas.drawRSuperellipse(
+        outline,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = width
@@ -225,16 +247,22 @@ class _GlassEdgePainter extends CustomPainter {
       );
     }
     if (rim.a > 0) {
-      canvas.drawPath(
-        path,
+      final clear = rim.withValues(alpha: 0);
+      canvas.drawRSuperellipse(
+        outline,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(width, 0.9)
+          ..strokeWidth = width
           ..shader = LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [rim, rim.withValues(alpha: 0)],
-            stops: const [0, .45],
+            colors: [
+              rim,
+              clear,
+              clear,
+              rim.withValues(alpha: rim.a * .35),
+            ],
+            stops: const [0, .38, .72, 1],
           ).createShader(rect),
       );
     }
@@ -242,15 +270,20 @@ class _GlassEdgePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_GlassEdgePainter old) =>
-      old.radius != radius || old.hairline != hairline || old.rim != rim;
+      old.borderRadius != borderRadius ||
+      old.hairline != hairline ||
+      old.rim != rim;
 }
 
 /// Shadows are clipped to the shape's exterior: a shadow painted underneath a
 /// translucent pane would show through the glass and be blurred into grey.
 class _GlassShadowPainter extends CustomPainter {
-  const _GlassShadowPainter({required this.radius, required this.shadows});
+  const _GlassShadowPainter({
+    required this.borderRadius,
+    required this.shadows,
+  });
 
-  final double radius;
+  final BorderRadius borderRadius;
   final List<BoxShadow> shadows;
 
   @override
@@ -264,20 +297,16 @@ class _GlassShadowPainter extends CustomPainter {
         s.blurRadius * 2 + s.spreadRadius.abs() + s.offset.distance,
       );
     }
-    final inner = Path()
-      ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
+    final outline = borderRadius.toRSuperellipse(rect);
     final outside = Path()
       ..fillType = PathFillType.evenOdd
       ..addRect(rect.inflate(extent + 2))
-      ..addPath(inner, Offset.zero);
+      ..addRSuperellipse(outline);
     canvas.save();
     canvas.clipPath(outside);
     for (final s in shadows) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          rect.shift(s.offset).inflate(s.spreadRadius),
-          Radius.circular(radius),
-        ),
+      canvas.drawRSuperellipse(
+        outline.shift(s.offset).inflate(s.spreadRadius),
         s.toPaint(),
       );
     }
@@ -286,7 +315,7 @@ class _GlassShadowPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_GlassShadowPainter old) =>
-      old.radius != radius || old.shadows != shadows;
+      old.borderRadius != borderRadius || old.shadows != shadows;
 }
 
 /// Page backdrop the glass panes sample: a vertical wash plus two soft glows,

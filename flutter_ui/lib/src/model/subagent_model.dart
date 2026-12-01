@@ -55,6 +55,7 @@ class SubagentConversation {
     required this.revision,
     this.running = false,
     this.modelLabel,
+    this.interrupt,
   }) : messages = List.unmodifiable(messages),
        tools = List.unmodifiable(tools);
   final SubagentAddress address;
@@ -62,6 +63,9 @@ class SubagentConversation {
   final List<ToolRun> tools;
   final int revision;
   final bool running;
+
+  /// Bound to the observed child and peer. Completion acknowledges admission.
+  final Future<void> Function()? interrupt;
 
   /// The child's own model as reported by the Host projections. It is display
   /// only: a child conversation never selects or changes a model, so null means

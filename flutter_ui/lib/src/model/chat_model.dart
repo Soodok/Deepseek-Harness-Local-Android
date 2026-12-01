@@ -64,18 +64,22 @@ class ChatMessage {
   /// carry one; the label behind it comes from durable journal metadata.
   final TurnNotice? notice;
 
-  ChatMessage copyWith({String? text, bool? isStreaming, bool? isFinalAnswer}) =>
-      ChatMessage(
-        id: id,
-        role: role,
-        text: text ?? this.text,
-        isStreaming: isStreaming ?? this.isStreaming,
-        reasoning: reasoning,
-        notice: notice,
-        seq: seq,
-        messageId: messageId,
-        isFinalAnswer: isFinalAnswer ?? this.isFinalAnswer,
-      );
+  ChatMessage copyWith({
+    String? text,
+    String? reasoning,
+    bool? isStreaming,
+    bool? isFinalAnswer,
+  }) => ChatMessage(
+    id: id,
+    role: role,
+    text: text ?? this.text,
+    isStreaming: isStreaming ?? this.isStreaming,
+    reasoning: reasoning ?? this.reasoning,
+    notice: notice,
+    seq: seq,
+    messageId: messageId,
+    isFinalAnswer: isFinalAnswer ?? this.isFinalAnswer,
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -92,7 +96,15 @@ class ChatMessage {
 
   @override
   int get hashCode => Object.hash(
-    id, role, text, reasoning, isStreaming, notice, seq, messageId, isFinalAnswer,
+    id,
+    role,
+    text,
+    reasoning,
+    isStreaming,
+    notice,
+    seq,
+    messageId,
+    isFinalAnswer,
   );
 }
 

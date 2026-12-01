@@ -57,7 +57,7 @@ object Inbox {
     }
 
     /** 取走并清空。调用方拿到的是「本次新到的文件」。 */
-    fun drain(ctx: Context): List<String> {
+    @Synchronized fun drain(ctx: Context): List<String> {
         val got = pending(ctx)
         if (got.isNotEmpty()) writePending(ctx, emptyList())
         return got

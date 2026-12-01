@@ -52,9 +52,25 @@ void main() {
   );
 
   testWidgets(
-    'compact ordinary tool row keeps its target and bounded preview',
+    'compact ordinary tool row keeps its target and scrolls the original output',
     (tester) async {
       final detail = List.generate(500, (i) => 'line $i').join('\n');
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
       await tester.pumpWidget(
         MaterialApp(
           theme: DshTheme.light(),
@@ -75,17 +91,36 @@ void main() {
       );
       final row = find.byKey(const ValueKey('tool-card-lines'));
       final rowSize = tester.getSize(row);
-      expect(rowSize.height, greaterThanOrEqualTo(48));
+      expect(rowSize.height, 32);
       final rowRect = tester.getRect(row);
       await tester.tapAt(Offset(rowRect.center.dx, rowRect.bottom - 1));
       await tester.pumpAndSettle();
-      final preview = tester.widget<SelectableText>(
-        find.byType(SelectableText).first,
+      final inline = find.byKey(
+        const ValueKey('process-inline-scroll-lines-detail'),
       );
-      // Compact previews bound what is painted; the full text stays reachable.
-      expect(preview.data!.split('\n').length, lessThanOrEqualTo(3));
-      expect(preview.maxLines, 3);
+      expect(tester.getSize(inline).height, lessThanOrEqualTo(160));
+      expect(tester.getTopLeft(inline).dx, rowRect.left);
+      expect(find.text('line 499'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('line 499'),
+        450,
+        scrollable: find.descendant(
+          of: inline,
+          matching: find.byType(Scrollable),
+        ),
+        maxScrolls: 30,
+      );
+      expect(find.text('line 499'), findsOneWidget);
+      expect(find.text('查看完整输出'), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('process-menu-lines-details')),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('查看完整输出'), findsOneWidget);
+      await tester.tap(find.text('复制输出'));
+      await tester.pumpAndSettle();
+      expect(copied, detail);
+      expect(tester.takeException(), isNull);
     },
   );
 

@@ -6,10 +6,12 @@ class DshChatLocale extends InheritedWidget {
   const DshChatLocale({
     super.key,
     required this.languageCode,
+    this.onLanguageChanged,
     required super.child,
   });
 
   final String languageCode;
+  final ValueChanged<String>? onLanguageChanged;
 
   static DshChatLocale? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<DshChatLocale>();
@@ -37,6 +39,33 @@ class DshChatStrings {
     'pt': 'Abrir sessões',
     'th': 'เปิดรายการเซสชัน',
     'ru': 'Открыть список сессий',
+  });
+
+  String get closeSessionDrawer => _value({
+    'zh': '关闭会话抽屉',
+    'en': 'Close session drawer',
+    'de': 'Sitzungsleiste schließen',
+    'pt': 'Fechar sessões',
+    'th': 'ปิดรายการเซสชัน',
+    'ru': 'Закрыть список сессий',
+  });
+
+  String get showSessionSidebar => _value({
+    'zh': '展开会话侧栏',
+    'en': 'Show session sidebar',
+    'de': 'Sitzungsleiste anzeigen',
+    'pt': 'Mostrar barra de sessões',
+    'th': 'แสดงแถบเซสชัน',
+    'ru': 'Показать боковую панель сессий',
+  });
+
+  String get hideSessionSidebar => _value({
+    'zh': '收起会话侧栏',
+    'en': 'Hide session sidebar',
+    'de': 'Sitzungsleiste ausblenden',
+    'pt': 'Ocultar barra de sessões',
+    'th': 'ซ่อนแถบเซสชัน',
+    'ru': 'Скрыть боковую панель сессий',
   });
 
   String get subagents => _value({

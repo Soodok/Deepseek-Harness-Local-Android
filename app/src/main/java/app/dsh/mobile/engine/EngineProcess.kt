@@ -170,6 +170,7 @@ class EngineProcess private constructor(
         data class Override(
             val argv: List<String>,
             val cwd: File,
+            val privilegeWrapped: Boolean = false,
         )
 
         /**
@@ -214,7 +215,7 @@ class EngineProcess private constructor(
                 // 不是「有 root 也必须不用」。
                 var cmd = override.argv.first()
                 var args = override.argv.drop(1).toTypedArray()
-                if (suPath != null) {
+                if (suPath != null && !override.privilegeWrapped) {
                     // 与原生模式同一套 su 包装约定：cmd=su 绝对路径，
                     // args 由 usableSuPrefix 给出（首个元素丢弃），内部再 exec 真命令。
                     val prefix = Privilege.usableSuPrefix() ?: throw EngineStartException("no usable su (tried -c / 0 / root -c)")
@@ -246,7 +247,11 @@ class EngineProcess private constructor(
                     cols = 120,
                 )
                 if (fd < 0) throw EngineStartException("fork failed, errno=${-fd}")
-                return EngineProcess(fd, logFile, suPath != null)
+                return EngineProcess(
+                    fd,
+                    logFile,
+                    suUsed = suPath != null || override.privilegeWrapped,
+                )
             }
             var cmd = nodeBin.absolutePath
             // patchPaths：App 侧的启动层，按官方 CLI 的 repeatable `--patch` 传入：

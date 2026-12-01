@@ -71,16 +71,19 @@ void main() {
     expect(find.byKey(const ValueKey('welcome-suggestion-build')), findsNothing);
     expect(find.byKey(const ValueKey('welcome-suggestion-learn')), findsNothing);
     expect(find.byKey(const ValueKey('welcome-brand')), findsOneWidget);
-    expect(tester.getRect(find.byKey(const ValueKey('welcome-brand'))).bottom,
-        lessThan(tester.getRect(find.byKey(const ValueKey('welcome-greeting'))).top));
-    expect(tester.getRect(cards.at(0)).top, tester.getRect(cards.at(1)).top);
-    expect(tester.getRect(cards.at(2)).top, greaterThan(tester.getRect(cards.at(0)).top));
+    final brand = tester.getRect(find.byKey(const ValueKey('welcome-brand')));
+    final greeting = tester.getRect(find.byKey(const ValueKey('welcome-greeting')));
+    expect(brand.center.dx, closeTo(greeting.center.dx, .01));
     for (var i = 0; i < 4; i++) {
       final card = cards.at(i);
       final icon = find.descendant(of: card, matching: find.byType(Icon));
       final label = find.descendant(of: card, matching: find.byType(Text));
       final frame = tester.getRect(card);
       expect(frame.width, closeTo(frame.height, 0.01), reason: 'card $i');
+      expect(frame.top, closeTo(tester.getRect(cards.first).top, .01));
+      if (i > 0) {
+        expect(frame.left, greaterThan(tester.getRect(cards.at(i - 1)).right));
+      }
       expect(tester.getRect(icon).bottom, lessThan(tester.getRect(label).top), reason: 'card $i');
     }
     final input = find.byKey(const ValueKey('composer-input'));

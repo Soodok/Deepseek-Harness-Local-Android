@@ -56,8 +56,10 @@ class NativeWorkspacePublicationTest {
         }
 
         fun publish(bootId: String, domain: String?) {
-            EngineSupervisor::class.java.getDeclaredMethod("publishWorkspaceScope", String::class.java, String::class.java)
-                .apply { isAccessible = true }.invoke(supervisor, bootId, domain)
+            EngineSupervisor::class.java.declaredMethods
+                .single { it.name == "publishWorkspaceScope" && it.parameterCount == 4 }
+                .apply { isAccessible = true }
+                .invoke(supervisor, bootId, domain, null, false)
         }
 
         fun read(): NativeWorkspaceScope? = supervisor.nativeWorkspaceScope()
@@ -190,10 +192,12 @@ class NativeWorkspacePublicationTest {
             spawn.contains("launchedWorkspaceScope = null"))
         assertTrue("spawn-start invalidation must use the same ownership guard",
             spawn.contains("publishWorkspaceScope(bootId, null)"))
-        assertTrue("Linux spawn must publish the actual spec domain", spawn.contains(
-            ").also {\n                    publishWorkspaceScope(bootId, spec.nativeWorkspaceDomain)\n                }"))
-        assertTrue("native spawn must publish the actual environment domain", spawn.contains(
-            ").also {\n            publishWorkspaceScope(bootId, nativeDomain)\n        }"))
+        assertTrue("Linux spawn must publish the actual spec domain",
+            Regex("""publishWorkspaceScope\(\s*bootId,\s*spec\.nativeWorkspaceDomain""")
+                .containsMatchIn(spawn))
+        assertTrue("native spawn must publish the actual environment domain",
+            Regex("""publishWorkspaceScope\(\s*bootId,\s*nativeDomain""")
+                .containsMatchIn(spawn))
         assertEquals("no unguarded non-null scope writes outside the shared publisher", 1,
             Regex("launchedWorkspaceScope = (?!null)").findAll(source).count())
     }
