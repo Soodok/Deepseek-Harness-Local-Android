@@ -1,22 +1,57 @@
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../bridge/host_bridge.dart';
+import '../model/tool_content.dart';
 import '../theme/dsh_theme.dart';
 
 /// Ready-to-wire assistant Markdown renderer with explicit data charts.
-class AssistantRichText extends StatelessWidget {
+///
+/// Parsing is memoised per markdown string: a rebuild with unchanged source
+/// (scrolling, hover, disclosure) must not re-split a long transcript body.
+/// Streaming still re-parses, but only for the one block whose text changed.
+class AssistantRichText extends StatefulWidget {
   const AssistantRichText({super.key, required this.markdown});
   final String markdown;
   @override
+  State<AssistantRichText> createState() => _AssistantRichTextState();
+}
+
+class _AssistantRichTextState extends State<AssistantRichText> {
+  List<_Block> _blocks = const [];
+  String? _parsedFor;
+  List<Widget>? _children;
+  String? _childrenFor;
+
+  void _ensureParsed() {
+    if (_parsedFor == widget.markdown) return;
+    _parsedFor = widget.markdown;
+    _blocks = _parse(widget.markdown);
+    _children = null;
+    _childrenFor = null;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final blocks = _parse(markdown);
+    _ensureParsed();
+    final palette = DshPalette.of(context);
+    // Rebuilding with identical input must hand Flutter the same child
+    // instances. A fresh subtree marks the whole paragraph dirty and re-lays
+    // out every line, which is exactly what scrolling did on long transcripts.
+    final key =
+        _parsedFor! + _keySeparator + identityHashCode(palette).toString();
+    if (_children == null || _childrenFor != key) {
+      _children = [
+        for (var i = 0; i < _blocks.length; i++)
+          _buildBlock(context, _blocks[i], i),
+      ];
+      _childrenFor = key;
+    }
     return Column(
       key: const ValueKey('assistant-rich-text'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < blocks.length; i++)
-          _buildBlock(context, blocks[i], i),
-      ],
+      children: _children!,
     );
   }
 }
@@ -76,38 +111,211 @@ Widget _buildBlock(BuildContext context, _Block block, int index) {
 
 Widget spansFor(String text, TextStyle style, DshColors colors) {
   if (text.contains('<script')) return Text(text, style: style);
-  if (!text.contains('**') && !text.contains('__') && !text.contains('`')) {
+  if (!text.contains('**') &&
+      !text.contains('__') &&
+      !text.contains('`') &&
+      !_webScheme.hasMatch(text)) {
     return SelectableText(text, style: style);
   }
-  return SelectableText.rich(_inline(text, style, colors));
+  return _SelectableInline(text: text, style: style, colors: colors);
 }
 
-TextSpan _inline(String text, TextStyle style, DshColors colors) {
-  final spans = <TextSpan>[];
-  final re = RegExp(r'(\*\*|__)(.+?)\1|`([^`]+)`');
-  var cursor = 0;
-  for (final match in re.allMatches(text)) {
-    if (match.start > cursor)
-      spans.add(
-        TextSpan(text: text.substring(cursor, match.start), style: style),
-      );
-    spans.add(
-      TextSpan(
-        text: match.group(2) ?? match.group(3),
-        style: style.copyWith(
-          fontWeight: match.group(2) != null
-              ? FontWeight.w700
-              : FontWeight.w500,
-          fontFamily: match.group(3) != null ? 'monospace' : null,
-          color: match.group(3) != null ? colors.terminal : null,
-        ),
-      ),
-    );
-    cursor = match.end;
+/// Key separator that cannot occur inside markdown text.
+const String _keySeparator = '\u0001';
+
+final _webScheme = RegExp(r'https?://', caseSensitive: false);
+final _inlineToken = RegExp(
+  r'(\x60+)([^\n]*?)\1|(!?)\[([^\]\n]+)\]\((<[^>\n]+>|(?:[^()\s]|\([^()\n]*\))+)\)'
+  r'|(\*\*|__)(.+?)\6|<(https?://[^<>\s]+)>|\b(https?://[^\s<>\x60]+)',
+  caseSensitive: false,
+);
+final _trailingPunctuation = RegExp(
+  r'[.,;:!?\u3001\u3002\uff0c\uff01\uff1f\uff1b\uff1a]+$',
+);
+
+class _SelectableInline extends StatefulWidget {
+  const _SelectableInline({
+    required this.text,
+    required this.style,
+    required this.colors,
+  });
+
+  final String text;
+  final TextStyle style;
+  final DshColors colors;
+
+  @override
+  State<_SelectableInline> createState() => _SelectableInlineState();
+}
+
+class _SelectableInlineState extends State<_SelectableInline> {
+  final _recognizers = <TapGestureRecognizer>[];
+
+  /// Built spans are reused across rebuilds. Scrolling rebuilds every visible
+  /// row; without this cache each frame re-split the whole body and created one
+  /// TapGestureRecognizer per link, which is what made long transcripts freeze.
+  TextSpan? _span;
+  String? _spanKey;
+
+  void _disposeRecognizers() {
+    for (final recognizer in _recognizers) {
+      recognizer.dispose();
+    }
+    _recognizers.clear();
   }
-  if (cursor < text.length)
-    spans.add(TextSpan(text: text.substring(cursor), style: style));
-  return TextSpan(children: spans);
+
+  void _invalidateSpans() {
+    _span = null;
+    _spanKey = null;
+    _disposeRecognizers();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SelectableInline oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text ||
+        oldWidget.style != widget.style ||
+        !identical(oldWidget.colors, widget.colors)) {
+      _invalidateSpans();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final key =
+        widget.text +
+        _keySeparator +
+        widget.style.toString() +
+        _keySeparator +
+        identityHashCode(widget.colors).toString();
+    if (_span == null || _spanKey != key) {
+      // Recognizers belong to the spans about to be replaced.
+      _disposeRecognizers();
+      // One stable TextSpan per text: a fresh wrapper each frame forces the
+      // paragraph to be re-laid-out, which is what froze long transcripts.
+      _span = TextSpan(children: _inline(widget.text, widget.style));
+      _spanKey = key;
+    }
+    return SelectableText.rich(_span!);
+  }
+
+  List<TextSpan> _inline(String text, TextStyle style) {
+    final spans = <TextSpan>[];
+    var cursor = 0;
+    for (final match in _inlineToken.allMatches(text)) {
+      if (match.start > cursor) {
+        spans.add(
+          TextSpan(text: text.substring(cursor, match.start), style: style),
+        );
+      }
+      final literal = match[0]!;
+      final code = match[2];
+      final target = match[5];
+      final bold = match[7];
+      final autoLink = match[8];
+      final bareLink = match[9];
+      if (code != null) {
+        spans.add(
+          TextSpan(
+            text: code,
+            style: style.copyWith(
+              fontWeight: FontWeight.w500,
+              fontFamily: 'monospace',
+              color: widget.colors.terminal,
+            ),
+          ),
+        );
+      } else if (target != null && match[3]!.isEmpty) {
+        final uri = target.startsWith('<')
+            ? target.substring(1, target.length - 1)
+            : target;
+        spans.add(
+          _link(match[4]!, uri, style) ?? TextSpan(text: literal, style: style),
+        );
+      } else if (bold != null) {
+        spans.addAll(
+          _inline(bold, style.copyWith(fontWeight: FontWeight.w700)),
+        );
+      } else if (autoLink != null) {
+        spans.add(
+          _link(autoLink, autoLink, style) ??
+              TextSpan(text: literal, style: style),
+        );
+      } else if (bareLink != null) {
+        final uri = _trimBareLink(bareLink);
+        final link = _link(uri, uri, style);
+        if (link == null) {
+          spans.add(TextSpan(text: literal, style: style));
+        } else {
+          spans.add(link);
+          if (uri.length < literal.length) {
+            spans.add(
+              TextSpan(text: literal.substring(uri.length), style: style),
+            );
+          }
+        }
+      } else {
+        spans.add(TextSpan(text: literal, style: style));
+      }
+      cursor = match.end;
+    }
+    if (cursor < text.length) {
+      spans.add(TextSpan(text: text.substring(cursor), style: style));
+    }
+    return spans;
+  }
+
+  TextSpan? _link(String label, String uri, TextStyle style) {
+    final resource = OutputResource(
+      id: uri,
+      title: label,
+      uri: uri,
+      kind: ResourceKind.link,
+    );
+    if (resource.openableUri == null) return null;
+    final recognizer = TapGestureRecognizer()
+      ..onTap = () async {
+        if (await HostBridge.openResource(resource) || !mounted) return;
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(const SnackBar(content: Text('无法打开链接')));
+      };
+    _recognizers.add(recognizer);
+    return TextSpan(
+      text: label,
+      style: style.copyWith(
+        color: widget.colors.sendBlue,
+        decoration: TextDecoration.underline,
+        decorationColor: widget.colors.sendBlue,
+      ),
+      mouseCursor: SystemMouseCursors.click,
+      recognizer: recognizer,
+    );
+  }
+}
+
+String _trimBareLink(String url) {
+  // A balanced closing bracket can be part of a URL; surrounding prose isn't.
+  final closers = {')': '(', ']': '[', '}': '{'};
+  final balance = <String, int>{};
+  for (final entry in closers.entries) {
+    balance[entry.key] =
+        entry.key.allMatches(url).length - entry.value.allMatches(url).length;
+  }
+  while (url.isNotEmpty) {
+    final trimmed = url.replaceFirst(_trailingPunctuation, '');
+    final last = trimmed.isEmpty ? '' : trimmed[trimmed.length - 1];
+    final extra = balance[last] ?? 0;
+    if (extra <= 0) return trimmed;
+    url = trimmed.substring(0, trimmed.length - 1);
+    balance[last] = extra - 1;
+  }
+  return url;
 }
 
 List<_Block> _parse(String source) {
