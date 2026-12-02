@@ -80,6 +80,37 @@ README 正文里的「冷启动到引擎就绪」指**第一种**。`am start -W
 
 **系统级对照**：`am start -W` 的 `TotalTime` 三轮为 171 / 179 / 179 ms（`LaunchState: COLD`），只反映首帧，不代表引擎可用。
 
+
+## 5. 已有优化尝试与已被否证的方向（避免重复试）
+
+以下均来自 `AI_CONTEXT.md` 的历史章节，都是**实测结论**，不是推测。
+
+### 5.1 已生效
+
+| 措施 | 收益 | 记录位置 |
+|---|---|---|
+| Node 编译缓存（`NODE_COMPILE_CACHE` + 刷盘器） | 1,111.6 ms / 24.5% | 一·六·补 |
+| 三路并行 preflight（orphan-reap / home-owner-check / guardian-restore） | 省 1,161 ms / 20.5%（模拟器） | 第一百四十二章 |
+| guardian 338 次目录枚举收敛 | 同上批次 | 第一百四十二章 |
+| WebUI shiki 预热改 `requestIdleCallback` | 首屏解析省 797 ms / 27.6% | 第一百四十三章（`23ce8bf5`） |
+| WebView 预热占位页（`about:blank`） | 冷启前建好 Chromium 管线 | `MainActivity.preheatWebView()` |
+
+### 5.2 试过且失败（不要再试）
+
+| 方案 | 结果 | 原因 |
+|---|---|---|
+| V8 startup snapshot（`--build-snapshot`） | ❌ | 内部用 `minimalRunCjs` 跑入口，ESM 直接 `SyntaxError: Cannot use import statement outside a module`；快照不捕获 ESM `ModuleJob/ModuleMap` |
+| Single Executable Application（SEA） | ❌ | blob 能生成，但 `main` 只支持 CJS；CJS 动态 `import()` 出的 ESM 仍逐个走磁盘，收益归零 |
+| `--max-semi-space-size=16/32` | ❌ 更慢 | 1,140 ms → 1,430 / 1,370 ms |
+| oniguruma `lazyCompileLength` 调参 | ❌ 噪声 | 配对 5 轮差值 −1 ~ +77 ms，不成立 |
+| 全量预读 engine 下所有 js/mjs/cjs/json | ❌ 比不读还贵 | 8,000 ms（8,380 文件 / 633 MB），而引擎冷启只要 4.1~5.6 s |
+| 删掉 shiki 预热 | ⚠️ 只是挪移 | 首屏快 624 ms，但首次滚到代码块要现场编译 500~660 ms |
+
+### 5.3 冷/热盘是最大变量
+
+同一份 engine、同一命令行，只改文件系统缓存（`drop_caches`）实测：热态中位 2,343~2,919 ms，冷盘中位 5,579~7,035 ms，**差 3.2~4.1 秒**。
+所以任何"我们启动 X 秒"的结论都必须写明是冷盘还是热态——这也是本文三批数据差异（2.59 / 3.79 / 5.06 s）的主要解释。
+
 ## 4. 结论与边界
 
 - 本次真机（PLZ110 / Android 16 / beta.177）引擎就绪落在 **2.35 ~ 5.06 秒**（boot.log 记录 2.35/2.37/2.40/2.42 s，脚本侧最慢一批中位 5.06 s；差异来自批间环境不同），页面可用比引擎就绪晚 **约 0.29 秒**。外部实测 5 秒与最慢一批相当，**与 README 标注的「主流中端 5~6 秒」一致，不是数据造假，是场景与口径未对齐**。
