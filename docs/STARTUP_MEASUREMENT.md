@@ -85,5 +85,12 @@ README 正文里的「冷启动到引擎就绪」指**第一种**。`am start -W
 - 本次真机（PLZ110 / Android 16 / beta.177）引擎就绪落在 **2.35 ~ 5.06 秒**（boot.log 记录 2.35/2.37/2.40/2.42 s，脚本侧最慢一批中位 5.06 s；差异来自批间环境不同），页面可用比引擎就绪晚 **约 0.29 秒**。外部实测 5 秒与最慢一批相当，**与 README 标注的「主流中端 5~6 秒」一致，不是数据造假，是场景与口径未对齐**。
 - **中段（引擎就绪 → 页面可用）只有约 0.29 秒（webview-first-paint − TOTAL = 286 ms）**，不是主要耗时来源。真正的开销集中在 `health-poll`（引擎进程启动 + 端口就绪轮询），实测 1.7 ~ 4.4 秒，外加每次都跑的 `hardssh-install` 411 ms；两者占引擎段 97%。要优化应从这里入手，而不是 WebUI 加载。
 - README 的 2.3 秒目前**只有结论、没有留存证据**：仓库内没有对应机型的 boot.log 或测量记录，该数值应视为历史观察值，复现前不宜再对外引用为确定值。
-- **Linux 容器模式未测**：设备上该开关默认关闭（`EngineModeSelector.DEFAULT_ENABLED = false`），包内随 ABI 各带一份 rootfs 引导包（arm64 用 `linux/rootfs-bootstrap.tgz`、x86_64 用 `linux/rootfs-bootstrap-x86_64.tgz`，见 `LinuxRootfsCatalog.kt:358`），首次启用还要解包与装包。本次未在真机上切换该开关（app 非 debuggable，无法直接改 Prefs 或读桥 token），该项留待后续单独验收。
+- **Linux 容器模式：尝试了，但未能进入，数据无效。** 本次通过 root 临时改 `dsh_ui` 偏好把 `engine_linux_mode` 置 true 后测了 3 轮，结果为 3,385 / 6,064 / 5,541 ms（页面可用 3,868 / 6,870 / 7,017 ms）。
+  但取证发现**引擎并没有跑在容器里**：
+  · `/proc/<node>/root` 仍指向宿主的 `/`，不是 rootfs；
+  · `files/linux/runner` 下只有 `dsh_alpine`（42,856 B，启动时落盘），没有解包后的 rootfs；
+  · logcat 无 `EngineMode` 判定行、无 `LinuxEngineLauncher` 启动行。
+  原因：`LinuxEngineLauncher.readiness()` 需要 `LinuxEnvironmentManager.status() == READY`，而该机 `files/linux` 从未部署过 rootfs，返回 `NeedsDeploy` → 回落到原生模式。
+  因此这三轮实际是**原生模式**在「刚改过偏好、系统较热」时的数据，不能作为 Linux 启动耗时引用。要测 Linux 必须先在工作台的「部署/修复」入口完成 rootfs 解包与装包，属独立验收项。
+  设备已恢复：偏好改动已撤销（`engine_linux_mode` 键已移除，`grep -c` 回读为 0），备份留在 `/data/local/tmp/dsh_ui.xml.bak`，重启后确认回到原生模式。
 - 未区分的变量：设备温度/后台负载、WebView 冷热、是否首启解压、网络状态。若要做版本间对比（如怀疑某版本变慢），需固定版本、同机、同轮数、同冷热状态，各测 ≥5 轮取中位数。
