@@ -111,6 +111,16 @@ README 正文里的「冷启动到引擎就绪」指**第一种**。`am start -W
 同一份 engine、同一命令行，只改文件系统缓存（`drop_caches`）实测：热态中位 2,343~2,919 ms，冷盘中位 5,579~7,035 ms，**差 3.2~4.1 秒**。
 所以任何"我们启动 X 秒"的结论都必须写明是冷盘还是热态——这也是本文三批数据差异（2.59 / 3.79 / 5.06 s）的主要解释。
 
+### 5.4 一次失败实验：设备端直跑引擎做 A/B（2026-12-02）
+
+想绕过重新打包，直接在设备上用同一份运行时手动起引擎、换 `android-overlay.yml` 做裁剪 A/B。**失败，结论不可用**：
+
+- 复制 overlay 时误把 Kotlin `trimMargin` 的 `|` 前缀写进 YAML，引擎启动即 `YAMLException: end of the stream or a document separator is expected`；
+- 更关键的是：`EngineConfig.ensureAndroidOverlay` 在**每次引擎启动时重写** `android-overlay.yml`（315 行自动生成），手动改的设备端文件会被覆盖，所以运行时改 overlay 不可能长期生效；
+- 直跑还需要复刻 28 个环境变量，漏掉 `OPENSSL_CONF` 会直接走到 `/data/data/com.termux/...` 报 `Permission denied`。
+
+设备已还原：overlay 回到自动生成的 315 行、引擎 `healthy on :3080`、临时文件已清。**结论：裁剪必须改源码 `EngineConfig.kt` 的 Tier0 名单并重新打包，不能在设备上热改。**
+
 ## 4. 结论与边界
 
 - 本次真机（PLZ110 / Android 16 / beta.177）引擎就绪落在 **2.35 ~ 5.06 秒**（boot.log 记录 2.35/2.37/2.40/2.42 s，脚本侧最慢一批中位 5.06 s；差异来自批间环境不同），页面可用比引擎就绪晚 **约 0.29 秒**。外部实测 5 秒与最慢一批相当，**与 README 标注的「主流中端 5~6 秒」一致，不是数据造假，是场景与口径未对齐**。
