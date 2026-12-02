@@ -563,6 +563,7 @@ Windows Git Bash 用 `gradle.bat` 替代 `./gradlew`。
 | [docs/SSH.md](docs/SSH.md) | SSH 远程工作区 |
 | [docs/android-agent-routes.zh.md](docs/android-agent-routes.zh.md) | Android Agent 路线对比长文 |
 | [docs/RELEASE.md](docs/RELEASE.md) | 签名、构建、发布流程 |
+| [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md) | 参考来源与致谢（含模块化方案说明） |
 
 ---
 
@@ -655,6 +656,14 @@ dev api GET /dev/routes
 感谢所有提 Issue、提供复现日志、参与真机测试、提交 PR 的贡献者。完整名单见 [Contributors](https://github.com/Soodok/Deepseek-Harness-Local-Android/graphs/contributors)。
 
 也要感谢上游与生态：DeepSeek Harness、AOSP、bionic 工具链、Node.js、ripgrep、OpenSSH、SQLite、FFmpeg、llama.cpp。
+
+---
+
+## 🙏 致谢
+
+模块化方案的取舍与「端点契约 / 授权总线 / 功能面注册表」的抽象，参考了 DSHA《新生计划》讨论稿的模块分类框架，感谢 **@133563825as-ai** 与 **DSHA 新生共创团队**。该稿在引用时尚未公开发布，相关说明、参考范围、时间线与致歉见 [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md)。
+
+> 当前模块化现状：单 Gradle 模块（`include(":app")`）+ 包级分层（`engine/`、`engine/cap/`）+ JS 运行时插件；[docs/MODULARIZATION_PLAN.md](docs/MODULARIZATION_PLAN.md) 为设计稿，未落地。
 
 ---
 
