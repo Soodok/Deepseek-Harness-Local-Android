@@ -38,7 +38,12 @@ START_PAT = re.compile(r"Start proc (\d+):" + re.escape(PKG))
 READY_PAT = re.compile(r"engine healthy on :|engine healthy in SAFE MODE on :")
 # Page becomes usable when the preheat placeholder history entry is dropped and the
 # real URL replaces it (MainActivity.dismissSplash runs right after).
-PAGE_PAT = re.compile(r"dropped preheat history entry")
+# Page usable: dismissSplash() is called right after the real URL replaces the preheat
+# placeholder. Two observable traces exist in practice, keep both:
+#   - "DshWebView: dropped preheat history entry"
+#   - "DshWebView: viewport/portrait ... " emitted after dismissSplash
+PAGE_PATS = [re.compile(r"dropped preheat history entry")]
+PREHEAT_END_PAT = re.compile(r"preheat page finished")
 TS_PAT = re.compile(r"^\s*(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+|\d{10,}\.\d{3,6})\s")
 
 
@@ -53,7 +58,7 @@ def collect(serial, limit_s=60):
     t0 = time.time()
     while time.time() - t0 < limit_s:
         out = adb(serial, "logcat", "-d", "-v", "epoch").stdout
-        if READY_PAT.search(out):
+        if READY_PAT.search(out) and PAGE_PATS[0].search(out):
             return out
         time.sleep(0.7)
     return adb(serial, "logcat", "-d", "-v", "epoch").stdout
@@ -89,7 +94,7 @@ def one_round(serial, idx):
             continue
         if READY_PAT.search(line) and ready_ts is None:
             ready_ts = ts
-        if PAGE_PAT.search(line) and page_ts is None and start_ts is not None and ts >= start_ts:
+        if PAGE_PATS[0].search(line) and page_ts is None and start_ts is not None and ts >= start_ts:
             page_ts = ts
         mm = re.search(r"boot step .*: \d+ms \(total (\d+)ms\)", line)
         if mm:

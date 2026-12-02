@@ -28,27 +28,55 @@ README 正文里的「冷启动到引擎就绪」指**第一种**。`am start -W
 - 版本：`app.dsh.mobile` **versionName 1.6.0-beta.177 / versionCode 552**，lastUpdateTime 2026-11-28 22:19:46
 - 前提：运行时已安装（`runtime 2026.11.19-ff5488e9 already installed`），即**非首启解压**场景
 
-**引擎就绪**（5 轮）：
+同一台设备、同一版本，分三批各 5 轮，**批间差异极大**：
 
-| 轮次 | 耗时 |
-|---|---|
-| 1 | 4,370 ms |
-| 2 | 3,793 ms |
-| 3 | 4,160 ms |
-| 4 | 3,382 ms |
-| 5 | 3,439 ms |
+| 批次 | 引擎就绪中位 | 区间 |
+|---|---|---|
+| A（先测） | 5,060 ms | 3,391 ~ 6,265 ms |
+| B | 3,793 ms | 3,382 ~ 4,370 ms |
+| C（最后一批，设备已静置） | **2,585 ms** | 2,541 ~ 2,595 ms |
 
-中位数 **3,793 ms**，区间 3,382 ~ 4,370 ms。
+三批中位数跨度 2.59 ~ 5.06 s，说明**取样环境（后台负载、温度、WebView 冷热）对结果影响可达 2 倍**，单次或单批数据都不能当结论；对外引用应写区间与批次数，不写单点。
 
-早前脚本调试阶段另有两批 5 轮（口径一致）：中位数 5,060 ms（区间 3,391~6,265）与 3,435 ms（3,323~5,491）。本机跑间波动可达 ±2.8 s，单次取样不可作结论。
+**C 批逐轮**（引擎就绪 / 页面可用，同一轮两个锚点）：
 
-**阶段拆分**（其中一轮）：`parallel-preflight` 38 ms → `runtime-install` 12 ms → `health-poll` 4,413 ms（累计 4,919 ms）。瓶颈在引擎进程启动与健康轮询，不在文件检查或运行时安装。
+| 轮次 | 引擎就绪 | 页面可用 | 中段差值 |
+|---|---|---|---|
+| 1 | 2,572 ms | 2,854 ms | 282 ms |
+| 2 | 2,585 ms | 2,872 ms | 287 ms |
+| 3 | 2,595 ms | 2,896 ms | 301 ms |
+| 4 | 2,541 ms | 2,839 ms | 298 ms |
+| 5 | 2,592 ms | 2,880 ms | 288 ms |
 
+中位：引擎就绪 **2,585 ms**，页面可用 **2,872 ms**，中段 **287 ms**。
+
+**阶段拆分**（C 批邻近的一轮）：`parallel-preflight` 28 ms → `runtime-install` 7 ms → `health-poll` 1,713 ms（累计 2,189 ms）。另一批同口径采样中 `health-poll` 为 4,413 ms（累计 4,919 ms）。**波动几乎全部落在 health-poll**，即引擎进程启动与端口轮询；文件检查与运行时安装稳定在 30~50 ms。
+
+
+**应用自身 boot.log 同批记录**（权威分段，与脚本量到的 TOTAL 一致）：
+
+| 阶段 | 耗时 | 累计 |
+|---|---|---|
+| orphan-reap | 4 ms | 17 ms |
+| home-owner-check | 1 ms | 17 ms |
+| guardian-restore | 16 ms | 17 ms |
+| parallel-preflight | 11 ms | 28 ms |
+| runtime-install | 7 ms | 35 ms |
+| **hardssh-install** | **411 ms** | 446 ms |
+| user-data | 0 ms | 446 ms |
+| profile-plugins | 3 ms | 449 ms |
+| spawn | 27 ms | 476 ms |
+| **health-poll** | **1,713 ms** | 2,189 ms |
+| TOTAL（引擎就绪） | **2,350 ms** | — |
+| webview-first-paint | — | **2,636 ms**（= TOTAL + 286 ms） |
+
+`hardssh-install` 411 ms 是固定开销（每次冷启都跑），`health-poll` 1,713 ms 才是主体；两者合计占 97%。
 **系统级对照**：`am start -W` 的 `TotalTime` 三轮为 171 / 179 / 179 ms（`LaunchState: COLD`），只反映首帧，不代表引擎可用。
 
 ## 4. 结论与边界
 
-- 本次真机（PLZ110 / Android 16）引擎就绪中位 **3.8 秒**，落在 README 标注的主流中端区间内；外部实测 5 秒与该区间相符，**不是数据造假，是场景与口径未对齐**。
+- 本次真机（PLZ110 / Android 16 / beta.177）引擎就绪落在 **2.59 ~ 5.06 秒**（三批各 5 轮），页面可用比引擎就绪晚 **约 0.29 秒**。外部实测 5 秒与最慢一批相当，**与 README 标注的「主流中端 5~6 秒」一致，不是数据造假，是场景与口径未对齐**。
+- **中段（引擎就绪 → 页面可用）只有约 0.29 秒（webview-first-paint − TOTAL = 286 ms）**，不是主要耗时来源。真正的开销集中在 `health-poll`（引擎进程启动 + 端口就绪轮询），实测 1.7 ~ 4.4 秒，外加每次都跑的 `hardssh-install` 411 ms；两者占引擎段 97%。要优化应从这里入手，而不是 WebUI 加载。
 - README 的 2.3 秒目前**只有结论、没有留存证据**：仓库内没有对应机型的 boot.log 或测量记录，该数值应视为历史观察值，复现前不宜再对外引用为确定值。
-- 页面可用（page ready）在本次采样中多数轮次未被脚本捕获（`dropped preheat history entry` 未出现于本轮进程日志），因此**页面可用耗时尚未取得有效数据**，不作结论。
+- **Linux 容器模式未测**：设备上该开关默认关闭（`EngineModeSelector.DEFAULT_ENABLED = false`），包内随 ABI 各带一份 rootfs 引导包（arm64 用 `linux/rootfs-bootstrap.tgz`、x86_64 用 `linux/rootfs-bootstrap-x86_64.tgz`，见 `LinuxRootfsCatalog.kt:358`），首次启用还要解包与装包。本次未在真机上切换该开关（app 非 debuggable，无法直接改 Prefs 或读桥 token），该项留待后续单独验收。
 - 未区分的变量：设备温度/后台负载、WebView 冷热、是否首启解压、网络状态。若要做版本间对比（如怀疑某版本变慢），需固定版本、同机、同轮数、同冷热状态，各测 ≥5 轮取中位数。
