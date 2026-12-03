@@ -2088,6 +2088,18 @@ class LinuxEnvironmentManager(private val ctx: Context) {
         dir.mkdirs()
     }
 
+    /**
+     * 体积与文件数的**单次**遍历。
+     *
+     * 旧实现是 diskUsage() + fileCount() 各走一遍 walkTopDown —— 同一棵树扫两次，
+     * 只为了两个展示数字。这里一趟同时累加，直接省掉半程 IO。
+     *
+     * 返回 (bytes, files)；目录不存在时返回 (0, 0)。
+     */
+    fun measure(option: LinuxRootfsCatalog.Option): Pair<Long, Int> = measure(rootfsDir(option))
+
+    fun measure(dir: File): Pair<Long, Int> = LinuxEnvMeasure.of(dir)
+
     /** 磁盘占用（供 UI 展示）。**不要**放进 status()：完整遍历，几百毫秒。 */
     fun diskUsage(): Long = dirBytes(rootfsDir())
 

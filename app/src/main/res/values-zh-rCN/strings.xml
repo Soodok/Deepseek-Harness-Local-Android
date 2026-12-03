@@ -1839,6 +1839,8 @@
     <string name="linux_workbench_state_missing">缺依赖</string>
     <string name="linux_workbench_state_setup">未部署</string>
     <string name="linux_workbench_state_fault">需要修复</string>
+    <string name="linux_workbench_state_loading">读取中…</string>
+    <string name="linux_workbench_banner_loading">正在读取系统镜像…</string>
     <string name="linux_workbench_metric_tools">已装工具</string>
     <string name="linux_workbench_metric_disk">磁盘占用</string>
     <string name="linux_workbench_value_unknown">—</string>
@@ -1876,6 +1878,7 @@
     <string name="linux_workbench_tools_title">已装工具</string>
     <string name="linux_workbench_tools_count">%1$d 个</string>
     <string name="linux_workbench_tools_pending">待安装</string>
+    <string name="linux_workbench_tools_loading">正在读取已装工具…</string>
     <string name="linux_workbench_tools_empty">部署完成后自动安装 bash、node、curl 等基础工具</string>
     <string name="linux_workbench_tools_more">+%1$d</string>
     <string name="linux_workbench_tools_less">收起</string>

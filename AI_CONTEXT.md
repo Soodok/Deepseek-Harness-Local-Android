@@ -1,5 +1,42 @@
 # DSH Android · 交接文档
 
+## 2026-12-03 Linux 容器进页首屏「好几秒空白」：渲染被慢 IO 门控
+
+- **用户反馈**：进入 Linux 容器首屏完全不显示内容，过好几秒才加载出来；怀疑文件多时要先扫完才渲染。
+- **排查结论（源码级，已核实）**：**不是主线程同步 IO**。`onCreate` 里 `setContentView(buildRoot())`
+  只建树、零文件 IO（`LinuxWorkbenchView` 全文件无 `File`/`listFiles`/stat）；读盘在
+  `refreshStatus()` 的 `withContext(Dispatchers.IO)` 里。真因是**渲染被整串慢 IO 门控**：
+  `wb.render()` 在 `loadWorkbenchFacts()` 返回之后才第一次执行，而那一串里最贵的三项是
+  ① `pkg.installed()` 起容器 `apk info -v`（要 fork + `ensureReady`，超时给到 60s）；
+  ② `env.diskUsage()`；③ `env.fileCount()` —— 后两项是**各自一整趟** `walkTopDown`，
+  源码注释实测 Ubuntu 3413 文件 300~500ms/趟。中间没有任何中间态，`Phase` 当时只有
+  `SETUP/PACKAGES/READY`，没有 loading，于是那几秒屏上只有标题 + 空卡。
+- **额外发现**：`onCreate` 里部署完 runner 后又调了一次 `refreshStatus()`，同一串慢 IO
+  **跑两遍**，第一遍结果被代次号 `factsSeq` 判过期丢掉。
+- **修法**（4 个文件 + 6 语言文案 + 3 个新测试）：
+  1. `Phase` 增 `LOADING`、`BannerKind` 增 `LOADING`，`WorkbenchFacts` 增 `loading` /
+     `installedNames`。`reduceWorkbench` 的 loading 分支**压过一切**：不报故障、不报缺什么、
+     工具数与体积留 null（未知 ≠ 0）、画面与命令区不出、不放行操作 —— 避免把装好的机器报成「未部署」。
+  2. `onCreate` 在 `setContentView` 之后立刻画一次 loading 骨架，先于任何读盘。
+  3. `refreshStatus()` 拆两段：快事实（`includeSlow=false`：status / readiness 静态检查 / 标记文件）
+     先回来就渲染；慢事实（`loadSlowWorkbenchFacts`：起容器查包 + 单趟 measure）后到只补数字，
+     代次号仍守旧结果不覆盖新状态。
+  4. `env.measure(option)` 用**一趟**遍历同时取体积与文件数，替代原来的两趟
+     （纯函数抽到 `LinuxEnvMeasure.of`，因为它要能脱离 `Build.SUPPORTED_ABIS` 做单测）。
+  5. `healBootstrapMarker()` 挪进慢阶段：标记整份不见时它会 fork 容器逐个问包管理器，
+     而这恰恰多发于「刚出故障」——留在快路径等于让白屏更长。慢段自愈后回读 `flavorReady` 并合并回状态。
+  6. 去掉部署 runner 之后那次重复 `refreshStatus()`。
+- **验证**：`:app:testDebugUnitTest -Ppackage=noruntime` → **145 tests / 0 failures**
+  （原 136 + 新 9）。新增 `WorkbenchLoadingSkeletonTest`（5）锁 LOADING 语义，
+  `LinuxEnvMeasureTest`（4）锁单趟统计口径（链接不计体积、目录不计数、缺目录返回 0/0）。
+  **负向对照已实测**：把 loading 分支改成 `if (false && facts.loading)` 后，5 条里
+  **4 条转红**，保持绿的那条正是 `loadingEndsOnceFactsArrive`（验证 loading=false 必须落 SETUP）。
+  `check-i18n.py` 通过；`git diff --check` 干净。
+- **边界**：本轮**未构建 APK、未装机**，所以「真机进页面明显变快」尚未实测；
+  上表性能数字来自源码既有注释的实测记录，非本轮新测。模拟器上可量测的判据是
+  「首个可读帧」与「工具数/体积出现时刻」的时间差，装机后应补测。
+
+
 ### ⚠ 2026-12-01 事故：并行会话的未提交改动被我误清，已恢复但不完整
 
 - 事故：本轮修复 sharp/steer 收尾（rebase 到最新 `origin/main`）时，我对**共享工作区**执行了

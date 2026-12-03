@@ -1294,6 +1294,7 @@ class LinuxWorkbenchView(
         heroState.text = context.getString(
             when {
                 inFault -> R.string.linux_workbench_state_fault
+                state.phase == Phase.LOADING -> R.string.linux_workbench_state_loading
                 state.phase == Phase.READY && facts.engineRunning -> R.string.linux_workbench_state_running
                 state.phase == Phase.READY -> R.string.linux_workbench_state_ready
                 state.phase == Phase.PACKAGES -> R.string.linux_workbench_state_missing
@@ -1317,6 +1318,8 @@ class LinuxWorkbenchView(
         banner.setTextColor(pal.bannerFg)
         val unknown = context.getString(R.string.linux_workbench_value_unknown)
         banner.text = when (state.banner) {
+            // 读盘中的横幅只报「在读了」，不猜任何结论（猜错会把没装的说成装好了）
+            BannerKind.LOADING -> context.getString(R.string.linux_workbench_banner_loading)
             BannerKind.CHOOSE_IMAGE -> context.getString(R.string.linux_workbench_banner_setup)
             // ★空串也要兜底（v1.7.13）：参数为 null 时会取 unknown，但为 "" 时
             // 原样拼进模板 —— 真机实测渲染成「补齐一后即可使用」（中间空一格），
@@ -1357,6 +1360,8 @@ class LinuxWorkbenchView(
             onAction(
                 when {
                     inFault -> WorkbenchAction.Diagnose
+                    // 读盘中都还没选到可信的目标，点了也去不了该去的地方
+                    state.phase == Phase.LOADING -> return@setOnClickListener
                     state.phase == Phase.SETUP -> WorkbenchAction.GotoImages
                     state.phase == Phase.PACKAGES -> WorkbenchAction.GotoSetup
                     else -> WorkbenchAction.GotoConsole
@@ -1380,8 +1385,9 @@ class LinuxWorkbenchView(
         infoFreeValue.text = facts.freeBytes?.let { formatBytes(it) }
             ?: context.getString(R.string.linux_workbench_value_unknown)
 
-        // 引导
-        setupCard.visibility = if (state.phase == Phase.READY) View.GONE else View.VISIBLE
+        // 引导：读盘中没有可信的「当前第几步」，整块先不出，避免把三步全画成已完成
+        setupCard.visibility =
+            if (state.phase == Phase.READY || state.phase == Phase.LOADING) View.GONE else View.VISIBLE
         setupSteps.forEachIndexed { index, row ->
             val mark = state.stepState(index)
             row.index.text = if (mark == StepMark.DONE) "\u2713" else (index + 1).toString()
@@ -1433,6 +1439,23 @@ class LinuxWorkbenchView(
 
         faultText.visibility = if (faultValue != null) View.VISIBLE else View.GONE
         faultText.text = faultValue ?: ""
+    }
+
+    /**
+     * 读盘中工具区也必须是「在读了」，不能留一片空白。
+     *
+     * 留空的话，用户看到的是「工具：—」加一张空卡，和「一个工具都没装」长得一样 ——
+     * 而只有后者才该显示 0。
+     */
+    fun renderToolsLoading() {
+        toolNames = emptyList()
+        toolsExpanded = false
+        layoutTools()
+        toolsCount.text = context.getString(R.string.linux_workbench_tools_pending)
+        toolsChips.addView(label(TypeScale.BODY, base.textSecondary).apply {
+            text = context.getString(R.string.linux_workbench_tools_loading)
+            layoutParams = FlowLayout.LayoutParams().apply { setMargins(0, 0, px(8), px(8)) }
+        })
     }
 
     /** 未部署时工具区给一行说明，而不是假的 0 个工具列表 */
