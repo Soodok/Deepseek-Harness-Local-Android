@@ -1167,6 +1167,21 @@ class EngineSupervisor(private val ctx: Context) {
                     overrideCause = EngineTriage.Cause.RUNTIME_ARCH,
                 )
                 return
+            } catch (e: RuntimeAssetUnreadableException) {
+                // 2026-11-30 反馈 8d4ebc518fc4：cacheDir/runtime.zip 只有 23MB（完整约 146MB），
+                // 解包前的架构校验读不出 e_machine —— 旧实现把它报成"架构不符"，
+                // 用户照着提示换包也修不好，而监督循环还会因此停止重试。
+                //
+                // 这条是**可修**的：资产坏了/没拷完，重装运行时即可。所以不套用
+                // arch 那种"确定性故障不重试"，而是收敛到一次带一键重装的 Failed ——
+                // 反复退避重试同样没意义（每一轮都在读同一个坏资产），
+                // 那正是用户描述的"反复进程异常退出"。
+                Log.e(TAG, "runtime asset unreadable — stopping, reinstall required", e)
+                failTerminal(
+                    ctx.getString(R.string.error_runtime_asset_corrupt),
+                    overrideCause = EngineTriage.Cause.RUNTIME_MISSING,
+                )
+                return
             } catch (e: Exception) {
                 if (shouldExitLoop()) break
                 Log.e(TAG, "supervision failure", e)

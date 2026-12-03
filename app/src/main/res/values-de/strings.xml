@@ -682,6 +682,7 @@
     <string name="boot_trace_running">Ein Start läuft gerade.</string>
         <string name="error_auth_expired">Anmeldung oder API-Schlüssel ist abgelaufen, die Engine kann nicht starten. Bitte melde dich erneut an oder aktualisiere den API-Schlüssel in den Einstellungen. Automatische Neustarts helfen nicht.</string>
 <string name="error_runtime_arch_mismatch">Dieses Paket enthält eine Laufzeit für eine andere CPU-Architektur und kann auf diesem Gerät nicht laufen. Bitte installiere das richtige APK (arm64-v8a für Smartphones).</string>
+    <string name="error_runtime_asset_corrupt">Die mitgelieferte Laufzeit konnte nicht gelesen werden (Download oder Kopieren war unvollständig). Installiere die Laufzeit unter Einstellungen → Wartung neu oder installiere das APK erneut.</string>
     <string name="setting_recover_chats">Unterhaltungen wiederherstellen</string>
     <string name="setting_recover_chats_sub">Sitzungen auf dem Datenträger finden, die in der Liste fehlen, und wieder eintragen</string>
     <string name="recover_scanning">Wird durchsucht…</string>

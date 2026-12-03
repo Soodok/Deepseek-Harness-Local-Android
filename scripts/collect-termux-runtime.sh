@@ -775,93 +775,24 @@ else
 fi
 
 # curl：系统 /system/bin/curl 链接旧 OpenSSL（缺 EVP_MD_CTX_CREATE）不可用；
-# node fetch 垫片，sh 侧解析参数 + 环境变量传值（node 不接触原始 argv）。
-cat > "$ROOT/bin/curl" <<'SHEOF'
-#!/system/bin/sh
-# Android curl -> node fetch (system curl cannot link due to broken system OpenSSL).
-# http(s) only, first bare arg = URL. Options: -s/-sS silent, -o FILE,
-#   -X METHOD, -H "K: V" (repeatable), -d DATA, --max-time/-w accepted-and-ignored.
-URL="" METHOD="" OUT="" SILENT="" DATA=""
-HDRS=""
-TIMEOUT=""
-INCLUDE=""
-FAIL=""
-for word in "$@"; do
-  if [ -n "$nextval" ]; then
-    case "$nextval" in
-      -o|--output) OUT="$word" ;;
-      -X|--request) METHOD="$word" ;;
-      -H|--header) HDRS="$HDRS$word\n" ;;
-      -d|--data|--data-raw|--data-binary) DATA="$word" ;;
-      -m|--max-time|--connect-timeout) TIMEOUT="$word" ;;
-      -w|--write-out|--retry|--retry-delay|-A|--user-agent|-e|--referer|-b|--cookie|-u|--user|--proxy) : ;;
-    esac
-    nextval=""
-    continue
-  fi
-  case "$word" in
-    -o|--output|-X|--request|-H|--header|-d|--data|--data-raw|--data-binary) nextval="$word" ;;
-    -m|--max-time|--connect-timeout) nextval="$word" ;;
-    -w|--write-out|--retry|--retry-delay|-A|--user-agent|-e|--referer|-b|--cookie|-u|--user|--proxy) nextval="$word" ;;
-    -s|-sS|-S|--silent) SILENT=1 ;;
-    -i|--include) INCLUDE=1 ;;
-    -f|--fail) FAIL=1 ;;
-    -L|--location|-k|--insecure|--compressed|-g|--globoff) : ;;
-    -*) : ;;
-    *) if [ -z "$URL" ]; then URL="$word"; fi ;;
-  esac
-done
-export CURL_URL="$URL" CURL_METHOD="$METHOD" CURL_OUT="$OUT" \
-  CURL_SILENT="$SILENT" CURL_DATA="$DATA" CURL_HDRS="$HDRS" \
-  CURL_TIMEOUT="$TIMEOUT" CURL_INCLUDE="$INCLUDE" CURL_FAIL="$FAIL"
-PREFIX="$(cd "$(dirname "$0")/.." && pwd)"
-# node 是动态链接的 bionic 二进制：缺 LD_LIBRARY_PATH 时连 libz.so.1 都找不到
-# （v1.2.100 实测：独立调用 curl 时报 CANNOT LINK ... libz.so.1 not found）。
-# 引擎子进程本来就有这个变量，但闸门脚本/独立调用者不一定有 —— 这里自己补。
-export LD_LIBRARY_PATH="$PREFIX/lib:$PREFIX/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-exec "$(dirname "$0")/node" -e '
-(async()=>{
-  try{
-    const url=process.env.CURL_URL.trim();
-    const h={};
-    // sh 双引号内 \n 是字面反斜杠+n，故 JS 侧也按字面 \\n 切分
-    (process.env.CURL_HDRS||"").split("\\n").filter(Boolean).forEach(l=>{const c=l.indexOf(":");if(c>0)h[l.slice(0,c).trim()]=l.slice(c+1).trim()});
-    const d=process.env.CURL_DATA||null;
-    const m=(d&&!process.env.CURL_METHOD)?"POST":(process.env.CURL_METHOD||"GET");
-    // 超时（v1.2.100）：-m / --connect-timeout 映射到这里（真 curl 默认无限等，
-    // 但 agent 常写 `-m 5` 防挂死，此前该参数被忽略 → 挂死时无法自保）
-    const tmo=parseInt(process.env.CURL_TIMEOUT||"",10);
-    const ac=new AbortController();
-    if(tmo>0)setTimeout(()=>ac.abort(),tmo*1000);
-    const r=await fetch(url,{method:m,headers:h,body:d||void 0,signal:ac.signal});
-    const buf=Buffer.from(await r.arrayBuffer());
-    // -i：响应头 + 空行 + 正文（与真 curl 形状一致，v1.2.100）
-    const body=process.env.CURL_INCLUDE
-      ? Buffer.concat([
-          Buffer.from("HTTP/"+r.status+" "+r.statusText+"\n"+
-            [...r.headers.entries()].map(([k,v])=>k+": "+v).join("\n")+"\n\n","utf8"),
-          buf,
-        ])
-      : buf;
-    // ⚠️ v1.2.100：`out` 是 **node 侧未定义变量**（其值在环境变量 CURL_OUT 里，
-    // 由外层 sh 解析后 export）。旧写法 `if(out)` 触发 ReferenceError → 被 catch
-    // → 恒 exit 2，即 `curl -o 文件 URL` 必然失败。独立审查发现 collect 版漏改
-    // （patch-curl-wrapper.py 里是正确的）——而 CI 只跑 collect，故此 bug 会随
-    // 每次发布流向用户。两处必须保持一致。
-    const outFile = process.env.CURL_OUT || "";
-    if(outFile){
-      require("fs").writeFileSync(outFile,body);
-    }else{
-      process.stdout.write(body);
-    }
-    // -f：HTTP >=400 以 22 退出（与 curl 一致）；不带 -f 时 >=400 退 1（保持原语义）
-    process.exit((process.env.CURL_FAIL&&!r.ok)?22:(r.ok?0:1));
-  }catch(e){if(!process.env.CURL_SILENT)console.error(e.message);process.exit(2)}
-})()
-'
-SHEOF
-chmod 0755 "$ROOT/bin/curl"
-echo "added bin/curl wrapper -> node fetch (env-passing)"
+# 这里装的是 node fetch 垫片。★内容不内联：唯一真源是 scripts/shims/curl。
+#
+# 为什么要挪出去（2026-11-28 用户反馈 657df09de6bf）：这段曾是内联 heredoc，
+# patch-curl-wrapper.py 里还有一份内容相同的副本。那次修 -w 与 @- 只改了副本，
+# 而 CI 只跑本脚本 —— 修好的垫片一版都没发出去，用户拿到的仍是坏的。
+# 现在两边都从同一个文件读：改一处，collect 与补丁器同时生效。
+SHIMS="$SCRIPT_DIR/shims"
+install_shim() {
+  local name="$1"
+  local dst="$ROOT/bin/$name"
+  local src="$SHIMS/$name"
+  [ -f "$src" ] || { echo "错误：缺少规范垫片 $src" >&2; exit 1; }
+  mkdir -p "$(dirname "$dst")"
+  cp "$src" "$dst"
+  chmod 0755 "$dst"
+}
+install_shim curl
+echo "added bin/curl wrapper -> node fetch (scripts/shims/curl, env-passing)"
 
 # ---- 3.9 engine/bin 里 Termux shim 的 shebang 归一（v1.2.52，Agent 审计 N6）----
 # Termux 在 bin/ 放了一批"清环境后 exec 系统命令"的 shim（pm/settings/getprop/logcat/

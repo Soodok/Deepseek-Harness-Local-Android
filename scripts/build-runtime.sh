@@ -59,6 +59,10 @@ verify_zip() {
   done
   test -x "$tmp/bin/pnpm" || { echo "错误：缺少 bin/pnpm" >&2; return 1; }
   test -x "$tmp/bin/curl" || { echo "错误：缺少 bin/curl" >&2; return 1; }
+  # 垫片必须与唯一真源逐字节一致（2026-11-28 用户反馈 657df09de6bf：
+  # 内联副本漂移导致修好的 curl 一版都没发出去。只查存在性/关键字挡不住它）。
+  cmp -s "$tmp/bin/curl" "$SCRIPT_DIR/shims/curl" \
+    || { echo "错误：bin/curl 与 scripts/shims/curl 不一致" >&2; return 1; }
   test -e "$tmp/usr/bin/.keep" || { echo "错误：usr/bin 丢失" >&2; return 1; }
 
   local na

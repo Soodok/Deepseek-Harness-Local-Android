@@ -597,6 +597,7 @@
     <string name="boot_trace_running">Há uma inicialização em andamento.</string>
     <string name="error_auth_expired">O login ou a chave de API expirou, então o motor não pode iniciar. Abra o app novamente e entre na sua conta, ou atualize a chave de API em Configurações. Tentar novamente automaticamente não resolverá.</string>
     <string name="error_runtime_arch_mismatch">Esta compilação contém um ambiente de execução para outra arquitetura de CPU e não pode ser executada neste dispositivo. Instale o APK correto (arm64-v8a para celulares).</string>
+    <string name="error_runtime_asset_corrupt">Não foi possível ler o ambiente de execução incluído (o download ou a cópia não foi concluída). Reinstale o ambiente em Configurações → Manutenção ou instale o APK novamente.</string>
     <string name="setting_recover_chats">Recuperar conversas</string>
     <string name="setting_recover_chats_sub">Localiza no disco sessões ausentes da lista e as registra novamente</string>
     <string name="recover_scanning">Verificando…</string>

@@ -635,6 +635,7 @@
     <string name="boot_trace_running">ขณะนี้อยู่ระหว่างการเริ่มต้น</string>
     <string name="error_auth_expired">การเข้าสู่ระบบหรือรหัส API หมดอายุแล้ว ดังนั้นเอนจินจึงไม่สามารถสตาร์ทได้</string>
     <string name="error_runtime_arch_mismatch">โครงสร้างนี้มีรันไทม์สำหรับสถาปัตยกรรม CPU อื่น และไม่สามารถทำงานบนอุปกรณ์นี้ได้</string>
+    <string name="error_runtime_asset_corrupt">อ่านรันไทม์ที่มาพร้อมแอปไม่ได้ (ดาวน์โหลดหรือคัดลอกไม่เสร็จ) กรุณาติดตั้งรันไทม์ใหม่ใน ตั้งค่า → การบำรุงรักษา หรือติดตั้ง APK อีกครั้ง</string>
     <string name="setting_recover_chats">กู้คืนการสนทนา</string>
     <string name="setting_recover_chats_sub">ค้นหาเซสชันบนดิสก์ที่หายไปจากรายการและลงทะเบียนใหม่อีกครั้ง</string>
     <string name="recover_scanning">กำลังสแกน...</string>

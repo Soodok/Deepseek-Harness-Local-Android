@@ -195,7 +195,13 @@ object ReportBundle {
     fun collectLogs(ctx: Context): String {
         val sb = StringBuilder()
 
-        sb.append("### engine.log (tail)\n")
+        // boot.log 放在最前：安装/启动阶段的时间线只在这里（engine.log 由引擎自己写，
+        // 引擎还没起来时它是空的）。2026-11-30 反馈 8d4ebc518fc4 的反馈包里，
+        // 安装阶段发生了什么完全看不到，只能靠 self-check 事后推断。
+        sb.append("### boot.log (tail)\n")
+        sb.append(bootLogTail(ctx))
+
+        sb.append("\n### engine.log (tail)\n")
         sb.append(engineLogTail(ctx))
 
         sb.append("\n### logcat (last ").append(LOGCAT_LINES).append(" lines, filtered)\n")
@@ -203,6 +209,18 @@ object ReportBundle {
         return sb.toString()
     }
 
+    private fun bootLogTail(ctx: Context): String = runCatching {
+        val f = app.dsh.mobile.engine.BootTrace.logFile(ctx)
+        if (!f.isFile) return@runCatching "(no boot.log)"
+        val len = f.length()
+        val from = if (len > LOG_TAIL_BYTES) len - LOG_TAIL_BYTES else 0L
+        java.io.RandomAccessFile(f, "r").use { raf ->
+            raf.seek(from)
+            val buf = ByteArray((len - from).toInt().coerceAtMost(LOG_TAIL_BYTES))
+            raf.readFully(buf)
+            String(buf, Charsets.UTF_8)
+        }
+    }.getOrDefault("(boot.log read failed)")
     private fun engineLogTail(ctx: Context): String = runCatching {
         val candidates = listOf(
             File(ctx.filesDir, "engine.log"),
@@ -245,7 +263,11 @@ object ReportBundle {
             .filter { line ->
                 val l = line.lowercase()
                 l.contains("app.dsh") || l.contains("engine") || l.contains("fatal") ||
-                    l.contains("androidruntime")
+                    l.contains("androidruntime") ||
+                    // 安装器与启动打点的 TAG 不含 "engine"，旧过滤会把它们整段丢掉 ——
+                    // 而"运行时装不出来"正是最需要这些行的时候。
+                    l.contains("runtimeinstaller") || l.contains("boottrace") ||
+                    l.contains("enginesupervisor")
             }
             .joinToString("\n")
         if (keep.isEmpty()) "(logcat: no matching lines)" else keep.take(LOG_TAIL_BYTES)

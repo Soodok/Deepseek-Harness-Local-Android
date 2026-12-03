@@ -17,6 +17,7 @@
   `testDebugUnitTest`（15 files / 136 tests / 0 failures）都能过。
 
 
+
 ## 2026-12-01 「发图整轮 TRANSPORT」第 6~7 次复发：wasm 回退包从来没进过滚动运行时
 
 - **用户原话**：运行失败 `DeepSeek Messages transport failed: Could not load the "sharp" module using the android-arm64 runtime`，
@@ -106,6 +107,77 @@
 6 个 `strings.xml` / `check-i18n.py` / `patch-curl-wrapper.py` / `scripts/shims/` / `BehaviourTest.kt` /
 `docs/A11Y_*` / `docs/reports/2026-11-30-feedback-triage.md` / 两个 `RuntimeZip*Test.kt`，
 以及 `collect-termux-runtime.sh` 的**第三个 hunk**（@@778，把内联 curl 垫片换成 `install_shim`）。
+
+## 2026-11-30 私人反馈库三条新反馈（#1 引擎起不来 + #3 curl 垫片已修；#2 仅记录）
+
+- **来源**：`soodok.online/bug/report.php` 的 `reports.db`，服务器实路径 `/var/www/html/.bugdata/reports.db`
+  （`DATA = dirname(__DIR__) . '/.bugdata'`，**不是** `bug/.bugdata`）。端点 GET 返回 200，nginx/php-fpm active。
+  DB 共 12 条 reports、3 个 uploads（最后附件停在 11-21，本轮三条新反馈**均无附件**）。
+- **本轮完整记录**：`docs/reports/2026-11-30-feedback-triage.md`（含三条的原始字段、判断依据与边界）。
+
+### 一、`8d4ebc518fc4`「无法拉起引擎」（Xiaomi 2410DPN6CC / Android 16 API36 / beta.36 vc412）— 已修（未装包验证）
+
+- 现场硬证据（自带 self-check）：`runtime.entry` / `runtime.node` / `runtime.libs` 三条 FAIL，
+  `runtime.arch` ENOENT，`install.residue: runtime.zip cache 23MB`（完整包约 146MB），`space` 83GB 空闲。
+  `engine.log` 被截断在 self-check，**没有 node 启动报错** —— 日志里看不到 node 的真实死因。
+- 定位到的三个缺陷（全部改在源码里，均带红测 + 负向对照）：
+  1. **截断 zip 被误判成「架构不符」**：`RuntimeInstaller.assertAssetArch` 原只有两态（`got != want` 即抛
+     `EngineArchMismatchException`），而 `elfMachine` 读不出时也返回 -1 → 23MB 残骸被报成「APK 架构错误，换包」。
+     现拆三态 `RuntimeZipArch.Verdict{OK, MISMATCH, UNREADABLE}`，NOTE「读不出 ≠ 架构不符」。
+  2. **拷贝非原子**：改为写 `cacheDir/runtime.zip.part` → 字节数校验（`RuntimeZipArch.copyComplete`）→ rename；
+     不符抛新的 `RuntimeAssetUnreadableException`，不再把残骸当资产。`cleanupInstallResidue` 与 SelfCheck 也认 `.part`。
+  3. **修复入口缺口**：自检驱动的分支（`EngineTriage.kt:489-525`）原来只给「清残渣 + 重启引擎」；
+     现 `ids.any { it.startsWith("runtime") }` 时追加 `REINSTALL_RUNTIME(needsConfirm=true)`。
+- 监督器新增 `catch (e: RuntimeAssetUnreadableException)`：**一次**收敛到 Failed（compromise 文案
+  `error_runtime_asset_corrupt`，已补 6 个语种 + i18n 通过），不再退避重试同一个坏资产 ——
+  那正是用户说的「反复进程异常退出」。
+- 可观测性：`ReportBundle.collectLogs` 现在收 `boot.log`（安装阶段时间线只在这里）；logcat 过滤补
+  `RuntimeInstaller` / `BootTrace` / `EngineSupervisor` 三个 TAG（旧过滤只留 app.dsh/engine，把安装阶段整段丢掉）。
+- **验证**：`:app:testDebugUnitTest -Ppackage=noruntime` → **136 tests / 0 failures**；新增
+  `RuntimeZipArchTest`(5) / `RuntimeZipCopyTest`(3) / `SelfCheckTriageFixTest`(2)。负向对照实测：把三态改回两态 →
+  `unreadableZipIsNotAnArchMismatch` 与 `truncatedElfHeaderIsUnreadableNotMismatch` 双双转红。
+- **边界**：本轮**未构建 APK、未装包**，所以「真机上装完能起」尚未验证；也不能确定该用户的 23MB 残骸
+  究竟死在拷贝还是下载阶段（engine.log 被截断）。
+
+### 二、`b190411f9de6` / `7aac539881bc`「原生对话滑动会话记录卡死」— **只记录，未修**（用户指示）
+
+- 同一条反馈**重复提交两次**（同 install_id、同 ip_hash，正文只差一个「动画」字），去重后按一条记。
+- HONOR BKQ-AN90 / Android 17 / MagicOS 11.0.0.117 / **beta.172 vc547** —— 本仓 versionName 是 `1.6.0-beta.36`，
+  **没有 vC547 这一代**，属另一条构建线，当前仓库无法定位对应提交。
+- 症状：原生对话上下滑动会话记录后整个应用卡死，只能重启恢复；**无堆栈、无 logcat、无复现次数**。
+- 下一步要的信息：卡死时的 `bugreport`/`logcat -d`（查 ANR）、复现步骤细化（滑消息列表还是切会话、
+  是否只在长会话出现）、该构建线源码位置。排查方向「滚动中动画状态回调阻塞主线程」仅为**推测**。
+
+### 三、`657df09de6bf`「curl 兼容层缺 -w 与 @file/@-」— 已修（不起因于两个开关，而是副本漂移）
+
+- 真根因：同一份垫片有**两份内联副本**（`patch-curl-wrapper.py` 的 `CURL_SRC` 与
+  `collect-termux-runtime.sh` 的 heredoc）。上次修复只改前者，而 CI 只跑后者 → 修好的垫片一版都没发出去。
+- 改法：抽出唯一真源 `scripts/shims/curl`（11375 B，LF）；collect 用 `install_shim curl` 拷装、
+  patcher 用 `shim_curl_src()` 读入 zip；`build-runtime.sh` 产物校验增加 `cmp -s` 逐字节比对。
+- 垫片按「标准 curl 的可观测子集」重写：`-w` 真实输出（http_code/response_code/size_download/content_type/
+  url_effective/time_total/redirect_url，未知变量报错退 2）、`@file`/`@-` 真读、默认 `Content-Type` 对齐 curl、
+  超时退 28、`-I`/`-i` 头形状、`--json`；**不认识的选项直接报错退 2，不再静默**。
+- **验证**：`scripts/probes/_test_curl_shim.py` **30 项全过**；改前实测 **22 项红**；负向对照（把 install_shim
+  的 SHIMS 改成不存在的路径）实测 A7/A8 转红。真实 runtime.zip 副本上跑 patcher：写入的 `bin/curl` 与规范文件
+  **逐字节一致**（11375 vs 11375）。
+
+### 本轮门禁与已知归属
+
+- Python 探针 181 个：**179 过 / 2 红**，两条都属并发会话（`ScreenMask.kt`/`ScreenVerdict.kt`/`_test_a11y_screen_doc.py`
+  正被另一会话改，`git status` 可见其未提交 hunk）；与本轮无关，**未擅自修**。
+- `python3 scripts/check-i18n.py` → All checks passed；`bash -n collect-termux-runtime.sh` / `build-runtime.sh` 通过。
+- 本轮**未提交**（用户未要求），改动集中在：RuntimeInstaller / EngineSupervisor / EngineTriage / SelfCheck /
+  ReportBundle / 6 个 strings.xml / scripts/shims/curl（新）/ collect-termux-runtime.sh / patch-curl-wrapper.py /
+  build-runtime.sh / 3 个新单测 / 1 个新探针 / docs/reports 新文档 / 本段交接。
+
+## 2026-11-28 dsh-Go AGPL 相似度审计（无代码复制；清理 4 处文案级重合）
+
+- **对象**：`ccch1mneyyy/dsh-go` 最新版 `c4b6f481`（AGPL-3.0，`sdk/`、`examples/` 为 MIT），与本仓全量对比。
+- **方法**：1093 vs 8355 个文本文件；sha256 精确哈希、去注释归一化哈希、8-token 指纹、标识符抽象 Type-2 克隆检测；同名 Kotlin 文件逐对行/字符串/标识符/最长公共 token。
+- **结论**：整文件与成段代码复制 **0**（唯一精确相同是一对 0 字节空文件；Type-2 仅命中 XML 图标模板误报）。
+- **发现并整改**：`ScreenVerdict` 6 句判定文案、`ScreenDigest` 2 句提示文案与 dsh-Go 逐字相同（其首版 2026-10-31，本仓 11-08 引入）；`ScreenMask` 沿用其 `«身份证 ****`/`«银行卡 ****` 标签、12 项单号词表、身份证形状正则与 Luhn 写法。已全部改写（含测试与文档），复核后字符串交集 0、最长公共 token 83→19；JVM 2509 项全绿。
+- **保留项**：`ProtectedPages` 的包名清单（AOSP/OEM 客观事实）与英文系统标题词（功能必需，不可版权）；`RuntimeInstaller`/`Pet*`/`ApkInstaller` 仅共用 import 与通用写法，非复制。
+- **证据/脚本**：`.scratch/dsh-go-audit/`（clone、compare_report.json、structure_report*.json、pair_detail.py；不入库）。
 
 ## 2026-11-27 私人反馈库两条真实 bug 修复（ask 提问接管 + 移动端插话）
 
@@ -1489,13 +1561,13 @@ AI 发现不了**。五条链同时断，而当时的探针一条都不查（典
 
 指纹 = `viewId|x角色|标签原文|checked|类名`，**不含 bounds**（滚动会移动位置，但元素本身没变）。
 
-四种判定（`ScreenVerdict`）：`界面有变化。` / `界面没有明显变化。` / `内容没有变化，可能已经到头了。` / `（动作已提交，但无法验证结果…）`。**缺少观测依据不等于界面没变** —— 这是整个设计的底线。
+四种判定（`ScreenVerdict`）：`界面已刷新。` / `未观察到界面变化。` / `没有出现新内容，可能已到列表末尾。` / `（动作已发出，结果无法确认…）`。**缺少观测依据不等于界面没变** —— 这是整个设计的底线。
 
 tap-ref 还返回 `settled`：`true` = 无障碍事件已静默；`false` = 等到超时仍在刷（转圈 / 视频 / 持续动画），此时判定可能不稳，模型应知道。
 
 ### 安全层（四道）
 
-1. **脱敏** `ScreenMask`：身份证（GB11643 校验位）→ `«身份证 ****1234»`；银行卡（Luhn）→ `«银行卡 ****1234»`。**连写也能处理**（滑窗 + 校验位判定，不依赖边界断言）。已接入**两个**读屏入口：文档格式与紧凑格式（后者是 loop 与模型默认入口）。
+1. **脱敏** `ScreenMask`：身份证（GB11643 校验位）→ `[身份证 尾号1234]`；银行卡（Luhn）→ `[银行卡 尾号1234]`。**连写也能处理**（滑窗 + 校验位判定，不依赖边界断言）。已接入**两个**读屏入口：文档格式与紧凑格式（后者是 loop 与模型默认入口）。
 2. **保护页** `ProtectedPages`：22 个权限/安装器包名 + 9 个设置包 + 硬标题词表。只读不点，没有解除开关。
 3. **动作端点统一闸门**：`route()` 里 `/tap` `/tap-id` `/gesture` `/key` `/input` `/scroll-*` `/launch*` `/vision/*` `/loop/run` 全部过 `protectedPageGuard()`。此前只有 `/tap-ref` 检查 —— 换个端点就能绕过安全层。
 4. **敏感行标记**：发送/支付/删除/退出登录等行首标 `⚠`。
@@ -1581,7 +1653,7 @@ describeAction() 就是为了不把 input 的 text 原样写进给人看的日�
 
 | 能力 | 入口 | 说明 |
 |---|---|---|
-| 屏幕去重 | `GET /screen?format=doc&diff=1` | 只列变化行 + 「其余 N 项与 s7 相同」；变化 >1/3 退回全量 |
+| 屏幕去重 | `GET /screen?format=doc&diff=1` | 只列变化行 + 「另外 N 项沿用 s7 的编号」；变化 >1/3 退回全量 |
 | 交接给用户 | `POST /handoff` · `GET /handoff` · `POST /handoff/done` | 登录、验证码、支付页面交给用户；10 分钟上限 |
 
 两者都抽成了独立的纯对象（`ScreenDigest` / `Handoff`），因为它们是纯字符串与纯状态机 ——

@@ -516,6 +516,14 @@ object EngineTriage {
                         if (facts.hasLastGoodProfile) {
                             add(Fix(Fix.Kind.ROLLBACK_PROFILE, needsConfirm = true))
                         }
+                        // ★2026-11-30 反馈 8d4ebc518fc4：自检说运行时缺文件时必须**也**给出
+                        //   重装这条路。旧实现只给「清残渣 + 重启引擎」，而重启只是重新读
+                        //   同一个坏运行时 —— 用户点到手酸也修不好，看到的正是
+                        //   「拉起引擎后反复进程异常退出」。事实驱动的 runtime_missing 分支
+                        //   早就带这一项，这里补齐同类路径。
+                        if (ids.any { it.startsWith("runtime") }) {
+                            add(Fix(Fix.Kind.REINSTALL_RUNTIME, needsConfirm = true))
+                        }
                         add(Fix(Fix.Kind.RESTART_ENGINE))
                     },
                     summary = "SELF_CHECK: ${bad.size} issue(s) [${bad.take(3).joinToString(",") { it.id }}]",

@@ -394,6 +394,12 @@ class RuntimeInstaller(private val ctx: Context) {
             val mb = zip.length() / (1L shl 20)
             if (zip.delete()) Log.w(TAG, "removed orphaned runtime.zip cache (${mb}MB)")
         }
+        // 半拷贝的 .part（见 copyAssetWithProgress）：它永不是资产，留着只是占盘。
+        val part = File(ctx.cacheDir, "runtime.zip.part")
+        if (part.isFile) {
+            val mb = part.length() / (1L shl 20)
+            if (part.delete()) Log.w(TAG, "removed half-copied runtime.zip.part (${mb}MB)")
+        }
     }
 
     private fun sizeOf(dir: File): Long =
@@ -686,40 +692,77 @@ class RuntimeInstaller(private val ctx: Context) {
         file.inputStream().use { elfMachine(it) }
     }.getOrDefault(-1)
 
-    /** 从流里读 ELF e_machine（只读头 20 字节，不整体载入） */
-    private fun elfMachine(ins: java.io.InputStream): Int = runCatching {
+    /**
+     * 从流里读 ELF e_machine（只读头 20 字节，不整体载入）。
+     *
+     * 返回 (实际读到的头字节数, e_machine)。**字节数必须一起返回**：
+     * 只给 e_machine 的话「没读全」和「不是 ELF」都会退化成 -1，
+     * 调用方就无法区分「架构真的不符」与「这个包根本读不出来」。
+     */
+    private fun readElfMachine(ins: java.io.InputStream): Pair<Int, Int> = runCatching {
         val head = ByteArray(20)
         var read = 0
         while (read < head.size) {
             val n = ins.read(head, read, head.size - read)
-            if (n <= 0) return -1
+            if (n <= 0) break
             read += n
         }
-        // 0x7F 'E' 'L' 'F'
+        if (read < head.size) return@runCatching read to -1
+        // 0x7F E L F
         if (head[0] != 0x7F.toByte() || head[1] != 'E'.code.toByte() ||
             head[2] != 'L'.code.toByte() || head[3] != 'F'.code.toByte()
-        ) return -1
+        ) return@runCatching read to -1
         // e_machine @ 18，little-endian（Android 全部小端）
-        (head[18].toInt() and 0xFF) or ((head[19].toInt() and 0xFF) shl 8)
-    }.getOrDefault(-1)
+        val machine = (head[18].toInt() and 0xFF) or ((head[19].toInt() and 0xFF) shl 8)
+        read to machine
+    }.getOrDefault(0 to -1)
 
-    /** 解压前校验源 runtime.zip 里的 bin/node 架构，不匹配就抛确定性错误 */
+    private fun elfMachine(ins: java.io.InputStream): Int = readElfMachine(ins).second
+
+    /**
+     * 解压前校验源 runtime.zip 里的 bin/node 架构。
+     *
+     * 必须在**删除旧 runtime 之前**调用：发现资产不可用时旧环境还能用，
+     * 用户不会从「启动失败」退化成「什么都没了」。
+     *
+     * 三态语义见 [RuntimeZipArch]。关键点：**读不出** ≠ **架构不符**。
+     * 前者是「包坏了/没拷完」，可修（重拷或重下）；后者才是「APK 带错架构」，只能换包。
+     * 混为一谈会把「23MB 的截断 zip」报成架构错误，用户照着提示重装也永远修不好。
+     */
     private fun assertAssetArch(zip: File) {
         val want = expectedElfMachine()
         if (want <= 0) return
-        val got = runCatching {
+        var entryFound = false
+        var bytesRead = 0
+        var got = -1
+        runCatching {
             java.util.zip.ZipFile(zip).use { zf ->
-                val entry = zf.getEntry("bin/node") ?: return@use -1
-                zf.getInputStream(entry).use { elfMachine(it) }
+                val entry = zf.getEntry("bin/node") ?: return@use
+                entryFound = true
+                zf.getInputStream(entry).use { ins ->
+                    val res = readElfMachine(ins)
+                    bytesRead = res.first
+                    got = res.second
+                }
             }
-        }.getOrDefault(-1)
-        if (got != want) {
-            // ⚠️ 不能只是返回 false 让它重装：APK 内的包就是错的，重装 100 次也一样，
-            // 反而把用户拖进「重装→启动→再死」的循环。这里抛确定性异常，
-            // 由监督器转成明确的 Failed 状态（见 EngineArchMismatchException 的消费点）。
-            throw EngineArchMismatchException(
-                "runtime node architecture mismatch: bundled e_machine=$got, device expects $want",
-            )
+        }.onFailure {
+            Log.w(TAG, "runtime zip unreadable: ${it.javaClass.simpleName}: ${it.message}")
+        }
+        when (RuntimeZipArch.classify(want, got, entryFound, bytesRead)) {
+            RuntimeZipArch.Verdict.OK -> Unit
+            RuntimeZipArch.Verdict.MISMATCH ->
+                // APK 里带的 bin/node 确实是另一个架构：重装 100 次也一样，
+                // 抛确定性异常让监督器直接进 Failed 并说清要换包。
+                throw EngineArchMismatchException(
+                    "runtime node architecture mismatch: bundled e_machine=$got, device expects $want",
+                )
+            RuntimeZipArch.Verdict.UNREADABLE ->
+                // 读不出结论 ≠ 架构不符。报成架构错误会让用户白换一版包；
+                // 真正的修法是「把运行时重新装一遍」（资产坏了或没拷完）。
+                throw RuntimeAssetUnreadableException(
+                    "runtime asset unreadable: entryFound=$entryFound bytesRead=$bytesRead " +
+                        "got=$got want=$want (${zip.length()} bytes at ${zip.absolutePath})",
+                )
         }
     }
 
@@ -729,8 +772,15 @@ class RuntimeInstaller(private val ctx: Context) {
      * 拷贝 240MB 在低端设备上可占 30-60 秒，是"解压"阶段里最长的一段。
      * 不报进度的话，遮罩在整段时间里只能显示一句静态文案。
      *
-     * 用 [BootTrace.Install] 复用同一个数据模型：文件数填 0（这一步没有文件概念），
-     * 字节数是确定值，遮罩按 `totalFiles == 0` 走纯字节展示。
+     * ★原子落地（2026-11-30 反馈 8d4ebc518fc4 的直接产物）：
+     * 旧实现直接往 `cacheDir/runtime.zip` 写。解压阶段恰好也是最容易被低内存杀进程的
+     * 窗口，一旦写到一半被杀，盘上就留下一个**看起来就是资产**的截断 zip —— 下一轮
+     * 启动把它当成完整 runtime.zip 去解包/读 ELF 头，读不出 e_machine，
+     * 于是被报成"架构不符"（见 assertAssetArch 的三态说明）。
+     * 用户反馈里那 23MB 的 runtime.zip（完整约 146MB）就是这种残骸。
+     *
+     * 现在先写 `runtime.zip.part`，**校验字节数后再改名**：任何时刻被杀的都只是 .part，
+     * 而 .part 永远不会被当成资产使用（cleanupInstallResidue 也会顺手清掉）。
      */
     private fun copyAssetWithProgress(
         dest: File,
@@ -739,10 +789,12 @@ class RuntimeInstaller(private val ctx: Context) {
         val total = runCatching {
             ctx.assets.openFd("runtime.zip").use { it.length }
         }.getOrNull() ?: -1L
+        val part = File(dest.parentFile, dest.name + ".part")
+        part.delete()
         var done = 0L
         var lastAt = 0L
         ctx.assets.open("runtime.zip").use { input ->
-            dest.outputStream().use { out ->
+            part.outputStream().use { out ->
                 val buf = ByteArray(1 shl 20)   // 1MB：240 次回调级别的粒度
                 while (true) {
                     val n = input.read(buf)
@@ -765,6 +817,21 @@ class RuntimeInstaller(private val ctx: Context) {
                     }
                 }
             }
+        }
+        // 字节数对不上就是资产本身/读取过程有问题 —— 不能把截断文件改名成资产。
+        if (!RuntimeZipArch.copyComplete(total, done)) {
+            part.delete()
+            throw RuntimeAssetUnreadableException(
+                "bundled runtime.zip truncated while copying: got $done of $total bytes",
+            )
+        }
+        dest.delete()
+        if (!part.renameTo(dest)) {
+            // rename 失败（跨卷等极端情况）也要保证"要么是完整文件，要么没有"
+            part.delete()
+            throw RuntimeAssetUnreadableException(
+                "cannot place bundled runtime.zip at ${dest.absolutePath}",
+            )
         }
         // 收尾：拷贝完成，进度落到 100%
         runCatching {
@@ -1304,3 +1371,61 @@ class RuntimeInstaller(private val ctx: Context) {
  * 进入 Failed 并给出明确文案，而不是继续指数退避重试把用户拖在「装完就是坏的」循环里。
  */
 class EngineArchMismatchException(message: String) : Exception(message)
+
+/**
+ * runtime.zip 里 `bin/node` 的架构判定。
+ *
+ * 为什么需要三分（2026-11-30 反馈 8d4ebc518fc4）：
+ * 旧判据只有 `got != want` 一种失败态，而 `got` 在"包读不出来"时同样是 -1
+ * （非 ELF 头 / 空文件 / zip 被截断 → [elfMachine] 一律 -1）。于是一个拷到一半的
+ * runtime.zip 会被报成"APK 自带架构错误，得换正确 APK"，用户照着重装也没用，
+ * 监督器还会因为"确定性故障"停止重试。反馈里 cacheDir/runtime.zip 只剩 23MB
+ * （完整约 146MB）正是这种现场 —— 真正的缺陷是"包不完整"，不是"架构不符"。
+ */
+object RuntimeZipArch {
+    enum class Verdict {
+        /** 架构对得上（或设备 ABI 未知，无从判断 —— 不能因此判罪） */
+        OK,
+
+        /** 真的读到 ELF 头且 e_machine 与设备不符：换 APK 才行，重试无意义 */
+        MISMATCH,
+
+        /** 读不出结论：entry 缺失、字节不足、不是 ELF。可修（重拷/重下） */
+        UNREADABLE,
+    }
+
+    /**
+     * @param expected 设备期望的 e_machine（<=0 表示取不到，此时一律当 OK）
+     * @param got 读到的 e_machine（-1 = 读不出）
+     * @param entryFound zip 里有没有 `bin/node`
+     * @param bytesRead 实际读到的 ELF 头字节数（e_machine 在 offset 18，至少要 20 字节）
+     */
+    /**
+     * 拷贝是否完整。抽成纯函数是为了能被 JVM 单测直接喂数值 ——
+     * 「拷到一半的 zip」正是 8d4ebc518fc4 里那 23MB 残骸的成因，
+     * 而它没法在设备外复现（要真的在解压窗口被杀一次）。
+     *
+     * @param total 来源声明的字节数（<=0 表示取不到，此时无法判定，按完整处理）
+     * @param done 实际写入的字节数
+     */
+    fun copyComplete(total: Long, done: Long): Boolean = total <= 0 || done == total
+
+    fun classify(expected: Int, got: Int, entryFound: Boolean, bytesRead: Int): Verdict = when {
+        expected <= 0 -> Verdict.OK
+        !entryFound -> Verdict.UNREADABLE
+        // 头没读全：e_machine 还没到手，任何结论都是猜的
+        bytesRead < 20 -> Verdict.UNREADABLE
+        got <= 0 -> Verdict.UNREADABLE
+        got != expected -> Verdict.MISMATCH
+        else -> Verdict.OK
+    }
+}
+
+/**
+ * 随包 runtime 读不出可用结论（zip 截断 / entry 缺失 / 不是 ELF）。
+ *
+ * 与 [EngineArchMismatchException] 的区别：这是**可修**的故障（重拷或重下运行时就行），
+ * 只是不该继续用"退避重试 N 次"的方式修 —— 那正是用户看到的"反复进程异常退出"。
+ * 监督器收到它应一次收敛到明确的 Failed 并给出一键重装。
+ */
+class RuntimeAssetUnreadableException(message: String) : Exception(message)

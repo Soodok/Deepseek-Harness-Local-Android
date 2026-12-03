@@ -458,6 +458,12 @@ object SelfCheck {
         if (zip.isFile) {
             problems += "runtime.zip cache ${zip.length() / (1L shl 20)}MB"
         }
+        // 半拷贝的 .part（copyAssetWithProgress 的原子落地）：它永不是资产，
+        // 但会白占一块盘，也说明"上次拷贝没走完"。
+        val part = File(ctx.cacheDir, "runtime.zip.part")
+        if (part.isFile) {
+            problems += "half-copied runtime.zip.part ${part.length() / (1L shl 20)}MB"
+        }
         if (problems.isNotEmpty()) {
             return listOf(
                 Item(
