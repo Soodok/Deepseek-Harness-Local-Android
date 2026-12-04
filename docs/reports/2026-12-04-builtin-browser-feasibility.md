@@ -297,3 +297,13 @@ native-codecs-arm64-v8a 91,146,588），完整拉一轮约需 60~90 分钟，且
 
 这意味着：**特殊包在本机构建是可行的，但首次依赖拉取很慢**，CI 上大概率同样慢
 （除非自建 Maven 代理或把 AAR 缓存进构建缓存）。
+
+**镜像实测对比（2026-12-04，同一网络）**：
+
+| 源 | 实测速率 | 224 MB 预计耗时 |
+|---|---|---|
+| `maven.cefrium.com` | **11 KB/s**（首个 40s 采样 73 KB/s，随后掉到 11 KB/s） | ~5.6 小时 |
+| `codeberg.org/api/packages/cefrium/maven` | **59 KB/s** | ~63 分钟 |
+
+Codeberg 的 Maven 注册表只镜像最新版（0.23.0 正是最新），因此特殊包构建应优先用它。
+拉取脚本带 `-C -` 断点续传与 8 次重试，实测中途会 `SSL peer shut down incorrectly`。
