@@ -289,6 +289,7 @@
     <string name="setting_touch_marks_sub">Zeigt einen Punkt, wo die KI tippt, und eine Linie, wo sie wischt. Ausschalten blendet nur die Markierung aus — die Gesten laufen weiter.</string>
     <string name="setting_ext_sub">Python, Git, JDK und weitere Umgebungen herunterladen — aktivierte fließen in die Engine ein</string>
     <string name="setting_ext_active_count">%1$d aktiviert</string>
+    <string name="setting_ext_count_pending">…</string>
     <string name="ext_title">Erweiterungs-Center</string>
     <string name="ext_subtitle">%1$s-Gerät · %2$d von %3$d aktiviert</string>
     <string name="ext_state_none">Nicht heruntergeladen</string>

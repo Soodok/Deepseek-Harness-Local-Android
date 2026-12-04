@@ -230,6 +230,7 @@
     <string name="setting_touch_marks_sub">Mostra um ponto onde a IA toca e uma linha onde ela desliza. Desligar apenas esconde as marcas — os gestos continuam acontecendo.</string>
     <string name="setting_ext_sub">Baixe Python, Git, JDK e outros ambientes — os que forem ativados serão integrados ao motor</string>
     <string name="setting_ext_active_count">%1$d ativadas</string>
+    <string name="setting_ext_count_pending">…</string>
     <string name="ext_title">Central de extensões</string>
     <string name="ext_subtitle">Dispositivo %1$s · %2$d de %3$d ativadas</string>
     <string name="ext_state_none">Não baixada</string>

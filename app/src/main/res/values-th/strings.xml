@@ -268,6 +268,7 @@
     <string name="setting_touch_marks_sub">แสดงจุดตรงที่ AI แตะ และเส้นตรงที่ปัด ปิดแล้วเพียงซ่อนเครื่องหมาย การสัมผัสยังทำงานปกติ</string>
     <string name="setting_ext_sub">ดาวน์โหลด Python, Git, JDK และสภาพแวดล้อมอื่น ๆ — สภาพแวดล้อมที่เปิดใช้งานจะรวมเข้ากับกลไก</string>
     <string name="setting_ext_active_count">%1$d เปิดใช้งานแล้ว</string>
+    <string name="setting_ext_count_pending">…</string>
     <string name="ext_title">ศูนย์ขยาย</string>
     <string name="ext_subtitle">เปิดใช้งานอุปกรณ์ %1$s · %2$d จาก %3$d แล้ว</string>
     <string name="ext_state_none">ไม่ได้ดาวน์โหลด</string>

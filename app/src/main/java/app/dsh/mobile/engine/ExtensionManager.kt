@@ -370,13 +370,33 @@ class ExtensionManager(private val ctx: Context) {
         // 那时候相对 target 按扩展根解析，deb 里最常见的 `bin/x -> ../lib/x/x` 全被
         // 判越界跳过 —— 已装扩展里根本没有这条链，修判定只能救将来的安装。
         // 这里按安装期清单重放 + 按上游已知布局探测（见 ExtensionLinkRepair）。
+        // v1.6.x 代码优化（2026-12-04）：这段「已装扩展补链迁移」原来**每次构造**
+        // 都会整跑一遍 —— 读 26KB extensions/catalog.json + 逐扩展重建 sh/bash 软链
+        // + 重放 link manifest + 探测声明的 bins。而 ExtensionManager 不是单例：
+        // SettingsActivity 的 onResume、AgentBridge 的 /ext/list 与 /ext/check、
+        // EngineSupervisor 迁移都会各 new 一个，于是打开一次设置页就在主线程重跑一遍。
+        // 它本质是「给旧版本装好的扩展补课」的一过性迁移，同一进程跑一次足够
+        //（新装扩展走 installPhase 里那一处 ensureShimInterpreters，不受影响）。
+        if (startupMigrateDone.compareAndSet(false, true)) migrateInstalledExtensions()
+    }
+
+    /**
+     * 已装扩展的一过性补链迁移（进程内只跑一次，由 [startupMigrateDone] 保证）：
+     * 补 sh/env 解释器软链、声明名别名、重放被落点守卫拦掉的链接、探测缺失 bins。
+     *
+     * 幂等：已带标记的目录与已存在的软链都会被跳过，重复执行只是多花时间。
+     */
+    private fun migrateInstalledExtensions() {
         runCatching {
             val engine = EngineConfig.engineRoot(ctx)
             val binsOf = loadCatalog().associate { it.id to it.bins }
-            extRoot.listFiles()
-                ?.filter { it.isDirectory && File(it, MARKER).isFile }
-                ?.forEach { dir ->
-                    ensureShimInterpreters(dir, dir, engine, otherExtBins(dir))
+            // 只列一次目录：原来每个扩展都调一次 otherExtBins()，而它内部又整列一遍
+            // extRoot —— N 个扩展就是 N 次全目录列举（N² 路径探测）落在主线程上。
+            val allDirs = extRoot.listFiles() ?: emptyArray()
+            allDirs
+                .filter { it.isDirectory && File(it, MARKER).isFile }
+                .forEach { dir ->
+                    ensureShimInterpreters(dir, dir, engine, otherExtBins(dir, allDirs.toList()))
                     // 声明名与上游产物名不一致的（binutils 的 gar/gnm/…）先补别名
                     runCatching { ExtensionBinAliases.apply(dir.name, dir) }
                     // 被守卫拦掉的链接：先按清单重放，再按已知布局兜底
@@ -1590,14 +1610,16 @@ class ExtensionManager(private val ctx: Context) {
     }
 
     /** 其他已装扩展的 bin（跨扩展解释器补链用；排除 exclude 自身） */
-    private fun otherExtBins(exclude: File): List<File> =
-        extRoot.listFiles()
-            ?.filter {
+    private fun otherExtBins(
+        exclude: File,
+        allDirs: List<File> = extRoot.listFiles()?.toList() ?: emptyList(),
+    ): List<File> =
+        allDirs
+            .filter {
                 it.isDirectory && it.absolutePath != exclude.absolutePath && File(it, MARKER).isFile
             }
-            ?.map { File(it, "bin") }
-            ?.filter { it.isDirectory }
-            ?: emptyList()
+            .map { File(it, "bin") }
+            .filter { it.isDirectory }
 
     /** vim：Termux 把本体装在 libexec/vim/vim 而 bin/vim 缺失（rview/rvim 悬空）→ 补 bin 软链 */
     private fun patchVimLinks(finalDir: File) {
@@ -1970,6 +1992,16 @@ class ExtensionManager(private val ctx: Context) {
          * 真实成因，见 init 注释）。
          */
         private val startupCleanupDone = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /**
+         * 已装扩展的补链迁移是否已跑过（进程内一次）。
+         *
+         * 与 [startupCleanupDone] 同理：ExtensionManager **不是单例**，UI 与 AI 通道
+         * 会各自 new 实例；迁移是给旧版本扩展补课的一过性动作，同一进程重复跑纯属浪费
+         *（实测代价：读 26KB catalog + 逐扩展重建软链 + 重放 manifest + 探测 bins）。
+         * 新装扩展不受影响——它们走 installPhase 里的 [ensureShimInterpreters]。
+         */
+        private val startupMigrateDone = java.util.concurrent.atomic.AtomicBoolean(false)
 
         /** 激活/停用/卸载后待重启标记：引擎手动重启并 healthy 后由 Supervisor 清除 */
         private val pendingRestart = Collections.synchronizedSet(mutableSetOf<String>())
