@@ -220,6 +220,24 @@ class DshChatStrings {
     'ru': 'Выбрать режим чата',
   });
 
+  String get moreAgentModes => _value({
+    'zh': '更多',
+    'en': 'More',
+    'de': 'Mehr',
+    'pt': 'Mais',
+    'th': 'เพิ่มเติม',
+    'ru': 'Ещё',
+  });
+
+  String get thirdPartyAgentModes => _value({
+    'zh': '第三方模式',
+    'en': 'Third-party modes',
+    'de': 'Drittanbieter-Modi',
+    'pt': 'Modos de terceiros',
+    'th': 'โหมดจากผู้ให้บริการอื่น',
+    'ru': 'Сторонние режимы',
+  });
+
   String get agentModeUnselected => _value({
     'zh': '未选择',
     'en': 'Not selected',

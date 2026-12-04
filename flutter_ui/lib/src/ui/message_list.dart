@@ -14,6 +14,7 @@ import 'chat_strings.dart';
 import 'conversation_flow.dart';
 import 'file_delivery_card.dart';
 import 'glass_panel.dart';
+import 'interaction_haptics.dart';
 
 const _welcomeBrand = Size(268, 197);
 const _welcomeGreetingSize = 32.0;
@@ -24,17 +25,11 @@ const _welcomeScrollPadding = EdgeInsets.symmetric(
 );
 const _welcomeTopGap = 72.0;
 const _welcomeCompactTopGap = 30.0;
-const _welcomeStarterGap = 7.0;
-const _welcomeStarterRadius = 8.0;
-const _welcomeStarterIconSize = 20.0;
-const _welcomeStarterLabelGap = 4.0;
-const _welcomeStarterLabelSize = 16.0;
-const _welcomeStarterLabelHeight = 1.1;
-const _welcomeStarterPadding = EdgeInsets.symmetric(horizontal: 6, vertical: 2);
 const _welcomeControlGap = 18.0;
 const _welcomeWorkspaceGap = 14.0;
 const _welcomeModeGap = 2.0;
 const _welcomeModeDuration = Duration(milliseconds: 240);
+const _welcomeBuiltInPresetIds = {'standard', 'ptc', 'minimal', 'cordis'};
 
 /// Narrowest a workspace pill may get before the pair stops sharing a row.
 ///
@@ -158,7 +153,6 @@ class MessageList extends StatelessWidget {
           state.approval == null && state.question == null && !state.needsResync
           ? _EmptyConversation(
               padding: padding ?? EdgeInsets.zero,
-              onStarter: onStarter,
               presets: agentPresets,
               selected: selectedAgentPresetId,
               onSelect: onSelectAgentPreset,
@@ -229,10 +223,9 @@ const _greetings = [
   '睡前有件事想弄明白吗？',
 ];
 
-class _EmptyConversation extends StatelessWidget {
+class _EmptyConversation extends StatefulWidget {
   const _EmptyConversation({
     required this.padding,
-    required this.onStarter,
     required this.presets,
     required this.selected,
     required this.onSelect,
@@ -246,7 +239,6 @@ class _EmptyConversation extends StatelessWidget {
   });
 
   final EdgeInsets padding;
-  final ValueChanged<String>? onStarter;
   final List<EngineAgentPreset> presets;
   final String? selected;
   final Future<bool> Function(String)? onSelect;
@@ -258,43 +250,102 @@ class _EmptyConversation extends StatelessWidget {
   final bool workspaceConfirmed;
   final DateTime Function() now;
 
-  static const _starters = [
-    ('code', Icons.code_rounded, '代码', '帮我编写或修改代码。先确认目标和已有代码，再提出最小可验证的改动。'),
-    ('chat', Icons.chat_bubble_outline_rounded, '聊天', '我们轻松聊一会儿吧。'),
-    ('plan', Icons.checklist_rounded, '计划', '帮我把这件事拆成几个可执行的步骤：'),
-    (
-      'access',
-      Icons.accessibility_new_rounded,
-      '无障碍',
-      '我想用无障碍功能完成手机上的一项操作。先帮我确认目标和所需权限。',
-    ),
-  ];
+  @override
+  State<_EmptyConversation> createState() => _EmptyConversationState();
+}
+
+class _EmptyConversationState extends State<_EmptyConversation> {
+  late Set<String> _enabledThirdPartyIds;
+
+  @override
+  void initState() {
+    super.initState();
+    _enabledThirdPartyIds = _defaultEnabledThirdPartyIds(widget.presets);
+  }
+
+  @override
+  void didUpdateWidget(covariant _EmptyConversation oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final currentIds = _thirdPartyPresets(widget.presets)
+        .map((preset) => preset.id)
+        .toSet();
+    _enabledThirdPartyIds
+      ..retainAll(currentIds)
+      ..addAll(
+        currentIds.difference(
+          _thirdPartyPresets(oldWidget.presets)
+              .map((preset) => preset.id)
+              .toSet(),
+        ),
+      );
+    final selected = widget.selected;
+    if (selected != null && currentIds.contains(selected)) {
+      _enabledThirdPartyIds.add(selected);
+    }
+  }
+
+  List<EngineAgentPreset> _thirdPartyPresets(List<EngineAgentPreset> presets) =>
+      presets
+          .where((preset) => !_welcomeBuiltInPresetIds.contains(preset.id))
+          .toList(growable: false);
+
+  Set<String> _defaultEnabledThirdPartyIds(List<EngineAgentPreset> presets) =>
+      _thirdPartyPresets(presets)
+          .where((preset) => preset.broken == null)
+          .map((preset) => preset.id)
+          .toSet();
+
+  List<EngineAgentPreset> _visiblePresets() {
+    final enabled = widget.presets
+        .where((preset) {
+          if (_welcomeBuiltInPresetIds.contains(preset.id)) return true;
+          return _enabledThirdPartyIds.contains(preset.id);
+        })
+        .toList(growable: false);
+    if (enabled.length <= 4) return enabled;
+    final selected = enabled.where((preset) => preset.id == widget.selected);
+    if (selected.isNotEmpty) {
+      return [
+        selected.first,
+        ...enabled.where((preset) => preset.id != widget.selected).take(3),
+      ];
+    }
+    return enabled.take(4).toList(growable: false);
+  }
+
+  bool _showMore(List<EngineAgentPreset> thirdParty) {
+    final visible = _visiblePresets();
+    return thirdParty.isNotEmpty &&
+        (widget.presets.length > visible.length ||
+            _enabledThirdPartyIds.length < thirdParty.length);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final activePreset = presets
-        .where((preset) => preset.id == selected)
+    final activePreset = widget.presets
+        .where((preset) => preset.id == widget.selected)
         .firstOrNull;
     return LayoutBuilder(
       builder: (context, bounds) {
         final strings = DshChatStrings.of(context);
         final availableHeight = math.max(
           0.0,
-          bounds.maxHeight - padding.vertical,
+          bounds.maxHeight - widget.padding.vertical,
         );
         final contentWidth = math.min(
           420.0,
           math.max(
             0.0,
             bounds.maxWidth -
-                padding.horizontal -
+                widget.padding.horizontal -
                 _welcomeScrollPadding.horizontal,
           ),
         );
-        final hasMode = presets.isNotEmpty || selected != null;
-        final hasWorkspace = onSelectWorkspace != null;
+        final hasMode = widget.presets.isNotEmpty || widget.selected != null;
+        final hasWorkspace = widget.onSelectWorkspace != null;
         final brandWidth = math.min(_welcomeBrand.width, contentWidth * .9);
-        final brandHeight = brandWidth * _welcomeBrand.height / _welcomeBrand.width;
+        final brandHeight =
+            brandWidth * _welcomeBrand.height / _welcomeBrand.width;
         final topGap = availableHeight < 380
             ? _welcomeCompactTopGap
             : _welcomeTopGap;
@@ -302,7 +353,7 @@ class _EmptyConversation extends StatelessWidget {
             ? Colors.black
             : Colors.white;
         return Padding(
-          padding: padding,
+          padding: widget.padding,
           child: SingleChildScrollView(
             key: const ValueKey('welcome-scroll-viewport'),
             padding: _welcomeScrollPadding,
@@ -349,13 +400,9 @@ class _EmptyConversation extends StatelessWidget {
                                 constraints: const BoxConstraints(
                                   maxWidth: 320,
                                 ),
-                                child: _HourlyGreeting(now: now),
+                                child: _HourlyGreeting(now: widget.now),
                               ),
                             ),
-                            if (onStarter != null) ...[
-                              const SizedBox(height: _welcomeControlGap),
-                              _starterRow(context, contentWidth),
-                            ],
                             if (hasMode) ...[
                               const SizedBox(height: _welcomeControlGap),
                               _agentPresetPicker(
@@ -397,10 +444,10 @@ class _EmptyConversation extends StatelessWidget {
       DshChatStrings.of(context).workspaceCapsule(
         workspaceCapsuleLabels(
           context,
-          workspaces: workspaceOptions,
-          selected: selectedWorkspaceId,
-          status: workspaceStatus,
-          confirmed: workspaceConfirmed,
+          workspaces: widget.workspaceOptions,
+          selected: widget.selectedWorkspaceId,
+          status: widget.workspaceStatus,
+          confirmed: widget.workspaceConfirmed,
         ).name,
       );
 
@@ -411,7 +458,12 @@ class _EmptyConversation extends StatelessWidget {
     required EngineAgentPreset? activePreset,
   }) {
     final palette = DshPalette.of(context);
-    final selectedIndex = presets.indexWhere((preset) => preset.id == selected);
+    final visible = _visiblePresets();
+    final thirdParty = _thirdPartyPresets(widget.presets);
+    final showMore = _showMore(thirdParty);
+    final selectedIndex = visible.indexWhere(
+      (preset) => preset.id == widget.selected,
+    );
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : _welcomeModeDuration;
@@ -421,7 +473,10 @@ class _EmptyConversation extends StatelessWidget {
         message: strings.selectAgentMode,
         child: Semantics(
           container: true,
-          label: strings.agentModeSemantics(selected, activePreset?.label),
+          label: strings.agentModeSemantics(
+            widget.selected,
+            activePreset?.label,
+          ),
           child: KeyedSubtree(
             key: const ValueKey('welcome-agent-preset'),
             child: GlassPanel(
@@ -441,17 +496,20 @@ class _EmptyConversation extends StatelessWidget {
                 ),
                 child: LayoutBuilder(
                   builder: (context, bounds) {
-                    final optionWidth = presets.isEmpty
+                    final optionCount = visible.length + (showMore ? 1 : 0);
+                    final optionWidth = optionCount == 0
                         ? 0.0
-                        : (bounds.maxWidth - (presets.length - 1) * _welcomeModeGap) /
-                            presets.length;
+                        : (bounds.maxWidth -
+                                  (optionCount - 1) * _welcomeModeGap) /
+                              optionCount;
                     return Stack(
                       children: [
                         if (selectedIndex >= 0)
                           AnimatedPositionedDirectional(
                             duration: duration,
                             curve: Curves.easeInOutCubic,
-                            start: selectedIndex * (optionWidth + _welcomeModeGap),
+                            start:
+                                selectedIndex * (optionWidth + _welcomeModeGap),
                             top: 0,
                             bottom: 0,
                             width: optionWidth,
@@ -474,14 +532,28 @@ class _EmptyConversation extends StatelessWidget {
                           ),
                         Row(
                           children: [
-                            for (var index = 0; index < presets.length; index++) ...[
-                              if (index > 0) const SizedBox(width: _welcomeModeGap),
+                            for (
+                              var index = 0;
+                              index < visible.length;
+                              index++
+                            ) ...[
+                              if (index > 0)
+                                const SizedBox(width: _welcomeModeGap),
                               Expanded(
                                 child: _agentPresetOption(
                                   context,
-                                  presets[index],
-                                  selected: selected,
-                                  onSelect: onSelect,
+                                  visible[index],
+                                  strings: strings,
+                                  duration: duration,
+                                ),
+                              ),
+                            ],
+                            if (showMore) ...[
+                              if (visible.isNotEmpty)
+                                const SizedBox(width: _welcomeModeGap),
+                              Expanded(
+                                child: _morePresetOption(
+                                  context,
                                   strings: strings,
                                   duration: duration,
                                 ),
@@ -504,13 +576,11 @@ class _EmptyConversation extends StatelessWidget {
   Widget _agentPresetOption(
     BuildContext context,
     EngineAgentPreset preset, {
-    required String? selected,
-    required Future<bool> Function(String)? onSelect,
     required DshChatStrings strings,
     required Duration duration,
   }) {
     final palette = DshPalette.of(context);
-    final chosen = preset.id == selected;
+    final chosen = preset.id == widget.selected;
     return Semantics(
       button: true,
       selected: chosen,
@@ -520,13 +590,18 @@ class _EmptyConversation extends StatelessWidget {
         borderRadius: BorderRadius.circular(21),
         splashFactory: NoSplash.splashFactory,
         highlightColor: Colors.transparent,
-        onTap: onSelect == null || preset.broken != null
+        onTap: widget.onSelect == null || preset.broken != null
             ? null
             : () async {
-                if (await onSelect(preset.id) || !context.mounted) return;
-                ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                  SnackBar(content: Text(strings.agentModeSwitchFailed)),
-                );
+                final ok = await widget.onSelect!(preset.id);
+                if (!context.mounted) return;
+                if (ok) {
+                  InteractionHaptics.modeSelected();
+                } else {
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                    SnackBar(content: Text(strings.agentModeSwitchFailed)),
+                  );
+                }
               },
         child: Container(
           constraints: const BoxConstraints(minHeight: 42),
@@ -549,102 +624,194 @@ class _EmptyConversation extends StatelessWidget {
     );
   }
 
-  Widget _workspacePicker(BuildContext context, {bool wide = false}) =>
-      NativeWorkspacePicker(
-        workspaces: workspaceOptions,
-        selected: selectedWorkspaceId,
-        confirmed: workspaceConfirmed,
-        onSelect: onSelectWorkspace!,
-        onRetry: onRetryWorkspace,
-        status: workspaceStatus,
-        wide: wide,
-      );
-
-  Widget _starterRow(BuildContext context, double width) {
-    final scaledLabel =
-        MediaQuery.textScalerOf(context).scale(_welcomeStarterLabelSize);
-    final lineHeight = (scaledLabel * _welcomeStarterLabelHeight).ceilToDouble();
-    final minimumExtent = math.max(
-      // Reserve three glyphs with room for fractional font metrics.
-      scaledLabel.ceilToDouble() * 3 + 1 + _welcomeStarterPadding.horizontal,
-      _welcomeStarterIconSize +
-          _welcomeStarterLabelGap +
-          lineHeight +
-          _welcomeStarterPadding.vertical,
-    );
-    final gaps = (_starters.length - 1) * _welcomeStarterGap;
-    final extent = math.max(minimumExtent, (width - gaps) / _starters.length);
-    final row = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var index = 0; index < _starters.length; index++) ...[
-          if (index > 0) const SizedBox(width: _welcomeStarterGap),
-          _starter(context, _starters[index], extent),
-        ],
-      ],
-    );
-    if (minimumExtent * _starters.length + gaps <= width) return row;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: row,
-    );
-  }
-
-  Widget _starter(
-    BuildContext context,
-    (String, IconData, String, String) item,
-    double extent,
-  ) {
+  Widget _morePresetOption(
+    BuildContext context, {
+    required DshChatStrings strings,
+    required Duration duration,
+  }) {
     final palette = DshPalette.of(context);
-    final color = switch (item.$1) {
-      'code' => palette.terminal,
-      'chat' => palette.thought,
-      'plan' => palette.edit,
-      _ => palette.warn,
-    };
-    return GlassPanel(
-      key: ValueKey('welcome-starter-glass-${item.$1}'),
-      radius: _welcomeStarterRadius,
-      blurScale: .5,
-      child: SizedBox.square(
-        key: ValueKey('welcome-starter-row-${item.$1}'),
-        dimension: extent,
-        child: OutlinedButton(
-          key: ValueKey('welcome-suggestion-' + item.$1),
-          style: OutlinedButton.styleFrom(
-            minimumSize: Size.zero,
-            padding: _welcomeStarterPadding,
-            foregroundColor: palette.ink,
-            backgroundColor: Colors.transparent,
-            side: BorderSide.none,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(_welcomeStarterRadius),
+    return Semantics(
+      button: true,
+      label: strings.moreAgentModes,
+      child: InkWell(
+        key: const ValueKey('welcome-agent-option-more'),
+        borderRadius: BorderRadius.circular(21),
+        splashFactory: NoSplash.splashFactory,
+        highlightColor: Colors.transparent,
+        onTap: () => _showThirdPartyModes(context, strings),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 42),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: AnimatedDefaultTextStyle(
+            duration: duration,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: kWelcomePickerTextSize,
+              fontWeight: FontWeight.w600,
+              color: palette.inkSoft,
             ),
-          ),
-          onPressed: () => onStarter?.call(item.$4),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(item.$2, size: _welcomeStarterIconSize, color: color),
-              const SizedBox(height: _welcomeStarterLabelGap),
-              Text(
-                item.$3,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: _welcomeStarterLabelSize,
-                  height: _welcomeStarterLabelHeight,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0,
-                ),
-              ),
-            ],
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.more_horiz_rounded, size: 18),
+                const SizedBox(width: 3),
+                Flexible(child: Text(strings.moreAgentModes)),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+
+  Future<void> _showThirdPartyModes(
+    BuildContext context,
+    DshChatStrings strings,
+  ) async {
+    final thirdParty = _thirdPartyPresets(widget.presets);
+    if (thirdParty.isEmpty) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      constraints: FloatingSheetInsets.constraints,
+      builder: (sheetContext) {
+        var enabledIds = Set<String>.of(_enabledThirdPartyIds);
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) => FloatingSheetInsets(
+            child: GlassPanel(
+              key: const ValueKey('welcome-agent-more-sheet'),
+              radius: 24,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      strings.thirdPartyAgentModes,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final preset in thirdParty)
+                      _thirdPartyPresetRow(
+                        sheetContext,
+                        preset,
+                        enabled: enabledIds.contains(preset.id),
+                        onEnabledChanged: (enabled) {
+                          setSheetState(() {
+                            if (enabled) {
+                              enabledIds.add(preset.id);
+                            } else {
+                              enabledIds.remove(preset.id);
+                            }
+                          });
+                          setState(() {
+                            if (enabled) {
+                              _enabledThirdPartyIds.add(preset.id);
+                            } else {
+                              _enabledThirdPartyIds.remove(preset.id);
+                            }
+                          });
+                        },
+                        strings: strings,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _thirdPartyPresetRow(
+    BuildContext sheetContext,
+    EngineAgentPreset preset, {
+    required bool enabled,
+    required ValueChanged<bool> onEnabledChanged,
+    required DshChatStrings strings,
+  }) {
+    final palette = DshPalette.of(sheetContext);
+    final selectable = preset.broken == null && widget.onSelect != null;
+    return Semantics(
+      container: true,
+      label: strings.agentPresetLabel(preset.id, preset.label),
+      child: Row(
+        key: ValueKey('welcome-agent-more-row-${preset.id}'),
+        children: [
+          Expanded(
+            child: InkWell(
+              key: ValueKey('welcome-agent-more-option-${preset.id}'),
+              borderRadius: BorderRadius.circular(12),
+              onTap: !selectable
+                  ? null
+                  : () async {
+                      if (!enabled) {
+                        onEnabledChanged(true);
+                      }
+                      final ok = await widget.onSelect!(preset.id);
+                      if (!sheetContext.mounted) return;
+                      if (ok) {
+                        InteractionHaptics.modeSelected();
+                        Navigator.of(sheetContext).pop();
+                      } else {
+                        ScaffoldMessenger.maybeOf(sheetContext)?.showSnackBar(
+                          SnackBar(
+                            content: Text(strings.agentModeSwitchFailed),
+                          ),
+                        );
+                      }
+                    },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 13,
+                ),
+                child: Text(
+                  strings.agentPresetLabel(preset.id, preset.label),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: selectable ? palette.ink : palette.inkSoft,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Checkbox(
+            key: ValueKey('welcome-agent-more-enabled-${preset.id}'),
+            value: enabled,
+            onChanged: preset.broken != null
+                ? null
+                : (value) {
+                    onEnabledChanged(value == true);
+                    InteractionHaptics.modeSelected();
+                  },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _workspacePicker(BuildContext context, {bool wide = false}) =>
+      NativeWorkspacePicker(
+        workspaces: widget.workspaceOptions,
+        selected: widget.selectedWorkspaceId,
+        confirmed: widget.workspaceConfirmed,
+        onSelect: widget.onSelectWorkspace!,
+        onRetry: widget.onRetryWorkspace,
+        status: widget.workspaceStatus,
+        wide: wide,
+      );
 }
 
 // Whale path adapted from app/src/main/res/drawable/ic_launcher_foreground.xml.
@@ -754,58 +921,6 @@ class _DeepSeekWhalePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _DeepSeekWhalePainter oldDelegate) =>
       oldDelegate.color != color;
-}
-
-class _WelcomePresetMenu extends PopupMenuEntry<String> {
-  const _WelcomePresetMenu({
-    required this.presets,
-    required this.selected,
-    required this.strings,
-  });
-
-  final List<EngineAgentPreset> presets;
-  final String? selected;
-  final DshChatStrings strings;
-
-  @override
-  double get height => presets.length * kMinInteractiveDimension;
-
-  @override
-  bool represents(String? value) => presets.any((preset) => preset.id == value);
-
-  @override
-  State<_WelcomePresetMenu> createState() => _WelcomePresetMenuState();
-}
-
-class _WelcomePresetMenuState extends State<_WelcomePresetMenu> {
-  @override
-  Widget build(BuildContext context) => GlassPanel(
-    key: const ValueKey('welcome-agent-glass'),
-    radius: 16,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final preset in widget.presets)
-          PopupMenuItem<String>(
-            value: preset.id,
-            enabled: preset.broken == null,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.strings.agentPresetLabel(preset.id, preset.label),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (preset.id == widget.selected)
-                  const Icon(Icons.check_rounded, size: 18),
-              ],
-            ),
-          ),
-      ],
-    ),
-  );
 }
 
 class _HourlyGreeting extends StatefulWidget {

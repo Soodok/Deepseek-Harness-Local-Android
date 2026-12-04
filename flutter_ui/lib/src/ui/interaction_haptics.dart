@@ -24,4 +24,8 @@ class InteractionHaptics {
   /// message. A cancelled switch, a re-tap on the row already open, typing and a
   /// rebuild never reach here.
   static void editEntered() => HapticFeedback.selectionClick().ignore();
+
+  /// One selection tick after a mode is selected or enabled in the welcome
+  /// picker.
+  static void modeSelected() => HapticFeedback.selectionClick().ignore();
 }

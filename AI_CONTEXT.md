@@ -1,5 +1,15 @@
 # DSH Android · 交接文档
 
+## 2026-12-03 原生对话欢迎页模式入口调整
+
+- 工作树为 `E:/tmp/wt-flutter-native-chat`，分支为 `feat/flutter-native-chat`。保留工作树中本轮之前的未提交改动，未执行 reset、stash、clean、提交或推送。
+- `flutter_ui/lib/src/ui/message_list.dart` 的空对话欢迎页已移除四个开始选项卡片，只保留品牌介绍、问候语、模式选择和工作区选择。
+- 模式选择最多显示四个实际模式。存在额外第三方模式时增加第五个“更多”入口。第三方模式在玻璃底部浮层中逐项显示，可通过复选框控制是否进入欢迎页模式区。直接点第三方模式仍调用已有 `agentPresets/select`，不改变 Host 协议。
+- `flutter_ui/lib/src/ui/chat_strings.dart` 增加“更多”和“第三方模式”的六语文案。`flutter_ui/lib/src/ui/interaction_haptics.dart` 增加模式选择触感，模式切换成功和第三方模式勾选均调用 `HapticFeedback.selectionClick()`，平台异常不影响业务结果。
+- `flutter_ui/test/welcome_layout_test.dart` 已更新为新欢迎页行为，并新增覆盖启动卡片移除、第五入口、第三方浮层、复选框即时状态、第三方模式选择和选择触感。
+- 已验证 `E:/tools/flutter/bin/flutter.bat test --no-pub --concurrency=1 --reporter expanded test/welcome_layout_test.dart`，输出 `+13: All tests passed!`。同轮追加 `test/engine_home_test.dart`，总输出 `+66: All tests passed!`。已验证 `E:/tools/flutter/bin/dart.bat analyze lib/src/ui/message_list.dart lib/src/ui/chat_strings.dart lib/src/ui/interaction_haptics.dart test/welcome_layout_test.dart`，输出 `No issues found!`。`git diff --check` 已通过。
+- 本轮未编译 APK、未安装、未操作真机。第三方模式启用项当前保存在欢迎页状态中，未新增跨应用重启的持久化协议。该范围是实现选择，未做设备侧验证。
+
 ## 2026-12-01 权限目录刷新并发回归收尾
 
 - `NativeSessionTransport` 恢复公开 `refreshCapabilities()`，该入口并行重新读取模型目录与权限目录。权限目录增加完成状态，连接时仍在后台读取，不阻塞继承当前会话配置的普通发送。
