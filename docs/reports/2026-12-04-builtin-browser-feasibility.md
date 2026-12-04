@@ -307,3 +307,45 @@ native-codecs-arm64-v8a 91,146,588），完整拉一轮约需 60~90 分钟，且
 
 Codeberg 的 Maven 注册表只镜像最新版（0.23.0 正是最新），因此特殊包构建应优先用它。
 拉取脚本带 `-C -` 断点续传与 8 次重试，实测中途会 `SSL peer shut down incorrectly`。
+### 五之六、POC 实跑结果：体积代价的**实测**数字（2026-12-05）
+
+隔离验证工程 `D:/dsh-native-chat-validation/_poc/cefrium-poc`（**不属于本仓库**）已构建成功。
+工具链：JDK 25.0.5.1+2 / Gradle 9.7.1 / AGP 9.4.1 / compileSdk 37 / minSdk 29 / arm64 单 ABI。
+
+**一个「空白 Activity + Cefrium」的 APK 有多大**：
+
+| 构建类型 | 字节数 | 构成 |
+|---|---|---|
+| debug | **199,461,225**（190 MB） | libcef.so 原始 214.9 MB（APK 内压缩后 99.0 MB）、dex 20 个共 80.2 MB、其余 19.5 MB |
+| release + R8 + 资源压缩 | **154,772,494**（148 MB） | libcef.so **91.1 MB**、dex 10 个共 **46.6 MB**、资源/资产 16.7 MB |
+
+关键结论：**即使 R8 全开，单 arm64 的内核本体也要 148 MB**。其中：
+- `libcef.so` 是硬成本（Chromium 本体，压缩不动）；
+- **dex 46.6 MB 是意外的大头** —— Cefrium 的 `classes.jar` 解包后 **120 MB**，
+  里面是 Chromium 的 Java 层（32,292 个类）。R8 已经砍过一轮，仍剩 46.6 MB。
+  注意：本 POC 的 proguard 规则里有一条 `-keep class com.cefrium.** { *; }`，
+  为保 JNI 反射安全而保守全留；正式接入时可以收紧，dex 还有下降空间，但量级不会变。
+
+**换算到本项目的特殊包**（arm64 单 ABI）：
+
+| 组合 | 估算字节数 | 说明 |
+|---|---|---|
+| 主工程 noruntime (24,843,452) + Cefrium (154,772,494) | **≈ 180 MB** | 两边的 dex/res 不能简单相加，实际略小 |
+| 主工程 full (155,038,341) + Cefrium | **≈ 290 MB** | full 里已含 ~130 MB runtime.zip |
+
+对比现状：主工程 arm64 release-noruntime 是 **24.8 MB**，full 是 **155 MB**。
+也就是说特殊包至少是普通包的 **7 倍**。这是「自带内核」的真实价格，不是估算。
+
+**构建过程中撞到并解决的三处（对正式接入有用）**：
+1. `appComponentFactory` 冲突：`androidx.core` 写 `CoreComponentFactory`，Cefrium 写
+   `CefriumAppComponentFactory`，必须在 `<application>` 上加
+   `tools:replace="android:appComponentFactory"` 并显式指定 Cefrium 的工厂 ——
+   否则 renderer 子进程会去读 files/prefs 然后崩。
+2. `material` 与 `lottie` 必须显式声明：sdk-core 的 POM 把它们标成 `runtime` 作用域，
+   但它的布局里用了 `material_dynamic_*` 颜色与 `lottie_rawRes`/`lottie_colorFilter` 属性，
+   编译期解析不到就会 `mergeResources` 报一堆 not found。
+3. R8 需要 `protobuf-javalite`：sdk-core 里有 Cardboard 的 proto 类引用它，
+   缺了 release 构建会在 `minifyReleaseWithR8` 报 Missing class 直接失败。
+
+**尚未做**：没有在设备上跑起来（本机两个可用设备：PLZ110 是真机、emulator-5554 是共享模拟器，
+都未经授权占用）。所以「冷启动到首帧」「CSS.supports 实测」这两项**仍未验证**。
