@@ -201,10 +201,17 @@ object AppUpdateChecker {
                 remoteRuntime = pick.withRuntime.runtimeVersion ?: "—",
                 viaProxy = viaProxy,
             )
-            PickResult.NoAsset -> Result.Failed(
-                "no package matches this device/build",
-                UpdateFailure.NoAsset,
-            )
+            PickResult.NoAsset -> {
+                val failure = classifyNoAsset(index, env)
+                Result.Failed(
+                    if (failure == UpdateFailure.DebugNotPublished) {
+                        "debug builds are no longer published; release asset for " + env.abi + " is available"
+                    } else {
+                        "no package matches this device/build"
+                    },
+                    failure,
+                )
+            }
         }
     }
 

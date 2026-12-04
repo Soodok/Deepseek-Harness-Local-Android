@@ -827,7 +827,19 @@ jobs:
           merge-multiple: true
           path: apk/
 
-      - name: 确认 8 个 APK 齐全（debug+release × full+noruntime × 2 ABI）
+      - name: 剔除 debug 产物（发布渠道不再外发）
+        run: |
+          set -euo pipefail
+          # debug 仍由 build-apk 构建并做资产/ABI/签名校验，但不再发布。
+          # 这里物理移除，保证「发布说明里的表」与「真正上传的资产」一一对应 ——
+          # 只改 files glob 的话说明里仍会列出用户根本下不到的 debug 包。
+          ls apk/ | grep -- '-debug' || true
+          rm -f apk/*-debug*.apk
+          ls -lh apk/
+
+      # ★2026-12-04：仍需**构建** debug（build-apk 用它做资产/ABI/签名校验），
+      #   但**不再发布**。这里只校验要发出去的 release 两个形态。
+      - name: 确认 4 个 release APK 齐全（full+noruntime × 2 ABI）
         run: |
           set -euo pipefail
           ls -lh apk/
@@ -835,9 +847,7 @@ jobs:
           REF="${GITHUB_REF_NAME//\//-}"
           for abi in arm64-v8a x86_64; do
             BASE="dsh-android-${REF}-${abi}-v${V}"
-            test -f "apk/${BASE}-debug.apk"
             test -f "apk/${BASE}-release.apk"
-            test -f "apk/${BASE}-debug-noruntime.apk"
             test -f "apk/${BASE}-release-noruntime.apk"
           done
 
@@ -855,8 +865,12 @@ jobs:
         with:
           tag_name: preview
           name: Preview · v${{ steps.ver.outputs.version }} · build ${{ github.run_number }}
+          # ★2026-12-04 用户决策：发布渠道不再分发烧 debug 签名包
+          #   （debug 与 release 证书不同，装上去不能覆盖正式版，只会制造「装错了」的支持量）。
+          #   唯一保留的 debug 包是 v1.4.76，见 docs/release-notes/v1.4.76-debug-frozen.md。
           files: |
-            apk/*.apk
+            apk/*-release.apk
+            apk/*-release-noruntime.apk
             release/update-index.json
             release/update-index.json.sig
           prerelease: true
@@ -946,7 +960,18 @@ jobs:
           merge-multiple: true
           path: apk/
 
-      - name: 确认 8 个 APK 齐全
+      - name: 剔除 debug 产物（发布渠道不再外发）
+        run: |
+          set -euo pipefail
+          # debug 仍由 build-apk 构建并做资产/ABI/签名校验，但不再发布。
+          # 这里物理移除，保证「发布说明里的表」与「真正上传的资产」一一对应 ——
+          # 只改 files glob 的话说明里仍会列出用户根本下不到的 debug 包。
+          ls apk/ | grep -- '-debug' || true
+          rm -f apk/*-debug*.apk
+          ls -lh apk/
+
+      # ★2026-12-04：debug 仍构建（build-apk 里做资产/ABI/签名校验），但不再发布。
+      - name: 确认 4 个 release APK 齐全
         run: |
           set -euo pipefail
           ls -lh apk/
@@ -954,9 +979,7 @@ jobs:
           REF="${GITHUB_REF_NAME//\//-}"
           for abi in arm64-v8a x86_64; do
             if [ "$REF" = "v$V" ]; then BASE="dsh-android-${REF}-${abi}"; else BASE="dsh-android-${REF}-${abi}-v${V}"; fi
-            test -f "apk/${BASE}-debug.apk"
             test -f "apk/${BASE}-release.apk"
-            test -f "apk/${BASE}-debug-noruntime.apk"
             test -f "apk/${BASE}-release-noruntime.apk"
           done
 
@@ -1075,8 +1098,13 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: DSH Mobile ${{ github.ref_name }}
+          # ★v1.6.0 起正式发布不再附带 debug 包（用户决策 2026-12-04）：
+          #   debug 签名与正式包证书不同，装上去既不能覆盖正式版，还会让用户
+          #   在 Release 页里挑错包。唯一的存世 debug 包是 v1.4.76（见
+          #   docs/release-notes/v1.4.76-debug-frozen.md），不发新的。
           files: |
-            apk/*.apk
+            apk/*-release.apk
+            apk/*-release-noruntime.apk
             release/*.zip
             release/*.json
             release/*.sig
@@ -1138,7 +1166,19 @@ jobs:
           merge-multiple: true
           path: apk/
 
-      - name: 确认 noruntime 双架构 × 双变体齐全
+      - name: 剔除 debug 产物（发布渠道不再外发）
+        run: |
+          set -euo pipefail
+          # debug 仍由 build-apk 构建并做资产/ABI/签名校验，但不再发布。
+          # 这里物理移除，保证「发布说明里的表」与「真正上传的资产」一一对应 ——
+          # 只改 files glob 的话说明里仍会列出用户根本下不到的 debug 包。
+          ls apk/ | grep -- '-debug' || true
+          rm -f apk/*-debug*.apk
+          ls -lh apk/
+
+
+      # ★2026-12-04：edge 也只发 release 签名的 noruntime（debug 不再外发）
+      - name: 确认 noruntime 双架构 release 齐全
         run: |
           set -euo pipefail
           ls -lh apk/
@@ -1146,7 +1186,6 @@ jobs:
           REF="${GITHUB_REF_NAME//\//-}"
           for abi in arm64-v8a x86_64; do
             if [ "$REF" = "v$V" ]; then BASE="dsh-android-${REF}-${abi}"; else BASE="dsh-android-${REF}-${abi}-v${V}"; fi
-            test -f "apk/${BASE}-debug-noruntime.apk"
             test -f "apk/${BASE}-release-noruntime.apk" || {
               echo "::error::missing signed noruntime release apk for $abi — configure RELEASE_* secrets (docs/RELEASE.md)"; exit 1; }
           done
@@ -1175,8 +1214,10 @@ jobs:
           name: Edge · ${{ github.sha }}
           prerelease: true
           make_latest: false
+          # 同 preview：不再分发烧 debug 包（详见 publish-preview 处的说明）
           files: |
-            apk/*.apk
+            apk/*-release.apk
+            apk/*-release-noruntime.apk
             release/update-index.json
             release/update-index.json.sig
           fail_on_unmatched_files: true
@@ -1208,12 +1249,110 @@ jobs:
           done <<< "$ASSETS"
 
   # ---------------------------------------------------------------------------
+  # 冻结守卫：v1.4.76 是**唯一**保留的 debug 包（2026-12-04 用户决策）。
+  # 它既不能再发新的 debug，也不能把这一份历史样本弄丢 —— 后者会让
+  # 「只在 debuggable 构建上暴露的问题」失去可复现的比对基线。
+  #
+  # 判据只用「资产名 + sha256」：大小会随 GitHub 的存储口径变，sha 才是内容身份。
+  # 缺 Release、缺任一资产、或 sha 不符 → 整条流水线红，且打印实际取到的值，
+  # 便于一眼分辨「真丢了」还是「取不到」（后者不会静默通过）。
+  # ---------------------------------------------------------------------------
+  guard-frozen-release:
+    if: >-
+      (github.repository == 'Soodok/Deepseek-Harness-Local-Android' ||
+       vars.ENABLE_CI_IN_FORK == 'true')
+      && (github.event_name == 'push' || github.event_name == 'schedule'
+          || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 校验 v1.4.76 debug 资产仍在且未被改写
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, sys, urllib.request
+
+          repo = os.environ["REPO"]
+          token = os.environ["GH_TOKEN"]
+
+          # 期望值：内容是身份，大小只作辅助（GitHub 重新打包可能改 size）
+          EXPECT = {
+              "dsh-android-v1.4.76-arm64-v8a-debug.apk":
+                  "5e725cdde7b0649f551fbf08a2299a1b368f02fcc3d00ce669a7a5b80c4786cd",
+              "dsh-android-v1.4.76-arm64-v8a-debug-noruntime.apk":
+                  "51de89875573f99e89ce99d2451eed905bced8cd33a2ad92e4056500a3c1591a",
+              "dsh-android-v1.4.76-x86_64-debug.apk":
+                  "ab744f1527856c4e1dae40ea8c78a0d36cc0d90ad7e64ea456cca227c4eab3ff",
+              "dsh-android-v1.4.76-x86_64-debug-noruntime.apk":
+                  "32ae09c528bdd6a41f72777f805367e3ba409fe90cd433374f224e5584d0df83",
+              # 正式包也一并冻结：这个 Release 是整体样本，少任一资产都不再是
+              # 「当时用户装到的那一版」，比对基线就断了。
+              "dsh-android-v1.4.76-arm64-v8a-release.apk":
+                  "8f1c4022c084e0ed6c6fb6fee9caeeb6ba24d8d3b56e8d4bcf6d42f9a96e2f92",
+              "dsh-android-v1.4.76-arm64-v8a-release-noruntime.apk":
+                  "723d246d3ccfb74b986b39dc608d31862f9ec86620ed869f4ef4e824b8c880f0",
+              "dsh-android-v1.4.76-x86_64-release.apk":
+                  "0d42ba01fe74c1ef60e99f6650e1cc5fd5c949a73816c66034c87e3e316a3ec7",
+              "dsh-android-v1.4.76-x86_64-release-noruntime.apk":
+                  "68207328344ad673e3e58bb93b335f38dbe68326cc6bed1960bdf930bd828604",
+          }
+
+          def get(url):
+              req = urllib.request.Request(url, headers={
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/vnd.github+json",
+                  "User-Agent": "dsh-android-guard",
+              })
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return json.load(r)
+
+          try:
+              rel = get(f"https://api.github.com/repos/{repo}/releases/tags/v1.4.76")
+          except Exception as e:
+              print(f"::error::v1.4.76 Release 取不到：{type(e).__name__}: {e}")
+              print("这不是网络抖动 —— 该 Release 是冻结样本，缺失即视为事故。")
+              sys.exit(1)
+
+          assets = {a["name"]: a for a in rel.get("assets", [])}
+          print(f"v1.4.76 assets: {len(assets)}")
+
+          bad = []
+          for name, want in EXPECT.items():
+              a = assets.get(name)
+              if a is None:
+                  print(f"::error::{name} 不在 Release 里（被删了？）")
+                  bad.append(name)
+                  continue
+              got = (a.get("digest") or "").replace("sha256:", "").lower()
+              if not got:
+                  print(f"::error::{name} 没有 digest，无法核对内容身份")
+                  bad.append(name)
+                  continue
+              if got != want:
+                  print(f"::error::{name} sha256 变了（want {want} got {got}）")
+                  bad.append(name)
+              else:
+                  print(f"ok  {name} sha={got[:12]} size={a['size']}")
+
+          if bad:
+              print(f"\n{len(bad)} 个冻结资产异常。处置见 docs/release-notes/v1.4.76-debug-frozen.md")
+              sys.exit(1)
+          print("v1.4.76 debug 样本完好")
+          PY
+
+  # ---------------------------------------------------------------------------
   # v1.2.120：构建监视 —— 汇总两只 legs 的结果到 Step Summary，任一腿失败即整红。
   # 这样「构建挂了」不必逐 job 点开找：run 页面顶部就是一张表。
   # ---------------------------------------------------------------------------
   build-monitor:
     name: Build monitor (Zusammenfassung)
-    needs: [build-hardssh, fetch-runtime, build-apk, publish-preview, publish-edge, publish-release]
+    needs: [build-hardssh, fetch-runtime, build-apk, publish-preview, publish-edge, publish-release, guard-frozen-release]
     if: always()
     runs-on: ubuntu-24.04
     steps:

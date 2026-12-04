@@ -1051,6 +1051,7 @@
     <string name="update_fail_too_old">Diese Version ist zu alt für den Kanal</string>
     <string name="update_fail_no_asset">Kein passendes Paket für dieses Gerät</string>
     <string name="update_fail_unknown">Update-Prüfung fehlgeschlagen</string>
+    <string name="update_fail_debug_not_published">Debug-Builds werden nicht mehr veröffentlicht. Installiere die release-signierte Version von der Releases-Seite, um weiterhin Updates zu erhalten.</string>
     <string name="about_update_install_failed">Installation fehlgeschlagen: %1$s</string>
     <string name="about_update_tap_hint">Lädt im Hintergrund · Fortschritt in der Benachrichtigung</string>
     <string name="about_runtime_bg_started">Runtime-Update läuft im Hintergrund – Fortschritt in den Benachrichtigungen</string>

@@ -957,6 +957,7 @@
     <string name="update_fail_too_old">เวอร์ชันปัจจุบันเก่าเกินไป ไม่สามารถอัปเดตได้</string>
     <string name="update_fail_no_asset">ไม่พบไฟล์อัปเดต</string>
     <string name="update_fail_unknown">ข้อผิดพลาดไม่ทราบสาเหตุ</string>
+    <string name="update_fail_debug_not_published">ไม่เผยแพร่บิลด์ debug แล้ว กรุณาติดตั้งบิลด์ที่ลงนามแบบ release จากหน้า Releases เพื่อรับอัปเดตต่อไป</string>
     <string name="about_update_install_failed">ติดตั้งอัปเดตล้มเหลว: %1$s</string>
     <string name="about_update_tap_hint">แตะเพื่อดูรายละเอียด</string>
     <string name="about_runtime_bg_started">เริ่มตรวจสอบรันไทม์ในพื้นหลัง</string>

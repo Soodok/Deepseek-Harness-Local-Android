@@ -1003,6 +1003,7 @@
     <string name="update_fail_too_old">Эта сборка слишком стара для канала</string>
     <string name="update_fail_no_asset">Нет пакета для этого устройства</string>
     <string name="update_fail_unknown">Проверка обновлений не удалась</string>
+    <string name="update_fail_debug_not_published">Debug-сборки больше не публикуются. Установите сборку с релизной подписью со страницы Releases, чтобы продолжать получать обновления.</string>
     <string name="about_update_install_failed">Установка не удалась: %1$s</string>
     <string name="about_update_tap_hint">Загрузка идёт в фоне · следите за уведомлением</string>
     <string name="about_runtime_bg_started">Обновление среды выполнения идёт в фоне — прогресс в уведомлениях</string>

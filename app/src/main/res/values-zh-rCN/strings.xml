@@ -1044,6 +1044,7 @@
     <string name="update_fail_too_old">当前版本过低，无法使用该渠道</string>
     <string name="update_fail_no_asset">没有匹配本机的安装包</string>
     <string name="update_fail_unknown">检查更新失败</string>
+    <string name="update_fail_debug_not_published">Debug 构建已不再发布。请到 Releases 页安装正式签名版，之后才能继续收到更新。</string>
     <string name="about_update_install_failed">安装失败：%1$s</string>
     <string name="about_update_tap_hint">正在后台下载 · 进度见通知栏</string>
     <string name="about_runtime_bg_started">运行时正在后台安装，进度见通知栏</string>
