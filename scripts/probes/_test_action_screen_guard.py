@@ -24,6 +24,7 @@ import io
 import os
 import re
 import sys
+from _catalog_src import read_catalog as _catalog_text
 
 # 按脚本位置定位仓库根，避免依赖某台机器上的绝对路径。
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -31,7 +32,7 @@ BRIDGE = ROOT + "/app/src/main/java/app/dsh/mobile/engine/AgentBridge.kt"
 DIALOG = ROOT + "/app/src/main/java/app/dsh/mobile/engine/cap/DialogCap.kt"
 SVC = ROOT + "/app/src/main/java/app/dsh/mobile/DshAccessibilityService.kt"
 DOC = ROOT + "/app/src/main/java/app/dsh/mobile/ScreenDoc.kt"
-CATALOG = ROOT + "/app/src/main/java/app/dsh/mobile/engine/EndpointCatalog.kt"
+CATALOG = None  # 改由 _catalog_text() 读取（拆分后见 _catalog_src.py）
 
 passed = 0
 failed = 0
@@ -104,7 +105,7 @@ bridge = read(BRIDGE)
 dialog = read(DIALOG)
 svc = read(SVC)
 doc = read(DOC)
-catalog = read(CATALOG)
+catalog = _catalog_text()
 
 print("=== A. /dev/node 的 expect_pkg 硬校验 ===")
 node = fn_body(bridge, "nodeAct")

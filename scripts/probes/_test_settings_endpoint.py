@@ -17,6 +17,7 @@
 import re
 import sys
 from pathlib import Path
+from _catalog_src import read_catalog as _catalog_text
 
 ROOT = Path(__file__).resolve().parents[2]
 JAVA = ROOT / "app/src/main/java/app/dsh/mobile"
@@ -58,7 +59,7 @@ def read(p):
 
 cap = read(JAVA / "engine/cap/SettingsCap.kt")
 bridge = read(JAVA / "engine/AgentBridge.kt")
-catalog = read(JAVA / "engine/EndpointCatalog.kt")
+catalog = _catalog_text()
 cur = read(JAVA / "CurrentActivity.kt")
 dshapp = read(JAVA / "DshApp.kt")
 

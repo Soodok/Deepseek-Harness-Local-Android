@@ -17,6 +17,7 @@ import io
 import os
 import re
 import sys
+from _catalog_src import read_catalog as _catalog_text
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(ROOT)
@@ -290,7 +291,7 @@ check(
     "种子里要说明危险操作默认 dry-run",
 )
 
-catalog = io.open(CATALOG, encoding="utf-8").read()
+catalog = _catalog_text()
 check(
     "listed in endpoint catalog",
     '系统级（root）' in catalog,

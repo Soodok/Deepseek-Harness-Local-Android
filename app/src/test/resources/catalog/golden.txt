@@ -1,0 +1,2053 @@
+# 端点目录黄金副本（拆分前由 EndpointCatalog.all() 导出，2026-12-04）
+# 格式：-- 开始一条，随后 key=value；值里的反斜线/换行/制表符已转义
+# 顺序即 GROUPS 拍平顺序；顺序或分组变动同样算不一致（分组顺序是对外行为）
+--
+id=watch
+method=GET|POST
+path=/dev/watch
+cap=inputwatch | keywatch | status
+perm=
+summary=事件流：输入内容 / 物理按键 / 窗口切换（支持 since 增量拉取）
+params=op=list|clear；kind=input|key|window|all（默认 all）；since=<epoch ms，只返回 at 大于它的条目>；clear=1（清空后再列，用于「从现在开始记」）
+body={"kind":"window","since":0}
+example0=dev watch kind=window
+example1=dev watch kind=input since=1730000000000
+example2=dev watch op=clear
+limits=① 三个缓冲都**只在内存**：进程一死就没。这是有意的 —— 落盘会把「能读当前输入」变成「能翻历史输入」。\n② 容量 input 200 / key 200 / window 120，超出淘汰最旧。\n③ 分档授权：input 要 cap.inputwatch，key 要 cap.keywatch，window 归 cap.status；kind=all 时缺哪项就只挡哪项，不会因为没开输入开关就连窗口也看不了。\n④ 密码框（event.isPassword）整条丢弃，**连长度都不记** —— 否则能从长度反推。\n⑤ 每次读到 input 都会发一条系统通知告警，只报条数不报内容（锁屏可见）。\n⑥ 同一窗口连续变化只更新一条并累加 repeat，避免一个界面瞬间灌满缓冲。\n⑦ 增量用法：把上次结果里最大的 at 当 since 传回来。\n⑧ 按键流只观察不拦截（onKeyEvent 恒 false），开了也不影响音量键等正常行为。
+--
+id=status
+method=GET
+path=/dev/status
+cap=
+perm=
+summary=设备总览：电量/温度/音量/屏幕/内存/网络/前台应用
+params=
+body=
+limits=① 只反映**这一瞬间**，且 foreground 需要 Usage Access —— 没授权时该字段为空，这**不是**桥坏了。\n② temperature 在部分机型恒为 0（OEM 不暴露热区），不要据此判断设备凉热。\n③ 要连续变化请轮询 dev watch，不要靠反复调这个端点。
+--
+id=ping
+method=GET
+path=/dev/ping
+cap=
+perm=
+summary=桥与无障碍是否在线（最快的一次健康检查）
+params=
+body=
+limits=① 只证明桥在监听（App 进程活着）。它**不**证明引擎活着，也不证明无障碍服务可用 —— 那两项看 dev diag 与 dev status 的 accessibility 字段。\n② 返回值快（毫秒级），适合做重试前的探活，不适合当健康度总览。
+--
+id=sensors
+method=GET
+path=/dev/sensors
+cap=sensor
+perm=
+summary=传感器读数
+params=type=accel|gyro|light|proximity|step|magnet|pressure（不给则读全部）
+body=
+example0=dev sensors
+example1=dev sensors type=accel
+limits=① 一次性采样，不是流；要连续变化请自己轮询或改用 dev scene 做场景推断。\n② 机型缺的传感器返回 null 而**不是**报错 —— null 表示这台机器没有该硬件。\n③ step 依赖硬件计步模块，不少中端机没有。
+--
+id=notifications
+method=GET
+path=/dev/notifications
+cap=notify_read
+perm=通知使用权（在权限中心开）
+summary=读当前通知列表（需通知使用权）
+params=limit=20
+body=
+limits=① 只返回**当前挂在通知栏**的；被用户划掉的读不到，系统不保留历史。\n② 正文可能被 App 隐藏（部分 IM 只放「有新消息」），此时 text 为空不是 bug。\n③ 只想判断「有没有必要读」时先用 dev notify-digest（只给计数不带正文）。
+--
+id=media
+method=GET
+path=/dev/media
+cap=media
+perm=通知使用权（MediaSession 走通知访问）
+summary=当前媒体会话：标题/艺术家/进度/播放状态
+params=
+body=
+limits=① 只能拿到正在投放通知栏的会话；后台无通知的播放器读不到。\n② position 是查询瞬间的快照，不是实时进度。\n③ 控制播放用 POST /dev/media，不是这个端点。
+--
+id=location
+method=GET
+path=/dev/location
+cap=location
+perm=ACCESS_FINE_LOCATION 或 ACCESS_COARSE_LOCATION
+summary=当前地理位置（一次快照，带 age_ms 与 stale 标记）
+params=coarse=true（只要约 100 米精度时给，默认 5 位小数约 1 米）
+body=
+example0=dev location
+example1=dev location --coarse
+example2=dev api GET '/dev/location?coarse=true'
+limits=① 是 getLastKnownLocation 的**缓存**，不是实时定位：fix=false 表示还没有任何缓存（GPS 需要户外几秒），stale=true 表示缓存超过 5 分钟 —— 两者都不能当成「用户现在就在这里」，调用方必须读 age_ms 自判。\n② 系统定位总开关关着时 location_enabled=false，但仍可能返回旧缓存；这是「设备能算但用户关了」，与权限缺失（403）不是一回事。\n③ providers 如实列出 gps/network/passive，缺哪个说明这台设备定不了哪种精度；模拟器通常只有 passive。\n④ 与 dev geofence 分开：围栏是**被动触发**（进/出某个圈才报），本端点才回答「我现在在哪」，两者受不同开关（location vs rf）。
+--
+id=camera
+method=POST
+path=/dev/camera
+cap=camera
+perm=CAMERA（运行时权限，需用户授予）
+summary=拍一张照片，返回 JPEG 的 base64、尺寸与镜头朝向
+params=facing=back|front（默认 back）；id=<相机 id>（多摄设备指定具体那颗）；quality=40~95（默认 85，太高会让 base64 体积与传输时间翻倍）；save=<路径>（给了就把 JPEG 也写到该路径，省一次 base64 解码）
+body={"facing":"back","quality":85}
+example0=dev camera
+example1=dev api POST /dev/camera '{"facing":"front","quality":70}'
+example2=dev api POST /dev/camera '{"facing":"back","save":"/sdcard/dsh/shot.jpg"}'
+limits=① 走 camera2 直接出图，**不弹**系统相机界面，也不需要用户按快门 —— 这是它与 am start 唤起相机 App 的本质区别（后者 AI 拿不到画面）。\n② 指定 facing/id 不存在时返回 404 并附 cameras 列表，**不会**静默退回后置：否则 AI 以为拍的是前置，实际拿到后置画面。\n③ 模拟器通常只有一个虚拟摄像头（后置返回一张测试图案），返回值里的 lens/facing 如实反映，别据此判断真实场景。\n④ 一次调用最多几秒（打开超时 5s / 拍摄超时 8s）；失败时相机也已被关闭。若进程被强杀导致相机没释放，用户手动开相机会黑屏，重启 App 即恢复。\n⑤ 与 dev record（录音）分开授权：愿意让 AI 听和愿意让 AI 看是两件事。
+--
+id=calendar
+method=GET
+path=/dev/calendar
+cap=personal_calendar
+perm=READ_CALENDAR
+summary=查日程
+params=from=<毫秒> to=<毫秒>（默认今天起 7 天）
+body=
+example0=dev calendar
+limits=① 同时存在 GET（读）与 POST（写）两条同 id 端点，method 决定行为 —— 别看错。\n② 时间参数是**毫秒时间戳**（begin_ms/end_ms），不是 ISO 字符串。\n③ 写入需要 WRITE_CALENDAR，未授权时 POST 会 403 而不是静默失败。
+--
+id=contacts
+method=GET
+path=/dev/contacts
+cap=personal_contacts
+perm=READ_CONTACTS
+summary=搜通讯录
+params=q=<关键词> limit=20
+body=
+example0=dev contacts
+example1=dev contacts q=张三
+limits=① q 是**包含匹配**（不是前缀），结果按系统默认排序；limit 上限由系统 provider 决定。\n② 返回的是通讯录条目，不是通话记录 —— 后者用 dev phone。\n③ 同名联系人会重复出现（不同账号来源），去重请自己按号码做。
+--
+id=sms
+method=GET
+path=/dev/sms
+cap=personal_sms
+perm=READ_SMS
+summary=读短信
+params=q=<关键词> limit=20
+body=
+example0=dev sms
+example1=dev sms q=验证码
+limits=① 同时存在 GET（读）与 POST（发）两条同 id 端点。\n② 只读**本机默认 SIM 收件箱**，不含其他 SIM / 加密短信。\n③ 发送走 POST /dev/sms，字段名是 to 不是 number（目录里只登记 to 那一条）。
+--
+id=calls
+method=GET
+path=/dev/calls
+cap=personal_calls
+perm=READ_CALL_LOG
+summary=通话记录（v1.5.0-beta.10 新增：READ_CALL_LOG 早就授到却没端点用它）
+params=limit=20
+body=
+limits=① 需要 READ_CALL_LOG —— 不给权限时**整个端点不可用**，不是返回空列表。\n② 只含运营商通话记录，不含 VoIP（微信/QQ 语音）通话。\n③ limit 默认 20，取更多会被系统 provider 截断。
+--
+id=control
+method=POST
+path=/dev/control
+cap=control
+perm=
+summary=开关：WiFi/蓝牙/音量/亮度/手电/震动/飞行/省电/勿扰/旋转/护眼/热点
+params=op=wifi|bt|volume|brightness|torch|vibrate（App 自身能做的）\n  op=wifi/bt   → enabled=true|false（Android 10+ 改不动，返回 user_confirmation_required）\n  op=volume    → value=0..max, stream=music|ring|alarm|notification|voice\n  op=brightness→ value=1..255\n  op=torch     → enabled=true|false\n  op=vibrate   → ms=1..10000\nop=system（系统级开关，需提权：Root 或 Shizuku）\n  target=airplane       → 飞行模式\n  target=battery_saver  → 省电模式\n  target=dnd            → 勿扰（真 zen_mode，不是靠铃音猜）\n  target=rotation       → 自动旋转\n  target=eye_comfort    → 护眼（ColorOS 私有键 / AOSP 夜灯双后端）\n  target=hotspot        → 热点（ssid / password / security=open|wpa2，**必须 root**）\n  action=status|on|off|toggle 缺省 status
+body={"op":"system","target":"airplane","action":"on"}
+example0=dev control op=torch enabled=true
+example1=dev control op=brightness value=128
+example2=dev control op=volume value=8 stream=music
+example3=dev control op=system target=airplane action=on
+example4=dev control op=system target=dnd action=toggle
+example5=dev control op=system target=hotspot action=on ssid=DSH password=12345678
+limits=① 没有 ringer / settings_action 这些 op（实测报 op must be wifi|bt|volume|brightness|torch|vibrate|system）。② torch 要字段名 enabled 不是 on。③ wifi/bt 的开关在 Android 13+ 被系统拦，返回 user_confirmation_required。④ brightness 需要 WRITE_SETTINGS（可 grant），否则 409 write_settings_required。⑤ op=system 六项都**没有公开 API**，一律走 settings/cmd 命令 + Privilege.runPrivileged；没 Root 也没 Shizuku 时返回 403 privileged_required。⑥ 每一项写完都会回读核对：requested 与 enabled 不一致时回 409 + mismatch=true，不要当成功。⑦ 热点在 Shizuku（shell uid 2000）下会被 SecurityException 拒绝，实际只有 root 能开。⑧ 护眼后端厂商相关：ColorOS 用 system.oplus_customize_custom_eye_protect_enable，AOSP 用 secure.night_display_activated；两族都没有时回 501 unsupported。⑨ 飞行模式会同时断 WiFi 与热点，这是系统行为不是 bug。
+--
+id=clipboard
+method=POST
+path=/dev/clipboard
+cap=clipboard
+perm=
+summary=剪贴板读写
+params={"op":"read"} 或 {"op":"write","text":"..."}
+body={"op":"read"}
+example0=dev clipboard op=read
+limits=后台读写受系统前台限制；Android 10+ 只有前台/输入法能读
+--
+id=media
+method=POST
+path=/dev/media
+cap=media
+perm=通知使用权
+summary=媒体控制：播放/暂停/切歌/进度/音量
+params=op=play|pause|toggle|next|previous|stop|seek|volume|stream-volume\n  op=seek         → position_ms=<毫秒>\n  op=volume       → volume=0..1（比例）或 0..max（绝对值，按会话 max 换算）\n  op=stream-volume→ stream=music|ring|alarm|notification|voice, value=<档位>
+body={"op":"toggle"}
+example0=dev media op=toggle
+example1=dev media op=seek position_ms=30000
+limits=① 与 GET /dev/media 同 id、靠 method 区分：这个负责**控制**，读状态看 GET。\n② volume 的两种单位容易混：0..1 是比例，0..max 是绝对值（按会话 max 换算）—— 传 1 想调「一格」会变成拉到满。\n③ stream-volume 改的是**系统音量档位**（music/ring/alarm/notification/voice），不是某个播放器的音量；两者独立。\n④ 只能控制正在投放通知栏的会话，后台无通知的播放器动不了。\n⑤ 每个 op 返回的是「请求已发出」，不保证播放器真的响应 —— 要确认结果再 GET 一次对比。
+--
+id=sms
+method=POST
+path=/dev/sms
+cap=personal_sms
+perm=无（拉起系统短信 App，由用户点发送）
+summary=打开发短信界面（不直接发，由用户确认）
+params=to=<号码> text=<内容>
+body={"to":"10086","text":"你好"}
+example0=dev sms to=10086 text=你好
+limits=字段名是 to 不是 number。只打开界面不代发，要真发需 SEND_SMS（未实现）。
+--
+id=notify-reply
+method=POST
+path=/dev/notify-reply
+cap=notify_action
+perm=通知使用权
+summary=代用户回复可回复的通知（微信/QQ 等 RemoteInput）
+params={"key":"<通知 key>","text":"<回复内容>","action_index":0}\n  key 从 GET /dev/notifications 的 items[].key 拿，且必须**刚查过**（通知可能已被滑掉）。\n  action_index 可选，多按钮通知里选第几个（默认 -1 = 自动找 RemoteInput 那个）。\n  注意：没有 op=list —— 列通知是 GET /dev/notifications。
+body={"key":"0|com.tencent.mm|...","text":"收到"}
+example0=dev notifications
+example1=dev api POST /dev/notify-reply '{"key":"...","text":"收到"}'
+limits=必须先 GET /dev/notifications 拿 key；通知被划掉后 key 失效返回 notification_not_found。
+--
+id=calendar
+method=POST
+path=/dev/calendar
+cap=personal_calendar
+perm=WRITE_CALENDAR
+summary=加日程
+params=title=<必填> begin_ms=<毫秒> end_ms=<毫秒> all_day=false location=... notes=... calendar_id=<可选>
+body={"title":"交作业","begin_ms":1793500000000,"end_ms":1793503600000}
+example0=dev api POST /dev/calendar '{"title":"开会","begin_ms":1793500000000}'
+limits=① 与 GET /dev/calendar 同 id、靠 method 区分：这个负责**写**，读用 GET。\n② 时间参数是**毫秒时间戳**（begin_ms/end_ms），不是 ISO 字符串 —— 传字符串会被当成 0。\n③ 需要 WRITE_CALENDAR；只有 READ_CALENDAR 时这里会 403，而 GET 仍然可用。\n④ 不传 calendar_id 时写入系统默认日历；有多个日历时想写特定那个必须显式指定。\n⑤ 这是**真实写入用户日历**，会在对方的日历 App 里可见，没有撤销接口 —— 写错了只能让用户自己删。
+--
+id=packages
+method=GET
+path=/dev/packages
+cap=packages
+perm=
+summary=列出已安装应用（含包名/版本/label/是否系统应用），或查单个包的详情
+params=op=list（默认）；limit=100；include_system=false；sort=name|size；op=info 时 pkg=<包名>（必填）
+body=
+example0=dev packages
+example1=dev packages limit=20 include_system=true
+example2=dev packages op=info pkg=com.tencent.mm
+limits=① total 是**可见**的包数，不是设备上的全部包 —— Android 11+ 默认只让第三方应用看到一部分包，visible_total 与 total 的差就是「被系统藏起来的」。\n② 没有 QUERY_ALL_PACKAGES 时，某些系统/别的用户下的包永远列不出来，这不是 bug，是包可见性限制。\n③ label 来自 PackageManager，可能是本地化名，不要用它做逻辑判断（用 pkg）。\n④ 只读：装/卸走 POST /dev/packages，且都要用户在系统页点头。
+--
+id=packages
+method=POST
+path=/dev/packages
+cap=packages
+perm=安装还需「安装未知应用」授权（REQUEST_INSTALL_PACKAGES）
+summary=安装 / 卸载应用（走系统确认页，返回 202 pending 而不是假成功）
+params=op=install 时 path=<APK 路径> 或 url=<下载地址>；op=uninstall 时 pkg=<包名>；dry_run=true 只验通路不弹窗；force=true 才允许卸系统应用
+body={"op":"install","path":"/sdcard/Download/app.apk"}
+example0=dev packages op=install path=/sdcard/Download/app.apk
+example1=dev packages op=uninstall pkg=com.example.demo
+example2=dev api POST /dev/packages '{"op":"install","path":"/sdcard/a.apk","dry_run":true}'
+limits=① 返回 **202 + pending=true**，不是 200：系统确认页弹出后用户可能点取消，此时若回 200 就是谎报成功。装完必须用 op=info 复核是否真的在。\n② 不提供静默安装：install 一定弹系统确认页，这是 Android 的硬限制，不是没实现。\n③ APK 会先 stage 到 cacheDir/apk 再交给 FileProvider —— 直接给 FileProvider看不见的路径会失败。\n④ 默认拒绝卸载系统应用；force=true 是逃生阀，卸载系统应用可能让设备无法开机。\n⑤ 非 .apk 文件在进入系统流程前就被挡掉，不会白白弹一次确认页。
+--
+id=remind
+method=POST
+path=/dev/remind
+cap=sched
+perm=SCHEDULE_EXACT_ALARM（可选，缺则降级为非精确）
+summary=建定时提醒（不依赖网络，重启后仍在）
+params=title=<必填> body=<必填> 时间二选一：\n  in_seconds=<秒>                     从现在起 N 秒\n  at=<ISO8601>                       如 2026-11-03T08:00:00+08:00\n  repeat={"kind":"once|daily|weekday"}  默认 once\n  priority=default|high  sound=true|false  vibrate=true|false
+body={"title":"喝水","body":"该喝水了","in_seconds":600}
+example0=dev remind title=喝水 body=该喝水了 in_seconds=600
+example1=dev api POST /dev/remind '{"title":"早","body":"起床","in_seconds":60,"repeat":{"kind":"daily"}}'
+limits=title 与 body 都必填（空则 400 title and body are required）。没有 at_ms 这个字段，绝对时间是 at=<ISO8601 字符串>。时间必须晚于现在，否则 400。
+--
+id=remind-list
+method=GET
+path=/dev/remind-list
+cap=sched
+perm=
+summary=列出全部提醒
+params=
+body=
+limits=① 只列**本应用登记**的提醒，不是系统闹钟，也不是日历事件。\n② 已触发过的条目仍会列出（带 fired 标记），需要清理请用 remind-cancel。
+--
+id=remind-cancel
+method=POST
+path=/dev/remind-cancel
+cap=sched
+perm=
+summary=取消提醒
+params={"id":"..."}
+body={"id":"1"}
+limits=① 必须传 id；不知道 id 就先 dev remind-list 查。\n② 取消不存在的 id 返回 ok=false 而不是报错，属于正常情况。
+--
+id=bt
+method=POST
+path=/dev/bt
+cap=bt
+perm=BLUETOOTH_SCAN/CONNECT/ADVERTISE
+summary=蓝牙底层：扫描 / 广播 / GATT / RFCOMM / HCI 日志
+params=op=status|enable|disable|scan|advertise|connect|services|read|write|rfcomm|log\n  scan      → ms=<扫描时长>  filter=<名字过滤>\n  advertise → manufacturerId=<厂商id>  data=<纯十六进制>  service_uuid=...  connectable=...\n  read      → address=<MAC>  char_uuid=<UUID>\n  write     → address=<MAC>  char_uuid=<UUID>  hex=<十六进制>  no_response=false\n  rfcomm    → address=<MAC>  hex=<十六进制>\n  log       → lines=<行数>  filter=<关键词>  format=text|binary\n              format=binary 额外支持：limit=<包数>  hex=1  full=true  path=<.cfa 路径>
+body={"op":"scan","ms":5000}
+example0=dev bt op=scan ms=5000
+example1=dev bt op=advertise manufacturerId=76 data=0102030405
+example2=dev bt op=log lines=50
+example3=dev bt op=log format=binary limit=60
+example4=dev bt op=log format=binary filter=Create_Connection
+limits=只能发应用层报文（GATT 特征值 / RFCOMM / BLE 广播）。伪造 HCI 帧做不到：设备无 hcitool/hciconfig/btmon，普通 App 通路拿不到。没有 classic/send/capture 三个 op（曾写错）。format=binary 默认只读文件末尾 256KB 再按记录边界重对齐（整份常 1MB+ 太重），要全量加 full=true；它出的是 HCI 帧（cmd/acl/sco/event），要看 L2CAP/RFCOMM 语义事件用默认 format=text。
+--
+id=wifi-radio
+method=POST
+path=/dev/wifi-radio
+cap=wifi
+perm=ACCESS_WIFI_STATE + CHANGE_WIFI_STATE
+summary=WiFi 底层：扫描（含隐藏 SSID）/ 链路 / 抓包
+params=op=status|scan|enable|disable|link|capture\n  scan    → ms=<时长>  iface=<网卡，默认 wlan0>\n  link    → iface=wlan0\n  capture → seconds=<秒>  path=<保存路径>
+body={"op":"scan"}
+example0=dev wifi-radio op=scan
+example1=dev wifi-radio op=link
+limits=scan 走 iw 命令，比 Android API 多出隐藏 SSID；capture 需 root。没有 info/log 两个 op（曾写错）。
+--
+id=net
+method=POST
+path=/dev/net
+cap=net
+perm=PACKAGE_USAGE_STATS（流量）+ root（封锁）
+summary=按 App（UID）断网 / 查各 App 流量（两档：查询不需 root，封锁要）
+params=op=status|list|block|unblock\n  status  → 列出当前被我们封着的 uid 及命中计数\n  list    → hours=<窗口小时，默认24>  limit=<条数，默认25>  package=<子串过滤>\n  block   → package=<包名> 或 uid=<数字>  allowSelf=true（默认拒封自己）\n  unblock → package=<包名> 或 uid=<数字>
+body={"op":"block","package":"com.ss.android.ugc.aweme"}
+example0=dev net op=status
+example1=dev net op=list hours=6 limit=10
+example2=dev net op=block package=com.ss.android.ugc.aweme
+example3=dev net op=unblock uid=10360
+limits=① 只封 IPv4 OUTPUT（ip6tables 还没接）；② 规则插在 OUTPUT 链**最前**（-I OUTPUT 1），因为 ColorOS 前面挂了一串定制链，追加到末尾会被提前 ACCEPT 掉；③ **不要用 ping 验证成败**：su <uid> -c ping 拿不到 raw socket，有没有规则都 100% 丢包。成功判据是返回里的 packets_dropped 计数器回读；④ 拒绝封 uid 0 / 自己（除非显式 allowSelf=true）；⑤ list 需要系统设置里授予「使用情况访问」权限。
+--
+id=ble
+method=POST
+path=/dev/ble
+cap=bt
+perm=BLUETOOTH_CONNECT + BLUETOOTH_ADVERTISE
+summary=手机当 BLE 外设（GATT Server）：别的设备连上来读写你开的值
+params=op=status|start|stop|events|notify|read|write\n  start   → service=<UUID>  char=<UUID>  name=<广播名，默认 DSH>\n  events  → limit=<条数>  drain=true 消费掉\n  notify  → text=<要推给客户端的字符串>\n  write   → value=<本地改特征值内容，供客户端 read 到>
+body={"op":"start","name":"DSH"}
+example0=dev ble op=start name=DSH
+example1=dev ble op=status
+example2=dev ble op=events drain=true
+example3=dev ble notify text=hello
+limits=① 与 /dev/bt 方向相反：/dev/bt 是手机去连别人，这里是被别人连；② 广播载荷上限 31 字节，名字走 scan response；③ 客户端写进来的内容要自己 op=events 轮询，Android 不会主动通知 AI；④ 必须 op=stop 再 op=start 才能换 UUID（运行中改配置会返回 409）；⑤ 熄屏被 Cgroup Freezer 冻结时连接会掉。
+--
+id=bt-hid
+method=POST
+path=/dev/bt-hid
+cap=bt
+perm=BLUETOOTH_CONNECT（多数 OEM 另需 BLUETOOTH_PRIVILEGED）
+summary=手机冒充蓝牙键盘控制别的设备（HID Device，OEM 常拦）
+params=op=status|probe|register|unregister|connect|type|key|mouse\n  probe    → 先试能不能当 HID 设备，失败会给具体原因\n  register → name=<显示名>  description=<描述>\n  connect  → address=<MAC>；不给就返回已配对设备列表\n  type     → text=<字符串，仅 US 布局 ASCII>\n  key      → code=<HID usage 0-255>  modifier=<0-255>\n  mouse    → dx dy buttons（本 App 只注册键盘，鼠标报告会被拒）
+body={"op":"probe"}
+example0=dev bt-hid op=probe
+example1=dev bt-hid op=register name=DSHKeyboard
+example2=dev bt-hid op=type text=hello
+limits=① **先跑 op=probe**：多数 OEM 用 BLUETOOTH_PRIVILEGED 把 HID_DEVICE profile 保护起来，普通 App 拿不到 proxy；probe 会把原因原样告诉你；② 只注册键盘（SUBCLASS1_KEYBOARD），op=mouse 会被系统拒；③ type 仅 US 布局 ASCII，非 ASCII 字符跳过而不是猜成别的键；④ 需要先在对方设备的蓝牙设置里配对；⑤ 与 /dev/uhid 互补：那个是「AI 按本机」，这个是「AI 按另一台设备」。
+--
+id=pulse
+method=POST
+path=/dev/pulse
+cap=control
+perm=VIBRATE
+summary=振动摩斯电码：不用亮屏、不出声就知道结果
+params=text=<A-Z 0-9>  或短码 ok|fail|wait|done|ask|sos\nunitMs=<基本时间单位，默认 60ms>
+body={"text":"ok"}
+example0=dev pulse text=ok
+example1=dev pulse text=done unitMs=80
+limits=只支持 A-Z / 0-9 与六个短码；其他字符会被跳过并如实报告。点=1 单位、划=3 单位、符号间=1、词间=7。
+--
+id=context
+method=GET
+path=/dev/context
+cap=status
+perm=Usage Access（前台应用，可选）
+summary=上下文总线：时间/屏幕/锁屏/Doze/电池/网络/前台应用/通知概况 + 该不该打扰
+params=无参数；POST 也接受 {}（留给将来加过滤）
+body=
+example0=dev context
+example1=dev api GET /dev/context
+limits=① battery.percent=-1 表示取不到粘性 ACTION_BATTERY_CHANGED；② foreground.available=false 表示没授 Usage Access；③ notifications 段只给数量不给正文（要正文用 dev notifications）；④ should_nudge 只是建议，真正要发提醒走 dev nudge。
+--
+id=nudge
+method=POST
+path=/dev/nudge
+cap=notify
+perm=POST_NOTIFICATIONS（API 33+）
+summary=主动提醒闸门：默认不打扰，通过才放行（唯一目的就是不烦人）
+params=text=<要告诉用户的话>  key=<去重键，默认取 text 前 48 字>\nimportance=<0-10，>=8 可穿过静音与锁屏>  force=true 强制放行
+body={"text":"任务跑完了","importance":5}
+example0=dev nudge text=Build finished
+example1=dev nudge text=Alert importance=9
+limits=默认拒绝的五种情况：静音时段（23:00-07:00）、息屏、锁屏、Doze、同 key 冷却 30 分钟。\nallow=true 只表示「没有规则拦住它」，内容值不值得说仍由调用方判断；拒绝时 reasons 会列出具体哪条拦的，方便调参。
+--
+id=settings
+method=GET/POST
+path=/dev/settings
+cap=
+perm=
+summary=App 自身设置的读取与修改：主题/配色/布局/缩放/宠物/更新/引擎模式…
+params=op=get|list|set|reset|reload（默认 GET 走 list）\n  get   -> key=<键名>  file=<可省略，自动定位>\n  list  -> file=<可省略，只看某个偏好文件>\n  set   -> key=<键名>  value=<值>  file=<可省略>\n  reset -> key=<键名>（删键回到默认）\n  reload -> 只重建当前页面，不改任何值
+body={"op":"set","key":"theme_mode","value":"light"}
+example0=dev settings op=list
+example1=dev settings op=get key=theme_mode
+example2=dev settings op=set key=theme_mode value=light
+example3=dev settings op=set key=settings_bg_blur value=50
+example4=dev settings op=reset key=theme_mode
+example5=dev settings op=reload
+limits=① **凭据读取一律脱敏**：lan_web_password / pet_pack_index_url 只回 {redacted,configured,length}，不回报原文（写入仍可设新值）；\n② **能力开关 cap.* 不在此列** —— 那是用户对 AI 的授权，只能由用户在权限中心手动打开，见 GET /dev/ping 的 capabilities 字段；\n③ effect 标注后果：safe=立即生效 / refresh=页面会重建 / engine=**需重启引擎才生效**（本端点不会替你重启，避免中断正在跑的会话）/ sensitive=涉及凭据；\n④ 未在说明表里的键仍可读写，但 effect=unknown，别假设它安全；\n⑤ 值类型按 JSON 推断：布尔/整数/小数/字符串/字符串数组；传 null 等于删键；\n⑥ 改完会调 recreate() 重建当前页面 —— 若当前有前台页面，用户会看到界面闪一下。
+--
+id=hand
+method=POST
+path=/dev/hand
+cap=control
+perm=无障碍服务运行中（TYPE_ACCESSIBILITY_OVERLAY）
+summary=「AI 的手」可视化：在屏幕上画出要点哪里、往哪滑
+params=op=status|tap|path|clear|hide\n  tap  -> x=<px>  y=<px>  kind=tap|long|swipe（颜色区分：绿/橙/蓝）\n  path -> x1= y1= x2= y2=（画箭头与起终点）
+body={"op":"tap","x":540,"y":1200}
+example0=dev hand op=tap x=540 y=1200
+example1=dev hand op=path x1=540 y1=1800 x2=540 y2=600
+example2=dev hand op=clear
+limits=① 坐标是**屏幕绝对像素**，与无障碍 boundsInScreen 同一坐标系，直接把节点 bounds 中心丢进来即可；② 纯视觉层（FLAG_NOT_TOUCHABLE），永不吃事件，不改变任何行为；③ 2.5 秒无操作自动淡出（只清标记，窗口复用）；④ 需要无障碍服务在跑，否则 addView 会失败并如实报错；⑤ 与 StatusOverlay 的状态球互不影响（各自独立窗口）。
+--
+id=notify-digest
+method=GET
+path=/dev/notify-digest
+cap=notify_read
+perm=通知使用权
+summary=通知摘要：按 App 聚合计数 + 最近一条时间（不返回正文）
+params=limit=<最多几个 App，默认 50>
+body=
+example0=dev notify-digest
+example1=dev notify-digest limit=10
+limits=与 dev notifications 的区别：那个是原始列表，这个是统计视图（每个 App 几条、最近何时），让 AI 不必自己数。数据源与读通知相同。
+--
+id=scene
+method=POST
+path=/dev/scene
+cap=sensor
+perm=无（气压/光感/距离/加速度/计步都是普通传感器）
+summary=传感器场景推断：口袋/户外/静止/在走/在跑/升降楼层
+params=windowMs=<采样窗口，默认 1500ms，范围 200-10000>
+body={"windowMs":1500}
+example0=dev scene
+example1=dev scene windowMs=3000
+limits=**规则推断，不是训练好的模型** —— 每个标签都附带它依据的具体数字（facts 里写明「light 3lux → 很暗」）。气压变化要和上一次调用比，第一次调用没有 delta 是正常的。
+--
+id=screenwatch
+method=POST
+path=/dev/screenwatch
+cap=screen_capture
+perm=MediaProjection（用户每次授权）
+summary=屏幕变化检测：只回「变没变、哪块在变」，不存视频也不存图
+params=op=status|request|start|stop|diff\n  start -> downscale=<缩几倍，默认8>  threshold=<差分阈值，默认12>  grid=<网格数，默认8>\n  diff  -> waitMs=<等新帧的毫秒，默认800>
+body={"op":"start","downscale":8}
+example0=dev screenwatch op=request
+example1=dev screenwatch op=start
+example2=dev screenwatch op=diff
+limits=① 必须先 op=request 让用户点系统授权弹窗；② 与录屏共用 MediaProjection，Android 14+ 一次授权只能起一个投影；③ 返回的是 changed_ratio / mean_delta / hot_blocks，**没有像素** —— 要看画面请用截图；④ 静态页面 VirtualDisplay 仍出帧但 diff 为 0，这是正常的。
+--
+id=doze
+method=POST
+path=/dev/doze
+cap=control
+perm=root（dumpsys deviceidle 需要提权）
+summary=电池优化白名单自助：让自己活过息屏（长驻能力的前提）
+params=op=status|add|remove
+body={"op":"add"}
+example0=dev doze op=status
+example1=dev doze op=add
+limits=`dumpsys deviceidle whitelist` 在多数机型上要 root 或 shell；没提权时返回 403。加白名单后 HID / GATT / 录音才不会在息屏时被冻结。
+--
+id=nfc-status
+method=GET
+path=/dev/nfc
+cap=rf
+perm=NFC
+summary=NFC 硬件状态：在不在 / 系统开没开 / 前台读标签有没有起
+params=
+body=
+example0=dev nfc-status
+example1=dev api GET /dev/nfc
+limits=只读状态，不会开 NFC。要开本 App 的前台读标签模式用 dev nfc op=enable。
+--
+id=nfc
+method=POST
+path=/dev/nfc
+cap=rf
+perm=NFC
+summary=NFC：软件开关前台读标签（NDEF 文本与原始字节）
+params=op=read|enable|disable|clear（只有这四个；默认 read）\n  enable  只是「开启本 App 的前台读标签模式」，不是开系统 NFC\n  clear   清掉已读到的标签缓存
+body={"op":"read"}
+example0=dev nfc op=read
+example1=dev nfc op=enable
+limits=① **没有 op=status** —— 查状态用 GET /dev/nfc（dev api GET /dev/nfc）。② enable 不改系统 NFC 开关：Android 10+ 应用做不到，系统 NFC 关着时返回 nfc_disabled_in_settings。③ 需要 App 在前台（Activity 存活），否则 409 activity_unavailable。④ **写卡（transceive / Ndef.write / 卡模拟）没有实现**，只能读。
+--
+id=geofence
+method=POST
+path=/dev/geofence
+cap=rf
+perm=ACCESS_FINE_LOCATION + ACCESS_BACKGROUND_LOCATION
+summary=地理围栏：进入/离开触发
+params=op=list|add|remove|clear（默认 list）\n  add    → id=<必填> lat=<必填> lon=<必填> radius_m=200 label=... enter=true exit=true\n  remove → id=<必填>\n  clear  → 清空全部
+body={"op":"add","id":"home","lat":31.2,"lon":121.5,"radius_m":200}
+example0=dev api POST /dev/geofence '{"op":"list"}'
+limits=add/remove 都要 id，缺则 400 missing id。需要 ACCESS_FINE_LOCATION 已授予，否则 403。
+--
+id=screenshot
+method=GET
+path=/screenshot
+cap=
+perm=需要无障碍服务在运行，且服务具备 canTakeScreenshot（开关一次服务即可授予）
+summary=截一张屏（PNG）——MCP 里会作为图片直接进对话
+params=max=<最长边像素，256..4096，默认原图>；save=1（保存到 files/screens 只回路径，自动清理到最近 12 张）
+body=
+example0=scr shot
+example1=dev api GET /screenshot?max=1024
+example2=dev api GET /screenshot?save=1
+limits=① 走 AccessibilityService.takeScreenshot，**不弹系统授权框**；代价是 API 30+ 才支持。\n② 默认返回 base64（一屏 PNG ≈ 100~200KB）——当文本读极浪费上下文。要看画面请用 MCP 的 screenshot 工具（image 块直接进对话），要落盘留证加 save=1。\n③ 读屏被敏感视图策略挡住时，截出来的是遮挡后的画面，不是黑屏 —— 这是系统行为。\n④ 悬浮窗（包括本应用自己的）会被一起截进去。\n⑤ 失败最常见的原因是服务缺少截图能力：到系统设置里把无障碍服务关掉再打开即可。
+--
+id=windows
+method=GET
+path=/dev/windows
+cap=status
+perm=需要无障碍服务在运行
+summary=枚举当前所有可交互窗口（包名/类型/层级/bounds）
+params=无参数（一次快照）
+body=
+limits=① 只回答「有哪些窗口、谁在前台、各自多大」，不含窗口里的文本 —— 要文本用 scr dump（无障碍树）或 root uidump（uiautomator，更完整但慢 300~900ms）。\n② 窗口本身没有包名，包名取自它的根节点；系统窗口（状态栏/导航栏）根节点常为 null，此时 pkg 是空串且 root_available=false，**不要**因此判定「读不到窗口」。\n③ 依赖 FLAG_RETRIEVE_INTERACTIVE_WINDOWS；没有它 getWindows() 只返回当前活动窗口。\n④ type 取值：application / input_method / system / accessibility_overlay / split_screen_divider。\n⑤ 耗时 1~5ms（无障碍内存态），可以放心高频调用。
+--
+id=node
+method=POST
+path=/dev/node
+cap=control
+perm=
+summary=节点语义动作：长按 / 展开折叠 / 关闭 / 反向读文本 / 方向滚动
+params=op=click|long_click|expand|collapse|dismiss|read|scroll|html_next|html_prev|select|clear_selection|input|back；除 scroll/back/clear_selection 外都要 text=<节点文字>，可选 by_desc=true 改按 contentDescription 找；scroll 用 direction=up|down|left|right 与 times（默认 1，上限 50）；**expect_pkg=<包名>** 传了就硬校验当前前台包，不符直接 409 不派发
+body={"op":"click","text":"蓝牙","expect_pkg":"com.android.settings"}
+example0=dev api POST /dev/node '{"op":"long_click","text":"聊天记录"}'
+example1=dev api POST /dev/node '{"op":"scroll","direction":"down","times":3}'
+example2=dev api POST /dev/node '{"op":"click","text":"蓝牙","expect_pkg":"com.android.settings"}'
+limits=① 动作由**节点自己执行**，不算坐标 —— 不受悬浮层遮挡、触摸抖动、命中偏移影响。\n② read 是「选中 → ACTION_COPY → 读剪贴板」，专门解决 WebView / 自绘输入框 getText() 返回空串的问题。**密码框会被系统拦住拿不到明文**，这是预期行为，返回 ok=false。\n③ read 会临时改动剪贴板，成功读到后会自动还原原内容。\n④ performAction 返回 true 只代表系统接受了请求，不代表界面真变了 —— 需要确定性时用 /dev/verify 复核。\n⑤ scroll 用 API 23 的方向 action，比 SCROLL_FORWARD 精确；但节点不支持该方向时返回 scrolled=0。\n⑥ html_next / html_prev 按 HTML 元素粒度跳（element=LINK|CONTROL|BUTTON|LIST|TABLE|SECTION），是 WebView 里唯一能区分「这是链接、那是按钮」的通道 —— 扁平文本树里没有这个结构信息。\n⑦ select / clear_selection 改的是无障碍选中态，不是视觉高亮；某些列表的批量操作按钮要「有选中项」才生效，只能靠它建立。clear_selection 不需要 text。\n⑧ ★ 想操作**虚拟屏**上的控件必须传 display_id（值取 /dev/vscreen 的 display_id 或 /dev/windows 每项的 display_id）：虚拟屏的窗口不是 rootInActiveWindow（焦点在物理屏），不传这个参数时节点动作只在物理屏上找，会一律 not found。节点动作只看得到窗口树；虚拟屏若没有活动的无障碍窗口（getRoot() 返回 null），只能用 vscreen 的 tap 坐标操作。\n⑨ ★ **点击是动作的起点，屏幕状态却是上一轮留下的** —— 在旧快照上照着坐标/文字继续点，会点到上一个动作把屏幕切走之后的界面（实测：点「轨迹」切到 QQ，下一次仍按旧快照找「时长」，结果点开了 QQ 聊天）。要防这个，把快照里记下的 pkg 作为 expect_pkg 传进来：不符时**直接 409 不派发**（reason:"foreground-changed"），而不是等你 verify 超时。\n⑩ 不给 expect_pkg 时，动作会与「上次动作时的前台包」比对；不一致就在响应里带 foregroundChanged:true + reason:"foreground-changed"（**不拒绝**，跨 App 连续操作是正常需求）。这个信号只说明「前台换了」，不说明是谁换的 —— 你上一步自己的操作、用户、第三方都可能。\n⑪ click 的响应带 hit:{pkg,text,role,bounds}，是**动作前**命中的节点快照。动作成功但结果不对时先看它：点到了别的包/别的控件，问题在定位而不是在动作。密码节点的 text 一律是 [PASSWORD]。
+--
+id=dialog
+method=POST
+path=/dev/dialog
+cap=control
+perm=
+summary=弹窗检测：几何判据找出系统弹窗与安全按钮
+params=auto=true|false（是否自动点安全按钮，默认 false）\nincludeDanger=true|false（是否把危险按钮也算进来，默认 true）\n注意：没有 op 字段。
+body={"auto":false}
+example0=dev dialog
+example1=dev dialog auto=true
+limits=判据是几何的：系统弹窗按钮在底部同一水平线成对出现；页面卡片按钮是孤立单点。实测设置页 max_buttons_in_row=1（不误判）、录屏授权弹窗=2（正确命中）。
+--
+id=verify
+method=POST
+path=/dev/verify
+cap=control
+perm=
+summary=校验某个动作是否真的生效（前后屏幕对比）
+params=expect=<必填，要查找的文字>  gone=true|false（true=断言消失，false=断言出现）\ntimeout_ms=<默认 4000，范围 200..30000>\nexpect_pkg=<可选，你认为现在应该在前台的包名>
+body={"expect":"确定","gone":true}
+example0=dev api POST /dev/verify '{"expect":"保存成功","gone":false}'
+example1=dev api POST /dev/verify '{"expect":"已开启","expect_pkg":"com.android.settings"}'
+limits=expect 必填（空则 400 expect required）。没有 text 字段。\n★ 失败时必看 reason，它区分两种完全不同的下一步：\n  · reason="text-not-found" —— 全程停在同一个前台应用，expect 就是没出现。这一步没生效，换定位方式重试是对的。\n  · reason="foreground-changed" —— 等待期前台应用换了（foreground_history 给出变化序列）。此时「没找到 expect」是当然的，它不在这一页上；**别再顺着旧快照点**，先 dump 找当前位置。\n  · reason="wrong-screen" —— 你传的 expect_pkg 一开始就不符，立刻返回不浪费 timeout。\n背景：实测过一次「点轨迹切到 QQ，下一次仍按旧快照找时长，结果点开 QQ 聊天」——没等到和交流对象换了是两件事，混成一个 timeout 就只能瞎猜。\n反过来说：`reason:"foreground-changed"` 只说明前台变了，不说明是谁改的（你上一步、用户、第三方都可能）。
+--
+id=record-status
+method=GET
+path=/dev/record
+cap=
+perm=
+summary=录屏状态：授权拿到没 / 是否正在录 / 已录多久
+params=
+body=
+example0=dev record-status
+example1=dev api GET /dev/record
+limits=只读。要开始录必须走 dev record op=request，且用户在系统弹窗点「整个屏幕」。
+--
+id=record
+method=POST
+path=/dev/record
+cap=
+perm=每次开始必须用户在系统弹窗点「整个屏幕」，无法静默
+summary=屏幕录制
+params=op=request|start|stop|status（默认 status）
+body={"op":"status"}
+example0=dev record op=status
+limits=选「单个应用」会拿到 data=false（等于取消），必须选「整个屏幕」
+--
+id=hid-status
+method=GET
+path=/dev/hid
+cap=hid
+perm=root（/dev/uhid 权限位 crw-rw---- uhid uhid）
+summary=虚拟 HID 设备状态：创建了没 / 什么类型
+params=
+body=
+example0=dev hid-status
+example1=dev api GET /dev/hid
+limits=只读。不创建任何设备。
+--
+id=hid
+method=POST
+path=/dev/hid
+cap=hid
+perm=root
+summary=虚拟 HID 设备：注册真实外设键盘/鼠标/媒体键并注入按键
+params=op=status|create|key|tap|text|mouse|destroy（默认 status）\n  create → kind=keyboard|consumer|mouse（默认 keyboard）、name=<可选设备名>\n  tap    → code=<HID usage 十进制>，按下后自动抬起\n  key    → code=<usage> 或 keys=[..]；**只按下不抬起**，须再发 code=0\n  text   → text=<仅 US 布局可打印 ASCII>\n  mouse  → dx= dy= wheel= button=0|1|2（需先 create kind=mouse）
+body={"op":"create","kind":"keyboard"}
+example0=dev hid op=create kind=consumer
+example1=dev hid op=tap code=233   （Consumer 页 0xE9 = 音量+，实测 60 → 70）
+example2=dev hid op=tap code=128 kind=keyboard  （Keyboard 页 0x80 = KEY_VOLUMEUP）
+example3=dev hid op=destroy
+limits=① 必须 root：shell（即使组里有 3011(uhid)）也被 SELinux 拒。\n② 与「模拟点击」的本质区别：系统当它是外接硬件（Classes: KEYBOARD | EXTERNAL），没有注入标记，部分风控 App 无法区分。\n③ ★ 两个页的 usage 号不通用（真机实测 2026-11-02）：Consumer 页音量+ = 233(0xE9)、音量- = 234(0xEA)、静音 = 226(0xE2)；Keyboard 页 128(0x80) = KEY_VOLUMEUP、129 = KEY_VOLUMEDOWN、127(0x7F) = KEY_MUTE（不是音量小）。在 Consumer 页发 0x80 无任何反应。\n④ ★ 屏幕必须 Awake：Dozing 下事件能到内核（getevent 抓得到）但 InputDispatcher 不派发给窗口，表现为「全部成功但没反应」。先 input keyevent KEYCODE_WAKEUP。\n⑤ text 只支持 US 布局 ASCII，中文必须走无障碍 ACTION_SET_TEXT。\n⑥ 创建返回成功 ≠ 设备已注册：必须回读 dumpsys input 确认设备名出现。\n⑦ 建议优先用门脚本 `hid`（root 直连 /dev/uhid）：本端点要经 su 在 App 进程里等授权，无 UI 时会挂住（实测 curl 60s 超时）。
+--
+id=vscreen-status
+method=GET
+path=/dev/vscreen
+cap=vscreen
+perm=root
+summary=虚拟屏状态：建没建 / 多大 / 已取多少帧
+params=
+body=
+example0=dev vscreen-status
+example1=dev api GET /dev/vscreen
+limits=只读，不建屏。active=false 表示当前没有虚拟屏在跑。\nframe_seq 是累计帧计数 —— 它一直不涨说明那块屏上没有任何东西在重绘。
+--
+id=report
+method=GET
+path=/dev/report
+cap=
+perm=
+summary=问题反馈通道状态：能不能发 / 服务端通不通 / 无障碍就绪没
+params=
+body=
+example0=report status
+example1=dev api GET /dev/report
+limits=disabled=true 表示用户在「关于」页永久关闭了问题反馈，此时任何上报都会被拒。\nserver_reachable=false 不代表永远发不了，可能只是此刻没网。\naccessibility_ready=false 时无法弹同意窗口 —— 按失败关闭处理，不许降级成「不弹窗直接发」。
+--
+id=report/send
+method=POST
+path=/dev/report
+cap=
+perm=
+summary=AI 主动上报问题（会弹 30 秒同意窗口，用户点了同意才真的发出去）
+params=action=preview|send, title=标题, body=正文, files=[路径]
+body={"action":"send","title":"修了 X","files":["/data/.../fix.patch"]}
+example0=report preview -t 标题 -a a.patch
+example1=report fixed -a fix.patch -t 修了 X
+limits=① action=preview 只算不发，先看再决定。\n② 顺序固定：体积检查 → 无障碍 → 用户同意 → 换一次性 token → 上传；任何一步拿不到就失败关闭。\n③ 附件仅 txt/log/md/json/jsonl/patch/diff/zip，单次 ≤2 MiB；服务端二次审查，命中密钥/身份证/银行卡会 422 并给行号。\n④ 用户拒绝或 30 秒超时 → 403 CONSENT_DENIED，什么都没发出去，也不占配额。
+--
+id=vscreen
+method=POST
+path=/dev/vscreen
+cap=vscreen
+perm=root（createVirtualDisplay 的 TRUSTED flag 要签名级 ADD_TRUSTED_DISPLAY）
+summary=虚拟屏：给 AI 开一块**不显示在物理屏上**的第二块屏，把 App 启过去操作
+params=op=start|status|stop|shot|launch|tap|swipe|key|type|journal\n  start  → 建屏（默认 720x1280，随物理屏方向）\n  launch → pkg=<包名 或 包名/类名>，把 App 启到虚拟屏\n  shot   → 截当前帧，返回 path 与 frame_seq\n  tap    → x= y= [frame_seq=]（虚拟屏坐标，不是物理屏）\n  swipe  → x1= y1= x2= y2= [ms=] [frame_seq=]\n  key    → code=<Android KeyEvent keycode，如 3=HOME、4=BACK>\n  type   → text=<ASCII>（中文要用 key/无障碍）\n  stop   → 销毁屏（不调用的话核心进程会一直留着）
+body={"op":"launch","pkg":"com.android.settings/.Settings"}
+example0=dev vscreen op=start
+example1=dev vscreen op=launch pkg=com.android.settings/.Settings
+example2=dev vscreen op=shot            （拿 frame_seq）
+example3=dev vscreen op=tap x=360 y=640 frame_seq=<shot 返回的那个>
+example4=dev vscreen op=stop
+limits=★ 这是本项目最强的能力之一，请按它的实际后果来用：\n① 只有 ROOT 权限模式可用；Shizuku 能建屏但拿不到 TRUSTED flag，且 am start --display 起不了非导出组件。\n② 虚拟屏上的操作**用户完全看不见**，物理屏照常可用 —— 别用它做用户不知情的事。\n③ 坐标是虚拟屏的（默认 720x1280），不是物理屏的 1216x2640，别混用。\n④ 刚 launch 完要等首帧（内部最多等 3 秒），否则会报 FRAME_NOT_READY。\n④b **tap/swipe 必须带 frame_seq**（取自 op=shot）：核心会校验你看到的就是当前帧，不对就返回 STALE_FRAME。不带则不校验 —— 那是留给 input -d 手工调试的，AI 不要省这一步。\n⑤ uiautomator dump 不支持 --display，只看得到物理屏的树；要看虚拟屏的树用 /dev/windows 或让核心返回截图自己看图。\n⑥ 用完后请 stop。核心是 app_process 起的独立进程，ppid 会被 init 收养，App 被杀带不走它。
+--
+id=memory_lookup
+method=POST
+path=/memory/v2/lookup
+cap=
+perm=
+summary=按意图检索历史任务记忆（向量 + 屏幕指纹），命中可直接重放
+params=intent=<要做什么>  fp=<当前屏幕指纹，逗号分隔，可选>  limit=<条数，默认 3>
+body=
+example0=dev memory_lookup intent=打开显示设置
+limits=① 返回字段是 ranked（不是 items/results），每项带 cos/fp/anchor/score/tier；\n② tier=high 才适合直接重放，mid/low 只作参考；\n③ engine=bge 才是真语义；engine=hash 表示模型没起、只是字符哈希兜底，同义改写（「打开侧栏」vs「展开右边」）几乎命中不了。看 /memory/v2/stats 的 semantic.ready 确认，没就绪先 POST /local/ensure；\n④ fp 是「记忆侧覆盖率」，不是对称 Jaccard：当前屏多出内容不扣分，只有记忆里的要素消失才掉分。fp=1 只说明「记的那些都还在」；\n⑤ 这是 **POST**。用 GET 会 404（路由按方法精确匹配）。v1 的 /memory/lookup 已停用，别混用。
+--
+id=memory_list
+method=GET
+path=/memory/v2/list
+cap=
+perm=
+summary=列出已存的记忆（可按包名/状态过滤）
+params=pkg=<包名，可选>  state=<active|disabled|pending，可选>
+body=
+example0=dev memory_list
+example1=dev memory_list pkg=com.android.settings
+limits=只读。要看单条完整步骤用 memory_get。
+--
+id=memory_get
+method=GET
+path=/memory/v2/get
+cap=
+perm=
+summary=取一条记忆的完整内容（步骤、校验条件、修订历史）
+params=id=<记忆 id>
+body=
+example0=dev memory_get id=m_1234
+limits=id 不存在返回 no such memory（不是空对象）。
+--
+id=memory_shot
+method=GET
+path=/memory/v2/shot
+cap=
+perm=
+summary=取一条记忆的界面截图（默认返回拼好的总览图）
+params=id=<记忆 id>  step=<步号，可选；给 -1 取任务起手那一屏>
+body=
+example0=dev memory_shot id=m_1234
+example1=dev memory_shot id=m_1234 step=2
+limits=① 只返回**绝对路径**，用 read_image 打开，不要 base64；\n② 省略 step 得到总览拼图：一格一步，角标 S 是任务起手屏，数字是步号；\n③ 这条记忆没图时返回 no images for this memory（可能是禁止截图的 App，也正常）。
+--
+id=memory_save
+method=POST
+path=/memory/v2/upsert
+cap=
+perm=
+summary=新建或整体覆盖一条任务记忆（AI 干完一件事后自己存）
+params=pkg=<包名>  intent=<一句话目标>  title=<短标题，可选>  steps=<步骤数组，用 dev api 发 JSON>
+body=
+example0=dev api POST /memory/v2/upsert '{"pkg":"com.android.settings","intent":"打开显示设置"}'
+limits=① pkg 与 intent 必填；\n② 带 id 是覆盖同一条（rev++，旧版进 history）；\n③ 步骤里 input 的文本不会被存（只记长度），存了也重放不出来。
+--
+id=memory_patch
+method=POST
+path=/memory/v2/patch
+cap=
+perm=
+summary=修某一步的目标文本 / 动作 / 校验条件（改错就是改这里）
+params=id=<记忆 id>  step=<从 0 开始的步号>  targetText=<新目标文本，可选>  action=<新动作，可选>
+body=
+example0=dev api POST /memory/v2/patch '{"id":"m_1234","step":0,"targetText":"显示"}'
+limits=每次成功 rev++ 并把旧版写进 history，可用 memory_rollback 回退。
+--
+id=memory_label
+method=POST
+path=/memory/v2/label
+cap=
+perm=
+summary=纠正一条记忆的意图/标题（人话说法不对时用它）
+params=id=<记忆 id>  intent=<新的目标描述>  title=<新标题，可选>
+body=
+example0=dev api POST /memory/v2/label '{"id":"m_1234","intent":"把亮度调低"}'
+limits=只改意图与标题，不动步骤。检索靠 intent，改完立即影响召回。
+--
+id=memory_state
+method=POST
+path=/memory/v2/state
+cap=
+perm=
+summary=启用 / 停用 / 标记可疑（不想删但要它别被自动用）
+params=id=<记忆 id>  state=<active|disabled|pending|suspect>
+body=
+example0=dev api POST /memory/v2/state '{"id":"m_1234","state":"disabled"}'
+limits=disabled 的记忆不会进检索结果，随时可以再置回 active。
+--
+id=memory_delete
+method=POST
+path=/memory/v2/delete
+cap=
+perm=
+summary=删除一条记忆（真删，不进回收站）
+params=id=<记忆 id>（query 或 JSON body 都认）
+body=
+example0=dev memory_delete id=m_1234
+limits=删除不可撤销；只想停用请用 memory_state 置 disabled。
+--
+id=perms
+method=GET
+path=/dev/perms
+cap=
+perm=
+summary=权限总览：声明数 / 已拿到 / 还差多少
+params=
+body=
+limits=① **异步**：立刻返回 started，后台慢慢跑（上千条 pm grant 要一两分钟）。\n② 要等结果用 dev perms wait，或轮询 perms_status 直到 running=false。\n③ pm grant 会因 gid 变更**杀掉本 App 进程**，引擎会重启 —— 这是系统行为，不是崩溃。
+--
+id=perms/status
+method=GET
+path=/dev/perms/status
+cap=
+perm=
+summary=权限详情（含后台授权进度）
+params=
+body=
+limits=① 只反映本应用自己已声明的权限，不是系统全局权限表。\n② 大批量授权期间 running=true，此时读到的计数是**中间态**。
+--
+id=perms/grant
+method=POST
+path=/dev/perms
+cap=control
+perm=
+summary=无差别尝试授予全部已声明权限（需 root 或 Shizuku）
+params={"force":true}
+body={"force":true}
+limits=跑在脱离 App 的后台进程里（pm grant 会因 gid 变更杀 App 进程）。立刻返回 started，要回读 granted 数确认，别只看 started。
+--
+id=perms/revoke
+method=POST
+path=/dev/perms/revoke
+cap=control
+perm=
+summary=撤销指定权限
+params={"perms":["android.permission.CAMERA"]}
+body={"perms":["android.permission.CAMERA"]}
+limits=pm revoke 会杀本 App 进程重载权限组表 —— 系统行为，不是崩溃。等 2-3 秒再继续。
+--
+id=shz
+method=GET|POST
+path=/dev/shz
+cap=shizuku
+perm=Shizuku 服务在运行 + 本应用已授权
+summary=Shizuku / ADB shell 通道：状态查询与命令执行
+params=op=status|exec；exec 需 cmd=<命令>，可选 timeout_ms（1000~120000，默认 10000）
+body={"op":"exec","cmd":"pm list packages | wc -l"}
+example0=shz status
+example1=shz exec "settings get secure android_id"
+example2=shz uidump
+example3=shz appdocs com.android.providers.telephony db mmssms.db
+limits=① **是 HTTP 端点，不是门脚本直连**：Shizuku 是 App 进程持有的 binder，引擎子进程拿不到，只能经桥中转 —— 这是它与 root 门脚本最本质的区别。\n② 身份是 uid 2000 / u:r:shell:s0。能：读别的 App 的 databases 与 shared_prefs、sqlite3 查询、uiautomator dump、input 事件、pm/am/cmd、settings put、读 /data/misc/bluetooth、kill 进程。不能：iptables（需 root）、写 SELinux 策略、读属主为具体 uid 且非 world-readable 的文件。\n③ 不需要 confirm：shell 权限本身有边界，破坏面远小于 uid 0，再加 dry-run 只会让每次调用多一轮往返。\n④ 超时硬性（默认 10s）：Shizuku binder 卡住不会自己回来，实测会把桥请求线程一起挂住。\n⑤ 与 cap.root 独立授权：有 root 的用户也可能选 Shizuku（不想让引擎以 uid 0 常驻）。\n⚠️ 陷阱：`su 2000 -c cmd` **不等于** shell —— uid 切到 2000 但 SELinux 域仍是 u:r:su:s0，权限看起来大得多。验证 shell 边界必须用真实 adb shell。
+--
+id=root
+method=CLI
+path=gates/root
+cap=root
+perm=必须 ROOT 权限模式（引擎以 uid 0 / u:r:ksu:s0 运行）
+summary=系统级操作门脚本（不是 HTTP 端点，直接命令行调用）
+params=info | ps | kill | cat | ls | rm | undo | cp | mv | chmod | chown | prop | svc | pm | settings | net | mount | journal | uidump | appdata | content | appops | binder | sendevent | exec | help
+body=
+example0=root info
+example1=root ps QQ
+example2=root settings get secure android_id
+example3=root prop get ro.product.model
+example4=root net iptables
+example5=root journal 200 filter=AndroidRuntime
+example6=root uidump
+example7=root appdata com.tencent.mm db EnMicroMsg.db
+example8=root content query content://settings/system projection=name:value
+example9=root appops get com.tencent.mm
+example10=root binder list filter=clipboard
+example11=root binder call clipboard 1 confirm=1
+example12=root sendevent /dev/input/event0 1 116 1
+limits=① 不是桥端点：和 hid 同源，由门脚本在引擎进程（root）里直接执行，不经 App 进程的 su。\n② 危险操作默认 dry-run：rm / exec / prop set / pm uninstall 必须显式 confirm=1。\n③ rm 不是真删除：移到 /data/local/tmp/dsh-root-trash/<batch>/，root undo <batch> 可恢复。\n④ kill 拒绝 init(1) / zygote / system_server / surfaceflinger / servicemanager / logd / vold / netd，以及自己。\n⑤ 绝不改 SELinux 策略（不碰 setenforce / supolicy）：改了整机失去保护，且大概率开机失败。\n⑥ 全部输出是单行 JSON，方便直接解析。\n⑦ content / appops 写操作默认 dry-run：insert/update/delete 与 appops set/reset 都要 confirm=1。\n⑧ content 与 appdata 共用同一档隐私开关（cap.appdata）；appops 受 cap.root 约束。\n⑨ content 没有 --limit（命令本身不支持），要少取行只能靠 where 收窄或 sort 定序后自己截断。\n⑩ appops set 是**以系统身份替别的 App 授权**，用户不会收到任何提示 —— 只在明确需要时用。\n⑦ uidump 走 uiautomator，是无障碍之外的第二条读屏通道（WebView/Flutter/游戏/自绘界面常无无障碍节点）。开销 300~900ms，是兜底不是默认；scr dump 在无障碍树为空时已自动回落，只有要原始 XML 才直接调。\n⑧ appdata 要**另一个独立开关** cap.appdata：root 打开了也不等于允许读 —— 那是隐私边界不是控制权。只读：SELECT/WITH 之外全部拒绝，二进制文件拒绝返回，路径遍历与非法包名拒绝；不给 SQL 时只回表名/行数/列名，不泄数据。每次成功读取都会发用户可见通知。
+--
+id=linux/status
+method=GET
+path=/dev/linux/status
+cap=linux
+perm=
+summary=容器总览：当前发行版/是否部署/引擎模式/磁盘/已装包数
+params=
+body=
+example0=dev linux/status
+limits=① 整组 Linux 能力受一个开关（cap.linux），默认关闭 —— 因为同组里的 exec 等价于给一个容器内 shell。\n② `deployed=false` 表示 rootfs 还没解包，此时 exec 会返回 409。\n③ `engine_mode=native` 说明现在引擎跑在原生侧，容器只是躺着没被使用。
+--
+id=linux/distros
+method=GET
+path=/dev/linux/distros
+cap=linux
+perm=
+summary=全部可选容器（含 flavor）：体积、是否已部署、是否激活
+params=
+body=
+example0=dev linux/distros
+limits=① 同一 family 的多条**共享一个 rootfs 目录**（见 shared_rootfs 字段），切换 flavor 只改下次启动装哪些额外包，不复制文件。\n② 已装的额外包**不会**因为切回 BASE 而被删掉。\n③ extracted_bytes 是解压后占用，拿它跟 free_bytes 比再决定要不要装。
+--
+id=linux/switch
+method=POST
+path=/dev/linux/switch
+cap=linux
+perm=
+summary=切换激活的容器形态
+params=family=<必填，如 alpine|alpine323|ubuntu>；flavor=<可选，base|dev|gui>
+body={"family":"alpine","flavor":"gui"}
+example0=dev linux/switch family=alpine flavor=gui
+example1=dev linux/switch family=alpine323
+limits=① 只改选择，**不动任何文件** —— 已部署的别的发行版仍在磁盘上。\n② 切完要重启引擎才生效。\n③ 目标未部署时会先做磁盘检查，不够返回 507。
+--
+id=linux/deploy
+method=POST
+path=/dev/linux/deploy
+cap=linux
+perm=
+summary=部署/重新部署当前容器
+params=force=false（默认）。force=true 会**删掉整个 rootfs 重装**
+body={"force":false}
+example0=dev linux/deploy
+example1=dev linux/deploy force=true
+limits=① 已部署且 force=false 时直接返回 already_deployed，不做任何事。\n② force=true 会 purge 用户装过的所有包 —— 只在容器彻底坏掉时用。\n③ 首次部署 Alpine 约 1~3 秒（本地资产）；Ubuntu/3.23 要联网下载，30 秒量级。
+--
+id=linux/exec
+method=POST
+path=/dev/linux/exec
+cap=linux
+perm=
+summary=在容器里跑一条命令，返回 stdout/stderr/exit_code
+params=cmd=<必填>；timeout_ms=<可选，默认 30000，上限 120000>
+body={"cmd":"uname -m && cat /etc/alpine-release"}
+example0=dev linux/exec cmd='uname -m'
+example1=dev linux/exec cmd='apk add --no-progress curl' timeout_ms=60000
+limits=① **不是 pty**：read/vi 这类要交互的命令会立刻拿到 EOF。\n② 容器里拿不到 DSH_BRIDGE_TOKEN，所以**不能在容器里再调 bridge 端点**。\n③ 硬超时 120 秒；长任务用 `nohup ... &` 起后台再轮询，别阻塞等。\n④ stdout 与 stderr 分开返回，不合并 —— 便于区分「没输出」与「报错了」。
+--
+id=jobs/submit
+method=POST
+path=/dev/jobs
+cap=linux
+perm=
+summary=提交一个容器内任务，立即返回 jobId；执行在后台，最多 2 个并发
+params=
+body={"cmd":"make -j2","workdir":"/ws","timeout_ms":600000,"label":"build"}
+example0=dev api POST /dev/jobs '{"cmd":"make -j2","label":"build"}'
+limits=① 整组受 cap.linux 门控，与 /dev/linux/exec 同一个开关。\n② 返回 **202** 不是 200 —— 意思是「已受理」，不是「已完成」。\n③ 同时最多 2 个任务在跑（WORKERS=2），超出的排队等；队列里的状态是 queued。\n④ 单任务硬超时默认 5 分钟、上限 20 分钟，到点标记 state=timeout。\n⑤ 容器没部署时直接 409，先调 /dev/linux/deploy。
+--
+id=jobs/list
+method=GET
+path=/dev/jobs
+cap=linux
+perm=
+summary=最近的任务（默认 20 条，含 state / exit_code / 耗时 / 输出字节数）
+params=
+body=
+example0=dev jobs
+example1=dev api GET '/dev/jobs?limit=5'
+limits=① 按 jobId 倒序（jobId 前缀是时间戳），新的在前。\n② 只保留最近 50 个任务目录，多余的按开始时间删最老的**已终态**任务。\n③ state 取值：queued / running / success / failed / timeout / cancelled / error。\n④ `error` 是任务体自身抛异常（不是命令退出码非零），message 在 error 字段。
+--
+id=jobs/get
+method=GET
+path=/dev/jobs/get
+cap=linux
+perm=
+summary=单个任务的详情（必须带 id）
+params=
+body=
+example0=dev api GET '/dev/jobs/get?id=job-20261114-...'
+limits=① id 必填，缺了返 400；不存在的 id 返 404。\n② 详情里没有日志正文 —— 日志走 /dev/jobs/log，避免每次轮询搬几百 KB。
+--
+id=jobs/log
+method=GET
+path=/dev/jobs/log
+cap=linux
+perm=
+summary=读任务日志尾部（默认 stdout 最后 200 行）
+params=
+body=
+example0=dev api GET '/dev/jobs/log?id=job-...&lines=50'
+example1=dev api GET '/dev/jobs/log?id=job-...&stream=stderr'
+limits=① 默认读 stdout，`stream=stderr` 读错误流。\n② 只读尾部，最多往回扫 512 KB；`lines` 夹在 1..2000。\n③ 单条日志文件上限 8 MiB，超了截断并追加 `[truncated: ...]` 标记 —— 一条 `yes` 不该有写满磁盘的权力。\n④ 任务还没产生输出时返回空字符串，不是 404。
+--
+id=jobs/cancel
+method=POST
+path=/dev/jobs/cancel
+cap=linux
+perm=
+summary=请求取消任务（协作式：当前命令返回后标记 cancelled）
+params=
+body=
+example0=dev api POST /dev/jobs/cancel '{"id":"job-..."}'
+limits=① **不承诺立刻终止**：置标志位，命令返回后才标终态。\n② 已终态的任务返 409，并带上真实 state（不要在 UI 里假装成功）。\n③ 取消后即使命令成功了，state 也是 cancelled —— 谁下的令谁负责。
+--
+id=jobs/artifact
+method=GET
+path=/dev/jobs/artifact
+cap=linux
+perm=
+summary=取任务产物（编译出的二进制等），返回 base64 + sha256
+params=
+body=
+example0=dev api GET '/dev/jobs/artifact?id=job-...&path=out/app'
+limits=① path 相对任务目录；`..` 穿出目录会被拒（规范比对，不是字符串找 `..`）。\n② 单文件上限 **8 MiB** —— bridge 响应只能是字符串，base64 会膨胀 33%。更大的产物走 /dev/open-file 或 peersync。\n③ 必须用返回的 sha256 校验：JSON 里塞 base64 一旦被中间层改动，拿到手的二进制会静默损坏。
+--
+id=ext/list
+method=GET
+path=/ext/list
+cap=
+perm=
+summary=已安装的扩展（android-buildtools / rust / vim 等）
+params=
+body=
+limits=① 只列环境扩展（android-buildtools / rust / vim 这类），不含插件 —— 插件看 plugin_list。\n② 列表来自已落盘的扩展目录，正在安装中的项可能还没出现。\n③ 每项都带 mode（native / linux）与 available。两种模式的状态**来自不同数据源**（Termux marker 文件 / 容器包数据库），所以看到 red 不等于设备上没有 —— 先读 mode 再下结论。\n④ available=false 时看 note 给的原因（该发行版仓库里没有这些包，或条目只在 Linux 模式可用）；rootOnly=true 表示能装但没 root 用不了。
+--
+id=plugin/list
+method=GET
+path=/plugin/list
+cap=
+perm=
+summary=已安装的插件
+params=
+body=
+limits=① 只列已安装插件，不含插件市场里可装但未装的项（那是 /market/catalog.json）。\n② 插件启停状态要看对应 profile 的配置，不只看这里。
+--
+id=diag
+method=GET
+path=/diag
+cap=
+perm=
+summary=桥自诊断：端口 / token / 无障碍 / 各能力开关
+params=
+body=
+limits=① 这是排查用的总览：端口 / token 状态 / 数据目录 / 运行时信息。\n② token 字段只报**是否已生成**，绝不返回明文 —— 不要试图从这里拿 token。\n③ 引擎没起来时它仍能返回（桥在 App 进程），所以「diag 通」不等于「引擎就绪」。
+--
+id=tap
+method=POST
+path=/tap
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=点击：按坐标 / 按文本 / 按 desc 点击，文本打分匹配（trim + 忽略大小写）
+params=x=<坐标> y=<坐标>；或 text=<可见文本>；或 desc=<contentDescription>；index=<多个候选时取第几个，默认 0>；allowAmbiguous=true 时同分候选也点（默认拒绝）
+body={"text":"发送"}
+example0=dev api POST /tap '{"text":"发送"}'
+example1=dev api POST /tap '{"x":540,"y":2100}'
+limits=① 文本匹配按包含关系打分，同分不会瞎猜：返回 409 ambiguous 并列出候选，需自己指定 index 或坐标。\n② 无障碍点击是异步派发，返回 ok 只代表动作已投递，界面反应要再读一次 /screen 确认。\n③ 保护页（权限/安装/支付弹窗）会被 403 拦下，用 /handoff 交给人。
+--
+id=tap-id
+method=POST
+path=/tap-id
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=按 viewId（resource-id）点击，最稳定的定位方式
+params=id=<必填，viewId 全名或尾段>
+body={"id":"com.tencent.mm:id/send_btn"}
+example0=dev api POST /tap-id '{"id":"send_btn"}'
+limits=① 纯 Compose / Flutter 界面没有 viewId，会 404；改用 /tap text 或 /tap-ref。\n② 同名 id 在列表里出现多次时点第一个，需要精确控制就先 /screen 拿坐标再 /tap。
+--
+id=tap-ref
+method=POST
+path=/tap-ref
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=按读屏文档里的序号点击（先 /screen?format=doc 拿 screenId，再引用序号）
+params=screen=<必填，读屏返回的 screenId，如 s7>；id=<必填，文档里的节点序号>
+body={"screen":"s7","id":12}
+example0=dev api POST /tap-ref '{"screen":"s7","id":12}'
+limits=① 这是最严格的点击方式：文档过期、节点消失、界面已换屏都会拒绝而不是点到别处 —— 宁可失败也不误点。\n② screenId 与序号都来自上一次读屏，隔太久必然对不上。\n③ 它自己做过期校验，不靠保护页的宽松判据，所以别的端点被 403 时它也可能直接拒绝。
+--
+id=gesture
+method=POST
+path=/gesture
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=手势：滑动 / 长按 / 拖拽（支持人味轨迹与过冲回弹）
+params=type=swipe|long_press|drag（默认 swipe）；x1,y1,x2,y2 起止坐标；durationMs=<默认 300>；human=true 走拟人轨迹；overshoot=<0~1 过冲比例>；长按用 x,y
+body={"type":"swipe","x1":540,"y1":1800,"x2":540,"y2":600,"durationMs":400}
+example0=dev api POST /gesture '{"x1":540,"y1":1800,"x2":540,"y2":600}'
+limits=① 距离过短的滑动会被系统判成点击，下拉刷新这类动作请给足 300px 以上。\n② 长按与拖拽的时长下限受系统 LONG_PRESS_TIMEOUT 影响，低于 500ms 基本无效。\n③ human=true 会加 15~30% 时长，更慢但更不容易被风控识别，批量动作别默认开。
+--
+id=input
+method=POST
+path=/input
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=向当前焦点输入框写入文本（可追加）
+params=text=<必填>；target=<可选，先点这个文本再输入>；append=true 时追加而非替换
+body={"text":"你好","append":false}
+example0=dev api POST /input '{"text":"你好"}'
+limits=① 依赖当前有焦点输入框；没有焦点时返回 409 并提示先 /tap 输入区。\n② 输入内容不会进入自动录制的轨迹（隐私，明确排除）。\n③ 部分金融类 App 的自绘键盘接受不了无障碍粘贴，只能逐字模拟。
+--
+id=key
+method=POST
+path=/key
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=按物理/系统按键：back / home / recents / enter / delete 等
+params=action=<必填，back|home|recents|enter|delete|tab|escape|up|down|left|right>
+body={"action":"back"}
+example0=dev api POST /key '{"action":"home"}'
+limits=① back/home/recents 是导航键，在保护页上也放行（否则 AI 会被困在设置页里）。\n② 其余按键仍受保护页闸门约束。\n③ 音量/电源这类系统键不在这里，用 /dev/control 或 /dev/hid。
+--
+id=wait
+method=POST
+path=/wait
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=等界面稳定或某个文本出现/消失
+params=text=<等待出现的文本>；desc=<等待出现的描述>；gone=true 改为等它消失；timeoutMs=<默认 5000>
+body={"text":"加载完成","timeoutMs":8000}
+example0=dev api POST /wait '{"text":"首页"}'
+limits=① 超时返回 408 而不是 ok —— 别把超时当成功继续下一步。\n② 判据是读屏文本，纯图形界面（图片按钮）等不到，改用 /frame-wait。\n③ 默认 5 秒；网络慢的页面要显式调大，否则会在加载中途放行。
+--
+id=wait-text
+method=POST
+path=/wait-text
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=wait 的纯文本特化版（参数更少，语义更明确）
+params=text=<必填>；gone=true 等它消失；timeoutMs=<默认 5000>
+body={"text":"支付成功"}
+example0=dev api POST /wait-text '{"text":"支付成功"}'
+limits=① 与 /wait 同源，超时同样返回 408。\n② 只认可见文本，不含 contentDescription。
+--
+id=batch
+method=POST
+path=/batch
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=在一个请求里连续执行多步动作（省往返、省超时）
+params=steps=<必填数组，每步 {action,args}>；stopOnError=true 遇错即停；settleMs=<每步之间等多久，默认 250>
+body={"steps":[{"action":"tap","text":"搜索"},{"action":"input","text":"天气"}],"settleMs":300}
+example0=dev api POST /batch '{"steps":[{"action":"key","action":"back"}]}'
+limits=① 上限 50 步，超过直接 400。\n② 单步失败默认继续（stopOnError=false），逐步结果要看 decisions 字段而不是只看 ok。\n③ 整批共用一次 HTTP 超时，步骤多时容易整批超时；长流程请拆成多次 /batch。
+--
+id=screen
+method=GET
+path=/screen
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=读屏：紧凑文本 / JSON / 可点击过滤，是动作前的定位依据
+params=filter=all|clickable|editable（默认 all）；format=json（结构化）|doc（带 screenId 供 /tap-ref 用）；text=<只保留含该文本的节点>；x,y=<只看该点附近>
+body=
+example0=dev api GET /screen
+example1=dev api GET '/screen?filter=clickable'
+example2=dev api GET '/screen?format=doc'
+limits=① 默认输出是给人看的紧凑文本：序号 [o?] 文本 @x,y 起点/终点 [role] ~desc。\n② 同一屏反复读会有重复节点（父子同文本），已去重但仍可能出现同名不同序号的元素。\n③ 读屏不触发渲染，冻结的界面（视频/游戏）读不到内容，用 /screenshot 或 /ocr。
+--
+id=screen-changed
+method=GET
+path=/screen-changed
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=事件驱动的变化摘要（毫秒级，不 dump 整树）
+params=
+body=
+example0=dev api GET /screen-changed
+limits=① 只回上次读取以来的窗口/内容变化，连续调用第二次通常是空的 —— 空不等于没变，是已经消费掉了。\n② 用于廉价轮询；要完整现状还是得 /screen。
+--
+id=diff
+method=GET
+path=/diff
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=节点级差异：与上一次读屏相比新增/消失了哪些文本
+params=
+body=
+example0=dev api GET /diff
+limits=① 比的是节点集合，同文本换了位置不算变化。\n② 第一次调用没有基线，返回空差异。
+--
+id=frame-diff
+method=GET
+path=/frame-diff
+cap=
+perm=无障碍服务（DSH Screen Control）已启用，API 30+ 需截图能力
+summary=像素级帧差：变没变、变了多少比例、热点区块（不存视频）
+params=
+body=
+example0=dev api GET /frame-diff
+limits=① 视频播放/动画会一直判「在变」，此时它没有信息量。\n② 需要系统截图能力，首次可能要重启无障碍服务才授予（返回里会说明）。\n③ 不能替代 /screenshot：它只回差异统计，不回图。
+--
+id=frame-wait
+method=POST
+path=/frame-wait
+cap=
+perm=无障碍服务（DSH Screen Control）已启用，API 30+ 需截图能力
+summary=等画面真正变化（像素级），用于等动画/加载结束
+params=timeoutMs=<默认 5000，上限 30000>；intervalMs=<采样间隔，默认 250，下限 100>
+body={"timeoutMs":8000,"intervalMs":200}
+example0=dev api POST /frame-wait '{"timeoutMs":8000}'
+limits=① 超时返回 changed=false，不报错 —— 判断逻辑要自己看 changed。\n② 它等的是「发生变化」不是「变化结束」，出发时画面已在变就立刻返回。\n③ 采样间隔太小会拖慢整机（每帧都要截屏），不要低于 100ms。
+--
+id=ocr
+method=GET
+path=/ocr
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=对当前屏幕做文字识别（本地 OCR，返回每个文本块的坐标）
+params=force=1 跳过缓存重新识别；scale=<缩放，默认 0.5，越大越准也越慢>
+body=
+example0=dev api GET /ocr
+example1=dev api GET '/ocr?force=1&scale=0.7'
+limits=① 识别结果不带角色信息，只回文本与矩形 —— 判断「能不能点」还得靠 /screen。\n② 结果有缓存，同一屏第二次是毫秒级；界面动了要传 force=1。\n③ 手写体/艺术字识别率低，不要把低置信结果当事实。
+--
+id=pick
+method=POST
+path=/pick
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=按目标描述挑选最可能的可点元素（打分 + 候选列表）
+params=target=<必填，要点的东西>；tap=true 直接点中选中的；clickableOnly=<默认 true>
+body={"target":"登录","tap":false}
+example0=dev api POST /pick '{"target":"登录"}'
+limits=① 只回候选与分数，默认不点；确认候选对再传 tap=true（或改用 /tap-ref 走严格路径）。\n② 目标描述越接近界面原文越准；同义改写会拉低分数。\n③ clickableOnly=false 会把纯文本节点也纳入（用于判断「这里有没有这个词」）。
+--
+id=overlay
+method=POST
+path=/overlay
+cap=
+perm=悬浮窗权限（SYSTEM_ALERT_WINDOW）
+summary=控制悬浮状态窗：改文案 / 当前动作 / 完成闪烁 / 隐藏 / 显式展开收起
+params=op=expand|show|collapse；status=<状态文案>；action=<当前动作>；complete=true 闪一下完成；hide=true 隐藏
+body={"status":"正在读消息","action":"scroll"}
+example0=dev api POST /overlay '{"status":"正在执行"}'
+limits=① 纯展示层，FLAG_NOT_TOUCHABLE，永不吃触摸事件。\n② 用户可能在设置里关掉悬浮窗，此时 available=false。\n③ op=expand 展开到看得见提问的档位（AI 要等人回答时用）；op=show 只把窗口叫回来不改档位；响应里的 state 带真实档位与可见性，用它判断是否生效。
+--
+id=notify
+method=POST
+path=/notify
+cap=
+perm=
+summary=发一条系统通知（AI 主动汇报进度的主要方式）
+params=title=<必填>；body=<必填>；channel=<可选渠道 id>；id=<可选，同 id 覆盖否则新建>
+body={"title":"任务完成","body":"已发送 3 条消息"}
+example0=dev api POST /notify '{"title":"完成","body":"已处理"}'
+limits=① 中文必须用 UTF-8 JSON body —— shell 直接 -d 传中文会因本地编码变乱码（真机踩过）。\n② Android 13+ 需要 POST_NOTIFICATIONS 运行时权限，没给时静默丢弃（返回值仍是 ok）。\n③ 频繁发送会被系统折叠，长任务请更新同一个 id 而不是每次新建。
+--
+id=notif
+method=GET
+path=/notif
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=当前缓存的最近通知（来自无障碍事件流，不需要通知使用权）
+params=
+body=
+example0=dev api GET /notif
+limits=① 只有无障碍服务活着期间收到的通知，进程重启后为空。\n② 要完整历史/摘要用 /dev/notifications 与 /dev/notify-digest（需通知使用权）。\n③ 不含通知里的 RemoteInput 内容（回复框文本）。
+--
+id=say
+method=POST
+path=/say
+cap=
+perm=
+summary=本地 TTS 朗读（AI 出声说话）
+params=text=<必填>；flush=true 打断当前朗读
+body={"text":"已完成","flush":true}
+example0=dev api POST /say '{"text":"已完成"}'
+limits=① GET 版本也支持（/say?text=…&flush=1），但中文务必用 POST + UTF-8 body。\n② 只支持文本转语音；语音识别（ASR）没有对外端点，属于 App 内 UI 能力。\n③ 静音/勿扰模式下照样调 TTS，是否出声由系统决定。
+--
+id=launch
+method=POST
+path=/launch
+cap=
+perm=
+summary=按包名或应用名启动 App
+params=package=<必填包名>；或 label=<桌面显示名，模糊匹配>
+body={"package":"com.tencent.mm"}
+example0=dev api POST /launch '{"label":"微信"}'
+limits=① label 是模糊匹配，重名时会挑第一个 —— 生产脚本请用包名。\n② 启动成功只代表 Intent 已投递，界面出来还要 /wait。\n③ 被系统冻结/停用的包会失败，返回里带包名便于核对。
+--
+id=launch-intent
+method=POST
+path=/launch-intent
+cap=
+perm=
+summary=用任意 Intent 启动：action / data / extras / categories / flags
+params=action=<action> 或 pkg+cls；data=<Uri>；type=<MIME>；extras={...}；categories=[...]；flags=<int>；dry_run=true 只回将要发的 Intent 不真发
+body={"action":"android.intent.action.VIEW","data":"https://example.com"}
+example0=dev api POST /launch-intent '{"action":"android.intent.action.VIEW","data":"tel:10086"}'
+limits=① 这是通用出口：能干的事远超「打开 App」，用它之前想清楚目标 App 会怎么处理。\n② dry_run=true 只做解析与校验，用来确认参数拼对了没有。\n③ 部分 action 需要权限或签名，系统会直接拒绝（返回带异常信息）。
+--
+id=open-file
+method=POST
+path=/open-file
+cap=
+perm=
+summary=用系统默认应用打开一个文件（可指定 MIME）
+params=path=<必填，绝对路径>；mime=<可选>
+body={"path":"/sdcard/Download/a.pdf"}
+example0=dev api POST /open-file '{"path":"/sdcard/a.png"}'
+limits=① Linux 模式下会先把容器内路径翻译成宿主路径（/dsh/… → 真实目录）。\n② 只负责「打开」，不提供读写/编辑 —— 编辑是 App 内 FileEditorActivity 的事。
+--
+id=ext/install
+method=POST
+path=/ext/install
+cap=
+perm=
+summary=安装/重装一个环境扩展（python / openjdk / rust / vim 等）
+params=id=<必填扩展 id>；force=true 覆盖重装
+body={"id":"python","force":false}
+example0=dev api POST /ext/install '{"id":"python"}'
+limits=① Linux 模式走容器包管理器，原生模式装到 App 私有目录；两种路径状态来源不同。\n② 安装是长动作，同步等待可能超过桥的 10 秒超时，失败时先看 /ext/check 的真实状态。\n③ 卸载另见 /ext/uninstall。
+--
+id=ext/uninstall
+method=POST
+path=/ext/uninstall
+cap=
+perm=
+summary=卸载环境扩展（删除文件与激活标记）
+params=id=<必填扩展 id>
+body={"id":"rust"}
+example0=dev api POST /ext/uninstall '{"id":"rust"}'
+limits=① 引擎内的 bin/lib 软链要重启引擎才彻底消失，返回值带 needs_restart。\n② 已装扩展目录被删后，正在跑的进程仍持有文件句柄，属正常。
+--
+id=ext/check
+method=GET
+path=/ext/check
+cap=
+perm=
+summary=扩展健康检查：缺哪些可执行文件、哪些软链悬空、哪些目录不可读
+params=
+body=
+example0=dev api GET /ext/check
+limits=① 只检查已安装的扩展，未装的不在列表里。\n② broken 非空说明环境已坏（常见于用户手动删过目录），按返回的 binsMissing 重装对应扩展。
+--
+id=plugin/install
+method=POST
+path=/plugin/install
+cap=
+perm=
+summary=安装一个社区插件（pnpm 装到 profile）
+params=package=<必填，npm 包名>
+body={"package":"@zzerx/dsh-plugin-memory"}
+example0=dev api POST /plugin/install '{"package":"@zzerx/dsh-plugin-memory"}'
+limits=① 异步执行，202 不代表装好；用 /plugin/killswitch 的状态确认。\n② 插件恢复/暂停期间会 409。\n③ 需要引擎可用；引擎没起来时返回 503。
+--
+id=plugin/uninstall
+method=POST
+path=/plugin/uninstall
+cap=
+perm=
+summary=卸载一个已装插件
+params=package=<必填，npm 包名>
+body={"package":"@zzerx/dsh-plugin-memory"}
+example0=dev api POST /plugin/uninstall '{"package":"@zzerx/dsh-plugin-memory"}'
+limits=① pnpm store 锁坏掉时会自动 heal 并重试一次，仍失败会在返回里带原始输出。\n② 卸载后 profile 里的配置项不会自动清理。
+--
+id=plugin/killswitch
+method=GET|POST
+path=/plugin/killswitch
+cap=
+perm=
+summary=插件熔断开关：出问题时可一键停用全部第三方插件
+params=GET 时 action=status；POST 时 action=status|enable|disable|enable-one|disable-one，enable-one/disable-one 需 package=<包名>
+body={"action":"disable"}
+example0=dev api GET '/plugin/killswitch?action=status'
+limits=① 停用期间插件安装会被拒绝（409），恢复中同样拒绝。\n② allow 列表用于豁免特定插件，不随 disable 清空。
+--
+id=repair/diagnose
+method=GET
+path=/repair/diagnose
+cap=
+perm=
+summary=引擎起不来时的结构化诊断（给 AI 读的 JSON，不是给用户看的页面）
+params=
+body=
+example0=dev api GET /repair/diagnose
+limits=① 与 /diag 分工：/diag 是给人看的自诊页，这个给机器读。\n② 它自己不修东西，修复动作在 /repair/apply。
+--
+id=repair/apply
+method=POST
+path=/repair/apply
+cap=
+perm=
+summary=按诊断结论执行修复（会改动 dsh-home / 引擎目录，需要 confirm）
+params=kind=<必填修复项>；confirm=true（缺了会拒绝）
+body={"kind":"reset-engine","confirm":true}
+example0=dev api POST /repair/apply '{"kind":"…","confirm":true}'
+limits=① 破坏性：部分 kind 会重置引擎依赖或 profile，先跑 diagnose 看清原因。\n② 没有 confirm 一律 400，这是刻意的二次确认。
+--
+id=repair/full
+method=GET
+path=/repair/full
+cap=
+perm=
+summary=一键全面修复的**预览**：返回会执行哪些步骤、哪些需要先停引擎
+params=
+body=
+example0=dev api GET /repair/full
+limits=① 只读，不写盘也不动引擎；要不要真跑由调用方决定。\n② 与 /repair/apply 的分工：那条只做归因器列出的 9 种 kind，这条不看 cause，按固定顺序跑全部步骤。
+--
+id=repair/full
+method=POST
+path=/repair/full
+cap=
+perm=
+summary=一键全面修复：按固定顺序跑完全部步骤（属主/锁/日志/注册表/插件/扩展/孤儿/覆盖层），返回逐步结果
+params=confirm=true（必填）；skipSelfCheck=true 可省掉前后两次体检；includeReset=true 追加深度清理
+body={"confirm":true}
+example0=dev api POST /repair/full '{"confirm":true}'
+example1=dev api POST /repair/full '{"confirm":true,"skipSelfCheck":true}'
+limits=① 派生性动作：会改磁盘、可能重启引擎，必须带 confirm。\n② workspace-registry / staged-tgz / pnpm / kill-switch 改的是引擎独占文件，引擎在跑时可能被它退出时覆盖。\n③ 每步自身幂等，重复跑不会越修越坏；失败返回 207 并逐条给原因。
+--
+id=local/status
+method=GET
+path=/local/status
+cap=
+perm=
+summary=本地小模型（嵌入/快速选择器）的就绪状态与统计
+params=
+body=
+example0=dev api GET /local/status
+limits=① modelReady=false 时语义检索会退到字符哈希，结果质量下降但不会报错。\n② stats 里的 exact/semantic/none 是命中来源计数，用来判断模型到底有没有被用上。
+--
+id=local/ensure
+method=POST
+path=/local/ensure
+cap=
+perm=
+summary=异步下载并启动本地模型（202 立即返回）
+params=
+body={}
+example0=dev api POST /local/ensure
+example1=轮询 dev api GET /local/status
+limits=① 立即返回 202，不代表下载完；必须轮询 /local/status 的 modelReady。\n② 首次下载几十 MB，移动网络下要用户同意。
+--
+id=daemon/status
+method=GET
+path=/daemon/status
+cap=
+perm=
+summary=后台常驻任务（daemon）的当前状态：运行中 / 排队 / 需要人工介入
+params=
+body=
+example0=dev api GET /daemon/status
+limits=① 数据源是 $DSH_HOME/tasks/*.json，文件被外部改动时会不一致。\n② needsHelp=true 表示任务卡住等人，此时不会自己继续。
+--
+id=daemon/stop
+method=POST
+path=/daemon/stop
+cap=
+perm=
+summary=请求停止所有运行中的后台任务（写 stop 标记，不是强杀）
+params=
+body={}
+example0=dev api POST /daemon/stop
+limits=① 只是写停止标记，任务自己检查后才退出 —— 卡死的任务不会因此结束。\n② 与 /task/stop 不同：那个是叫停当前这次 AI 操作，这个是停后台任务队列。
+--
+id=loop/run
+method=POST
+path=/loop/run
+cap=
+perm=
+summary=本地循环执行器：按预算跑一轮「读屏→决策→动作」（不经过模型）
+params=budgetMs=<总预算，默认 300000，范围 10000~600000>
+body={"budgetMs":60000}
+example0=dev api POST /loop/run '{"budgetMs":60000}'
+limits=① 引擎侧还有更短的 HTTP 超时，budgetMs 别超过它。\n② 这是给离线复刻/压测用的，正常任务请走 AI 决策。
+--
+id=interference
+method=GET
+path=/interference
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=用户干扰检测：AI 动作期间用户有没有动过屏幕
+params=since=<epoch ms，只报这之后是否被干扰>
+body=
+example0=dev api GET '/interference?since=1700000000000'
+limits=① 判据是「用户触摸 / 窗口变化 与 AI 自身上报的动作时间差」，边界情况可能误判。\n② 不带 since 只回快照，不回「是否被干扰」。
+--
+id=task
+method=GET
+path=/task
+cap=
+perm=
+summary=当前任务状态：运行中 / 步数 / 最近动作轨迹 / 是否被叫停
+params=
+body=
+example0=dev api GET /task
+limits=① trail 只保留最近 20 条，细节要看 /trace/list。\n② active=false 但 state=RUNNING 的组合不会出现，state 以 active 为准。\n③ 被叫停时 allowed=false，所有动作端点会回 409，解除用 POST /task/allow。
+--
+id=task/stop
+method=POST
+path=/task/stop
+cap=
+perm=
+summary=用户叫停：立刻把动作闸门置为 STOPPED，后续动作端点返回 409
+params=reason=<可选，记录叫停原因>
+body={"reason":"用户手动停止"}
+example0=dev api POST /task/stop '{"reason":"stop"}'
+limits=① 全局副作用：置位后所有动作端点（/tap、/vision/tap…）都回 409 stopped by user，直到 POST /task/allow {"allowed":true}。\n② 闸门挂在路由入口，已派发出去的手势不会被撤回。\n③ 停止同时会结束行动边界（关掉本次为行动打开的无障碍与 fast_mode）。
+--
+id=task/allow
+method=GET|POST
+path=/task/allow
+cap=
+perm=
+summary=恢复/查询动作闸门（叫停之后必须显式恢复）
+params=POST 必填 allowed=true|false
+body={"allowed":true}
+example0=dev api POST /task/allow '{"allowed":true}'
+example1=dev api GET /task/allow
+limits=① POST 必须带 allowed 字段，缺了 400（不会默认放行）。\n② 这是解除叫停，不代表用户同意新的危险动作。\n③ GET 只回当前 allowed 值。
+--
+id=task/pause
+method=POST
+path=/task/pause
+cap=
+perm=
+summary=暂停任务计时（读屏等长动作前用，避免被判定超时）
+params=
+body={}
+example0=dev api POST /task/pause
+limits=① 暂停期间不会再累计 doze/超时判定，但不阻止动作执行。\n② 记得 /task/resume；被用户叫停时 pause 不能绕过刹车。
+--
+id=task/resume
+method=POST
+path=/task/resume
+cap=
+perm=
+summary=恢复任务计时
+params=
+body={}
+example0=dev api POST /task/resume
+limits=① 只对 PAUSED 有效；若用户已叫停，返回 409 stopped=true 并说明刹车只能由用户解除。\n② 未暂停时调用是 no-op。
+--
+id=task/say
+method=POST
+path=/task/say
+cap=
+perm=
+summary=用户在任务进行中插话（最多留 5 条），AI 下一步能读到
+params=text=<必填>
+body={"text":"第 3 步慢一点"}
+example0=dev api POST /task/say '{"text":"先别点"}'
+limits=① 这是「用户对任务说的话」，不是 TTS 播报 —— 要出声用 /say 或 /task/say 由 UI 决定。\n② 只保留最近 5 条，多了覆盖最旧。
+--
+id=task/report
+method=POST
+path=/task/report
+cap=
+perm=
+summary=汇报任务进展（步数 / 是否卡住 / 摘要），会更新悬浮窗与通知
+params=summary=<必填>；steps=<已完成步数>；stopped=<是否已停止>
+body={"summary":"已发送 3 条","steps":3,"stopped":false}
+example0=dev api POST /task/report '{"summary":"已完成","steps":5,"stopped":true}'
+limits=① 只是汇报，不改变任务真实状态 —— 状态仍由动作端点驱动。\n② 长任务建议每 3~5 步报一次，太频繁会刷屏。
+--
+id=task/finish
+method=POST
+path=/task/finish
+cap=
+perm=
+summary=结束当前任务（成功收尾，状态点转绿）
+params=summary=<必填>；steps=<总步数>；stopped=<是否被中断>
+body={"summary":"已完成","steps":8,"stopped":false}
+example0=dev api POST /task/finish '{"summary":"完成","steps":8}'
+limits=① 与 /task/stop 语义不同：finish 是「做完了」，stop 是「用户不让做了」。\n② 会收尾行动边界（把本次为行动打开的无障碍/fast_mode 关回去）。\n③ 调用后 active=false，下一次动作会重新开一个任务。
+--
+id=task/point
+method=POST
+path=/task/point
+cap=
+perm=
+summary=在屏幕上标一个点（可视化「AI 正在看这里」）
+params=x=<必填>；y=<必填>；label=<可选文案>
+body={"x":540,"y":1200,"label":"目标"}
+example0=dev api POST /task/point '{"x":540,"y":1200}'
+limits=① 纯视觉，不影响点击，也不拦截触摸。\n② 标点不跟随节点，界面滚动后会错位。
+--
+id=ask
+method=GET|POST
+path=/ask
+cap=
+perm=
+summary=向用户提问并等待回答：POST 发起，GET 查当前待答
+params=POST：text=<必填>；options=[...]；freeText=<默认 true>；timeoutMs=<默认由 PhoneAsk 定>
+body={"text":"要用哪个账号登录？","options":["工作号","私人号"]}
+example0=dev api POST /ask '{"text":"继续吗？","options":["继续","取消"]}'
+example1=dev api GET /ask
+limits=① 提问会弹悬浮层，用户不答就一直等（到 timeoutMs 为止）。\n② 一次只能有一个待答问题，重复 POST 返回 409 并带上待答文本。\n③ 答案要用 /ask/result 取（读取即消费）。
+--
+id=ask/answer
+method=POST
+path=/ask/answer
+cap=
+perm=
+summary=提交答案（悬浮窗按钮或程序调用）
+params=text=<必填>；fromOption=<bool，是否来自选项按钮>
+body={"text":"工作号","fromOption":true}
+example0=dev api POST /ask/answer '{"text":"继续"}'
+limits=① 没有待答问题或已超时返回 409。\n② 答案一旦提交会唤醒等待方。\n③ 参数名是 fromOption（bool），不是选项序号。
+--
+id=ask/cancel
+method=POST
+path=/ask/cancel
+cap=
+perm=
+summary=取消当前待答问题（用户不答又不想继续等时）
+params=
+body={}
+example0=dev api POST /ask/cancel
+limits=① 取消后等待方拿到的是 cancel 而不是超时，两者处置不同。\n② 没有待答问题时是 no-op。
+--
+id=ask/result
+method=POST
+path=/ask/result
+cap=
+perm=
+summary=取走答案结果（取走后清空）
+params=
+body={}
+example0=dev api POST /ask/result
+limits=① 读取即消费：第二次调用拿不到同一次答案。\n② 还没答完时返回 pending=true 与 state=ASKING。
+--
+id=handoff
+method=GET|POST
+path=/handoff
+cap=
+perm=
+summary=把设备交给人：登录/验证码/支付这类页面不该由 AI 点
+params=POST：reason=<交办理由>；wait=<是否就地等，最长 30s>；timeoutMs=<会话超时>；GET：waitMs=<最多等多久，上限 30000>
+body={"reason":"需要输入验证码","wait":false}
+example0=dev api POST /handoff '{"reason":"需要人工验证"}'
+example1=dev api GET /handoff
+limits=① wait=true 会阻塞当前请求（最长 30 秒），桥每连接一线程，不会拖住其它调用。\n② 用户完成后必须调 /handoff/done，否则状态一直是 waiting。\n③ 这是安全边界：交出去之后不要再偷偷做动作。
+--
+id=handoff/done
+method=POST
+path=/handoff/done
+cap=
+perm=
+summary=标记人工环节已完成（AI 可以继续）
+params=
+body={}
+example0=dev api POST /handoff/done
+limits=① 只是状态切换，不校验用户是否真的操作过。\n② 与 /handoff 成对使用。
+--
+id=vision/list
+method=GET
+path=/vision/list
+cap=
+perm=
+summary=已保存的视觉模板列表（模板匹配用的图）
+params=
+body=
+example0=dev api GET /vision/list
+limits=① 只列模板文件，不含截图；模板用 /vision/crop 从当前屏幕截取。\n② 空列表表示还没截过模板。
+--
+id=vision/crop
+method=POST
+path=/vision/crop
+cap=
+perm=无障碍服务（DSH Screen Control）已启用，需要截图能力
+summary=从当前屏幕截一块存成模板（给 /vision/track|tap|drag 用）
+params=id=<模板 id，[A-Za-z0-9_-]{1,64}>；x,y,w,h=<像素区域>；或 region={nx,ny,nw,nh} 归一化
+body={"id":"btn_send","x":900,"y":2100,"w":160,"h":80}
+example0=dev api POST /vision/crop '{"id":"btn","x":900,"y":2100,"w":160,"h":80}'
+limits=① id 会拼进文件名，非法字符直接 400（防路径穿越）。\n② 截太小（<24px）匹配不稳定，建议至少 48px 见方。\n③ 模板与分辨率绑定：换分辨率/缩放后旧模板会失配。
+--
+id=vision/track
+method=POST
+path=/vision/track
+cap=
+perm=无障碍服务（DSH Screen Control）已启用，需要截图能力
+summary=在当前屏幕上定位模板，返回坐标与置信度
+params=id=<必填模板 id>；region={nx,ny,nw,nh} 限定搜索区域（更快更准）
+body={"id":"btn_send"}
+example0=dev api POST /vision/track '{"id":"btn_send"}'
+limits=① 是匹配不是识别：界面改版、换主题色都会失配。\n② 需要先 /vision/crop 建模板，否则 404。\n③ 动态内容（验证码、时钟）不要做模板。
+--
+id=vision/tap
+method=POST
+path=/vision/tap
+cap=
+perm=无障碍服务（DSH Screen Control）已启用，需要截图能力
+summary=定位模板并点击（带最低分数保护）
+params=id=<必填>；minScore=<默认 0.5，低于此分不点>；region={...}
+body={"id":"btn_send","minScore":0.6}
+example0=dev api POST /vision/tap '{"id":"btn_send"}'
+limits=① 分数不够时返回 ok=false 并附分数，不会点偏 —— 别把 ok=false 当网络错误。\n② 受 /task/stop 闸门约束（叫停后 409）。\n③ 点的是匹配中心点，元素被遮挡时会点到遮挡物。
+--
+id=vision/drag
+method=POST
+path=/vision/drag
+cap=
+perm=无障碍服务（DSH Screen Control）已启用，需要截图能力
+summary=定位模板并拖动（可给归一化目标或像素偏移）
+params=id=<必填>；toNx,toNy=<归一化目标 0~1>；或 dx,dy=<像素偏移>；ms=<时长>；region={...}
+body={"id":"thumb","toNx":0.8,"toNy":0.5}
+example0=dev api POST /vision/drag '{"id":"thumb","toNx":0.8,"toNy":0.5}'
+limits=① 起始点来自模板匹配中心，滑块类建议模板取滑块本体而不是轨道。\n② 目标用归一化坐标可跨分辨率复用。\n③ 受叫停闸门约束。
+--
+id=trace/list
+method=GET
+path=/trace/list
+cap=
+perm=
+summary=任务轨迹列表（自动录制的动作序列，可回放）
+params=limit=<默认 50>
+body=
+example0=dev api GET /trace/list
+example1=dev api GET '/trace/list?limit=10'
+limits=① 只回摘要（步数/目标/结束原因），完整步骤用 /trace/get。\n② recordEnabled=false 时新轨迹不会产生，列表里的是历史。\n③ 同时回 recording 与 current，可判断现在是否正在录。
+--
+id=trace/get
+method=GET
+path=/trace/get
+cap=
+perm=
+summary=取一条轨迹的完整步骤（含锚点、前后指纹）
+params=id=<必填，trace id>
+body=
+example0=dev api GET '/trace/get?id=tr_123'
+limits=① 步骤里带 beforeFp/afterFp 指纹，是回放时校验「界面还对得上」的依据。\n② 输入类动作不记文本（隐私），回放时要重新提供。
+--
+id=trace/record
+method=POST
+path=/trace/record
+cap=
+perm=
+summary=开关轨迹自动录制
+params=enabled=<true|false>；不给则翻转当前值
+body={"enabled":true}
+example0=dev api POST /trace/record '{"enabled":true}'
+limits=① 只是开关，不启动任务；录制跟着真实动作走。\n② 关掉不会删除已有轨迹。
+--
+id=trace/clear
+method=POST
+path=/trace/clear
+cap=
+perm=
+summary=清空全部轨迹（不可恢复）
+params=
+body={}
+example0=dev api POST /trace/clear
+limits=① 不可恢复，且会一起清掉从轨迹学来的记忆来源。\n② 清空后 /trace/list 返回空。
+--
+id=memory/store
+method=POST
+path=/memory/store
+cap=
+perm=无障碍服务（DSH Screen Control）已启用（不给 dump 时需要读屏）
+summary=存一条场景记忆（目标 + 计划 + 指纹，旧版 v1 接口）
+params=goal=<必填>；plan=<必填对象>；dump=<可选，不给则自动读屏>
+body={"goal":"发消息","plan":{"steps":[]}}
+example0=dev api POST /memory/store '{"goal":"发消息","plan":{}}'
+limits=① 这是 v1 接口，新代码请用 /memory/v2/upsert。\n② 存进去默认 pending，要 /memory/confirm 才转正。
+--
+id=memory/lookup
+method=POST
+path=/memory/lookup
+cap=
+perm=无障碍服务（DSH Screen Control）已启用（不给 dump 时需要读屏）
+summary=按目标查场景记忆（旧版 v1）
+params=goal=<必填>；dump=<可选>
+body={"goal":"发消息"}
+example0=dev api POST /memory/lookup '{"goal":"发消息"}'
+limits=① 只返回相似度最高的一条，不返回候选列表（v2 的 /memory/v2/lookup 才有 limit）。\n② 相似度低时 hit=false，别把空当「没有记忆」—— 可能是阈值问题。
+--
+id=memory/confirm
+method=POST
+path=/memory/confirm
+cap=
+perm=
+summary=把 pending 的场景记忆转正（旧版 v1）
+params=goal=<必填>
+body={"goal":"发消息"}
+example0=dev api POST /memory/confirm '{"goal":"发消息"}'
+limits=① 只按 goal 匹配，同名多个会一起转正。\n② 返回 promoted 数量与剩余 pending。
+--
+id=memory/list
+method=GET
+path=/memory/list
+cap=
+perm=
+summary=列出场景记忆（旧版 v1，含 pending 标记）
+params=
+body=
+example0=dev api GET /memory/list
+limits=① v1 与 v2 是两套存储，互不可见 —— 查不到时先确认用哪一套。\n② 新代码请用 /memory/v2/list。
+--
+id=memory/stats
+method=GET
+path=/memory/stats
+cap=
+perm=
+summary=场景记忆统计（旧版 v1）
+params=
+body=
+example0=dev api GET /memory/stats
+limits=① 只统计 v1 库；v2 的统计在 /memory/v2/stats。\n② 数字为 0 不代表坏，可能只是没学过。
+--
+id=memory/clear
+method=POST
+path=/memory/clear
+cap=
+perm=
+summary=清空场景记忆（旧版 v1，不可恢复）
+params=
+body={}
+example0=dev api POST /memory/clear
+limits=① 不可恢复。\n② 只清 v1，不影响 v2 与轨迹。
+--
+id=memory/run
+method=POST
+path=/memory/run
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=按记忆执行一次回放（v1 入口，按 id 或按意图排序取第一条）
+params=id=<记忆 id> 或 intent=<目标>；fp=[...]；auto=<默认 true>
+body={"intent":"发消息","auto":true}
+example0=dev api POST /memory/run '{"intent":"发消息"}'
+limits=① 回放有安全规则：锚点对不上就拒绝，不会盲点坐标。\n② 不带 id 时按意图排序取第一条，可能不是你想要的，务必先 /memory/v2/list 确认。\n③ 新代码请走 /memory/v2/learn + /memory/v2/upsert 那条链。
+--
+id=memory/v2/stats
+method=GET
+path=/memory/v2/stats
+cap=
+perm=
+summary=记忆 v2 统计：条数 / 命中情况 / 录制与自动学习开关
+params=
+body=
+example0=dev api GET /memory/v2/stats
+limits=① memories=0 是正常初始状态（还没学过任何操作）。\n② recordEnabled / autoLearn 两个开关可用 /memory/v2/config 改。
+--
+id=memory/v2/config
+method=POST
+path=/memory/v2/config
+cap=
+perm=
+summary=写记忆 v2 的两个开关（自动学习 / 轨迹录制）
+params=autoLearn=true|false；recordEnabled=true|false
+body={"autoLearn":false}
+example0=dev api POST /memory/v2/config '{"recordEnabled":false}'
+limits=① 两个开关都能写也能回读 —— 只读会让设置页 Switch 弹回去。\n② 关掉 autoLearn 后已学到的条目不删除。
+--
+id=memory/v2/extend
+method=POST
+path=/memory/v2/extend
+cap=
+perm=
+summary=给已有记忆追加步骤（不新建条目）
+params=id=<必填>；steps=[{action,targetText,expectAfter,bounds}]；note=<可选说明>
+body={"id":"m_1","steps":[{"action":"tap","targetText":"发送"}],"note":"补一步"}
+example0=dev api POST /memory/v2/extend '{"id":"m_1","steps":[]}'
+limits=① steps 为空会 400（no steps to extend）。\n② 追加的步骤插在末尾，顺序错了要用 /memory/v2/patch 修单步。\n③ 会展版本号（rev），回滚用 /memory/v2/rollback。
+--
+id=memory/v2/fork
+method=POST
+path=/memory/v2/fork
+cap=
+perm=
+summary=从某条记忆分叉出新条目（改目标但复用前面步骤）
+params=id=<必填>；intent=<必填，新目标>；fromStep=<分叉点，默认 -1 全部>；title=<新标题>
+body={"id":"m_1","fromStep":3,"intent":"发图片"}
+example0=dev api POST /memory/v2/fork '{"id":"m_1","intent":"发图片"}'
+limits=① id 与 intent 都必填，缺一即 400。\n② 分叉后两条记忆互不影响。\n③ 指纹不继承，分叉项第一次用必然要重新校核。
+--
+id=memory/v2/rollback
+method=POST
+path=/memory/v2/rollback
+cap=
+perm=
+summary=回滚到某个历史版本
+params=id=<必填>；rev=<目标版本，默认 -1 即上一版>
+body={"id":"m_1","rev":2}
+example0=dev api POST /memory/v2/rollback '{"id":"m_1"}'
+limits=① 回滚是新建一个版本而不是删除历史，rev 会继续增长。\n② id 或 rev 不存在时 404。
+--
+id=memory/v2/learn
+method=POST
+path=/memory/v2/learn
+cap=
+perm=
+summary=从一条轨迹学成一条记忆（轨迹 → 可复用步骤）
+params=traceId=<必填>；intent=<可选，默认用轨迹 goal>；title=<可选>
+body={"traceId":"tr_123"}
+example0=dev api POST /memory/v2/learn '{"traceId":"tr_123"}'
+limits=① 剪枝后无步骤或含不可回放步骤时返回 409 rejected 并带原因 —— 这是质量门，不是网络错误。\n② 输入类步骤不会带文本。\n③ 学到的是 pending 条目，转正看 /memory/v2/state。
+--
+id=memory/v2/migrate
+method=POST
+path=/memory/v2/migrate
+cap=
+perm=
+summary=把 v1 场景记忆迁移成 v2 条目
+params=
+body={}
+example0=dev api POST /memory/v2/migrate
+limits=① 幂等：已迁过的不会重复，返回 migrated 条数。\n② v1 原库不删除，迁移后可继续读。
+--
+id=dev/help
+method=GET
+path=/dev/help
+cap=
+perm=
+summary=能力目录本身：不带 q 回全部分组，带 q 按名字/人话检索
+params=q=<名字或人话，如「剪贴板」>；detail=1 带上参数/示例/限制
+body=
+example0=dev api GET '/dev/help?detail=1'
+example1=dev api GET '/dev/help?q=剪贴板'
+limits=① 不带 q 时返回分组列表（groups → items），不是扁平数组。\n② q 精确没命中时退化成人话检索，返回 ambiguous=true 与候选，要挑一个再查。\n③ 目录与真实路由的一致性看 /dev/routes 的 catalog_problems。
+--
+id=dev/routes
+method=GET
+path=/dev/routes
+cap=
+perm=
+summary=真实路由表拍平清单 + 目录一致性核对（catalog_problems）
+params=
+body=
+example0=dev api GET /dev/routes
+limits=① catalog_problems 两个方向都会报：目录写了但路由不存在，路由存在但目录没登记。\n② 它只做对账，不改任何东西。
+--
+id=geofence-list
+method=GET
+path=/dev/geofence
+cap=rf
+perm=NFC 已开启 或 ACCESS_FINE_LOCATION
+summary=地理围栏列表（只读，不触发任何注册动作）
+params=
+body=
+example0=dev api GET /dev/geofence
+limits=① 只读：新增/删除围栏要用 POST /dev/geofence。\n② 空列表不代表围栏失效，可能只是没建过。
+--
+id=idle
+method=POST
+path=/idle
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=等界面空闲（连续多次读屏结果一致才放行）
+params=timeoutMs=<默认 3000，范围 200~20000>；quietMs=<默认 120>；stableReads=<默认 3>
+body={"timeoutMs":3000}
+example0=dev api POST /idle '{"timeoutMs":3000}'
+limits=① 超时返回 504（节点树卡住），不是 ok。\n② 动画/视频类界面永远不会稳定，会一直超时。\n③ stableReads 越大越稳但越慢。
+--
+id=scroll-find
+method=POST
+path=/scroll-find
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=滚动查找文本（滚到屏幕上出现目标为止）
+params=text=<必填>；maxSwipes=<默认 8>；back=true 反向滚；tap=true 找到就点
+body={"text":"设置","maxSwipes":5}
+example0=dev api POST /scroll-find '{"text":"设置"}'
+limits=① 找不到返回 ok=false（滚到边界也没出现），不报错。\n② 每次滑动后要等稳定，maxSwipes 大时整请求会久，注意桥超时。\n③ 只认文本，纯图标按钮找不到。
+--
+id=scroll-center
+method=POST
+path=/scroll-center
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=滚动把目标滚到屏幕中间（避免边缘误点）
+params=text=<必填> 或 query=；maxSwipes=<默认 8>；back=true 反向；tap=true 居中后点
+body={"text":"确定","tap":true}
+example0=dev api POST /scroll-center '{"text":"确定","tap":true}'
+limits=① 与 /scroll-find 的区别是它会补一次小幅调整把目标居中，滚动类误点显著更少。\n② 目标本来就在中间时不滚动，直接返回坐标。\n③ 找不到返回 ok=false。
+--
+id=scroll-edge
+method=POST
+path=/scroll-edge
+cap=
+perm=无障碍服务（DSH Screen Control）已启用
+summary=滚到列表顶/底（一次到底，不查找）
+params=direction=top|bottom（默认 bottom）
+body={"direction":"bottom"}
+example0=dev api POST /scroll-edge '{"direction":"top"}'
+limits=① 一直滑到「再滑也没变化」为止，返回 swipes 次数。\n② 长列表可能滑很多次，整请求耗时长。\n③ 不保证停在精确位置，只为「到头了」。
+--
+id=dev/logs
+method=GET
+path=/dev/logs
+cap=
+perm=
+summary=读引擎日志尾部（engine.log / boot.log），排障第一步
+params=file=engine|boot（默认 engine）；tail=<字节数，默认 2500，上限 64KB>
+body=
+example0=dev api GET '/dev/logs?tail=4000'
+example1=dev api GET '/dev/logs?file=boot'
+limits=① 只回尾部，不回全文（日志可能有几百 KB，全量会把上下文撑爆）。\n② 与 /diag 不同：这个回纯文本，/diag 回拼好 HTML 的自诊页。\n③ 日志里可能含用户路径与会话 id，外发前先想清楚。
+--
+id=chats
+method=GET
+path=/dev/chats
+cap=
+perm=
+summary=会话清单（标题/cwd/大小/归档态），只读 —— 删除仍在界面里做
+params=
+body=
+example0=dev api GET /dev/chats
+limits=① 最多回 500 条，按 updatedAt 倒序。\n② has_file=false 是「幽灵会话」：注册表登记了但磁盘文件已丢，只能清不能读。\n③ 刻意没有删除端点：删会话要停引擎，还可能删掉正在对话的这一个 —— 那是用户的动作。
+--
+id=chats-trash-purge
+method=POST
+path=/dev/chats/trash-purge
+cap=
+perm=
+summary=清掉过期的会话回收站（只删 7 天前的 .trash-* 目录）
+params=
+body=
+example0=dev api POST /dev/chats/trash-purge
+limits=① 只动回收站，活跃会话一个字节都不碰。\n② 回收站是安全网：用户误删 7 天内还能捞回来，别把它当成「删除」用。
+--
+id=inbox
+method=GET
+path=/dev/inbox
+cap=
+perm=
+summary=分享收件箱里还没被取走的文件（用户从别的 App 分享进来的）
+params=
+body=
+example0=dev api GET /dev/inbox
+limits=① 语义是「至少投递一次」：被取走后 count 归零，但文件仍在磁盘上，不丢。\n② files_on_disk 才是目录里的真实文件数，count=0 ≠ 目录空。
+--
+id=prompt
+method=GET
+path=/dev/prompt
+cap=
+perm=
+summary=读用户提示词（AGENTS.md 的用户段，App 永不覆盖的那一部分）
+params=
+body=
+example0=dev api GET /dev/prompt
+limits=① 只回用户段，App 自动生成的那一大段不在里面。\n② 这是**用户自己**写给你的长期指令，读它是为了遵守，不是为了改写。
+--
+id=prompt-write
+method=POST
+path=/dev/prompt
+cap=
+perm=
+summary=覆写用户提示词（必须 confirm=write，回读自证）
+params=
+body={"text":"…","confirm":"write"}
+example0=dev api POST /dev/prompt '{"text":"- 回答用中文","confirm":"write"}'
+limits=① 少了 confirm=write 一律 409 —— 这是「AI 给自己改长期规则」的通道，必须显式确认。\n② 只影响**新会话**，正在跑的引擎仍用旧提示词。\n③ text="" 表示清空用户段。\n④ 除非用户明确要求，不要自己往这里写东西。
+--
+id=backup
+method=POST
+path=/dev/backup
+cap=
+perm=
+summary=导出用户数据 zip（sessions + workspaces + 注册表），只读导出不停引擎
+params=path=<目标 zip 绝对路径，可选>；overwrite=true（覆盖已有文件时才需要）
+body={"path":"/sdcard/Download/dsh-backup.zip"}
+example0=dev api POST /dev/backup '{}'
+example1=dev api POST /dev/backup '{"path":"/data/local/tmp/b.zip"}'
+limits=① 不给 path 就落到 $DSH_HOME/backups/dsh-backup-<时间戳>.zip。\n② 目标已存在且没给 overwrite=true 时回 409，不覆盖。\n③ 父目录必须已存在且可写（不会替你造目录）。\n④ 不含凭据：凭据从来不进备份包，这是有意的。\n⑤ 引擎运行中导出的是**当时的快照**，导出期间新写入的会话不在包里。
+--
+id=peersync
+method=GET
+path=/dev/peersync
+cap=
+perm=
+summary=同步状态总览：配置、基线、上次结果、本机会话规模（不发起网络请求）
+params=
+body=
+example0=dev api GET /dev/peersync
+limits=① 纯本地读，**不探测电脑是否在线** —— 想验通不通用 POST 起一次同步。\n② 密码只回 exists 与长度，明文永不出进程。\n③ sessions 与 bytes 是遍历 DSH_HOME/sessions 得到的真实规模（只数 session.* 白名单文件）。
+--
+id=peersync-run
+method=POST
+path=/dev/peersync
+cap=
+perm=
+summary=起一次同步任务（异步，立刻回 202 + job_id）
+params=可选覆盖项：host / port / password / direction=both|pull|push / conflict=backup-newer|prefer-local|prefer-remote|skip / scope=<子目录前缀> / max_file_bytes
+body={"direction":"both"}
+example0=dev api POST /dev/peersync '{}'
+example1=dev api POST /dev/peersync '{"direction":"pull"}'
+limits=① **同一时刻只允许一个同步**：两个并发会互相覆盖同一批文件，已在跑时回 409 already-running。\n② 异步是硬要求：桥的请求线程只有 4 条，同步占住一条几分钟会让后续命令排队。\n③ 方向 both 是三方比较（本地改动 / 远端改动 / 上次同步基线），不是「谁新用谁」——mtime 会被解压重写、备份还原打乱，只看时间会静默丢改动。\n④ 冲突默认 backup-newer：新的赢，旧的在 sessions 目录里留 <名>.peersync-bak-<时间戳>，只留最近 3 份。\n⑤ 只传白名单文件（session[.vN].jsonl[.zstd]），不传 lock / 注册表 / 凭据；**刻意没有删除能力** —— 同步只增不减，删会话永远是用户的动作。\n⑥ 超过 max_file_bytes 的单文件跳过并计入 skipped，不会截断。\n⑦ 只接受局域网/本机地址，公网 IP 与域名在入口就拒（密码是明文请求头）。
+--
+id=peersync-job
+method=GET
+path=/dev/peersync/job
+cap=
+perm=
+summary=查同步任务进度与结果（不给 id 就回最近那个）
+params=id=<job_id，可省略>
+body=
+example0=dev api GET '/dev/peersync/job'
+example1=dev api GET '/dev/peersync/job?id=<job_id>'
+limits=① 只保留最近 20 个任务，旧的滚掉。\n② counts 里 pushed / pulled / conflicts / skipped / failed 分列；failed 非空时 errors 里有逐文件原因。\n③ 任务在内存里，进程重启就没了；落盘的只有基线文件。
+--
+id=peersync-config
+method=GET
+path=/dev/peersync/config
+cap=
+perm=
+summary=读同步配置（密码只回是否已设置 + 长度）
+params=
+body=
+example0=dev api GET /dev/peersync/config
+limits=① 明文密码永不返回，长度也只是为了让调用方判断「是不是空着」。\n② baseline_files 是已建立同步基线的会话数，0 表示还没同步过。
+--
+id=peersync-config-write
+method=POST
+path=/dev/peersync/config
+cap=
+perm=
+summary=保存同步配置（必须 confirm=save，回读自证）
+params=
+body={"host":"192.168.1.9","port":3091,"password":"...","confirm":"save"}
+example0=dev api POST /dev/peersync/config '{"host":"192.168.1.9","port":3091,"password":"123456","confirm":"save"}'
+limits=① 少了 confirm=save 一律 409 —— 这条会改掉后续所有同步的目标，必须显式确认。\n② 密码用 AndroidKeyStore 的 AES/GCM 加密后落盘；Keystore 不可用时退回明文并记 WARN。\n③ 公网地址直接 400 拒绝。\n④ 只跑一次不改配置，用 POST /dev/peersync 的覆盖参数。
+--

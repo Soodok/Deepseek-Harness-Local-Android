@@ -1,5 +1,89 @@
 # DSH Android · 交接文档
 
+## 2026-12-04 端点目录拆分：2600 行 → 510 行 + 九个主题数据文件
+
+- **动机**：`EndpointCatalog.kt` 里 2127 行是纯数据字面量（`private val GROUPS`，23 个三元组、178 条端点），
+  和逻辑混在一个文件里，任何单点改端点都要在 2600 行里翻。拆成「逻辑留主文件、数据按主题分文件」。
+- **判据先立**：拆分前先用临时 dump 测试导出 178 条端点全 10 字段到 `app/src/test/resources/catalog/golden.txt`
+  （73,859 B，扁平 key=value），新增 `EndpointCatalogGoldenTest` 逐条比对 + 校验 23 组分组顺序。
+  原打算用 Python 解析 Kotlin 字面量，三次都栽在引号/括号边界（`unterminated string`），
+  改走「真实运行时产出 golden」比文本解析可靠。
+- **落点**：`app/src/main/java/app/dsh/mobile/engine/catalog/` 九个文件
+  Perception 326 / Radio 288 / ScreenInteraction 319 / Privileged 238 / ScreenAction 409 /
+  TaskHandoff 261 / Memory 156 / SelfInspection 104 / UserData 142 行，合计覆盖 23 组、无遗漏无重复。
+  新增 `catalog/EntryDsl.kt` 提供包级 `internal fun e(...)`，主文件删掉私有 `e()`，
+  `GROUPS` 改为九段相加 —— 因此 178 处 `e(` 调用文本**一字未改**，顺序也保持原样
+  （`renderRoster` / `search` / `flatMap` 都依赖顺序，这点必须守住）。
+- **主文件体积**：2600 行 → `EndpointCatalog.kt` 约 510 行。
+- **负对照（都实跑过，破坏后逐条转红、还原后复跑绿并比对字节）**：
+  1. 把 `watch` 端点 path 改成 `/dev/watch-BROKEN` → golden 恰 1/178 转红，报 `want=/dev/watch got=/dev/watch-BROKEN`；
+  2. `PerceptionEntries.kt` 里 `op=system` 改成 `op=sistema` → `_test_system_toggles` 转红；
+  3. 引导卡常驻占位（把 `READY||LOADING` 改成 `NEEDS_SETUP`）→ `_test_linux_workbench` 的 I2 转红；
+  4. 往受管 `.kt` 里注入 `legacy-webview polyfill v4` → `_test_webview_polyfill_gate` 转红。
+- **验证到的**：`compileDebugKotlin` BUILD SUCCESSFUL（首次 `Daemon compilation failed: null`，
+  改 `-Dkotlin.compiler.execution.strategy=in-process` 后 4m30s 通过）；`testDebugUnitTest`
+  **150 tests / 0 failures / 0 errors**（19 个测试类，含 golden 2 项）；`check-i18n.py` exit 0；
+  `check-ui-tokens.py` exit 0；全量静态探针 **181 通过 / 0 失败 / 3 跳过**（跳过项是 CI 里已注明需本地 runtime zip 的两个）。
+- **顺带修掉两处原本就红的探针**（与本轮拆分无关，但会挡住「全绿」结论）：
+  1. `_test_linux_workbench.py` 的 I2：`971b09dc`（perf(linux) 首屏先出骨架）把 `LOADING` 也纳入「整块不出」，
+     断言还按旧的 `== READY` 单条件写，因此假红。放宽到 `READY` 或 `READY||LOADING`，
+     但保留「满足即 GONE」语义 —— 常驻占位仍会红（上面负对照 3 证明了）。
+  2. `_test_webview_polyfill_gate.py` 的全仓扫描把 `.scratch/` 下三份整仓备份副本（`pre-recovery` /
+     `stagedtree` / `verify-head`）里的旧 patch 脚本也扫进来，于是「谁本地留过备份」就长期假红。
+     `.scratch/` 是 `.gitignore:3` 忽略的本地目录，不是仓库内容，加入目录排除；
+     受管文件写死版本号照样红（负对照 4 证明了判据没被放宽）。
+- **脚本同步**：新增 `scripts/probes/_catalog_src.py`，提供 `read_catalog()` 把主文件 + 九个数据文件
+  按固定顺序拼成一整段源码（14.4 万字符，`watch` 与 `peersync` 都能读到），语义等价于拆分前的单文件。
+  15 个探针的直读改成 `_catalog_text()`；顺带修三处真崩溃：`_test_system_toggles` 的
+  `os.path.isfile(None)`、`_test_root_channels` 的 import 误插到文件中部（已归位顶部）、
+  两处漏改的 `read(CATALOG)`。
+  `_verify_root_channels_backwards.py` 的变异目标（一条 `limits`）落在数据段，指向改为 `PerceptionEntries.kt`；
+  `_verify_capability_discovery_backwards.py` 的五个变异目标都在主文件逻辑段（已逐条 grep 确认），保持原路径。
+- **i18n 白名单**：端点摘要是给模型读的工具文档、不是 UI 文案，拆文件后 `check-i18n.py` 报 973 处 CJK。
+  九个文件名按 `EndpointCatalog.kt` 同一理由加入 `ALLOWED_CJK_FILES`，并在注释里写明「拆分不改语义」。
+- **未验证**：真机未装（工作树 vC556 低于设备已装的 beta.181，降级覆盖有风险）；
+  拆分后未重跑 `assembleDebug`（只到 compile + 单测）；`scripts/count-catalog-limits.py`
+  与 `scripts/fix-kotlin-string-newlines.py` 仍指向主文件路径，本次未改（前者是统计工具、后者是批量修复工具，
+  都不在门禁链上，留作后续）。
+- **回滚方式**：撤掉本轮未提交改动即可（`engine/catalog/`、`EndpointCatalogGoldenTest.kt`、
+  `app/src/test/resources/`、主文件 `GROUPS` 段、i18n 白名单、15 个探针与 `_catalog_src.py`）。
+  不要动 `AI_CONTEXT.md` 里已提交的其他章节、`docs/CODE_OPTIMIZATION.md` 之外的他人 WIP。
+
+## 2026-12-04 代码优化第一批：设置页主线程 IO 移出 + 优化清单建档
+
+- **动机**：用户要求「先做成优化清单，先把目前可以感知的代码优化一下」。先全库体检，再动可感知项。
+- **先纠正一处度量错误**：上一轮报告说 `EndpointCatalog.e()` 2149 行，**是错的**。`e()` 实际是
+  `EndpointCatalog.kt:42-53` 的 12 行单表达式函数；长的是 `private val GROUPS`（`:60` 到 `:2190` 前，
+  约 2130 行数据字面量）。函数长=逻辑复杂，数据长=表大，两者不可混谈。
+  可信度量（第三版解析脚本，排除无块体声明）：块函数 3,393 个，>150 行 49 个，>300 行 9 个，
+  最长 `BehaviourTest.readTraceFile` 1,610 行。
+- **改动 1（可感知）**：`ExtensionManager.kt` 的 `init` 里「已装扩展补链迁移」原来**无守卫**，
+  而该类非单例（`DshApp:21` lazy、`SettingsActivity:492`、`AgentBridge:1095/1727`、
+  `EngineSupervisor:913`、`FullRepair:304` 各自 new）。实测后果：每次打开设置页都在**主线程**
+  重跑：解析 26,133 B 的 `extensions/catalog.zh-rCN.json`、逐扩展重建 sh/bash 软链、
+  重放 link manifest、探测声明 bins。改为抽 `migrateInstalledExtensions()` + `startupMigrateDone`
+  （AtomicBoolean，与既有 `startupCleanupDone` 同款），进程内只跑一次。新装扩展走
+  `installPhase` 里 `:819` 那处 `ensureShimInterpreters`，不受影响。
+- **改动 2**：`otherExtBins` 原每次自调 `extRoot.listFiles()`，而被调点在**每个扩展的循环体内**
+  → N² 次目录列举。改为接受 `allDirs` 参数，调用点只列一次（默认参数保留原行为）。
+- **改动 3（可感知）**：`SettingsActivity.refreshExtEntry` 原在 `onResume` 主线程直调
+  `ExtensionManager(this).activeCount()`（内含逐扩展 marker 探测，首次还 `walkFileTree` 整树修软链）。
+  改为占位 `setting_ext_count_pending` + 后台线程算完 `runOnUiThread` 回填，失败回落 0，
+  `isFinishing||isDestroyed` 丢弃。**占位文案六语言全补**（en/de/pt-rBR/ru/th/zh-rCN）。
+- **验证到的**：`compileDebugKotlin` BUILD SUCCESSFUL 18s；`testDebugUnitTest` BUILD SUCCESSFUL 50s
+  （16 个测试类全过）；`check-i18n.py` exit 0；`check-ui-tokens.py` exit 0；`git diff --check` exit 0；
+  `assembleDebug` BUILD SUCCESSFUL 1m2s。
+- **未验证（明确标注）**：真机耗时收益。设备 192.168.101.21:9000（PLZ110/Android16/SDK36）装的是
+  versionCode **556 / 1.6.0-beta.181**，工作树是 **412** → 装 debug 包属**降级覆盖**，会毁掉日常在用包；
+  且该 debug 包是 `-x :app:prepareRuntimeAssets` 出的，**不含通过校验的 runtime zip**
+  （`_runtime_bak/rt-arm64-20261112.zip` 被 prepareRuntimeAssets 判 "lacks the sharp Android fallback"），
+  装上跑不起引擎。真机量化必须走一次正式构建授权。
+- **新增文档**：`docs/CODE_OPTIMIZATION.md`（体检数据、已做三项、P1/P2 待做项到行号、已否掉方向、
+  复跑命令），并登记进 README 文档索引。
+- **待做要点**：`runCatching` 1,976 处/208 文件、`getOrNull/getOrDefault` 823 处（静默失败面）；
+  测试/源码 2,026 / 120,825 行 ≈ 1.7%，androidTest 为 0；gradle 无 ktlint/detekt/spotless；
+  >2000 行文件 10 个、最大 `AgentBridge.kt` 5,282 行。
+
 ## 2026-12-03 Linux 容器进页首屏「好几秒空白」：渲染被慢 IO 门控
 
 - **用户反馈**：进入 Linux 容器首屏完全不显示内容，过好几秒才加载出来；怀疑文件多时要先扫完才渲染。

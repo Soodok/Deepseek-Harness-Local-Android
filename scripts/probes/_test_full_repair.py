@@ -38,12 +38,13 @@ import io
 import os
 import re
 import sys
+from _catalog_src import read_catalog as _catalog_text
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 FR = os.path.join(ROOT, "app/src/main/java/app/dsh/mobile/engine/FullRepair.kt")
 BR = os.path.join(ROOT, "app/src/main/java/app/dsh/mobile/engine/AgentBridge.kt")
 MA = os.path.join(ROOT, "app/src/main/java/app/dsh/mobile/MaintenanceActivity.kt")
-EC = os.path.join(ROOT, "app/src/main/java/app/dsh/mobile/engine/EndpointCatalog.kt")
+EC = None  # 拆分后改用 _catalog_text()（见 _catalog_src.py）
 
 fails = []
 
@@ -243,7 +244,7 @@ chk("full-repair-last.txt" in ma or "fullRepairLast" in ma,
 chk("restartNeeded" in ma or "needsRestartFirst" in ma,
     "D8  UI 处理 restartNeeded（不静默丢「要重启」这个信息）")
 
-ec = strip_comments(read(EC))
+ec = strip_comments(_catalog_text())
 chk(ec.count('"repair/full"') >= 2,
     "D9  EndpointCatalog 有 GET/POST 两条目录条目（否则 I1 漂移检测红）")
 chk("repair/full" in ec, "D9b 目录条目写的是 repair/full（路径与路由一致）")

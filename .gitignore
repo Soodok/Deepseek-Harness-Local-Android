@@ -479,6 +479,10 @@ docs/ui-preview/.preview-server.json
 # 口径从未写明、也没有可复跑脚本。此脚本固定起点/终点并按进程过滤，数据见 docs/STARTUP_MEASUREMENT.md。
 !/scripts/probes/_measure_cold_start.py
 
+# 2026-12-04：端点目录拆到 engine/catalog/ 后，15 个探针统一走这个只读拼接模块。
+# 它必须入库——否则别人 clone 下来直接跑探针会 ModuleNotFound。
+!/scripts/probes/_catalog_src.py
+
 # 2026-12-04：v1.4.76 debug 样本冻结守卫（离线部分）。发布渠道不再外发 debug 包，
 # 唯一保留的样本必须可被 CI 与本地同时验证，所以探针要入库。
 !/scripts/probes/_test_frozen_debug_release.py

@@ -18,14 +18,14 @@
 import os
 import re
 import sys
+from _catalog_src import read_catalog as _catalog_text
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 BRIDGE = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile",
                       "engine", "AgentBridge.kt")
 SEED = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile",
                     "engine", "AgentContextSeed.kt")
-CATALOG = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile",
-                       "engine", "EndpointCatalog.kt")
+CATALOG = None  # 拆分后改用 _catalog_text()（见 _catalog_src.py）
 MGR = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile",
                    "engine", "ExtensionManager.kt")
 
@@ -40,7 +40,7 @@ def read(p):
 
 src = read(BRIDGE)
 seed = read(SEED)
-cat = read(CATALOG)
+cat = _catalog_text()
 mgr = read(MGR)
 
 

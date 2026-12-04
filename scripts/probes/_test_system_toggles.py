@@ -35,6 +35,7 @@ AI 只能看见 EndpointCatalog 渲染出来的 `dev <能力>` 用法，目录�
 import os
 import re
 import sys
+from _catalog_src import read_catalog as _catalog_text
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CAP = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile", "engine", "cap")
@@ -177,11 +178,10 @@ def main():
              "StatusCap still derives dnd from ringerMode (silent ringer is not Do Not Disturb)")
 
     # ── 11) 对外能力描述三处同步 ──
-    catalog_path = os.path.join(ENGINE, "EndpointCatalog.kt")
-    if not os.path.isfile(catalog_path):
-        problems.append("EndpointCatalog.kt not found")
+    catalog = _catalog_text()
+    if not catalog:
+        problems.append("EndpointCatalog source not found")
     else:
-        catalog = read(catalog_path)
         for token, why in [
             ("op=system", "the endpoint catalog never documents op=system"),
             ("target=airplane", "the endpoint catalog does not list the system targets"),

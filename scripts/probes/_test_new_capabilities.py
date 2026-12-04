@@ -16,6 +16,7 @@
 
 import pathlib
 import sys
+from _catalog_src import read_catalog as _catalog_text
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 APP = ROOT / "app/src/main/java/app/dsh/mobile"
@@ -133,7 +134,7 @@ for path, methods in (
         check("%s %s /dev/%s is routed" % (m, path, path),
               '"%s /dev/%s" to Route("%s")' % (m, path, m) in bridge)
 
-catalog = read(APP / "engine/EndpointCatalog.kt")
+catalog = _catalog_text()
 for eid, path in (
     ("ble", "/dev/ble"),
     ("bt-hid", "/dev/bt-hid"),
