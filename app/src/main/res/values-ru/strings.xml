@@ -288,6 +288,7 @@
     <string name="setting_touch_marks_sub">Показывать точку там, где ИИ нажимает, и линию там, где он свайпает. Выключение только скрывает метки — жесты всё равно выполняются.</string>
     <string name="setting_ext_sub">Скачайте Python, Git, JDK и другие среды — активированные подключаются к движку</string>
     <string name="setting_ext_active_count">активировано: %1$d</string>
+    <string name="setting_ext_count_pending">…</string>
     <string name="ext_title">Центр расширений</string>
     <string name="ext_subtitle">Устройство %1$s · активировано %2$d из %3$d</string>
     <string name="ext_state_none">Не скачано</string>

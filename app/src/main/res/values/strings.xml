@@ -288,6 +288,7 @@
     <string name="setting_touch_marks_sub">Show a dot where the AI taps, a line where it swipes. Turning this off only hides the marks — the gestures still happen.</string>
     <string name="setting_ext_sub">Download Python, Git, JDK and other environments — activated ones merge into the engine</string>
     <string name="setting_ext_active_count">%1$d activated</string>
+    <string name="setting_ext_count_pending">…</string>
     <string name="ext_title">Extension Center</string>
     <string name="ext_subtitle">%1$s device · %2$d of %3$d activated</string>
     <string name="ext_state_none">Not downloaded</string>

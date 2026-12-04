@@ -487,11 +487,31 @@ class SettingsActivity : ThemedActivity() {
         )
     }
 
-    /** 扩展中心行副标题：已激活扩展数（v1.4.58 起该行回到主页第一屏） */
+    /**
+     * 扩展中心行副标题：已激活扩展数（v1.4.58 起该行回到主页第一屏）。
+     *
+     * v1.6.x 代码优化（2026-12-04）：原实现直接在 onResume 里调用
+     * ExtensionManager(this).activeCount() —— 那是主线程上的一条真实 IO 链：
+     * 构造 ExtensionManager 跑一遍已装扩展迁移（解析 26KB catalog + 逐目录重建软链）；
+     * activeCount 再对每个已激活扩展做一次目录探测（首次还需 walkFileTree 修软链）。设置页每次回到前台
+     * 都要付这笔账。改成后台线程算，先显示「…」占位，算完再回填，语义不变。
+     */
     private fun refreshExtEntry() {
-        val count = runCatching { ExtensionManager(this).activeCount() }.getOrDefault(0)
-        findViewById<TextView>(R.id.valExt)?.text =
-            getString(R.string.setting_ext_active_count, count)
+        val tv = findViewById<TextView>(R.id.valExt) ?: return
+        // 占位：数量未知时不给 0（0 会被读成「一个扩展都没装」）
+        tv.text = getString(R.string.setting_ext_count_pending)
+        Thread({
+            val count = runCatching { ExtensionManager(this).activeCount() }.getOrDefault(-1)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                findViewById<TextView>(R.id.valExt)?.text = if (count < 0) {
+                    // 读失败就回落到旧行为（0），至少界面不空着
+                    getString(R.string.setting_ext_active_count, 0)
+                } else {
+                    getString(R.string.setting_ext_active_count, count)
+                }
+            }
+        }, "ext-count").apply { isDaemon = true }.start()
     }
 
     /**

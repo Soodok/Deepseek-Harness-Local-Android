@@ -287,6 +287,7 @@
     <string name="setting_touch_marks_sub">AI 点击时显示圆点、滑动时显示轨迹。关掉只是不画点，手势照常执行。</string>
     <string name="setting_ext_sub">下载 Python、Git、JDK 等环境扩展，激活后并入引擎</string>
     <string name="setting_ext_active_count">%1$d 个已激活</string>
+    <string name="setting_ext_count_pending">…</string>
     <string name="ext_title">扩展中心</string>
     <string name="ext_subtitle">设备架构 %1$s · 已激活 %2$d / %3$d 个</string>
     <string name="ext_state_none">未下载</string>
