@@ -237,3 +237,63 @@ major 69（Java 25），其中 31,727 个属于 Chromium 而非 Cefrium。JDK 17
 ①必须双引擎（因为 minSdk 29 是死线）；②必须动 dex 工具链（升 AGP 9.4 或强推 R8 9.x）；
 ③每架构 +90 MB；④4 个桥 + 25 处 evaluateJavascript 双实现；⑤LGPL 义务。
 其中 ② 是**全项目级**影响：它改变的是所有构建的产物生成方式，不只是浏览器模块。
+### 五之三、2026-12-04 用户决策：只做 Android 10+，特殊版本按 debug 那套逻辑分发
+
+> **用户原话**：「要不这样吧，就只做安卓10以上，然后把内置web view内核作为一个特殊版本，跟之前debug版一样的逻辑分发」
+
+这条决策把方案从「双引擎共存」改成「两个独立产物」，复杂度大幅下降：
+
+| | 普通包（现有） | 特殊包（新增） |
+|---|---|---|
+| minSdk | 26 | **29** |
+| 内核 | 系统 WebView | **Cefrium 自带 Chromium 158** |
+| 分发 | Release 常规资产 | 独立资产，按 debug 那套逻辑（不进自动更新索引） |
+
+这样**不需要**类加载器隔离、不需要在同一个 APK 里塞两套桥 —— 每个包只有一套内核、一套桥实现。
+
+### 五之四、决定性负面结果：AGP 8.6.1 无法 dex Cefrium（强制 R8 也不行）
+
+上一节留了一个「未验证」格子：AGP 8.6.1 + 强制 R8 9.5.34 能否 dex 含 major 69 的真实输入。
+本轮补测，结论是**不能**：
+
+| 试验 | 工程 | 做法 | 结果 |
+|---|---|---|---|
+| 1 | `_poc/r8probe`（AGP 8.6.1 最小工程） | 把含 major-69 class 的 jar 放进 `app/libs`，直接 `assembleDebug` | **FAILED**：`desugarDebugFileDependencies` → `D8: IllegalArgumentException: Unsupported class file major version 69` |
+| 2 | 同上 | 加 init script `force 'com.android.tools:r8:9.5.34'` 后重跑 | **仍 FAILED**，同一条 `desugarDebugFileDependencies` 报错 |
+
+要点：AGP 在 dex 之前还有一道 **desugar**（`desugarDebugFileDependencies`），它用的 D8 不是
+buildscript classpath 上那个可被 `resolutionStrategy.force` 换掉的 R8 —— 换不掉。
+所以「强制 R8 9.x 绕过 AGP 升级」这条路**不成立**，必须升 AGP。
+
+这也顺带说明：**独立 Gradle build 不能当作绕开字节码版本约束的手段**。特殊包无论怎么隔离，
+只要它的 APK 由 AGP 8.6.1 产出，就 dex 不了 Cefrium。
+
+### 五之五、由此确定的实施形态
+
+特殊包必须是**独立的 Gradle build**，且用满 Cefrium 要求的工具链：
+
+```
+dsh-android/                  <- 主工程不动：AGP 8.6.1 / JDK 17 / minSdk 26 / WebView
+  app/
+  cefrium-shell/              <- 新增独立 build：AGP 9.4 / Gradle 9.7.1 / JDK 25 / compileSdk 37 / minSdk 29
+    settings.gradle           <- 自己的仓库声明与 wrapper
+    app/                      <- 共享主工程源码（sourceSets 指过去），换掉浏览器层实现
+```
+
+已在本机备好并在 `_poc/cefrium-poc` 上跑通的工具链（实测）：
+
+| 组件 | 版本 | 状态 |
+|---|---|---|
+| JDK | Microsoft OpenJDK **25.0.5.1+2** | 已下载并 `java -version` 确认 |
+| Gradle | **9.7.1** | 已下载；`--version` 输出 Gradle 9.7.1 |
+| AGP | **9.4.1** | 通过 pluginManagement 解析（google maven 可达，19 MB/s） |
+| compileSdk | **37** | 本机 `android-37.0` 在位 |
+| Cefrium | **0.23.0** | 坐标 `com.cefrium:cefrium-sdk:0.23.0` + `id 'com.cefrium' version '0.23.0'` |
+
+**已知阻塞（当前唯一）**：`maven.cefrium.com` 下载速度实测约 **40~73 KB/s**，
+而三个必需产物合计 **224 MB**（sdk-core 42,915,662 + native-libre-arm64-v8a 90,409,924 +
+native-codecs-arm64-v8a 91,146,588），完整拉一轮约需 60~90 分钟，且中途会因
+`SSL peer shut down incorrectly` 断开，需要 `curl -C -` 断点续传。
+
+这意味着：**特殊包在本机构建是可行的，但首次依赖拉取很慢**，CI 上大概率同样慢
+（除非自建 Maven 代理或把 AAR 缓存进构建缓存）。
