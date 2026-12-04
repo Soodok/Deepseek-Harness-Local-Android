@@ -166,7 +166,10 @@ major 69（Java 25），其中 31,727 个属于 Chromium 而非 Cefrium。JDK 17
 5. **许可证义务**：LGPL-3.0-or-later 下可闭源分发 App，但**若修改 Cefrium SDK 本身**须按
    LGPL 开源该修改；`libcef.so` 内第三方组件（如 FFmpeg LGPL-2.1）义务独立存在。
 
-### 建议的决策点（需要你拍板，我不自行决定）
+### 建议的决策点
+
+> **2026-12-04 用户已决策：不放弃 Android 8/9。** 因此只剩 C（双引擎）。
+> 下面是当时的原始权衡，保留以便日后回看为什么这么选。
 
 三条路，按「代价 vs 收益」排：
 
@@ -176,8 +179,8 @@ major 69（Java 25），其中 31,727 个属于 Chromium 而非 Cefrium。JDK 17
   与 JS 侧调用。收益：WebView 版本不一致问题彻底消失，CSS 门槛到 Chromium 158。
 - **C. 做双引擎分流（保留 8/9）**：B 的全部代价，**再加** WebView 路径的长期维护（两套桥）。
 
-我的判断：**如果能接受放弃 Android 8/9 与 +90 MB，B 是干净解**；否则 A 更划算。
-C 只在「必须覆盖 Android 8/9 且必须统一内核」时才值得，而这两个前提本项目未必同时成立。
+当时的判断是「B 最干净」。用户随后明确「不放弃安卓 8、9」，B 被排除，落到 C：
+**Android 10+ 走 Cefrium，8/9 继续用系统 WebView**，两条渲染路径并存。
 
 ### 最小可验证 POC（若你选 B/C，第一步该做什么）
 
@@ -191,3 +194,46 @@ C 只在「必须覆盖 Android 8/9 且必须统一内核」时才值得，而�
    需实测 `ClassNotFound` 而非崩溃）。
 
 只有 1–5 都过，才值得继续往 25 处调用点铺开。
+### 五之二、2026-12-04 实测：放弃 Android 8/9 也躲不掉的两条硬约束
+
+**约束 A：Cefrium 的 minSdk 29 是 Chromium 自己的地板，不放弃 Android 8/9 就必须双引擎。**
+所以「保住 8/9」不是可选项，而是强制形态：Android 10+ 走 Cefrium，8/9 继续用系统 WebView。
+两条渲染路径都要维护，4 个 JS 桥要写两套实现（WebView 同步 / Cefrium 异步）。
+
+**约束 B（本轮新发现，比 A 更疼）：Cefrium 的 AAR 全是 Java 25 的 class 文件，
+而本项目 AGP 8.6.1 自带的 R8 8.6.27 读不了。**
+
+实测方法与结果（可复跑，脚本在 `D:/dsh-native-chat-validation/cefrium-probe/`）：
+
+| 步骤 | 做法 | 结果 |
+|---|---|---|
+| 1 | 用 javac 编一个普通类（major 61），把 header 的 major 逐档改成 65/66/67/68/69 | 得到 5 份合成 class |
+| 2 | 用 **R8 8.6.27**（AGP 8.6.x 配套）`D8 --output` 处理 | major **65/66/67 通过**；**68 失败**、**69 失败**，报 `IllegalArgumentException: Unsupported class file major version 69` |
+| 3 | 用 **R8 9.5.34**（最新稳定线）处理同一个 major 69 | **通过，产出 classes.dex** |
+| 4 | 在真实工程上强制 R8 9.5.34（init script `force 'com.android.tools:r8:9.5.34'`），跑 `:app:dexBuilderDebug` | **BUILD SUCCESSFUL**（6m11s），项目现有类照常 dex |
+
+含义：
+- Cefrium 官方说「字符集来自 Chromium，0.23.0 里 32,292 个类有 32,100 个是 class-file
+  major 69（Java 25）」。按第 2 步，AGP 8.6.1 的默认 R8 **在 dex 阶段就会整条失败** ——
+  这跟「用 JDK 25 编译」是两件事：即使 Cefrium 放在独立 Gradle build 里产出 AAR，
+  最终打进 APK 时仍是**主工程的 D8/R8** 去做 dex。
+- 第 3/4 步说明有一条不必升 AGP 的路：**把主工程的 R8 强制到 9.5.34**。
+  但这是绕过 AGP 官方配套版本组合的做法，需要自己承担兼容性风险，
+  且 AGP 8.6.1 + R8 9.x 不属于官方测试过的组合（第 4 步只证明「现有类能 dex」，
+  尚未证明「含 major 69 的类能 dex」，因为注入 major69.jar 的那次试验
+  dexBuilderDebug 被判定 UP-TO-DATE、jar 没真正进入输入，**该项未验证**）。
+
+**本机工具链现状（2026-12-04 实测）**
+
+| 需要 | Cefrium 要求 | 本机现状 |
+|---|---|---|
+| JDK | 25 | **只有 17**（`jdk-17` / `17.35-tem`），需下载 |
+| Gradle | 9.7.1 | 9.2.1 / 9.3.1 / 9.5.0，需下载 |
+| AGP | 9.4 | 缓存里有 8.5.2 / 8.6.1 / 8.13.1 / 9.1.1 / 9.3.1，**无 9.4** |
+| compileSdk | 37 | **有 `android-37.0`**（Platform.Version=17 / ApiLevel=37.0），这一项已满足 |
+| NDK | — | 26.1.10909125 / 28.2.13676358 |
+
+**结论（写给决策用）**：C 路线在「技术上能走通」，但代价是
+①必须双引擎（因为 minSdk 29 是死线）；②必须动 dex 工具链（升 AGP 9.4 或强推 R8 9.x）；
+③每架构 +90 MB；④4 个桥 + 25 处 evaluateJavascript 双实现；⑤LGPL 义务。
+其中 ② 是**全项目级**影响：它改变的是所有构建的产物生成方式，不只是浏览器模块。
