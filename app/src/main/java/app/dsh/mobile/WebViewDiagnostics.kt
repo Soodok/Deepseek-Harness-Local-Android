@@ -37,6 +37,13 @@ import android.webkit.WebView
  *    （约 87 MB / 单 abi），且渲染 API 完全不同（GeckoSession/GeckoView），
  *    需要改写全部 WebView 调用点。代价与收益不匹配，故不采用。
  *
+ *    ★2026-12-04 复测（release `161.0.20261130185826`）：arm64 AAR 已涨到
+ *    **93,448,531 字节**，x86_64 为 98,515,189。更关键的是它**没有**
+ *    `addJavascriptInterface` —— 官方推荐的替代是内置 WebExtension +
+ *    `runtime.sendNativeMessage`/`connectNative`，意味着本项目 4 个 JS 桥
+ *    与 25 处 `evaluateJavascript` 全部要重写。完整评估见
+ *    `docs/reports/2026-12-04-builtin-browser-feasibility.md`。
+ *
  * 因此本模块只做**平台允许范围内能做的三件事**：准确诊断、清楚告知、给出
  * 真正能出界面的出路（升级内核 / 用系统浏览器打开 / 用户坚持）。
  */
