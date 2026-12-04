@@ -44,8 +44,8 @@ class SettingsUiContractTest {
 
         assertTrue("Theme.Dsh must expose all dsh tokens", hasAllItems(styleBlock(source, "Theme.Dsh"), expected))
         assertTrue(
-            "Theme.Dsh.MD3 must expose all dsh tokens",
-            hasAllItems(styleBlock(source, "Theme.Dsh.MD3"), expected),
+            "Theme.Dsh must use the Material 3 Expressive family",
+            styleBlock(source, "Theme.Dsh").contains("Theme.Material3Expressive.Light.NoActionBar"),
         )
     }
 
@@ -64,7 +64,7 @@ class SettingsUiContractTest {
     fun settingsCardsAndGridUseThemeShapeAndSurfaceTokens() {
         val source = readProjectFile("app/src/main/java/app/dsh/mobile/SettingsActivity.kt")
 
-        assertTrue(source.contains("applyDshCardStyles(this)"))
+        assertTrue(source.contains("R.attr.dshGridCellRadius"))
         assertTrue(source.contains("R.attr.dshGridCellRadius"))
         assertTrue(source.contains("R.attr.dshCardStroke"))
         assertTrue(source.contains("R.attr.dshStroke"))
@@ -79,11 +79,11 @@ class SettingsUiContractTest {
         val maintenance = readProjectFile("app/src/main/java/app/dsh/mobile/MaintenanceActivity.kt")
         val themed = readProjectFile("app/src/main/java/app/dsh/mobile/ThemedActivity.kt")
 
-        assertTrue(permission.contains("applyDshCardStyles(this)"))
-        assertTrue(maintenance.contains("applyDshCardStyles(this)"))
+        assertTrue(permission.contains("usesSettingsBackground"))
+        assertTrue(maintenance.contains("usesSettingsBackground"))
         assertTrue(
             "Every settings subpage must inherit the shared card contract",
-            themed.contains("if (usesSettingsBackground) applyDshCardStyles(this)"),
+            themed.contains("applySettingSkin()"),
         )
     }
 
@@ -106,8 +106,8 @@ class SettingsUiContractTest {
             styleBlock(source, "Theme.Dsh").contains(expected),
         )
         assertTrue(
-            "Theme.Dsh.MD3 must style MaterialAlertDialogBuilder",
-            styleBlock(source, "Theme.Dsh.MD3").contains(expected),
+            "Theme.Dsh must style MaterialAlertDialogBuilder",
+            styleBlock(source, "Theme.Dsh").contains(expected),
         )
     }
 

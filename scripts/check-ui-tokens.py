@@ -155,9 +155,13 @@ def strip_kotlin_comments(src):
 # 2026-11 收敛：全站唯一一套 Material 3 主题（Theme.Dsh 本身即 M3 语义色 + dsh 令牌），
 # 经典风格与 Theme.Dsh.MD3 副本已删除；配色方案改由 ThemeOverlay.Dsh.Palette.* 切换，
 # 系统动态取色仍按官方推荐在 Application 里注册（受用户开关约束）。
-check('D5 single Material 3 theme (Theme.Dsh.MD3 removed)',
+# v1.9.0：主题族从 Theme.Material3.* 升到 Theme.Material3Expressive.*
+# （M3E = Material 3 的演进版；组件令牌、形状、motion spring 全在这层换掉）。
+# 判据仍是「唯一主题 + 继承 Material，且允许 M3E 族」，同时仍禁止 Theme.Dsh.MD3 副本。
+check('D5 single Material theme (Theme.Dsh.MD3 removed, Material 3 or Expressive)',
       'name="Theme.Dsh.MD3"' not in themes_txt
-      and re.search(r'<style name="Theme\.Dsh" parent="Theme\.Material3\.', themes_txt) is not None)
+      and re.search(r'<style name="Theme\.Dsh" parent="Theme\.Material3(Expressive)?[A-Za-z0-9._-]*',
+                    themes_txt) is not None)
 check('D5 DynamicColors registered once in Application, gated by the palette choice',
       'DynamicColors.applyToActivitiesIfAvailable' in dshapp
       and 'ThemeAccent.dynamicEnabled' in dshapp)

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 标记「这个分组已经拆成分段列表」，避免重复整形（SettingUi.unify 幂等）。 -->
+    <item name="setting_segmented_tag" type="id" />
+    <!-- 标记「这一行已经归一过图标/字级」，避免每页重复施加。 -->
+    <item name="setting_row_tag" type="id" />
+</resources>

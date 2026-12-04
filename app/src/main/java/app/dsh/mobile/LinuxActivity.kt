@@ -193,6 +193,10 @@ class LinuxActivity : ThemedActivity() {
         launcher = LinuxEngineLauncher.get(this)
 
         setContentView(buildRoot())
+        // ★首屏骨架必须先于任何读盘出现（2026-12-03「进容器首屏白屏好几秒」）。
+        //   下面 refreshStatus() 只做 O(1) 判断就回来，慢事实（起容器查包 + 两次整树遍历）
+        //   在它之后再补；这里先画一次「读取中」，用户立刻能看到页面结构而不是标题 + 空卡。
+        wb.render(reduceWorkbench(WorkbenchFacts(loading = true)), WorkbenchFacts(loading = true))
         refreshStatus()
         // 引擎重启完成后重读一次状态：模式行的「重启后生效」和主卡的运行态取决于引擎实际跑在哪边。
         // 不监听的话，在本页点完「重启引擎」，页面会一直停在重启前的样子。
@@ -210,6 +214,12 @@ class LinuxActivity : ThemedActivity() {
         // 运行器部署是纯本地操作（从 APK 抽 27KB 到 filesDir），耗时几十毫秒，
         // 且不依赖 rootfs。必须在这里主动做一次 —— 否则首屏永远显示「运行器：缺失」，
         // 用户点部署之前都不知道它其实随时可用（实测踩到）。
+        //
+        // ★部署完成后**不再**调 refreshStatus()（2026-12-03 首屏白屏修复）。
+        //   旧写法在这里又刷了一次，而 refreshStatus 会重新做「起容器查包 + 两次整树遍历」，
+        //   于是首屏那一秒多的活白跑了两遍，且第一遍结果被 factsSeq 直接丢掉。
+        //   部署成功时 refreshStatus() 那一次读盘会自然读到最新状态；
+        //   真失败了也不影响已经画出来的页面，错误由 runCatching 记日志。
         scope.launch {
             withContext(Dispatchers.IO) {
                 runCatching {
@@ -218,7 +228,6 @@ class LinuxActivity : ThemedActivity() {
                     android.util.Log.w("LinuxActivity", "runner deploy failed: ${e.message}")
                 }
             }
-            refreshStatus()
         }
     }
 
@@ -1237,8 +1246,10 @@ class LinuxActivity : ThemedActivity() {
         val option = LinuxRootfsCatalog.active(this)
         val seq = ++factsSeq
         scope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                runCatching { loadWorkbenchFacts(option) }.getOrElse { e ->
+            // ★第一段：只做 O(1) 判断的「快事实」（status / readiness 的静态检查 / 标记文件）。
+            //   这一步不 fork 容器、不遍历目录，几百毫秒内回来，页面立刻有可信的状态词与横幅。
+            val fast = withContext(Dispatchers.IO) {
+                runCatching { loadWorkbenchFacts(option, includeSlow = false) }.getOrElse { e ->
                     WorkbenchFacts(
                         optionKey = optionKey(option),
                         error = e.message ?: e.javaClass.simpleName,
@@ -1246,35 +1257,97 @@ class LinuxActivity : ThemedActivity() {
                 }
             }
             if (seq != factsSeq) return@launch
-            lastFacts = loaded
-            // 上一个操作成功后停在 100% 的读数，在新状态画出来的这一刻收掉
-            if (busyKind == null && busySettling) {
-                busySettling = false
-                wb.clearBusyProgress()
+            renderFacts(option, fast)
+
+            // ★第二段：慢事实（盘上体积 / 文件数 / 已装包清单）。
+            //   起一次容器 fork + 两次整树遍历，Ubuntu 上以秒计；单独一段，
+            //   结果只补数字，不阻塞第一段已经画出来的内容。
+            if (busyKind != null) return@launch   // 忙碌时不读：会和解包/删除抢同一棵树
+            val slow = withContext(Dispatchers.IO) {
+                runCatching { loadSlowWorkbenchFacts() }.getOrNull()
             }
-            // 读盘期间用户可能已经点了某个操作：把忙碌态叠上去，否则这次渲染会把横幅上的进度抹掉
-            val facts = loaded.copy(busyKind = busyKind, busyDetail = busyDetail)
-            val state = reduceWorkbench(facts)
-            lastState = state
-            wb.render(state, facts)
-            refreshImages(option)
-            when {
-                state.phase == Phase.SETUP -> {
-                    wb.renderToolsEmpty()
-                    updateActionHints(option, emptySet())
-                }
-                // 忙碌时不查已装工具：查询要起容器，会和正在进行的操作撞在一起
-                busyKind != null -> Unit
-                else -> {
-                    val installed = withContext(Dispatchers.IO) {
-                        runCatching { pkg.installed() }.getOrDefault(emptyMap())
-                    }
-                    wb.renderTools(installed.keys.sorted(), installed.size)
-                    updateActionHints(option, installed.keys)
-                }
-            }
-            refreshModeRow()
+            if (slow == null || seq != factsSeq) return@launch
+            val merged = fast.copy(
+                toolCount = slow.toolCount,
+                diskBytes = slow.diskBytes,
+                fileCount = slow.fileCount,
+                installedNames = slow.installedNames,
+                // 自愈后可能已经就绪：不带上这一项，页面会停在「缺依赖」直到用户手动重进
+                flavorReady = slow.flavorReady,
+            )
+            renderFacts(option, merged)
         }
+    }
+
+    /** 慢事实：体积 / 文件数要遍历目录，已装包清单要起容器 —— 都不属于首屏必需 */
+    private data class SlowWorkbenchFacts(
+        val toolCount: Int?,
+        val diskBytes: Long?,
+        val fileCount: Int?,
+        val installedNames: List<String>,
+        /** 自愈标记之后重读的形态就绪态：快阶段可能因为标记缺失而误报缺依赖 */
+        val flavorReady: Boolean,
+    )
+
+    private fun loadSlowWorkbenchFacts(): SlowWorkbenchFacts {
+        val option = LinuxRootfsCatalog.active(this)
+        // 标记自愈要问包管理器（fork 容器），只在这里做；做完立刻重读形态就绪态，
+        // 让「标记丢了但其实装好了」这一类能被纠正回就绪。
+        healBootstrapMarker(option)
+        val flavorReady = runCatching { env.flavorPackagesReady(option) }.getOrDefault(false)
+        val st = env.status(option)
+        val ready = st.state == LinuxEnvironmentManager.State.READY
+        val installed = if (ready) {
+            runCatching { pkg.installed() }.getOrDefault(emptyMap())
+        } else {
+            emptyMap()
+        }
+        // 体积与文件数在同一次遍历里取（env.measure），
+        // 旧实现是 diskUsage + fileCount 各走一遍 walkTopDown，白扫一整棵树。
+        val measured = runCatching { env.measure(option) }.getOrNull()
+        return SlowWorkbenchFacts(
+            toolCount = if (ready) installed.size else null,
+            diskBytes = measured?.first?.takeIf { it > 0 },
+            fileCount = measured?.second?.takeIf { it > 0 },
+            installedNames = installed.keys.sorted(),
+            flavorReady = flavorReady,
+        )
+    }
+
+    /** 一段事实 → 一次渲染。忙碌态在渲染时叠加，代次号由调用方保证。 */
+    private fun renderFacts(option: LinuxRootfsCatalog.Option, raw: WorkbenchFacts) {
+        lastFacts = raw
+        // 上一个操作成功后停在 100% 的读数，在新状态画出来的这一刻收掉
+        if (busyKind == null && busySettling) {
+            busySettling = false
+            wb.clearBusyProgress()
+        }
+        // 读盘期间用户可能已经点了某个操作：把忙碌态叠上去，否则这次渲染会把横幅上的进度抹掉
+        val facts = raw.copy(busyKind = busyKind, busyDetail = busyDetail)
+        val state = reduceWorkbench(facts)
+        lastState = state
+        wb.render(state, facts)
+        refreshImages(option)
+        when {
+            // 读盘中：工具清单还没查，不能画成「没有已装工具」
+            state.phase == Phase.LOADING -> {
+                wb.renderToolsLoading()
+                updateActionHints(option, emptySet())
+            }
+            state.phase == Phase.SETUP -> {
+                wb.renderToolsEmpty()
+                updateActionHints(option, emptySet())
+            }
+            // 忙碌时不查已装工具：查询要起容器，会和正在进行的操作撞在一起
+            busyKind != null -> Unit
+            // 慢事实还没到时不要画「0 个工具」：那是把「还不知道」说成「没有」
+            raw.toolCount == null && raw.installedNames.isEmpty() -> Unit
+            else -> {
+                wb.renderTools(raw.installedNames, raw.installedNames.size)
+                updateActionHints(option, raw.installedNames.toSet())
+            }
+        }
+        refreshModeRow()
     }
 
     /** 把当前的忙碌态叠到上一份事实上重画，不读盘 */
@@ -2657,13 +2730,31 @@ class LinuxActivity : ThemedActivity() {
                     stillMissing.joinToString(","),
             )
         }
-    }    /** IO 快照：只读事实，不起容器、不写状态 */
-    private fun loadWorkbenchFacts(option: LinuxRootfsCatalog.Option): WorkbenchFacts {
-        // ★先自愈标记，再读事实（v1.7.13）。
-        // 顺序就是语义：`flavorReady` 只看标记，而标记可能丢 / 停在 attempted。
-        // 放在这里而不是 UI 事件里，是因为「读事实」是唯一的必经路径 ——
-        // 打开页面、切发行版、装包完成回调全都会经过它。
-        healBootstrapMarker(option)
+    }
+
+    /**
+     * IO 快照：只读事实，不起容器、不写状态。
+     *
+     * 读一次事实快照。
+     *
+     * @param includeSlow 是否连慢事实（体积 / 文件数 / 已装包清单）一起读。
+     *   首屏调用传 false：这三项要么起容器 fork 要么整树遍历，在 Ubuntu 上以秒计，
+     *   而它们只是两个展示数字和一张 chip 列表。慢的单独读、单独补，
+     *   否则整页要陪它们一起等 —— 那就是「进容器好几秒什么都没有」的成因。
+     */
+    private fun loadWorkbenchFacts(
+        option: LinuxRootfsCatalog.Option,
+        includeSlow: Boolean = true,
+    ): WorkbenchFacts {
+        // ★自愈标记（v1.7.13）。顺序就是语义：`flavorReady` 只看标记，
+        //   而标记可能丢 / 停在 attempted。放在这里而不是 UI 事件里，
+        //   是因为「读事实」是唯一的必经路径 —— 打开页面、切发行版、装包完成回调都会经过它。
+        //
+        // ★但它**不能**进首屏快路径（2026-12-03）：标记整份不见时，它会调
+        //   env.missingPackages() 去 fork 容器逐个问包管理器 —— 恰恰是「标记丢了」
+        //   这个最常见于刚出故障的场景，会让白屏再多几秒。快事实先按「标记不存在」
+        //   如实报缺依赖，慢阶段补完自愈后再用新事实重画一次（见 loadSlowWorkbenchFacts）。
+        if (includeSlow) healBootstrapMarker(option)
         val st = env.status(option)
         val read = runCatching { launcher.readiness() }.getOrNull()
         val kind = when (read) {
@@ -2691,16 +2782,19 @@ class LinuxActivity : ThemedActivity() {
         val requested = app.dsh.mobile.engine.EngineModeSelector.isLinuxEnabled(this)
         val last = app.dsh.mobile.engine.EngineModeSelector.lastMode
         val linuxNow = last == app.dsh.mobile.engine.EngineModeSelector.Mode.LINUX
-        // 只在环境就绪时才数已装的包：pkg.installed() 会经 runner.ensureReady() 起容器，
-        // 而 ensureReady 在未部署时会顺手把当前镜像部署掉 —— 仅仅打开这个页面就触发一次解包，
-        // 而且与用户随后点的「部署 / 删除」并发。
-        val installed = if (st.state == LinuxEnvironmentManager.State.READY) {
+        // 慢事实只在外层显式要求时读（首屏不读，见 loadSlowWorkbenchFacts）。
+        // 两个理由：
+        //  · pkg.installed() 会经 runner.ensureReady() 起容器，未部署时还会顺手把当前镜像
+        //    部署掉 —— 仅仅打开这个页面就触发一次解包，且与随后的「部署 / 删除」并发；
+        //  · diskUsage / fileCount 是两次整树遍历，Ubuntu 上实测 300~500ms 起。
+        val installed = if (includeSlow && st.state == LinuxEnvironmentManager.State.READY) {
             runCatching { pkg.installed() }.getOrDefault(emptyMap())
         } else {
             emptyMap()
         }
-        val disk = runCatching { env.diskUsage(option) }.getOrDefault(0L)
-        val files = runCatching { env.fileCount(option) }.getOrDefault(0)
+        val measured = if (includeSlow) runCatching { env.measure(option) }.getOrNull() else null
+        val disk = measured?.first ?: 0L
+        val files = measured?.second ?: 0
         return WorkbenchFacts(
             optionKey = optionKey(option),
             optionName = option.displayName + " " + option.versionLabel,
@@ -2716,7 +2810,8 @@ class LinuxActivity : ThemedActivity() {
             actualMode = if (linuxNow) EngineMode.LINUX else EngineMode.NATIVE,
             engineRunning = requested && linuxNow,
             fallbackReason = app.dsh.mobile.engine.EngineModeSelector.lastReason,
-            toolCount = if (st.state == LinuxEnvironmentManager.State.READY) installed.size else null,
+            installedNames = installed.keys.sorted(),
+            toolCount = if (includeSlow && st.state == LinuxEnvironmentManager.State.READY) installed.size else null,
             diskBytes = if (disk > 0) disk else null,
             fileCount = if (files > 0) files else null,
             freeBytes = filesDir.usableSpace.takeIf { it > 0 },

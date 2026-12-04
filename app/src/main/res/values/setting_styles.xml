@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  M3E 设置体系组件（v1.9.0「设置界面统一」）。
+
+  依据（全部来自 Material 3 Expressive + 官方组件文档，见 docs/md3/README.md）：
+    · 列表 = segmented list：每行一张 ListItemCardView，行间 2dp 背景间隙，
+      圆角由 @xml/m3_list_item_shape_state_list 按「首/中/末/单」状态自动切换
+      （ShapeAppearance.Material3.ListItem.First/Middle/Last/Single）。
+    · 行内 leading 图标用 ShapeableImageView（官方 ListItem leading image 形状令牌）。
+    · 分隔线只在「非分段列表」里出现，用 MaterialDivider + dividerInsetStart
+      对齐文字起点；分段列表本身用间隙，不再画线。
+    · 顶栏 = MaterialToolbar，标题字级走 ?attr/textAppearanceTitleLarge
+      （M3E small app bar 的 title 宏 = textAppearanceTitleLarge）。
+-->
+<resources>
+
+        <!-- ===== 家族根 =====
+         AAPT2 对带点号的 style 名有「隐式父级」规则：`Widget.Dsh.SettingChevron`
+         会先去找 `Widget.Dsh`。找不到就整包链接失败（实测 CI：
+         `resource style/Widget.Dsh not found`）。所以每个自建家族都要有一个
+         显式空壳根，下面所有子样式才落得下来。
+         这些壳样式只用来占位，不承载任何属性。 -->
+    <style name="Widget.Dsh" parent="" />
+    <style name="TextAppearance.Dsh" parent="" />
+
+<!-- ============ 顶栏 ============ -->
+    <!-- 设置页统一顶栏：M3E small app bar 的字级/图标色，导航按钮 48dp 触控区 -->
+    <style name="Widget.Dsh.SettingToolbar" parent="Widget.Material3.Toolbar">
+        <item name="titleTextAppearance">?attr/textAppearanceTitleLarge</item>
+        <item name="subtitleTextAppearance">?attr/textAppearanceLabelMedium</item>
+        <item name="titleTextColor">?attr/colorOnSurface</item>
+        <item name="subtitleTextColor">?attr/colorOnSurfaceVariant</item>
+        <item name="navigationIconTint">?attr/colorOnSurfaceVariant</item>
+        <item name="android:background">@android:color/transparent</item>
+        <item name="contentInsetStartWithNavigation">0dp</item>
+    </style>
+
+    <!-- ============ 分组标题（页内分区） ============ -->
+    <style name="TextAppearance.Dsh.SettingSectionHeader" parent="TextAppearance.Material3.TitleSmall">
+        <item name="android:textColor">?attr/colorPrimary</item>
+    </style>
+
+    <!-- ============ 分段列表 ============ -->
+    <!--
+      行卡：直接继承官方 Widget.Material3.ListItemCardView。
+      它已经写好了这些官方口径，不能覆盖：
+        cardBackgroundColor → @color/m3_list_item_background_color_selector
+        shapeAppearance      → @xml/m3_list_item_shape_state_list（首/中/末/单 + 按下态）
+        rippleColor          → @color/m3_list_item_ripple_color_selector
+        contentPadding       → m3_comp_list_list_item_{top,bottom,leading,trailing}_space
+      这里只补两件官方组件不管的事：
+        1) 行间 2dp 间隙（M3 segmented list 的官方取值，靠间隙而不是线分隔）；
+        2) 卡片外不再有余量，让间隙就是「唯一的间隔」。
+    -->
+    <style name="Widget.Dsh.SettingListItem" parent="Widget.Material3.ListItemCardView">
+        <item name="android:layout_marginBottom">2dp</item>
+        <item name="cardElevation">0dp</item>
+        <item name="strokeWidth">0dp</item>
+    </style>
+
+    <!-- 最后一个行卡不需要底部间隙 -->
+    <style name="Widget.Dsh.SettingListItem.Last" parent="@style/Widget.Dsh.SettingListItem">
+        <item name="android:layout_marginBottom">0dp</item>
+    </style>
+
+    <!-- 行内容器：三段式（leading / 文本 / trailing），与官方 list item 的内边距一致 -->
+    <style name="Widget.Dsh.SettingRowContent" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:minHeight">@dimen/setting_row_two_line</item>
+        <item name="android:background">@null</item>
+    </style>
+
+    <!-- ============ leading 图标底座 ============ -->
+    <!--
+      M3 的设置行 leading 图标统一成一个「图标底座」：40dp 方块 + 8dp 圆角
+      （?attr/shapeAppearanceCornerSmall）+ colorPrimaryContainer 底 +
+      colorOnPrimaryContainer 图形。这是 M3 卡片/列表里 icon container 的官方配色
+      关系（容器色/图形色成对出现），深浅色与动态取色都自动正确。
+    -->
+    <style name="Widget.Dsh.SettingIconChip" parent="Widget.MaterialComponents.ShapeableImageView">
+        <item name="android:layout_width">@dimen/setting_icon_chip</item>
+        <item name="android:layout_height">@dimen/setting_icon_chip</item>
+        <item name="android:padding">@dimen/setting_icon_chip_inset</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:background">?attr/colorPrimaryContainer</item>
+        <item name="android:tint">?attr/colorOnPrimaryContainer</item>
+        <item name="android:contentDescription">@null</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.Dsh.SettingIconChip</item>
+    </style>
+
+    <style name="ShapeAppearance.Dsh.SettingIconChip" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">@dimen/setting_icon_chip_radius</item>
+    </style>
+
+    <!-- ============ trailing 箭头 ============ -->
+    <style name="Widget.Dsh.SettingChevron" parent="">
+        <item name="android:layout_width">@dimen/setting_chevron</item>
+        <item name="android:layout_height">@dimen/setting_chevron</item>
+        <item name="android:layout_marginStart">@dimen/setting_row_trailing_gap</item>
+        <item name="android:src">@drawable/ic_chevron</item>
+        <item name="android:tint">?attr/colorOnSurfaceVariant</item>
+        <item name="android:contentDescription">@null</item>
+        <item name="android:scaleType">fitCenter</item>
+    </style>
+
+    <!-- ============ 分隔线（仅非分段列表使用） ============ -->
+    <style name="Widget.Dsh.SettingDivider" parent="Widget.Material3.MaterialDivider">
+        <item name="dividerInsetStart">@dimen/setting_divider_inset</item>
+        <item name="dividerInsetEnd">0dp</item>
+        <item name="dividerColor">?attr/colorOutlineVariant</item>
+    </style>
+
+    <style name="Widget.Dsh.SettingDivider.Full" parent="Widget.Material3.MaterialDivider">
+        <item name="dividerInsetStart">0dp</item>
+        <item name="dividerInsetEnd">0dp</item>
+        <item name="dividerColor">?attr/colorOutlineVariant</item>
+    </style>
+
+    <!-- ============ 行内动作（文本按钮） ============ -->
+    <!-- 行内动作统一为 M3E text button：高 48dp 触控区、圆角由 M3E 令牌决定 -->
+    <style name="Widget.Dsh.SettingActionButton" parent="Widget.Material3Expressive.Button.TextButton">
+        <item name="android:minHeight">@dimen/setting_button_min_height</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textAppearance">?attr/textAppearanceLabelLarge</item>
+    </style>
+
+    <!-- 危险动作：同一形态，只换语义色 -->
+    <style name="Widget.Dsh.SettingActionButton.Danger" parent="@style/Widget.Dsh.SettingActionButton">
+        <item name="android:textColor">?attr/colorError</item>
+    </style>
+
+    <!-- ============ 页脚说明文字 ============ -->
+    <style name="TextAppearance.Dsh.SettingFootnote" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+    </style>
+
+</resources>

@@ -14,88 +14,32 @@ runtime.zip 由 collect-termux-runtime.sh 从 Termux 仓库收集生成；其中
    所以「在引擎里跑 bash 再 curl」能用；但闸门脚本、独立调用、AI 直接
    `screen -c` 类场景没有它 → `CANNOT LINK EXECUTABLE ... libz.so.1 not found`。
 
-collect-termux-runtime.sh 里已同步修正（下次重新收集即生效）；本脚本用于
-**给已收集好的 runtime.zip 打补丁**，避免为了一个脚本改动重跑整条收集流程。
+垫片内容**不内联**，唯一真源是 `scripts/shims/curl`；collect-termux-runtime.sh
+直接从同一个文件装进 runtime，本脚本则用于**给已产出的 runtime.zip 打补丁**，
+避免为了一个脚本改动重跑整条收集流程。两边读同一份文件，不会再漂移。
 
 ## 用法
     python scripts/patch-curl-wrapper.py <runtime.zip> [更多 runtime.zip...]
 """
+import io
+import os
 import shutil
 import sys
 import zipfile
 
 BS = chr(92)  # 反斜杠
 
-CURL_SRC = '''#!/system/bin/sh
-# Android curl -> node fetch (system curl cannot link due to broken system OpenSSL).
-# http(s) only, first bare arg = URL.
-# Options: -s/-sS silent, -o FILE, -X METHOD, -H "K: V" (repeatable), -d DATA,
-#          -m/--max-time/--connect-timeout SECONDS, -i (include headers), -f (fail on 4xx/5xx).
-# Accepted-and-ignored: -L -k --compressed -A -e -b -u --proxy -w --retry.
-URL="" METHOD="" OUT="" SILENT="" DATA=""
-HDRS=""
-TIMEOUT=""
-INCLUDE=""
-FAIL=""
-nextval=""
-for word in "$@"; do
-  if [ -n "$nextval" ]; then
-    case "$nextval" in
-      -o|--output) OUT="$word" ;;
-      -X|--request) METHOD="$word" ;;
-      -H|--header) HDRS="$HDRS$word__BS__n" ;;
-      -d|--data|--data-raw|--data-binary) DATA="$word" ;;
-      -m|--max-time|--connect-timeout) TIMEOUT="$word" ;;
-      -w|--write-out|--retry|--retry-delay|-A|--user-agent|-e|--referer|-b|--cookie|-u|--user|--proxy) : ;;
-    esac
-    nextval=""
-    continue
-  fi
-  case "$word" in
-    -o|--output|-X|--request|-H|--header|-d|--data|--data-raw|--data-binary) nextval="$word" ;;
-    -m|--max-time|--connect-timeout) nextval="$word" ;;
-    -w|--write-out|--retry|--retry-delay|-A|--user-agent|-e|--referer|-b|--cookie|-u|--user|--proxy) nextval="$word" ;;
-    -s|-sS|-S|--silent) SILENT=1 ;;
-    -i|--include) INCLUDE=1 ;;
-    -f|--fail) FAIL=1 ;;
-    -L|--location|-k|--insecure|--compressed|-g|--globoff) : ;;
-    -*) : ;;
-    *) if [ -z "$URL" ]; then URL="$word"; fi ;;
-  esac
-done
-export CURL_URL="$URL" CURL_METHOD="$METHOD" CURL_OUT="$OUT" __BS__
-  CURL_SILENT="$SILENT" CURL_DATA="$DATA" CURL_HDRS="$HDRS" __BS__
-  CURL_TIMEOUT="$TIMEOUT" CURL_INCLUDE="$INCLUDE" CURL_FAIL="$FAIL"
-PREFIX="$(cd "$(dirname "$0")/.." && pwd)"
-# node 是动态链接的 bionic 二进制：缺 LD_LIBRARY_PATH 时连 libz.so.1 都找不到
-# （v1.2.100 实测：独立调用时 CANNOT LINK ... libz.so.1 not found）。
-export LD_LIBRARY_PATH="$PREFIX/lib:$PREFIX/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-exec "$(dirname "$0")/node" -e '
-(async()=>{
-  try{
-    const url=process.env.CURL_URL.trim();
-    const h={};
-    (process.env.CURL_HDRS||"").split("__BS____BS__n").filter(Boolean).forEach(l=>{const c=l.indexOf(":");if(c>0)h[l.slice(0,c).trim()]=l.slice(c+1).trim()});
-    const d=process.env.CURL_DATA||null;
-    const m=(d&&!process.env.CURL_METHOD)?"POST":(process.env.CURL_METHOD||"GET");
-    // 超时（v1.2.100）：agent 常写 -m 5 防挂死，此前该参数被忽略
-    const tmo=parseInt(process.env.CURL_TIMEOUT||"",10);
-    const ac=new AbortController();
-    if(tmo>0)setTimeout(()=>ac.abort(),tmo*1000);
-    const r=await fetch(url,{method:m,headers:h,body:d||void 0,signal:ac.signal});
-    const buf=Buffer.from(await r.arrayBuffer());
-    // -i：响应头 + 空行 + 正文（与真 curl 形状一致）
-    const body=process.env.CURL_INCLUDE
-      ? Buffer.concat([Buffer.from("HTTP/"+r.status+" "+r.statusText+"__BS__n"+[...r.headers.entries()].map(([k,v])=>k+": "+v).join("__BS__n")+"__BS__n__BS__n","utf8"),buf])
-      : buf;
-    if(process.env.CURL_OUT){require("fs").writeFileSync(process.env.CURL_OUT,body)}
-    else{process.stdout.write(body)}
-    // -f：HTTP >=400 以 22 退出（与 curl 一致）；不带 -f 时 >=400 退 1（保持原语义）
-    process.exit((process.env.CURL_FAIL&&!r.ok)?22:(r.ok?0:1));
-  }catch(e){if(!process.env.CURL_SILENT)console.error(e.message);process.exit(2)}
-})()
-'
-'''.replace("__BS__", BS)
+# 垫片唯一真源：scripts/shims/curl（不在这里内联第二份）。
+#
+# 2026-11-28 用户反馈 657df09de6bf 就是"两份副本漂移"造成的：本文件那份修了，
+# collect-termux-runtime.sh 内联的那份漏改，而 CI 只跑 collect —— 修好的垫片
+# 一版都没发出去。现在两边都从同一个文件读。
+SHIM_CURL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shims", "curl")
+
+
+def shim_curl_src() -> str:
+    with io.open(SHIM_CURL_PATH, encoding="utf-8") as f:
+        return f.read()
 
 NODE_EXEC_OLD = 'exec "$(dirname "$0")/node"'
 NODE_EXEC_NEW = (
@@ -116,7 +60,7 @@ def patch(zip_path: str) -> None:
     for info, data in items:
         name = info.filename
         if name == "bin/curl":
-            data = CURL_SRC.encode()
+            data = shim_curl_src().encode()
             touched.append("bin/curl (replaced)")
         elif name.startswith("bin/") and name.count("/") == 1 and not info.is_dir():
             try:
@@ -144,20 +88,21 @@ def patch(zip_path: str) -> None:
 
 
 def verify(zip_path: str) -> bool:
-    z = zipfile.ZipFile(zip_path)
-    d = z.read("bin/node")[:64]
-    arch = {0x3E: "x86-64", 0xB7: "arm64"}.get(int.from_bytes(d[18:20], "little"), "?")
-    c = z.read("bin/curl").decode("utf-8", "replace")
-    ok = all(k in c for k in (
-        "-m|--max-time|--connect-timeout) TIMEOUT",
-        "export LD_LIBRARY_PATH=",
-        "CURL_TIMEOUT=",
-        "ac.abort()",
-        "CURL_INCLUDE",
-        "CURL_FAIL",
-    ))
-    links = sum(1 for n in z.namelist() if (z.getinfo(n).comment or b"").startswith(b"LINK:"))
-    print(f"  校验: 架构={arch} 去重条目={links} curl 修复={'OK' if ok else '缺失'}")
+    """校验写进去的 bin/curl 与规范垫片**逐字节一致**。
+
+    只查关键字是不够的：旧实现就靠几个关键字判定「修复=OK」，而盘上那份
+    与规范文件其实是两份漂移的副本（657df09de6bf 的教训）。字节相等才可信。
+    """
+    with zipfile.ZipFile(zip_path) as z:
+        d = z.read("bin/node")[:64]
+        arch = {0x3E: "x86-64", 0xB7: "arm64"}.get(int.from_bytes(d[18:20], "little"), "?")
+        got = z.read("bin/curl")
+        want = shim_curl_src().encode()
+        links = sum(1 for n in z.namelist() if (z.getinfo(n).comment or b"").startswith(b"LINK:"))
+    ok = got == want
+    print(f"  校验: 架构={arch} 去重条目={links} curl 垫片={'一致' if ok else '不一致'}")
+    if not ok:
+        print(f"    bin/curl 与 {SHIM_CURL_PATH} 不一致（{len(got)} vs {len(want)} 字节）")
     return ok
 
 

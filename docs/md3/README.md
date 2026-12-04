@@ -118,3 +118,65 @@ if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
 | Activity 里 `setTheme()` + 动态色 | 覆盖层被冲掉，或触发重建闪烁 |
 | `app:tint` 用在框架 `ImageView` | 完全不生效，图标保持原色 |
 | `@color/accent_sky` 只定义了 string | AAPT 直接报错，整包构建失败 |
+
+---
+
+## 六、设置体系的统一外观（v1.9.0）
+
+设置体系 21 个页面此前是三批演进留下的三种外观：有的页面用横线分隔、有的用间隙；
+leading 图标有的带底圈、有的裸图标；标题字号 12/14/16/20sp 混用。根因不是某一页
+写错，而是**没有统一入口**。现在收敛成一套，规则如下（`SettingUi` 是唯一实现）：
+
+### 6.1 主题族：Material 3 Expressive
+
+`Theme.Dsh`（日间）/ `Theme.Dsh`（夜间，values-night）的 parent 是
+`Theme.Material3Expressive.Light.NoActionBar` / `.Dark.NoActionBar`。
+
+反查 material 1.14.0 的 `Base.Theme.Material3Expressive.Light`：它以
+`Base.Theme.Material3.Light` 为父，然后把 **49 个组件令牌**换成 M3E 版本 ——
+按钮（filled/tonal/outlined/text/elevated/icon）、卡片、开关、进度条、滑杆五档、
+对话框（`android:layout` → `@layout/m3expressive_alert_dialog`）、toolbar、
+button/toggle group、搜栏，以及 **motion spring**
+（`motionSpringFast/Default/Slow` × Effects/Spatial）。
+不继承这一层，控件永远停在 M3 形态 —— 这就是「写着 MD3 但和 M3E 不一致」的根因。
+
+色彩仍按本项目语义映射（M3 只要求角色齐全 + 深浅由资源限定符给出）；
+动态取色仍在 `DshApp` 注册，继承 M3E 后自动套
+`ThemeOverlay.Material3Expressive.DynamicColors.*`。
+
+### 6.2 分段列表（segmented list）
+
+分组内的设置行 = 一行一张小卡 + 行间 **2dp 间隙**，圆角按位置取**官方形状表**：
+
+| 位置 | 官方样式 | 圆角（取自主题令牌） |
+|---|---|---|
+| 首行 | `ShapeAppearance.Material3.ListItem.First` | 上 `shapeCornerSizeLarge`(16dp) / 下 ExtraSmall(4dp) |
+| 中间 | `ShapeAppearance.Material3.ListItem.Middle` | ExtraSmall(4dp) |
+| 末行 | `ShapeAppearance.Material3.ListItem.Last` | 上 4dp / 下 16dp |
+| 仅一行 | `ShapeAppearance.Material3.ListItem.Single` | 16dp |
+
+**分段列表不画分隔线** —— 官方口径是间隙承担分隔；线只留给非分段列表
+（`MaterialDivider` + `dividerInsetStart`）。
+不要自创圆角数字：四张表就是规范本体，圆角值跟着主题走。
+
+### 6.3 其余统一口径
+
+| 项 | 取值 | 依据 |
+|---|---|---|
+| 页面留白 | 左右 16dp、底部 32dp | M3 页边距 |
+| 行高 | 56dp（单行）/ 72dp（双行） | M3 list item 两档 |
+| 行内边距 | 16dp / 12dp | M3 list leading/trailing space |
+| 图标底座 | 40dp 方块 + 8dp 圆角 + `colorPrimaryContainer` 底 + `colorOnPrimaryContainer` 图形 | M3 icon container 配色关系 |
+| 顶栏标题 | `?attr/textAppearanceTitleLarge` | M3E small app bar title 宏 |
+| 分区标题 | `textAppearanceTitleSmall` + `colorPrimary` | M3 分区标题 |
+| 行正文 | `textAppearanceBodyLarge` / `BodyMedium` | M3 typescale |
+
+施加顺序：`ThemedActivity.setContentView` → `applySettingsBackground` →
+**`applySettingSkin`** → `applyAccentTint`。
+顺序反了会「先压暗外层卡、再把它透明成容器」，等于白做。
+
+### 6.4 门禁
+
+`scripts/probes/_test_m3e_settings_consistency.py`（CI 的 i18n-check 工作流会跑）
+守住 6.1–6.3 的每一条：主题族是 M3E、21 个设置页都走同一入口、形状表是官方四张、
+2dp/56-72dp/40dp 口径、施加顺序、无自绘分隔线、`colorPrimary` 走 appcompat。

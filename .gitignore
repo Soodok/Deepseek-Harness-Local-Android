@@ -90,6 +90,9 @@ scripts/probes/*.bin
 !/scripts/probes/_test_linux_frame_surface.py
 # Linux 画面启动探针（v1.6.0-beta.12）：守住 pkill 自杀、写死 :99、-nolock、假成功四类回归
 !/scripts/probes/_test_linux_frame_launch.py
+# M3E 设置体系一致性探针（v1.9.0）：守「主题族是 M3E、设置页共用同一外观入口、
+# 分段列表用官方形状表、间隙 2dp/行高 56-72dp/图标底座 40dp」等跨页面契约。
+!/scripts/probes/_test_m3e_settings_consistency.py
 !/scripts/probes/_test_linux_chroot_sandbox.py
 !/scripts/probes/_test_linux_workbench.py
 !/scripts/probes/_test_linux_jobs.py
@@ -450,3 +453,29 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/_test_steer_patch_behavior.py
 !/scripts/probes/_fetch_runtime_js.py
 !/scripts/probes/cdp-served-exact.cjs
+
+# v1.8.x：git 源插件的「批准并重试」永远不出现（2026-11-28 用户截图 dsh-market）：
+# pnpm 12 的 git 准备脚本拒绝段里 allowBuilds: 是缩进的、长 URL 键折成两行，
+# 上游单行正则实测取不到键 → pendingBuilds 恒空 → UI 只剩「请手动改 YAML」。
+# 探针用三份**真实产物**夹具做负对照（旧实现必须红）＋行为层真跑解析函数。
+!/scripts/probes/_test_plugin_build_approval.py
+!/scripts/probes/data/pnpm-git-dep-prepare.txt
+!/scripts/probes/data/pm-0.2.2-rc.2-index-slice.js
+!/scripts/probes/data/pm-0.2.2-rc.2-build-approval.js
+!/scripts/probes/data/pm-0.2.1-rc.2-index-slice.js
+!/scripts/probes/data/pm-0.2.1-rc.2-build-approval.js
+
+# steer 补丁器双形态（pretty / min）：npm 0.2.2-rc.3 起 client.js 是压缩单文件，
+# 旧锚点让 CI 连红三次、滚动运行时自 11-21 一版未发。
+!/scripts/probes/data/steer-min-rc3.js
+!/scripts/probes/data/steer-sc-pretty-rc3.js
+
+# v1.8.x：sharp 的 Android wasm 回退（2026-12-01，用户第 6~7 次报「发图整轮 TRANSPORT」）：
+# 补丁（android-arm64 case）与资产（@img/sharp-wasm32 + @emnapi）缺一不可，
+# 而 runner 上永远有 linux-x64 变体 → 本机绿、真机红。探针用两份官方产物做正负对照，
+# 并把 collect 里「缺失则显式安装」那段 shell 真截出来跑行为双向验证。
+!/scripts/probes/_test_sharp_wasm_ship.py
+!/scripts/probes/_test_runtime_chain.py
+# v1.9.x：冷启动耗时测量（2026-12-02）：外部反馈「实测 5 秒」与 README 2.3 秒对不上，
+# 口径从未写明、也没有可复跑脚本。此脚本固定起点/终点并按进程过滤，数据见 docs/STARTUP_MEASUREMENT.md。
+!/scripts/probes/_measure_cold_start.py

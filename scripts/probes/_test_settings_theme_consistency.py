@@ -2,7 +2,8 @@
 """设置页主题一致性（v1.6.x 官方架构版）。
 
 新架构（见 docs/md3/README.md）：
-  · 只有一份 values/themes.xml，parent 是 Theme.Material3.DayNight.*
+  · 只有一份 values/themes.xml（values-night 只换 Material 的 Dark 父主题与系统栏明暗），
+  parent 是 Theme.Material3.* 或 v1.9.0 起的 Theme.Material3Expressive.*
   · 深色差异只放 values-night/colors.xml（DayNight 自动切换）
   · Activity 不调用 setTheme()，动态取色由 Application 在
     onActivityPreCreated 注入覆盖层
@@ -47,7 +48,8 @@ check("[A1] 存在 Theme.Dsh 且声明 parent", m is not None)
 if m:
     parent = m.group(1)
     # 单主题收敛后 parent 是 Material3.Light/Dark（values / values-night 各一份）
-    check("[A2] parent 是 Material 3 主题", "Theme.Material3." in parent, parent)
+    check("[A2] parent 是 Material 3 / Expressive 主题",
+      "Theme.Material3." in parent or "Theme.Material3Expressive." in parent, parent)
 check("[A3] 不再有 Theme.*.MD3 副本主题",
       re.search(r'<style\s+name="Theme\.[\w.]+\.MD3"', themes) is None)
 # 夜间配色必须有 values-night/colors.xml。允许项目显式提供夜间 Theme.Dsh，
@@ -57,7 +59,9 @@ night_theme_ok = True
 if os.path.exists(night_themes_path):
     night_themes = read(night_themes_path)
     night_parent = re.search(r'<style\s+name="Theme\.Dsh"\s+parent="([^"]+)"', night_themes)
-    night_theme_ok = night_parent is not None and "Theme.Material3." in night_parent.group(1)
+    night_theme_ok = night_parent is not None and (
+        "Theme.Material3." in night_parent.group(1)
+        or "Theme.Material3Expressive." in night_parent.group(1))
 check("[A4] 夜间资源保持 Material 3 DayNight 兼容",
       os.path.exists(os.path.join(RES, "values-night", "colors.xml")) and night_theme_ok)
 

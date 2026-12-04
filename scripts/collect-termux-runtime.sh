@@ -148,6 +148,36 @@ npm install --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error
 mkdir -p "$ROOT/lib/node_modules"
 cp -a "$WORK/bundle/node_modules/." "$ROOT/lib/node_modules/"
 
+# [sharp] Android 的 wasm 回退是**唯一**能走的路（上游 switch 没有 android-* 分支）。
+# 但它不是 sharp 的 optionalDependencies —— 是 @img/sharp-webcontainers-wasm32 /
+# @img/sharp-freebsd-wasm32 的普通依赖（os/cpu 不匹配时 npm 只装这两个壳包，不装
+# 它们依赖的 @img/sharp-wasm32 本身）。CI 跑在 x86_64 Linux，于是：
+#   · runner 上 @img/sharp-linux-x64 会装（随后被下面第 4 段删掉）→ 本机**看起来能加载**；
+#   · 真机上既没有 linux-x64（已删）也没有 wasm32 → require("sharp") 必失败。
+# 这就是用户反复报 "Could not load the sharp module using the android-arm64 runtime"。
+# 于是这里**不问 npm 是否顺手带了**，直接独立装固定版本，缺失即中止构建。
+if [ ! -f "$ROOT/lib/node_modules/@img/sharp-wasm32/lib/"*.node.wasm ] 2>/dev/null; then
+  SHARP_VER="$(python3 - "$ROOT/lib/node_modules/sharp/package.json" <<'PY'
+import json, sys
+print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])
+PY
+)"
+  echo "note: @img/sharp-wasm32 未随依赖树带上（npm 按 runner 平台裁剪）→ 显式安装 $SHARP_VER"
+  mkdir -p "$WORK/sharp-wasm" && cd "$WORK/sharp-wasm"
+  printf '{"name":"sharp-wasm-pin","private":true,"dependencies":{"@img/sharp-wasm32":"%s"}}' \
+    "$SHARP_VER" > package.json
+  npm install --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error
+  mkdir -p "$ROOT/lib/node_modules/@img"
+  cp -a "$WORK/sharp-wasm/node_modules/@img/." "$ROOT/lib/node_modules/@img/"
+  # wasm 运行时是 @img/sharp-wasm32 的普通依赖，必须一起补上（真机报错里
+  # "sharp.libvipsVersion is not a function" 就是它缺失的表现）。
+  if [ -d "$WORK/sharp-wasm/node_modules/@emnapi" ]; then
+    mkdir -p "$ROOT/lib/node_modules/@emnapi"
+    cp -a "$WORK/sharp-wasm/node_modules/@emnapi/." "$ROOT/lib/node_modules/@emnapi/"
+  fi
+  cd "$ROOT"
+fi
+
 # 体积修剪：README/TS 类型/sourcemap 可安全删除；LICENSE 一律保留（分发合规）
 find "$ROOT/lib/node_modules" \( -name '*.md' -o -name '*.map' \) -not -iname 'LICENSE*' -delete 2>/dev/null || true
 find "$ROOT/lib/node_modules" -type f -name '*.d.ts' -delete 2>/dev/null || true
@@ -307,6 +337,35 @@ python3 "$SCRIPTS_DIR/patch-sharp-android.py" "$ROOT" || {
   exit 1
 }
 
+# [sharp] 打完补丁还得有东西可回退：android-* 分支 break 之后走的是
+# `require("@img/sharp-wasm32/sharp.node")`。缺它就是用户在真机上看到的那条
+# "Could not load the sharp module using the android-arm64 runtime"。
+# 上面第 3.5 段已经做过显式安装，这里再硬断言一次**产物里真的有**（wasm + js +
+# versions.json 三件），并断言 @emnapi/runtime 在位 —— 少了它，报错会变成
+# "sharp.libvipsVersion is not a function"（同样整轮 TRANSPORT）。
+# 2026-11-30 base 上的教训：不在这里挡，坏包会一路发到滚动 runtime 和正式包，
+# 且因为 runner 有 linux-x64 变体，本机永远加载得起来、真机永远失败。
+python3 - "$ROOT" <<'PY'
+import os, sys
+root = sys.argv[1]
+nm = os.path.join(root, "lib", "node_modules")
+wasm_dir = os.path.join(nm, "@img", "sharp-wasm32", "lib")
+need = []
+if os.path.isdir(wasm_dir):
+    need = [n for n in os.listdir(wasm_dir) if n.endswith(".wasm")]
+if not need:
+    raise SystemExit(
+        "sharp wasm fallback missing: %s has no *.node.wasm. " % wasm_dir
+        + "Android cannot load any native sharp variant; every message with an image "
+        + "would fail the whole turn (TRANSPORT)."
+    )
+for rel in ("@img/sharp-wasm32/index.cjs", "@img/sharp-wasm32/versions.json",
+            "@emnapi/runtime/package.json"):
+    if not os.path.isfile(os.path.join(nm, rel)):
+        raise SystemExit("sharp wasm fallback incomplete: missing " + rel)
+print("sharp wasm fallback OK: " + need[0])
+PY
+
 # [dsh-fs-local] Android 共享存储的权限语义（issue #25 后续：安卓14 LOS
 # 「文件资源服务不可用」/ 目录反复刷新）：
 #   · probeStats 只容忍 ENOENT/ENOTDIR，其余 errno 直接上抛 —— 而 Android 的
@@ -341,6 +400,18 @@ python3 "$SCRIPTS_DIR/patch-llm-deepseek-transport.py" "$ROOT" || {
 # 两处都只改文本条件，不动控制流结构；失败即中止构建（锚点形态变了必须人工确认）。
 python3 "$SCRIPTS_DIR/patch-steer-android.py" "$ROOT" || {
   echo "错误：插话（steer）补丁失败（上游形态已变？），中止构建" >&2
+  exit 1
+}
+
+# [dsh-plugin-manager] git 源插件的「批准并重试」永远不出现（2026-11-28 用户截图）：
+#   安装 https://github.com/dsh-market/dsh-market 失败，弹窗只说「请在 allowBuilds
+#   中放行后重试」，没有批准按钮。根因在运行时：pnpm 12 的 ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED
+#   段里 allowBuilds: 是缩进的、长 URL 键被折成两行，而 0.2.2 的单行正则要求顶格 →
+#   永远解析不到 → pendingBuilds 恒为空 → UI 回落到「手动改 YAML」文案。
+#   补丁换成逐行累加的解析函数（同时补 0.2.1 缺失的错误码识别与凭据过滤）。
+#   失败即中止构建。详见 scripts/patch-plugin-build-approval.py。
+python3 "$SCRIPTS_DIR/patch-plugin-build-approval.py" "$ROOT" || {
+  echo "错误：插件构建批准（git 源）补丁失败（上游形态已变？），中止构建" >&2
   exit 1
 }
 
@@ -704,93 +775,24 @@ else
 fi
 
 # curl：系统 /system/bin/curl 链接旧 OpenSSL（缺 EVP_MD_CTX_CREATE）不可用；
-# node fetch 垫片，sh 侧解析参数 + 环境变量传值（node 不接触原始 argv）。
-cat > "$ROOT/bin/curl" <<'SHEOF'
-#!/system/bin/sh
-# Android curl -> node fetch (system curl cannot link due to broken system OpenSSL).
-# http(s) only, first bare arg = URL. Options: -s/-sS silent, -o FILE,
-#   -X METHOD, -H "K: V" (repeatable), -d DATA, --max-time/-w accepted-and-ignored.
-URL="" METHOD="" OUT="" SILENT="" DATA=""
-HDRS=""
-TIMEOUT=""
-INCLUDE=""
-FAIL=""
-for word in "$@"; do
-  if [ -n "$nextval" ]; then
-    case "$nextval" in
-      -o|--output) OUT="$word" ;;
-      -X|--request) METHOD="$word" ;;
-      -H|--header) HDRS="$HDRS$word\n" ;;
-      -d|--data|--data-raw|--data-binary) DATA="$word" ;;
-      -m|--max-time|--connect-timeout) TIMEOUT="$word" ;;
-      -w|--write-out|--retry|--retry-delay|-A|--user-agent|-e|--referer|-b|--cookie|-u|--user|--proxy) : ;;
-    esac
-    nextval=""
-    continue
-  fi
-  case "$word" in
-    -o|--output|-X|--request|-H|--header|-d|--data|--data-raw|--data-binary) nextval="$word" ;;
-    -m|--max-time|--connect-timeout) nextval="$word" ;;
-    -w|--write-out|--retry|--retry-delay|-A|--user-agent|-e|--referer|-b|--cookie|-u|--user|--proxy) nextval="$word" ;;
-    -s|-sS|-S|--silent) SILENT=1 ;;
-    -i|--include) INCLUDE=1 ;;
-    -f|--fail) FAIL=1 ;;
-    -L|--location|-k|--insecure|--compressed|-g|--globoff) : ;;
-    -*) : ;;
-    *) if [ -z "$URL" ]; then URL="$word"; fi ;;
-  esac
-done
-export CURL_URL="$URL" CURL_METHOD="$METHOD" CURL_OUT="$OUT" \
-  CURL_SILENT="$SILENT" CURL_DATA="$DATA" CURL_HDRS="$HDRS" \
-  CURL_TIMEOUT="$TIMEOUT" CURL_INCLUDE="$INCLUDE" CURL_FAIL="$FAIL"
-PREFIX="$(cd "$(dirname "$0")/.." && pwd)"
-# node 是动态链接的 bionic 二进制：缺 LD_LIBRARY_PATH 时连 libz.so.1 都找不到
-# （v1.2.100 实测：独立调用 curl 时报 CANNOT LINK ... libz.so.1 not found）。
-# 引擎子进程本来就有这个变量，但闸门脚本/独立调用者不一定有 —— 这里自己补。
-export LD_LIBRARY_PATH="$PREFIX/lib:$PREFIX/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-exec "$(dirname "$0")/node" -e '
-(async()=>{
-  try{
-    const url=process.env.CURL_URL.trim();
-    const h={};
-    // sh 双引号内 \n 是字面反斜杠+n，故 JS 侧也按字面 \\n 切分
-    (process.env.CURL_HDRS||"").split("\\n").filter(Boolean).forEach(l=>{const c=l.indexOf(":");if(c>0)h[l.slice(0,c).trim()]=l.slice(c+1).trim()});
-    const d=process.env.CURL_DATA||null;
-    const m=(d&&!process.env.CURL_METHOD)?"POST":(process.env.CURL_METHOD||"GET");
-    // 超时（v1.2.100）：-m / --connect-timeout 映射到这里（真 curl 默认无限等，
-    // 但 agent 常写 `-m 5` 防挂死，此前该参数被忽略 → 挂死时无法自保）
-    const tmo=parseInt(process.env.CURL_TIMEOUT||"",10);
-    const ac=new AbortController();
-    if(tmo>0)setTimeout(()=>ac.abort(),tmo*1000);
-    const r=await fetch(url,{method:m,headers:h,body:d||void 0,signal:ac.signal});
-    const buf=Buffer.from(await r.arrayBuffer());
-    // -i：响应头 + 空行 + 正文（与真 curl 形状一致，v1.2.100）
-    const body=process.env.CURL_INCLUDE
-      ? Buffer.concat([
-          Buffer.from("HTTP/"+r.status+" "+r.statusText+"\n"+
-            [...r.headers.entries()].map(([k,v])=>k+": "+v).join("\n")+"\n\n","utf8"),
-          buf,
-        ])
-      : buf;
-    // ⚠️ v1.2.100：`out` 是 **node 侧未定义变量**（其值在环境变量 CURL_OUT 里，
-    // 由外层 sh 解析后 export）。旧写法 `if(out)` 触发 ReferenceError → 被 catch
-    // → 恒 exit 2，即 `curl -o 文件 URL` 必然失败。独立审查发现 collect 版漏改
-    // （patch-curl-wrapper.py 里是正确的）——而 CI 只跑 collect，故此 bug 会随
-    // 每次发布流向用户。两处必须保持一致。
-    const outFile = process.env.CURL_OUT || "";
-    if(outFile){
-      require("fs").writeFileSync(outFile,body);
-    }else{
-      process.stdout.write(body);
-    }
-    // -f：HTTP >=400 以 22 退出（与 curl 一致）；不带 -f 时 >=400 退 1（保持原语义）
-    process.exit((process.env.CURL_FAIL&&!r.ok)?22:(r.ok?0:1));
-  }catch(e){if(!process.env.CURL_SILENT)console.error(e.message);process.exit(2)}
-})()
-'
-SHEOF
-chmod 0755 "$ROOT/bin/curl"
-echo "added bin/curl wrapper -> node fetch (env-passing)"
+# 这里装的是 node fetch 垫片。★内容不内联：唯一真源是 scripts/shims/curl。
+#
+# 为什么要挪出去（2026-11-28 用户反馈 657df09de6bf）：这段曾是内联 heredoc，
+# patch-curl-wrapper.py 里还有一份内容相同的副本。那次修 -w 与 @- 只改了副本，
+# 而 CI 只跑本脚本 —— 修好的垫片一版都没发出去，用户拿到的仍是坏的。
+# 现在两边都从同一个文件读：改一处，collect 与补丁器同时生效。
+SHIMS="$SCRIPT_DIR/shims"
+install_shim() {
+  local name="$1"
+  local dst="$ROOT/bin/$name"
+  local src="$SHIMS/$name"
+  [ -f "$src" ] || { echo "错误：缺少规范垫片 $src" >&2; exit 1; }
+  mkdir -p "$(dirname "$dst")"
+  cp "$src" "$dst"
+  chmod 0755 "$dst"
+}
+install_shim curl
+echo "added bin/curl wrapper -> node fetch (scripts/shims/curl, env-passing)"
 
 # ---- 3.9 engine/bin 里 Termux shim 的 shebang 归一（v1.2.52，Agent 审计 N6）----
 # Termux 在 bin/ 放了一批"清环境后 exec 系统命令"的 shim（pm/settings/getprop/logcat/

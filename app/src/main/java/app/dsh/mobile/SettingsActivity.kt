@@ -60,7 +60,6 @@ class SettingsActivity : ThemedActivity() {
         // v1.5.x：大屏跟随偏好、手机锁竖屏；用户可在外观页打开「设置页跟随屏幕方向」
         OrientationPrefs.applyToSettingsPage(this)
         setContentView(R.layout.activity_settings)
-        applyDshCardStyles(this)
 
         // v1.6.0-beta.6：双端同步入口按 [PEERSYNC_UI_ENABLED] 决定是否出现。
         // 必须赶在 applyResponsiveLayout() 之前 —— 它会调 sections() 把「卡片内行数」
@@ -363,7 +362,7 @@ class SettingsActivity : ThemedActivity() {
         // 语言：行内展开（issue #111）。点行就在下面铺开 6 个语言项，
         // 当前项加粗 + 打勾 —— 弹窗的形式看不到「现在用的是哪个」，这是它被换掉的原因。
         val rowLanguage = findViewById<LinearLayout>(R.id.rowLanguage)
-        val langHost = rowLanguage.parent as LinearLayout
+        val langHost = SettingUi.rowContainer(rowLanguage) ?: return
         rowLanguage.setOnClickListener {
             val panel = InlinePanels.attach(langHost, rowLanguage) { p ->
                 for (code in langCodes) {
@@ -616,7 +615,9 @@ class SettingsActivity : ThemedActivity() {
             //      留下一个空白的残格。
             // 数据分区里剩下的行背景是 top / mid / bottom 三段，摘掉中间这段后
             // rowFilesDir 变成末行仍是 bottom，轮廓不缺角。
-            (row.parent as? android.view.ViewGroup)?.removeView(row)
+            val container = SettingUi.rowContainer(row)
+            val anchor = if (container != null) SettingUi.anchorOf(row, container) else row
+            (anchor.parent as? android.view.ViewGroup)?.removeView(anchor)
             return
         }
         row.setOnClickListener {
@@ -716,7 +717,7 @@ class SettingsActivity : ThemedActivity() {
         // 换掉只因原对话框把「当前值」藏起来了：输入框里的值要等对话框盖上来才看见，
         // 而这个值恰恰是用户要先确认的东西。
         val row = findViewById<LinearLayout>(R.id.rowRuntimeProxy) ?: return
-        val host = row.parent as? LinearLayout ?: return
+        val host = SettingUi.rowContainer(row) ?: return
         val panel = InlinePanels.attach(host, row) { p ->
             val input = EditText(p.context).apply {
                 setText(RuntimeDownloadConfig.proxy(p.context))
@@ -921,9 +922,10 @@ class SettingsActivity : ThemedActivity() {
                     }
                     card.orientation = LinearLayout.VERTICAL
                     rowsOf(card).forEach { row ->
-                        row.layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        SettingUi.setRowSize(
+                            row,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
                         )
                         setDescriptionsVisible(row, true)
                     }
@@ -979,17 +981,21 @@ class SettingsActivity : ThemedActivity() {
                         // 上下拼出的轮廓会参差（v1.6.1 已被投诉过锯齿）。
                         val rowHasControl = pair.any { rowHasInlineControl(it) }
                         pair.forEachIndexed { idx, row ->
-                            row.layoutParams = LinearLayout.LayoutParams(
-                                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
-                            ).apply {
-                                // 首格永远留 gap：奇数行（最后一格独占）若不加，
-                                // 它的宽度会比偶数行的格子宽 gap/2 —— 实测
-                                // 552px 对 538px，右侧边缘对不齐。
-                                if (idx == 0) marginEnd = gap
-                            }
+                            // 行可能还挂在分段行卡或其他 FrameLayout 中。先摘出来，
+                            // 再给即将放入网格行的卡片设置 LinearLayout 参数。
+                            (row.parent as? android.view.ViewGroup)?.removeView(row)
                             gridCell(row, rowHasControl)
                             val cell = com.google.android.material.card.MaterialCardView(this).apply {
-                                layoutParams = row.layoutParams
+                                layoutParams = LinearLayout.LayoutParams(
+                                    0,
+                                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                                    1f,
+                                ).apply {
+                                    // 首格永远留 gap：奇数行（最后一格独占）若不加，
+                                    // 它的宽度会比偶数行的格子宽 gap/2 —— 实测
+                                    // 552px 对 538px，右侧边缘对不齐。
+                                    if (idx == 0) marginEnd = gap
+                                }
                                 setCardBackgroundColor(dshColor(R.attr.dshSurface, R.color.surface))
                                 radius = StylePref.dimension(
                                     this@SettingsActivity,
@@ -1038,9 +1044,10 @@ class SettingsActivity : ThemedActivity() {
                         it.bottomMargin = dp(4); section.card.layoutParams = it
                     }
                     rowsOf(section.card).forEach { row ->
-                        row.layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        SettingUi.setRowSize(
+                            row,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
                         )
                         setDescriptionsVisible(row, true)
                     }
@@ -1119,6 +1126,10 @@ class SettingsActivity : ThemedActivity() {
 
     /** 兼容「外层 LinearLayout → MaterialCardView → 行容器」及旧版直接行容器。 */
     private fun rowContainerOf(card: LinearLayout): LinearLayout {
+        for (i in 0 until card.childCount) {
+            val child = card.getChildAt(i)
+            if (child is LinearLayout && child.orientation == LinearLayout.VERTICAL) return child
+        }
         val materialCard = (0 until card.childCount)
             .mapNotNull { card.getChildAt(it) as? com.google.android.material.card.MaterialCardView }
             .firstOrNull() ?: return card
@@ -1130,7 +1141,20 @@ class SettingsActivity : ThemedActivity() {
     /** 分隔线不是行；不向下递归，以免把行内标题容器误认为设置入口。 */
     private fun rowsOf(card: LinearLayout): List<LinearLayout> {
         val content = rowContainerOf(card)
-        return (0 until content.childCount).mapNotNull { content.getChildAt(it) as? LinearLayout }
+        val out = ArrayList<LinearLayout>()
+        for (i in 0 until content.childCount) {
+            when (val child = content.getChildAt(i)) {
+                is LinearLayout -> if (child.orientation == LinearLayout.HORIZONTAL) out.add(child)
+                is com.google.android.material.card.MaterialCardView -> {
+                    for (j in 0 until child.childCount) {
+                        (child.getChildAt(j) as? LinearLayout)?.let { row ->
+                            if (row.orientation == LinearLayout.HORIZONTAL) out.add(row)
+                        }
+                    }
+                }
+            }
+        }
+        return out
     }
 
     /**

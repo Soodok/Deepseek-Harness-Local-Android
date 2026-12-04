@@ -674,6 +674,7 @@
     <string name="boot_trace_running">当前有一次启动正在进行中。</string>
         <string name="error_auth_expired">登录状态或 API Key 已失效，引擎无法启动。请重新打开应用并登录，或在设置里更新 API Key。自动重启无法解决这个问题。</string>
 <string name="error_runtime_arch_mismatch">这个安装包内置的运行环境与设备 CPU 架构不匹配，无法在本机运行。请安装对应架构的安装包（手机请选 arm64-v8a）。</string>
+    <string name="error_runtime_asset_corrupt">这个安装包内置的运行环境读不出来（下载或拷贝没有完成）。请在「设置 → 维护」里重装运行时，或重新安装一次安装包。</string>
     <string name="setting_recover_chats">对话恢复</string>
     <string name="setting_recover_chats_sub">扫描磁盘上没出现在列表里的会话，重新登记回来</string>
     <string name="recover_scanning">正在扫描…</string>
@@ -1841,6 +1842,8 @@
     <string name="linux_workbench_state_missing">缺依赖</string>
     <string name="linux_workbench_state_setup">未部署</string>
     <string name="linux_workbench_state_fault">需要修复</string>
+    <string name="linux_workbench_state_loading">读取中…</string>
+    <string name="linux_workbench_banner_loading">正在读取系统镜像…</string>
     <string name="linux_workbench_metric_tools">已装工具</string>
     <string name="linux_workbench_metric_disk">磁盘占用</string>
     <string name="linux_workbench_value_unknown">—</string>
@@ -1878,6 +1881,7 @@
     <string name="linux_workbench_tools_title">已装工具</string>
     <string name="linux_workbench_tools_count">%1$d 个</string>
     <string name="linux_workbench_tools_pending">待安装</string>
+    <string name="linux_workbench_tools_loading">正在读取已装工具…</string>
     <string name="linux_workbench_tools_empty">部署完成后自动安装 bash、node、curl 等基础工具</string>
     <string name="linux_workbench_tools_more">+%1$d</string>
     <string name="linux_workbench_tools_less">收起</string>

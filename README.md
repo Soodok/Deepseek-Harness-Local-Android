@@ -71,6 +71,11 @@
 | 极端低端 | 紫光展锐手表（**3 GB 内存**） | **13 秒** |
 | 模拟器 | x86_64 / 2.5 GB | **2.2 ~ 2.7 秒** |
 
+**口径**：「冷启动到引擎就绪」指从系统 `Start proc` 到 `EngineSupervisor: engine healthy on :3080`，
+不含 WebView 首屏加载（页面可用要再晚一些，两段耗时分开记）。`am start -W` 的 `TotalTime` 只统计首帧，
+数字会小得多，不是同一口径。测量脚本与逐轮原始数据见 [docs/STARTUP_MEASUREMENT.md](docs/STARTUP_MEASUREMENT.md)。
+2026-12-02 在 PLZ110（Android 16 / beta.177）实测 5 轮，中位 **3.79 秒**（3.38~4.37 秒），与「主流中端」区间吻合。
+
 作为参照：基于 `proot` 的方案在中低端设备上容易受限于内存与启动开销，主流机型上启动通常在十几秒量级；首次手工搭建 Linux 环境则需要数分钟。
 
 > 一台 **3 GB 内存**的手表能把整套引擎跑起来——同内存下，`proot` + glibc 连 rootfs 都铺不开。这不是调参调出来的，是架构差异。
@@ -563,6 +568,7 @@ Windows Git Bash 用 `gradle.bat` 替代 `./gradlew`。
 | [docs/SSH.md](docs/SSH.md) | SSH 远程工作区 |
 | [docs/android-agent-routes.zh.md](docs/android-agent-routes.zh.md) | Android Agent 路线对比长文 |
 | [docs/RELEASE.md](docs/RELEASE.md) | 签名、构建、发布流程 |
+| [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md) | 参考来源与致谢（含模块化方案说明） |
 
 ---
 
@@ -655,6 +661,14 @@ dev api GET /dev/routes
 感谢所有提 Issue、提供复现日志、参与真机测试、提交 PR 的贡献者。完整名单见 [Contributors](https://github.com/Soodok/Deepseek-Harness-Local-Android/graphs/contributors)。
 
 也要感谢上游与生态：DeepSeek Harness、AOSP、bionic 工具链、Node.js、ripgrep、OpenSSH、SQLite、FFmpeg、llama.cpp。
+
+---
+
+## 🙏 致谢
+
+模块化方案的取舍与「端点契约 / 授权总线 / 功能面注册表」的抽象，参考了 DSHA《新生计划》讨论稿的模块分类框架，感谢 **@133563825as-ai** 与 **DSHA 新生共创团队**。该稿在引用时尚未公开发布，相关说明、参考范围、时间线与致歉见 [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md)。
+
+> 当前模块化现状：单 Gradle 模块（`include(":app")`）+ 包级分层（`engine/`、`engine/cap/`）+ JS 运行时插件；[docs/MODULARIZATION_PLAN.md](docs/MODULARIZATION_PLAN.md) 为设计稿，未落地。
 
 ---
 

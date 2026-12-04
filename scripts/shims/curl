@@ -1,0 +1,278 @@
+#!/system/bin/sh
+# dsh curl shim -> node fetch.
+#
+# 为什么需要它：系统 /system/bin/curl 链接了坏掉的 OpenSSL（缺 EVP_MD_CTX_CREATE），
+# 一跑就 CANNOT LINK；而引擎插件大量按标准 curl 写（取状态码、传文件体、看响应头）。
+#
+# 本文件是唯一真源（scripts/shims/curl）：
+#   · scripts/collect-termux-runtime.sh 只负责把它装进 runtime 的 bin/；
+#   · scripts/patch-curl-wrapper.py 只负责把它写进已产出的 runtime.zip。
+#   2026-11-28 用户反馈 657df09de6bf 的根因正是"两份内联副本漂移"：补丁器那份已修，
+#   collect 那份漏改，而 CI 只跑 collect —— 缺陷随发布流向用户。
+#
+# 目标不是实现完整 curl，而是"标准 curl 的可观测子集"：
+#   · 实现了的必须与 curl 同义（状态码、默认 Content-Type、@file/@- 输入、
+#     超时退出码 28、-I/-i 形状、--json）；
+#   · 没实现的必须出声（不认识的选项直接报错退出 2），绝不静默改变含义；
+#     静默的子集比"少功能"危险得多：调用方会拿到看似正常其实错的结果。
+#
+# 支持：-s/-sS/-S · -o/--output · -X/--request · -H/--header(可重复)
+#       -d/--data/--data-binary/--data-ascii/--data-raw（含 @file / @-）
+#       --json · -m/--max-time/--connect-timeout · -w/--write-out
+#       -f/--fail · -i/--include · -I/--head · -L/--location
+#       -A/--user-agent · -e/--referer · -b/--cookie · -u/--user
+# 打告警但语义受限：-k/--insecure（node fetch 不做无校验 TLS）
+# 不支持（exit 2）：--form/-F · --upload-file/-T · --data-urlencode · --cookie-jar · --proxy · --retry
+
+URL=""
+SILENT=""
+FAIL=""
+INCLUDE=""
+HEAD_ONLY=""
+FOLLOW=""
+METHOD=""
+OUT_FILE=""
+WRITE_OUT=""
+TIMEOUT=""
+UA=""
+REFERER=""
+COOKIE=""
+USERPWD=""
+BODY_MODE=""
+DATA=""
+HEADERS=""
+WARNINGS=""
+NEXT=""
+# 0x1f 作为多条数据的内部界符：数据里几乎不可能出现，且不依赖外部工具。
+SEP="$(printf "\037")"
+
+warn() { WARNINGS="$WARNINGS$*$SEP"; }
+
+die() { printf "curl: (%s) %s\n" "$1" "$2" >&2; exit "$1"; }
+
+set_val() {
+  case "$1" in
+    -o|--output) OUT_FILE="$2" ;;
+    -X|--request) METHOD="$2" ;;
+    -H|--header) HEADERS="$HEADERS$2$SEP" ;;
+    -d|--data|--data-binary|--data-ascii) DATA="$DATA$2$SEP"; BODY_MODE="form" ;;
+    --data-raw) DATA="$DATA$2$SEP"; BODY_MODE="raw" ;;
+    --json) DATA="$DATA$2$SEP"; BODY_MODE="json" ;;
+    -m|--max-time|--connect-timeout) TIMEOUT="$2" ;;
+    -w|--write-out) WRITE_OUT="$2" ;;
+    -A|--user-agent) UA="$2" ;;
+    -e|--referer) REFERER="$2" ;;
+    -b|--cookie) COOKIE="$2" ;;
+    -u|--user) USERPWD="$2" ;;
+    *) die 2 "option $1: unknown or unsupported (dsh curl shim refuses to guess)" ;;
+  esac
+}
+
+for word in "$@"; do
+  if [ -n "$NEXT" ]; then
+    set_val "$NEXT" "$word"
+    NEXT=""
+    continue
+  fi
+  case "$word" in
+    --*=*)
+      name="${word%%=*}"
+      val="${word#*=}"
+      case "$name" in
+        --output|--request|--header|--data|--data-binary|--data-ascii|--data-raw|--json|\
+        --max-time|--connect-timeout|--write-out|--user-agent|--referer|--cookie|--user)
+          set_val "$name" "$val" ;;
+        --silent) SILENT=1 ;;
+        --include) INCLUDE=1 ;;
+        --head) HEAD_ONLY=1 ;;
+        --fail) FAIL=1 ;;
+        --location) FOLLOW=1 ;;
+        --insecure) warn "option $name is accepted but node fetch cannot disable TLS verification" ;;
+        --compressed|--globoff|--show-error|--progress-bar) : ;;
+        *) die 2 "option $name: unknown or unsupported (dsh curl shim refuses to guess)" ;;
+      esac
+      continue ;;
+    -o?*|-X?*|-H?*|-d?*|-m?*|-w?*|-A?*|-e?*|-b?*|-u?*)
+      set_val "${word%"${word#??}"}" "${word#??}"
+      continue ;;
+    -o|--output|-X|--request|-H|--header|-d|--data|--data-binary|--data-ascii|\
+    -m|--max-time|--connect-timeout|-w|--write-out|-A|--user-agent|-e|--referer|\
+    -b|--cookie|-u|--user|--data-raw|--json)
+      NEXT="$word"
+      continue ;;
+    -s|-sS|--silent) SILENT=1 ;;
+    -S|--show-error) : ;;
+    -f|--fail) FAIL=1 ;;
+    -i|--include) INCLUDE=1 ;;
+    -I|--head) HEAD_ONLY=1 ;;
+    -L|--location) FOLLOW=1 ;;
+    -k|--insecure) warn "option $word is accepted but node fetch cannot disable TLS verification" ;;
+    -g|--globoff|--compressed|-#|--progress-bar) : ;;
+    -*)
+      case "$word" in
+        # 明确不支持的选项：出声退出，别让调用方以为它生效了
+        -F|--form|-T|--upload-file|-c|--cookie-jar|--proxy|-x|--retry|--data-urlencode|--resolve|--cert|--key|--cacert|--http2|--raw)
+          die 2 "option $word: not supported by the dsh curl shim (system curl is unavailable on Android)" ;;
+        *) die 2 "option $word: unknown or unsupported (dsh curl shim refuses to guess)" ;;
+      esac ;;
+    *) [ -z "$URL" ] && URL="$word" ;;
+  esac
+done
+[ -n "$NEXT" ] && die 2 "option $NEXT: requires a value"
+[ -n "$URL" ] || die 2 "no URL specified"
+
+PREFIX="$(cd "$(dirname "$0")/.." && pwd)"
+# node 是动态链接的 bionic 二进制：缺 LD_LIBRARY_PATH 时连 libz.so.1 都找不到
+# （v1.2.100 实测：独立调用 curl 时报 CANNOT LINK ... libz.so.1 not found）。
+export LD_LIBRARY_PATH="$PREFIX/lib:$PREFIX/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+export CURL_URL="$URL" CURL_METHOD="$METHOD" CURL_OUT="$OUT_FILE" \
+  CURL_SILENT="$SILENT" CURL_DATA="$DATA" CURL_HDRS="$HEADERS" \
+  CURL_TIMEOUT="$TIMEOUT" CURL_INCLUDE="$INCLUDE" CURL_FAIL="$FAIL" \
+  CURL_HEAD_ONLY="$HEAD_ONLY" CURL_WRITE_OUT="$WRITE_OUT" CURL_FOLLOW="$FOLLOW" \
+  CURL_UA="$UA" CURL_REFERER="$REFERER" CURL_COOKIE="$COOKIE" CURL_USERPWD="$USERPWD" \
+  CURL_BODY_MODE="$BODY_MODE" CURL_SEP="$SEP" CURL_WARNINGS="$WARNINGS"
+
+exec "$(dirname "$0")/node" -e '
+(async () => {
+  const fs = require("fs");
+  const SEP = process.env.CURL_SEP || String.fromCharCode(31);
+  const silent = !!process.env.CURL_SILENT;
+  const warns = (process.env.CURL_WARNINGS || "").split(SEP).filter(Boolean);
+  if (!silent) warns.forEach((w) => console.error("curl: warning: " + w));
+
+  const hdrs = {};
+  (process.env.CURL_HDRS || "").split(SEP).filter(Boolean).forEach((l) => {
+    const c = l.indexOf(":");
+    if (c > 0) hdrs[l.slice(0, c).trim()] = l.slice(c + 1).trim();
+  });
+  const hasHeader = (n) => Object.keys(hdrs).some((k) => k.toLowerCase() === n);
+
+  // 请求体：每条数据独立处理，@file / @- 读真实内容（与 curl 同义）
+  const mode = process.env.CURL_BODY_MODE || "";
+  const entries = (process.env.CURL_DATA || "").split(SEP).filter((x) => x !== "");
+  const parts = [];
+  for (const raw of entries) {
+    if (mode !== "raw" && raw.charAt(0) === "@") {
+      const p = raw.slice(1);
+      if (p === "-") {
+        parts.push(Buffer.from(fs.readFileSync(0)));
+        continue;
+      }
+      try {
+        parts.push(Buffer.from(fs.readFileSync(p)));
+      } catch (e) {
+        console.error("curl: (26) Failed to open/read local data from file: " + p);
+        process.exit(26);
+      }
+      continue;
+    }
+    parts.push(Buffer.from(raw, "utf8"));
+  }
+  let bodyBuf = parts.length ? Buffer.concat(parts) : undefined;
+  // 多段 --data 用 & 连接（与 curl 一致）；--data-raw / --json 各自原样
+  if (bodyBuf && parts.length > 1 && mode === "form") {
+    bodyBuf = Buffer.from(parts.map((b) => b.toString("utf8")).join("&"), "utf8");
+  }
+
+  // 默认 Content-Type 必须与 curl 一致（node fetch 会给 -d 加 text/plain，要纠正）
+  if (bodyBuf && !hasHeader("content-type")) {
+    hdrs["Content-Type"] = mode === "json" ? "application/json" : "application/x-www-form-urlencoded";
+  }
+  if (mode === "json" && !hasHeader("accept")) hdrs["Accept"] = "application/json";
+  if (process.env.CURL_UA) hdrs["User-Agent"] = process.env.CURL_UA;
+  if (process.env.CURL_REFERER) hdrs["Referer"] = process.env.CURL_REFERER;
+  if (process.env.CURL_COOKIE) hdrs["Cookie"] = process.env.CURL_COOKIE;
+  if (process.env.CURL_USERPWD) {
+    hdrs["Authorization"] = "Basic " + Buffer.from(process.env.CURL_USERPWD).toString("base64");
+  }
+
+  const head = !!process.env.CURL_HEAD_ONLY;
+  const m = process.env.CURL_METHOD || (bodyBuf ? "POST" : (head ? "HEAD" : "GET"));
+  const tmo = parseInt(process.env.CURL_TIMEOUT || "", 10);
+  const ac = new AbortController();
+  let timedOut = false;
+  if (tmo > 0) setTimeout(() => { timedOut = true; ac.abort(); }, tmo * 1000);
+
+  const t0 = Date.now();
+  let r;
+  try {
+    r = await fetch(process.env.CURL_URL.trim(), {
+      method: m,
+      headers: hdrs,
+      body: head ? undefined : bodyBuf,
+      signal: ac.signal,
+      // curl 默认不跟随重定向，-L 才跟随
+      redirect: process.env.CURL_FOLLOW ? "follow" : "manual",
+    });
+  } catch (e) {
+    if (timedOut) {
+      console.error("curl: (28) Operation timed out after " + tmo + " seconds");
+      process.exit(28);
+    }
+    console.error("curl: (7) " + (e && e.message ? e.message : "could not connect"));
+    process.exit(7);
+  }
+
+  const buf = head ? Buffer.alloc(0) : Buffer.from(await r.arrayBuffer());
+  const ct = r.headers.get("content-type") || "";
+  const LF = String.fromCharCode(10);
+  const headText = "HTTP/" + String(r.status) + " " + (r.statusText || "") + LF +
+    [...r.headers.entries()].map(([k, v]) => k + ": " + v).join(LF) + LF + LF;
+
+  const out = process.env.CURL_OUT || "";
+  if (process.env.CURL_INCLUDE || head) {
+    const text = Buffer.concat([Buffer.from(headText, "utf8"), buf]);
+    if (out && out !== "-") fs.writeFileSync(out, text);
+    else process.stdout.write(text);
+  } else if (out && out !== "-") {
+    fs.writeFileSync(out, buf);
+  } else {
+    process.stdout.write(buf);
+  }
+
+  // -w / --write-out：只实现 curl 的同名变量；不认识的必须出声，不能静默输出空串
+  const w = process.env.CURL_WRITE_OUT || "";
+  if (w) {
+    const vars = {
+      http_code: String(r.status),
+      response_code: String(r.status),
+      size_download: String(buf.length),
+      content_type: ct,
+      url_effective: r.url || process.env.CURL_URL.trim(),
+      time_total: ((Date.now() - t0) / 1000).toFixed(3),
+      redirect_url: r.headers.get("location") || "",
+    };
+    let rendered = "";
+    for (let i = 0; i < w.length; i++) {
+      const c = w.charAt(i);
+      if (c.charCodeAt(0) === 92) {
+        // 反斜杠转义：与 curl 一致只认 n / t / r，其余原样保留
+        const n = w.charAt(i + 1);
+        if (n === "n") { rendered += LF; i++; }
+        else if (n === "t") { rendered += String.fromCharCode(9); i++; }
+        else if (n === "r") { rendered += String.fromCharCode(13); i++; }
+        else rendered += c;
+        continue;
+      }
+      if (c === "%" && w.charAt(i + 1) === "{") {
+        const close = w.indexOf("}", i + 2);
+        if (close < 0) { console.error("curl: (2) badly formed --write-out variable"); process.exit(2); }
+        const name = w.slice(i + 2, close);
+        if (!Object.prototype.hasOwnProperty.call(vars, name)) {
+          console.error("curl: (2) unknown --write-out variable: " + name);
+          process.exit(2);
+        }
+        rendered += vars[name];
+        i = close;
+        continue;
+      }
+      rendered += c;
+    }
+    process.stdout.write(rendered);
+  }
+
+  // -f：HTTP >=400 以 22 退出（与 curl 一致）；不带 -f 时 >=400 退 1（历史语义保持不变）
+  process.exit((process.env.CURL_FAIL && !r.ok) ? 22 : (r.ok ? 0 : 1));
+})()
+'

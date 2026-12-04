@@ -23,14 +23,20 @@ enum class ReadinessKind { READY, NEEDS_DEPLOY, NEEDS_PACKAGES, UNAVAILABLE }
 /** 引擎实际跑在哪 */
 enum class EngineMode { LINUX, NATIVE }
 
-/** 页面阶段：决定主卡、引导、画面区显示什么 */
-enum class Phase { SETUP, PACKAGES, READY }
+/**
+ * 页面阶段：决定主卡、引导、画面区显示什么。
+ *
+ * ★[LOADING] 是后来加的（首屏白屏修复）：读盘被拆成「快事实」与「慢事实」两段后，
+ * 快事实回来之前页面必须有个明确的第三种样子 —— 否则只能拿默认的 SETUP 顶上，
+ * 而那会显示「未部署」，把一台其实装好的机器报成没装。
+ */
+enum class Phase { LOADING, SETUP, PACKAGES, READY }
 
 /** 主卡色调：绿（就绪）/ 黄（缺依赖）/ 红（故障）/ 中性（未部署） */
 enum class HeroTone { ACTIVE, MISSING, FAULT, IDLE, NATIVE }
 
 /** 横幅语气 */
-enum class BannerKind { CHOOSE_IMAGE, FIX_DEPENDENCIES, READY, FAULT, DEPLOYING, INSTALLING, REMOVING }
+enum class BannerKind { LOADING, CHOOSE_IMAGE, FIX_DEPENDENCIES, READY, FAULT, DEPLOYING, INSTALLING, REMOVING }
 
 /** 页面自己发起、此刻还在跑的操作种类 */
 enum class BusyKind { DEPLOY, INSTALL, REMOVE }
@@ -57,6 +63,17 @@ data class WorkbenchFacts(
     val actualMode: EngineMode = EngineMode.NATIVE,
     val engineRunning: Boolean = false,
     val fallbackReason: String? = null,
+    /**
+     * 读盘还在进行：返回的是一份「只做了 O(1) 判断」的快照。
+     *
+     * 慢事实（体积 / 文件数 / 已装包清单）要么起容器 fork 要么整树遍历，
+     * 在 Ubuntu 上实测以秒计；把它们和状态判定绑在一次结果里返回，就是
+     * 「进页面后好几秒什么都没有」的直接原因。置真时页面显示进行中的样子，
+     * 而不是把「还没算出来」画成「没有」。
+     */
+    val loading: Boolean = false,
+    /** 已装包的短名（快照里带出来，省得调用方再查一次容器） */
+    val installedNames: List<String> = emptyList(),
     /** null = 还没算出来（体积/包清单要遍历目录），不是 0 */
     val toolCount: Int? = null,
     val diskBytes: Long? = null,
@@ -133,6 +150,34 @@ data class WorkbenchUiState(
  * 主卡文案由 engineRunning 决定，这里只暴露 actualMode 供视图层取词。
  */
 fun reduceWorkbench(facts: WorkbenchFacts): WorkbenchUiState {
+    // ★读盘未完成（只做了 O(1) 判断）优先于一切：此刻 envState / readiness 都是
+    //   字段默认值，按它们归约会得到「未部署」——把装好的机器报成没装，比空白更糟。
+    //   这里只给一个「正在读」的状态，所有结论性文案（缺什么、坏没坏）一律不出现。
+    if (facts.loading) {
+        return WorkbenchUiState(
+            phase = Phase.LOADING,
+            tone = HeroTone.IDLE,
+            heroRuntime = "\u2014",
+            heroVersion = null,
+            toolCount = null,
+            diskBytes = null,
+            banner = BannerKind.LOADING,
+            bannerArg = null,
+            currentStep = 0,
+            infoRuntime = "\u2014",
+            fault = null,
+            faultKind = null,
+            // 骨架不是「可以用了」：画面与命令区在拿到事实前都不出现
+            screenVisible = false,
+            consoleVisible = false,
+            actionsAllowed = false,
+            modeRestartPending = false,
+            actualMode = facts.actualMode,
+            busy = false,
+            repairAllowed = false,
+            terminalReady = false,
+        )
+    }
     val fault: String? = when {
         facts.error != null -> facts.error
         facts.envState == EnvState.BROKEN -> facts.readinessReason

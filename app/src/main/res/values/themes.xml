@@ -1,13 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- v1.5.6：MD3 的语义色全部回映射到我们自己的旧色板（@color/bg、text_primary、
-         text_secondary、accent、surface、divider）。
-         原因：MD3 默认色板是暖灰 + 青墨（md3_bg #F7F6F5 / md3_on_surface #1A1C1D /
-         md3_primary #1B6C8C），而旧界面是冷蓝灰（bg #F5F7FA / text_primary #0F172A /
-         accent #0284C7）。色温一换，整机观感就"不像原来那个软件"了。
-         这样布局里 400 多处 ?attr/colorOn* 不用逐个改，自动回到旧色板；
-         将来要真换风格，也只需要改这一张映射表。 -->
-    <style name="Theme.Dsh" parent="Theme.Material3.Light.NoActionBar">
+    <!--
+      全站唯一应用主题（v1.9.0「设置界面统一」起改用 Material 3 Expressive）。
+
+      ## 为什么 parent 从 Theme.Material3.* 换成 Theme.Material3Expressive.*
+
+      Expressive 是 Material 3 的**演进版本**，在 Views 里落地为一整套主题族
+      （`Theme.Material3Expressive.*`，material 1.14.0）。它的定义（反查 AAR 得到）
+      是：以 `Base.Theme.Material3.Light/Dark` 为父，然后把 **49 个组件令牌**统一
+      换成 M3E 版本 —— 按钮（`materialButtonStyle` → `Widget.Material3Expressive.Button`
+      ，含 filled / tonal / outlined / text / elevated / icon 六种）、卡片、
+      开关、进度条、滑杆（Xsmall/Large 等五档）、对话框（`MaterialAlertDialog.
+      Material3Expressive` 换用了 m3expressive_alert_dialog 布局）、toolbar、
+      button group / toggle group、搜栏，以及 **motion spring**
+      （`motionSpringFast/Default/Slow` + Effects/Spatial 两套曲线）。
+
+      也就是说：不继承它，页面里的控件永远停留在 M3 的形态（直角感更强、圆角更小、
+      按钮无 spring 动效、对话框是旧的 M3 布局）。这正是「写着 MD3、但和 M3E
+      规范不一致」的根因 —— 不是布局写错，而是**主题没换**。
+
+      继承它之后，布局只要用官方组件（不给控件写死 `style`），形态/动效自动是
+      M3E；设置体系再在其上收口间距、字级、行结构（见 setting_styles.xml）。
+
+      色彩仍然走本项目的语义映射（下面那一整段 color* 回映射）：M3E 规范对颜色
+      的要求是「角色齐全 + 深浅由资源限定符决定」，不要求用 Material 默认色板。
+      动态取色（DynamicColors）仍在 Application 里注册，注册后会套 M3E 的
+      `ThemeOverlay.Material3Expressive.DynamicColors.*`（因为 parent 决定了
+      `dynamicColorThemeOverlay` 的取值）—— 见 DshApp.kt。
+    -->
+    <style name="Theme.Dsh" parent="Theme.Material3Expressive.Light.NoActionBar">
+
+        <!-- ===== 色彩角色 → 本项目色板 =====
+             深色差异只放 values-night/colors.xml，由资源限定符切换；
+             这里不写 any 具体色值，全部指向 @color/<语义名>。 -->
         <item name="colorPrimary">@color/accent</item>
         <item name="colorOnPrimary">@color/surface</item>
         <item name="colorPrimaryContainer">@color/accent_soft</item>
@@ -24,13 +49,10 @@
         <item name="colorOnError">@color/on_accent</item>
         <item name="colorErrorContainer">@color/danger_soft</item>
         <item name="colorOnErrorContainer">@color/danger</item>
-        <!-- v1.7.9：弹窗容器色。Material 的 MaterialAlertDialog 不读 windowBackground，
-             而是取 `?attr/colorSurfaceContainerHigh` 当 backgroundTint
-             （@macro/m3_comp_dialog_container_color，反查 material-1.12.0 确认）。
-             这些 role 以前没映射，于是落回 Material3 自带的暖灰板：容器跟随
-             ThemeManager 覆写的 uiMode，而文字色走 @color/text_primary 的取值分支，
-             两者不是同一套条件 → 深色下出现「深底深字」、浅色下出现「浅底白字」。
-             映射到我们自己的 @color 引用后，容器与文字必然同源。 -->
+
+        <!-- 弹窗容器色：MaterialAlertDialog 取 ?attr/colorSurfaceContainerHigh 作为
+             backgroundTint，不读 windowBackground。缺映射会落回 Material 默认色板，
+             与正文色不同源（深色下「深底深字」）。 -->
         <item name="colorSurfaceContainer">@color/dialog_bg</item>
         <item name="colorSurfaceContainerLow">@color/surface</item>
         <item name="colorSurfaceContainerHigh">@color/dialog_bg</item>
@@ -39,10 +61,27 @@
         <item name="colorSurfaceBright">@color/surface</item>
         <item name="colorSurfaceDim">@color/surface_alt</item>
         <item name="colorOnSurfaceInverse">@color/text_primary</item>
-        <!-- 风格令牌（v1.8.1）：浅色主题也必须定义完整集合。
-             布局与 drawable 通过 ?attr/dsh... 读取，缺失时会落到父主题或资源 ID
-             回退，导致卡片、图标和文字在同一页使用不同的色板。 -->
-        <item name="dshBg">?attr/colorSurfaceVariant</item>
+
+        <item name="android:colorBackground">?attr/colorSurface</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+
+        <!-- 对话框：保留本项目的单选行（dialog_single_choice 显式 wiring 了
+             stateful radio drawable），其余形状/字号/按钮样式全部来自 M3E overlay。 -->
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.Dsh.MaterialAlertDialog</item>
+
+        <!-- 允许窗口画进挖孔区：全屏时避免顶部一条与挖孔等高的黑边；
+             显示状态栏时无副作用（状态栏本身会占位）。 -->
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+
+        <!-- ===== 风格令牌（v1.8.0/v1.9.0）=====
+             布局与 drawable 里的 `?attr/dshXxx` 全部解析到 Material 3 的语义角色，
+             这样换配色方案（ThemeOverlay.Dsh.Palette.*）或开动态取色时，
+             一处切换全站生效（@color 是资源解析期定型的，改不到）。 -->
+        <item name="dshBg">?attr/colorSurface</item>
         <item name="dshSurface">?attr/colorSurfaceContainer</item>
         <item name="dshSurfaceAlt">?attr/colorSurfaceContainerLow</item>
         <item name="dshSurfaceHigh">?attr/colorSurfaceContainerHigh</item>
@@ -63,158 +102,23 @@
         <item name="dshOverlay">@color/overlay</item>
         <item name="dshIslandText">?attr/colorOnSurfaceVariant</item>
         <item name="dshIslandAccent">?attr/colorPrimary</item>
-        <item name="dshCardRadius">18dp</item>
+
+        <!-- ===== 形态令牌（v1.9.0：对齐 M3E 系统形状档位）=====
+             M3E 的 shapeAppearanceCorner* 档位是 4/8/12/16/28dp（ExtraSmall…
+             ExtraLarge）。设置体系的卡片用 Large（16dp）、图标底圈用 Small（8dp）、
+             控件用 Medium（12dp）—— 与官方 M3E list/card 组件同一套数字，
+             不再保留 v1.5.6 时代的 18/20dp「自定义身份」。
+             描边保持 1dp：它是 outlined card 的官方宽度，浅色下靠它区分卡片边界。 -->
+        <item name="dshCardRadius">16dp</item>
         <item name="dshCardStroke">1dp</item>
-        <item name="dshIconChipRadius">12dp</item>
-        <item name="dshIconChipStroke">1dp</item>
+        <item name="dshIconChipRadius">8dp</item>
+        <item name="dshIconChipStroke">0dp</item>
         <item name="dshButtonRadius">20dp</item>
         <item name="dshControlRadius">12dp</item>
         <item name="dshGridCellRadius">16dp</item>
-        <item name="android:colorBackground">@color/bg</item>
-        <item name="android:windowBackground">@color/bg</item>
-        <item name="android:statusBarColor">@color/bg</item>
-        <item name="android:navigationBarColor">@color/bg</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:alertDialogTheme">@style/Theme.Dsh.Dialog</item>
-        <item name="materialAlertDialogTheme">@style/ThemeOverlay.Dsh.MaterialAlertDialog</item>
-        <!-- v1.4.43：允许窗口画进挖孔区。全屏时真正的沉浸式需要它，
-             否则系统会在顶部保留一条与挖孔等高的黑边。
-             shortEdges 在显示状态栏时无副作用（状态栏本身会占位）。 -->
-        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
 
-    <style name="Theme.Dsh.Spinner" parent="Theme.Material3.Light.NoActionBar">
-        <item name="android:popupBackground">@drawable/bg_menu_card</item>
-        <item name="android:textColorPrimary">@color/text_primary</item>
-        <item name="android:textColorSecondary">@color/text_secondary</item>
-        <item name="android:colorAccent">@color/accent</item>
-        <item name="android:textColor">@color/text_primary</item>
-    </style>
-
-    <style name="Theme.Dsh.Dialog" parent="Theme.Material3.Light.Dialog.Alert">
-        <item name="android:windowBackground">@drawable/bg_dialog_rounded</item>
-        <item name="android:colorAccent">@color/accent</item>
-        <item name="android:textColorPrimary">@color/text_primary</item>
-        <item name="android:textColorSecondary">@color/text_secondary</item>
-        <item name="android:textColor">@color/text_primary</item>
-
-        <!-- ⚠️ v1.7.9：弹窗「深底深字 / 浅底白字」的真正修法。
-             Material 的对话框文字与容器并不读 android:textColorPrimary：
-               · 标题   → @macro/m3_comp_dialog_headline_color      => ?attr/colorOnSurface
-               · 正文   → @macro/m3_comp_dialog_supporting_text_color => ?attr/colorOnSurfaceVariant
-               · 容器底 → @macro/m3_comp_dialog_container_color      => ?attr/colorSurfaceContainerHigh
-             （material-1.12.0 res/values 里三个 macro 的定义，实测反查）
-             这几项本主题原先都没写，于是落到 Material3 自带的暖灰板，
-             而 @color/text_primary 仍按 values(-night) 走我们自己的色板 ——
-             系统 uiMode 与 ThemePref 不一致时两者落在不同分支，
-             弹窗必然出现「深底深字」或「浅底白字」。这里补齐即同源。 -->
-        <item name="colorSurface">@color/dialog_bg</item>
-        <item name="colorSurfaceContainer">@color/dialog_bg</item>
-        <item name="colorSurfaceContainerHigh">@color/dialog_bg</item>
-        <item name="colorOnSurface">@color/text_primary</item>
-        <item name="colorOnSurfaceVariant">@color/text_secondary</item>
-        <item name="colorPrimary">@color/accent</item>
-        <item name="colorOnPrimary">@color/surface</item>
-        <item name="colorOutline">@color/divider</item>
-        <!-- 单选/多选列表行（setSingleChoiceItems / setItems）是 checkedTextView，
-             平台主题走 ?android:attr/textColorAlertDialogListItem，同样不吃
-             textColorPrimary —— 一并钉死，否则列表项字色还是游离的。 -->
-        <item name="android:textColorAlertDialogListItem">@color/text_primary</item>
-    </style>
-
-    <!-- ===== MD3 试点（v1.5.x）：设置页外观 =====
-         只给这一页套 Material3，其余页面沿用 Theme.Dsh。
-         colorPrimary 等映射到现有色板，保证明暗主题一致；
-         MaterialCardView / MaterialButton 从这里取色。 -->
-    <style name="Theme.Dsh.MD3" parent="Theme.Material3.Light.NoActionBar">
-        <item name="android:windowBackground">@color/bg</item>
-        <item name="android:statusBarColor">@color/bg</item>
-        <item name="android:navigationBarColor">@color/bg</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
-
-        <item name="colorPrimary">@color/accent</item>
-        <item name="colorOnPrimary">@color/surface</item>
-        <item name="colorPrimaryContainer">@color/accent_soft</item>
-        <item name="colorOnPrimaryContainer">@color/text_primary</item>
-        <item name="colorSecondaryContainer">@color/accent_soft</item>
-        <item name="colorOnSecondaryContainer">@color/text_primary</item>
-        <item name="colorSurface">@color/surface</item>
-        <item name="colorOnSurface">@color/text_primary</item>
-        <item name="colorSurfaceVariant">@color/bg</item>
-        <item name="colorOnSurfaceVariant">@color/text_secondary</item>
-        <item name="colorOutline">@color/divider</item>
-        <item name="colorOutlineVariant">@color/divider</item>
-        <item name="colorError">@color/danger</item>
-        <item name="colorOnError">@color/on_accent</item>
-        <item name="colorErrorContainer">@color/danger_soft</item>
-        <item name="colorOnErrorContainer">@color/danger</item>
-        <!-- 弹窗容器色，与 Theme.Dsh 同构（原因见文件上方 Theme.Dsh 的注释）。
-             MaterialAlertDialogBuilder 的对话框主题是**从当前 Activity 主题派生**的
-             （materialAlertDialogTheme 没设 → 用 activity 主题 + Material 的 overlay），
-             所以这一组必须写在这两个 Activity 主题里，只写在 Theme.Dsh.Dialog 里不够。 -->
-        <item name="colorSurfaceContainer">@color/dialog_bg</item>
-        <item name="colorSurfaceContainerLow">@color/surface</item>
-        <item name="colorSurfaceContainerHigh">@color/dialog_bg</item>
-        <item name="colorSurfaceContainerHighest">@color/surface_alt</item>
-        <item name="colorSurfaceContainerLowest">@color/surface</item>
-        <item name="colorSurfaceBright">@color/surface</item>
-        <item name="colorSurfaceDim">@color/surface_alt</item>
-        <!-- 与 Theme.Dsh 保持同一组 dsh 颜色和形态令牌。 -->
-        <item name="dshBg">?attr/colorSurfaceVariant</item>
-        <item name="dshSurface">?attr/colorSurfaceContainer</item>
-        <item name="dshSurfaceAlt">?attr/colorSurfaceContainerLow</item>
-        <item name="dshSurfaceHigh">?attr/colorSurfaceContainerHigh</item>
-        <item name="dshDialogBg">?attr/colorSurfaceContainerHigh</item>
-        <item name="dshTextPrimary">?attr/colorOnSurface</item>
-        <item name="dshTextSecondary">?attr/colorOnSurfaceVariant</item>
-        <item name="dshTextMuted">?attr/colorOnSurfaceVariant</item>
-        <item name="dshAccent">?attr/colorPrimary</item>
-        <item name="dshAccentSoft">?attr/colorPrimaryContainer</item>
-        <item name="dshOnAccent">?attr/colorOnPrimary</item>
-        <item name="dshDivider">?attr/colorOutlineVariant</item>
-        <item name="dshStroke">?attr/colorOutlineVariant</item>
-        <item name="dshDanger">?attr/colorError</item>
-        <item name="dshSuccess">@color/success</item>
-        <item name="dshWarning">@color/warning</item>
-        <item name="dshIconColor">?attr/colorOnSurfaceVariant</item>
-        <item name="dshBtnRipple">@color/btn_ripple</item>
-        <item name="dshOverlay">@color/overlay</item>
-        <item name="dshIslandText">?attr/colorOnSurfaceVariant</item>
-        <item name="dshIslandAccent">?attr/colorPrimary</item>
-        <item name="dshCardRadius">18dp</item>
-        <item name="dshCardStroke">1dp</item>
-        <item name="dshIconChipRadius">12dp</item>
-        <item name="dshIconChipStroke">1dp</item>
-        <item name="dshButtonRadius">20dp</item>
-        <item name="dshControlRadius">12dp</item>
-        <item name="dshGridCellRadius">16dp</item>
-        <item name="android:colorBackground">@color/bg</item>
-        <!-- ⚠️ 必须有这一行。Theme.Dsh.MD3 是设置体系 17 个页面用的主题
-             （覆写 usesSettingsBackground = true 的 Activity，v1.7.8 实测计数），
-             原先漏了 alertDialogTheme，于是这些页面里的
-             android.app.AlertDialog.Builder 全部落到平台的 Material 默认弹窗
-             （白底、方角、无我们的色板），用户看到的就是「弹窗变回安卓原版样式」。
-             Theme.Dsh 一直有这行，所以只有设置体系那批页面出问题。
-             新增主题时务必一并带上它。
-
-             注：另有一批弹窗走 ThemedActivity.md3Dialog()（MaterialAlertDialogBuilder，
-             11 处调用），它们吃的是 materialAlertDialogTheme —— 那个属性本仓库
-             至今没设，属于已知的样式缺口（改用 android:alertDialogTheme 只能盖住
-             前者）。要统一观感需显式补 materialAlertDialogTheme。 -->
-        <item name="android:alertDialogTheme">@style/Theme.Dsh.Dialog</item>
-        <item name="materialAlertDialogTheme">@style/ThemeOverlay.Dsh.MaterialAlertDialog</item>
-    </style>
-
-    <!-- 原生对话页专用主题（v1.6.0-beta.53 引入，beta.58 起靠入场底图才真正成立）。
-         窗口透明 + windowIsTranslucent：引擎冷启到第一帧之间窗口本身是空的。
-         单靠这一条并不够 —— 实测窗口透明在交界处露出一段纯黑（beta.53 第一版 4 秒），
-         因为 WebView 切后台后不再合成、底下没有可显示的内容。真正填住这段空窗的是
-         MainActivity 点击那一刻用 PixelCopy 拍下、由 NativeChatActivity 用
-         TYPE_APPLICATION_PANEL 子窗口盖在最上层的底图（见 docs/reports 的 validation 3.8）。
-         窗口动画只做很短的淡入，作为底图之外的兜底。 -->
+    <!-- 原生对话页专用主题：窗口透明，冷启动空窗由入场底图覆盖。 -->
     <style name="Theme.Dsh.NativeChat" parent="Theme.Dsh">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowIsTranslucent">true</item>
@@ -228,11 +132,7 @@
         <item name="android:windowAnimationStyle">@style/Animation.Dsh.NativeChat</item>
     </style>
 
-    <!-- 淡入淡出而不是默认的横向滑入：Web 与原生是同一会话的两个视图，
-         横向位移会让人以为"换了一个页面层级"。220ms 与 md3_fade_in_up 一致。 -->
     <style name="Animation.Dsh.NativeChat" parent="@android:style/Animation.Activity">
-        <!-- 只让新页面淡入，底下那页原地不动：两边都淡会在交界处露出窗口栈底下的
-             黑色（beta.53 第一版实测亮度掉到 16.6 并持续 2.3 秒，与修复前一样）。 -->
         <item name="android:activityOpenEnterAnimation">@anim/dsh_fade_in</item>
         <item name="android:activityOpenExitAnimation">@anim/dsh_hold</item>
         <item name="android:activityCloseEnterAnimation">@anim/dsh_hold</item>

@@ -1,5 +1,18 @@
 # DSH Android · 交接文档
 
+## 2026-12-04 主线修复同步到 feat/flutter-native-chat
+
+- 工作树为 `E:/tmp/wt-flutter-native-chat`，分支为 `feat/flutter-native-chat`。已建立本地 WIP 检查点提交 `146c3471`，用于保留欢迎页模式入口调整及其测试。
+- 已将本地 `main` 的 `971b09dc` 与其父提交 `42dad3d1` 合并到当前分支。同步内容包含 Linux 容器首屏先出加载骨架、Linux 统计单趟遍历、运行时截断 zip 原子安装与架构判定、curl 垫片唯一真源、sharp wasm 资产门禁、M3 Expressive 设置统一和设置网格父容器崩溃修复。
+- 冲突处理保留 Flutter 原生聊天分支的欢迎页改动和交接记录，设置页采用主线 `SettingUi` 统一入口，同时保留当前分支网格卡片的主题令牌取色。`SettingsUiContractTest` 已更新为主线单一 M3 Expressive 主题和 `applySettingSkin()` 契约。
+- 验证期间补齐了合并遗漏。`ThemedActivity.kt` 恢复 `applySettingSkin()` 和 MaterialCardView 背景透明度处理，`SettingsActivity.kt` 的语言、代理、列表模式、折叠模式和网格模式统一改用 `SettingUi` 安全入口，`themes.xml` 恢复清单仍引用的 `Theme.Dsh.NativeChat` 与 `Animation.Dsh.NativeChat`。
+- 根工程定向 Android 单测命令为 `flutter_ui/.android/gradlew.bat -p E:/tmp/wt-flutter-native-chat :app:testDebugUnitTest ... -Pabi=x86_64 -Ppackage=noruntime --no-daemon -Pkotlin.incremental=false -Pkotlin.incremental.useClasspathSnapshot=false --console=plain`，输出 `BUILD SUCCESSFUL`。测试报告共 47 项，`failures=0`、`errors=0`、`skipped=0`，覆盖设置契约、Native Chat 主题、Linux 统计、运行时 zip、Git 依赖和 SelfCheck。
+- Flutter 定向回归 `test/welcome_layout_test.dart test/engine_home_test.dart` 输出 `+66: All tests passed!`。Node 设置入口与启动回归输出 `7 pass / 0 fail`。M3E 设置探针输出 `0 failures`，运行时补丁链、steer 补丁链和 sharp wasm 资源门禁分别输出 `7/7`、`19/19`、`9/9`，插件构建审批输出 `40/40`，插件安装错误输出 `78/78`，设置主题、行内面板、Material 单选、样式令牌和 View 类型探针均通过。
+- 运行时探针使用本机已有的 `E:/tmp/rt-x86_64-ci.zip` 临时复制到被忽略的 `_runtime_bak/rt-x86_64-current.zip`，未纳入 Git。当前工具拒绝删除该临时目录，目录内容仅用于探针输入。
+- `git fetch --all --prune` 未完成，三个远端均因当前代理 `127.0.0.1:7892` 无法连接而失败。本次同步依据本地 `main` `971b09dc`，远端可能存在的更新未验证。
+- `git diff --cached --check` 仍会报告主线新增 JavaScript 夹具的 CRLF trailing whitespace。未改写这些主线夹具。
+- 未构建 APK、未安装、未操作设备。`.kotlin/errors/` 下原有未跟踪日志未纳入同步提交。
+
 ## 2026-12-03 原生对话欢迎页模式入口调整
 
 - 工作树为 `E:/tmp/wt-flutter-native-chat`，分支为 `feat/flutter-native-chat`。保留工作树中本轮之前的未提交改动，未执行 reset、stash、clean、提交或推送。

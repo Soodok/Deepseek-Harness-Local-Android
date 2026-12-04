@@ -28,6 +28,20 @@ import tempfile
 import os
 import zipfile
 
+# 反引号 = 压缩形态里的模板字面量定界符；写成常量免得在一个带字符串的文件里再引一层
+BT = chr(96)
+
+MIN_FIXTURE = 'scripts/probes/data/steer-min-rc3.js'
+SC_FIXTURE = 'scripts/probes/data/steer-sc-pretty-rc3.js'
+
+
+def node_check(path):
+    """用 --input-type=module --check 走 stdin —— Windows 下直接 node --check 传路径
+    会因路径解析异常返回 0（2026-11-28 踩过），必须换入口复核。"""
+    with io.open(path, 'rb') as f:
+        return subprocess.run(['node', '--input-type=module', '--check'],
+                              stdin=f, capture_output=True).returncode
+
 PATCHER = "scripts/patch-steer-android.py"
 ZIP = "_runtime_bak/rt-x86_64-current.zip"
 SC_DIR = os.path.join("node_modules", "@deepseek-ai", "dsh-api-session-controller")
@@ -127,6 +141,34 @@ def main():
         code5, log5 = run(bogus)
         check("E 锚点全不命中 → 非零退出（不许静默跳过）", code5 != 0, log5.strip()[:300])
 
+
+    # ── F. 压缩形态（npm 发布版 rc.3 起）必须也能打 ────────────────────
+    # 这一组是 2026-11-30 那次真红的回归：runtime-build Step 5 连红三次，
+    # 根因就是补丁器只认未压缩锚点。夹具取自 npm 上 rc.3 的真实产物原文。
+    with tempfile.TemporaryDirectory() as tmp3:
+        dest = os.path.join(tmp3, 'lib', CONV_DIR, 'lib')
+        os.makedirs(dest, exist_ok=True)
+        io.open(os.path.join(dest, 'client.js'), 'w', encoding='utf-8', newline='\n').write(read(MIN_FIXTURE))
+        sc_dir = os.path.join(tmp3, 'lib', SC_DIR, 'lib')
+        os.makedirs(sc_dir, exist_ok=True)
+        io.open(os.path.join(sc_dir, 'index.js'), 'w', encoding='utf-8', newline='\n').write(
+            read(SC_FIXTURE))
+        code6, log6 = run(tmp3)
+        check('F 压缩形态（rc.3 原文）补丁退出 0', code6 == 0, log6.strip()[:400])
+        conv_min = read(os.path.join(dest, 'client.js'))
+        check('F1 压缩形态也算上了 next-step',
+              ('[' + BT + 'next-step' + BT + ']' in conv_min) or ('["next-step"]' in conv_min))
+        uq_swallow = ('action.kind===' + BT + 'steer' + BT + '&&(result.error.code==='
+                      + BT + 'session/steer-unavailable' + BT)
+        sq_swallow = ('result.error.code===' + BT + 'session/steer-unavailable' + BT
+                      + '||result.error.code===' + BT + 'session/queue-item-not-found' + BT + ')return;')
+        check('F2 压缩形态的 updateQueue 不再吞 steer 失败', uq_swallow not in conv_min)
+        check('F3 压缩形态的 steerQueue 不再静默 return', sq_swallow not in conv_min)
+        check('F4 语法仍合法（node --check）', node_check(os.path.join(dest, 'client.js')) == 0,
+              'node --check failed')
+        # 幂等：再打一次内容不变
+        code7, _ = run(tmp3)
+        check('F5 压缩形态幂等', code7 == 0 and read(os.path.join(dest, 'client.js')) == conv_min)
     print()
     print("%d passed, %d failed" % (ok, fail))
     return 1 if fail else 0
