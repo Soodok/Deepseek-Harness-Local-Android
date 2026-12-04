@@ -827,29 +827,32 @@ jobs:
           merge-multiple: true
           path: apk/
 
-      - name: 剔除 debug 产物（发布渠道不再外发）
+      - name: 剔除不发布的产物（debug 与 x86_64）
         run: |
           set -euo pipefail
-          # debug 仍由 build-apk 构建并做资产/ABI/签名校验，但不再发布。
-          # 这里物理移除，保证「发布说明里的表」与「真正上传的资产」一一对应 ——
-          # 只改 files glob 的话说明里仍会列出用户根本下不到的 debug 包。
-          ls apk/ | grep -- '-debug' || true
-          rm -f apk/*-debug*.apk
+          # 两类产物仍由 build-apk 构建（并做资产/ABI/签名校验），但不再发布：
+          #  · debug —— 签名与正式包不同，装上去不能覆盖，只会制造「装错了」；
+          #  · x86_64 —— 只用于电脑模拟器。手机用户看不出该下哪个，下错会报
+          #    INSTALL_FAILED_NO_MATCHING_ABIS，所以干脆不进发布页。
+          # 这里物理移除，保证「发布说明里的表」「update-index」「真正上传的资产」
+          # 三者一一对应 —— 只改 files glob 的话，后两者仍会列出下不到的包。
+          ls apk/ | grep -E -- '-debug|-x86_64-' || true
+          rm -f apk/*-debug*.apk apk/*-x86_64-*.apk
           ls -lh apk/
 
-      # ★2026-12-04：仍需**构建** debug（build-apk 用它做资产/ABI/签名校验），
-      #   但**不再发布**。这里只校验要发出去的 release 两个形态。
-      - name: 确认 4 个 release APK 齐全（full+noruntime × 2 ABI）
+      # ★2026-12-04：仍需**构建** debug 与 x86_64（build-apk 用它们做资产/ABI/签名校验），
+      #   但**不再发布**。这里只校验真正要发出去的 arm64 release 两个形态。
+      - name: 确认 2 个 release APK 齐全（arm64 full+noruntime）
         run: |
           set -euo pipefail
           ls -lh apk/
           V=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
           REF="${GITHUB_REF_NAME//\//-}"
-          for abi in arm64-v8a x86_64; do
-            BASE="dsh-android-${REF}-${abi}-v${V}"
-            test -f "apk/${BASE}-release.apk"
-            test -f "apk/${BASE}-release-noruntime.apk"
-          done
+          BASE="dsh-android-${REF}-arm64-v8a-v${V}"
+          test -f "apk/${BASE}-release.apk"
+          test -f "apk/${BASE}-release-noruntime.apk"
+          # 反向断言：x86_64 不该还留在发布目录里
+          ! ls apk/*-x86_64-*.apk >/dev/null 2>&1
 
       - name: 生成并签名 update-index.json（自动更新的哈希清单）
         env:
@@ -881,9 +884,9 @@ jobs:
           body: |
             每日定时（01:30）预览构建：v${{ steps.ver.outputs.version }} (versionCode ${{ steps.ver.outputs.versionCode }}) · build ${{ github.run_number }}
 
-            架构：arm64-v8a（真机）+ x86_64（模拟器）
+            架构：arm64-v8a（仅此一种；x86_64 供模拟器自测，不进发布页）
             形态：full（含 runtime.zip，离线可用）+ noruntime（首启下载运行时）
-            签名：release（可覆盖正式版）+ debug（仅测试）
+            签名：release
 
             - 已通过：运行时闭包校验（hardssh 已与 runtime 解耦）、so 16KB 页对齐、APK ABI 校验
             - `*-noruntime.apk` 不含运行时；首次启动按 MANIFEST 链接下载（支持 gh-proxy）
@@ -960,28 +963,31 @@ jobs:
           merge-multiple: true
           path: apk/
 
-      - name: 剔除 debug 产物（发布渠道不再外发）
+      - name: 剔除不发布的产物（debug 与 x86_64）
         run: |
           set -euo pipefail
-          # debug 仍由 build-apk 构建并做资产/ABI/签名校验，但不再发布。
-          # 这里物理移除，保证「发布说明里的表」与「真正上传的资产」一一对应 ——
-          # 只改 files glob 的话说明里仍会列出用户根本下不到的 debug 包。
-          ls apk/ | grep -- '-debug' || true
-          rm -f apk/*-debug*.apk
+          # 两类产物仍由 build-apk 构建（并做资产/ABI/签名校验），但不再发布：
+          #  · debug —— 签名与正式包不同，装上去不能覆盖，只会制造「装错了」；
+          #  · x86_64 —— 只用于电脑模拟器。手机用户看不出该下哪个，下错会报
+          #    INSTALL_FAILED_NO_MATCHING_ABIS，所以干脆不进发布页。
+          # 这里物理移除，保证「发布说明里的表」「update-index」「真正上传的资产」
+          # 三者一一对应 —— 只改 files glob 的话，后两者仍会列出下不到的包。
+          ls apk/ | grep -E -- '-debug|-x86_64-' || true
+          rm -f apk/*-debug*.apk apk/*-x86_64-*.apk
           ls -lh apk/
 
-      # ★2026-12-04：debug 仍构建（build-apk 里做资产/ABI/签名校验），但不再发布。
-      - name: 确认 4 个 release APK 齐全
+      # ★2026-12-04：debug 与 x86_64 仍构建（build-apk 里做资产/ABI/签名校验），但不再发布。
+      - name: 确认 2 个 release APK 齐全（arm64 full+noruntime）
         run: |
           set -euo pipefail
           ls -lh apk/
           V=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
           REF="${GITHUB_REF_NAME//\//-}"
-          for abi in arm64-v8a x86_64; do
-            if [ "$REF" = "v$V" ]; then BASE="dsh-android-${REF}-${abi}"; else BASE="dsh-android-${REF}-${abi}-v${V}"; fi
-            test -f "apk/${BASE}-release.apk"
-            test -f "apk/${BASE}-release-noruntime.apk"
-          done
+          if [ "$REF" = "v$V" ]; then BASE="dsh-android-${REF}-arm64-v8a"; else BASE="dsh-android-${REF}-arm64-v8a-v${V}"; fi
+          test -f "apk/${BASE}-release.apk"
+          test -f "apk/${BASE}-release-noruntime.apk"
+          # 反向断言：x86_64 不该还留在发布目录里
+          ! ls apk/*-x86_64-*.apk >/dev/null 2>&1
 
       - name: 下载运行时资产
         uses: actions/download-artifact@v4
@@ -1166,29 +1172,32 @@ jobs:
           merge-multiple: true
           path: apk/
 
-      - name: 剔除 debug 产物（发布渠道不再外发）
+      - name: 剔除不发布的产物（debug 与 x86_64）
         run: |
           set -euo pipefail
-          # debug 仍由 build-apk 构建并做资产/ABI/签名校验，但不再发布。
-          # 这里物理移除，保证「发布说明里的表」与「真正上传的资产」一一对应 ——
-          # 只改 files glob 的话说明里仍会列出用户根本下不到的 debug 包。
-          ls apk/ | grep -- '-debug' || true
-          rm -f apk/*-debug*.apk
+          # 两类产物仍由 build-apk 构建（并做资产/ABI/签名校验），但不再发布：
+          #  · debug —— 签名与正式包不同，装上去不能覆盖，只会制造「装错了」；
+          #  · x86_64 —— 只用于电脑模拟器。手机用户看不出该下哪个，下错会报
+          #    INSTALL_FAILED_NO_MATCHING_ABIS，所以干脆不进发布页。
+          # 这里物理移除，保证「发布说明里的表」「update-index」「真正上传的资产」
+          # 三者一一对应 —— 只改 files glob 的话，后两者仍会列出下不到的包。
+          ls apk/ | grep -E -- '-debug|-x86_64-' || true
+          rm -f apk/*-debug*.apk apk/*-x86_64-*.apk
           ls -lh apk/
 
 
-      # ★2026-12-04：edge 也只发 release 签名的 noruntime（debug 不再外发）
-      - name: 确认 noruntime 双架构 release 齐全
+      # ★2026-12-04：edge 也只发 release 签名的 noruntime，且只发 arm64（debug 与 x86_64 不再外发）
+      - name: 确认 arm64 noruntime release 齐全
         run: |
           set -euo pipefail
           ls -lh apk/
           V=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
           REF="${GITHUB_REF_NAME//\//-}"
-          for abi in arm64-v8a x86_64; do
-            if [ "$REF" = "v$V" ]; then BASE="dsh-android-${REF}-${abi}"; else BASE="dsh-android-${REF}-${abi}-v${V}"; fi
-            test -f "apk/${BASE}-release-noruntime.apk" || {
-              echo "::error::missing signed noruntime release apk for $abi — configure RELEASE_* secrets (docs/RELEASE.md)"; exit 1; }
-          done
+          if [ "$REF" = "v$V" ]; then BASE="dsh-android-${REF}-arm64-v8a"; else BASE="dsh-android-${REF}-arm64-v8a-v${V}"; fi
+          test -f "apk/${BASE}-release-noruntime.apk" || {
+            echo "::error::missing signed arm64 noruntime release apk — configure RELEASE_* secrets (docs/RELEASE.md)"; exit 1; }
+          # 反向断言：x86_64 不该还留在发布目录里
+          ! ls apk/*-x86_64-*.apk >/dev/null 2>&1
 
       - name: 生成发布说明
         env:

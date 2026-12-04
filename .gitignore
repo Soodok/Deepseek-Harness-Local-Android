@@ -486,3 +486,7 @@ docs/ui-preview/.preview-server.json
 # 2026-12-04：v1.4.76 debug 样本冻结守卫（离线部分）。发布渠道不再外发 debug 包，
 # 唯一保留的样本必须可被 CI 与本地同时验证，所以探针要入库。
 !/scripts/probes/_test_frozen_debug_release.py
+
+# 2026-12-04：发布页只发 arm64 的守卫。同一批决策（debug 与 x86_64 都不外发），
+# 判据分散在三个发布作业里，必须有离线探针防止「只改一处」。
+!/scripts/probes/_test_release_arm64_only.py
