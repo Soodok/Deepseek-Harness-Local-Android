@@ -1,5 +1,48 @@
 # DSH Android · 交接文档
 
+## 2026-12-04 发布页只发 arm64；内置 WebView 内核改为「Android 10+ 独立特殊包」
+
+### 一、发布页收窄（已落地，提交见 git log 最新两条）
+
+- **用户原话**：「那个 release X86 版本也不发布，防止用户下错，把叉八六也去掉」。
+- **改法**：debug 与 x86_64 都**仍然构建**（build-apk 继续用它们做资产、ABI、签名校验，
+  模拟器自测也在 x86_64 上跑），只是**上传前物理剔除**。三个发布作业（preview / release / edge）
+  的剔除步骤从「只剔 debug」扩成「剔 debug 与 x86_64」；「APK 齐全」检查收窄到 arm64
+  （preview/release 各 2 个、edge 1 个），并加反向断言「x86_64 不该还在发布目录里」。
+- **为什么必须物理删而不是只改 files glob**：发布说明的安装包表由 `apk/` 目录生成、
+  `update-index.json` 也从同一目录扫 —— 只改 glob 会留下「说明里列着、但下不到」的包。
+- **配套**：`generate-release-notes.sh` 架构行与安装说明改写；`docs/RELEASE.md` CI 行为表同步；
+  新增离线探针 `scripts/probes/_test_release_arm64_only.py`（+ `.gitignore` 白名单）。
+- **验证**：新探针 all checks passed；**负向对照**把 `rm` 里的 x86_64 去掉后 3 项立刻转红；
+  冻结探针与 i18n 仍通过；workflow YAML 可解析；notes 脚本 `bash -n` 通过。
+- **边界**：运行时 zip 的归档仍按两个 ABI 循环（`release/runtime-<abi>.zip` 是 noruntime
+  首启下载的资产，不是 APK），刻意保留。
+
+### 二、内置 WebView 内核（调研完成，未动主工程）
+
+完整证据与决策记录在 `docs/reports/2026-12-04-builtin-browser-feasibility.md`。要点：
+
+1. **「成为系统 WebView provider」不可能**（包名白名单 + release 签名 + targetSdk 三条系统约束）；
+   **「自带内核只渲染自己页面」可行** —— Android 版 Edge 就是这样，微软 2017-10-05 官方说明原文可查。
+2. **方案 Cefrium**（CEF 移植到原生 Android，Chromium 158 / SDK 0.23.0，Maven `maven.cefrium.com`）。
+   实测：`cefrium-native-libre-arm64-v8a` AAR 90,409,924 B、`cefrium-sdk-core` 42,915,662 B。
+3. **硬约束（两条，都实测）**：
+   - Cefrium 的 **minSdk 29 是 Chromium 自己的地板**，改不了 → 想保 Android 8/9 就只能双引擎；
+   - Cefrium 的 AAR 全是 **Java 25 class（major 69）**，而 **AGP 8.6.1 的 D8 直接拒绝**：
+     `desugarDebugFileDependencies` 报 `Unsupported class file major version 69`；
+     init script `force 'com.android.tools:r8:9.5.34'` **也绕不过**（desugar 用的 D8 换不掉）。
+     所以「独立 Gradle build」不是绕开字节码版本的手段，必须升 AGP。
+4. **用户最终决策**：「就只做安卓10以上，然后把内置 web view 内核作为一个特殊版本，跟之前 debug 版
+   一样的逻辑分发」→ 两个独立产物，各自单引擎：普通包 minSdk 26 走 WebView，
+   特殊包 minSdk 29 内嵌 Cefrium。**不需要**类加载器隔离，也**不需要**在同一 APK 里维护两套 JS 桥。
+5. **工具链已在本机备好并逐项验证**：JDK 25.0.5.1+2、Gradle 9.7.1、AGP 9.4.1、compileSdk 37
+   （`android-37.0` 在位）。POC 工程在 `D:/dsh-native-chat-validation/_poc/cefrium-poc`。
+6. **当前唯一阻塞**：依赖下载慢。`maven.cefrium.com` 实测 11 KB/s，Codeberg 镜像 59 KB/s；
+   三个必需 AAR 合计 224 MB，按 Codeberg 约 63 分钟，中途会 `SSL peer shut down incorrectly`，
+   用 `curl -C -` 断点续传。
+7. **未做**：未改主工程构建脚本、未引入 Cefrium 依赖、未建 `cefrium-shell/`、未动 CI 特殊包产物线。
+
+
 ## 2026-12-04 端点目录拆分：2600 行 → 510 行 + 九个主题数据文件
 
 - **动机**：`EndpointCatalog.kt` 里 2127 行是纯数据字面量（`private val GROUPS`，23 个三元组、178 条端点），
