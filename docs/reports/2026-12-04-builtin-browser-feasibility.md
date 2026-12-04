@@ -24,7 +24,12 @@ Chromium 官方文档 `android_webview/docs/webview-providers.md` 把 WebView pr
 （来源：chromium main 分支 `android_webview/docs/webview-providers.md`，2026-12-04 读取，
 经 ghproxy 镜像取到原文；三条约束分别在该文档的 package name / Signature / targetSdkVersion 三节。）
 
-## 二、GeckoView：唯一能打进 APK 的独立内核，但不适配本项目
+## 二、GeckoView：一种可选内核，但不适配本项目
+
+> ⚠ 本节原写「唯一能打进 APK 的独立内核」，**2026-12-04 复测后此说法作废**：
+> Cefrium（CEF for Android 移植）同样能打进 APK，且是 Chromium 系、对 WebView 用法更接近。
+> 两条路都不适配的**原因不同**——GeckoView 是「API 模型不同 + 体积」，
+> Cefrium 是「工具链门槛 + 体积 + 桥要改成异步」。详见第七节。
 
 体积（实测，Maven `maven.mozilla.org`，release = `161.0.20261130185826`）：
 
@@ -78,7 +83,7 @@ Service Worker 注入、blob/data: 下载拦截。我们正好重度依赖前两
 CSS 静默降级**——不报错、不白屏，只是样式和浮层定位失效。这正是
 「能进去但用着不对」的那一类反馈。
 
-## 四、已经在做的兜底（这条是真正的答案）
+## 四、已经在做的兜底（现状最省的做法）
 
 `app/src/main/assets/android-plugins/chat-anchor-fallback/client.js`（11,452 B）就是
 按这个思路写的：只在 `CSS.supports('position-anchor: --x') === false` 时接管，
@@ -92,38 +97,97 @@ CSS 静默降级**——不报错、不白屏，只是样式和浮层定位失�
 
 所以「内置浏览器」的可行形态不是「换内核」，而是**按能力分级补兜底**。
 
-## 五、决策建议
+## 五、2026-12-04 追加：自带内核（Edge 模式）的真实可行性
 
-**不采用自带内核（GeckoView），沿用系统 WebView + 能力分级兜底。**
+> 上一版结论有一处措辞含混，容易被读成「自带内核不可能」。**必须分清两件事**：
+>
+> | 做法 | 可能性 |
+> |---|---|
+> | 让本 App 成为**系统 WebView provider**（替换全设备的内核） | **不可能**（包名白名单 + release 签名 + targetSdk 三条系统级约束，见第一节） |
+> | 本 App **自带一份内核，只渲染自己的页面**（Edge / Chrome 的做法） | **可能**，但代价见下表 |
+>
+> Android 版 Edge 正是后者。微软 2017-10-05 的官方开发者说明原文：
+> "On Android, we are using the **Blink rendering engine** from the Chromium browser project.
+> This approach gives us more control and better performance than using the Android WebView control,
+> but means that **we are shipping our own copy of the rendering engine in the app**."
+> （来源：blogs.windows.com/msedgedev/2017/10/05/microsoft-edge-ios-android-developer/，
+> 2026-12-04 读取。同段还写明 iOS 侧受系统限制只能用 WKWebView——那才是真正被平台封死的一侧。）
 
-理由按权重排序：
-1. 93 MB 单 ABI 增量 + 重建 JS 通道，对「APK 体积敏感」的项目不可接受；
-2. GeckoView 缺 `addJavascriptInterface` 与 JS 注入，而我们 4 桥 25 调用全靠它；
-3. 自带 Chromium 当 provider 在普通设备上被系统三条约束硬拦，不是工程量问题而是不可达。
+### 能落地的现成方案：Cefrium（CEF for Android）
 
-**已存的正确出路（且已在用/已实现）**：
-- 门禁弹窗已有三个出口（`webview_gate_update` / `webview_gate_open_browser` /
-  `webview_gate_continue`）——升不了级的用户可以直接「用系统浏览器打开」，
-  引擎在服务端渲染，浏览器只是屏幕；
-- CSS 能力检测插件（`chat-anchor-fallback`）覆盖最影响体感的那一项；
-- 语法门槛 85 由转译 + 探针守住。
+`cefrium/cef-android` 是把 Chromium Embedded Framework 移植到
+`aarch64-linux-android` 的开源项目，2026 年在维护，已发到 SDK 0.23.0 /
+Chromium 158.0.8127.18。核实到的关键事实：
 
-**下一步最小可验证的 POC（若要继续压低门槛）**：
-1. 写一个能力矩阵探针，把上游用到的高阶 CSS 逐项 `CSS.supports()` 实测，
-   输出「特性 → 最低 Chrome 版本 → 缺失时的可见后果」三列表；
-2. 对每一项「缺失即有可见后果」的特性，评估能否像 anchor fallback 那样补插件；
-   评估不了的，才考虑在门禁里显式提示（而不是静默降级）；
-3. 指标：低版本设备（WebView < 125）上「点了没反应 / 浮层错位」两类反馈的数量，
-   以及插件生效时它带来的额外布局计算耗时（应 < 1 帧）。
+| 项 | 值 | 影响 |
+|---|---|---|
+| Maven 坐标 | `com.cefrium:cefrium-sdk:0.23.0`，仓库 `https://maven.cefrium.com` | HEAD 返回 200，metadata 取到 0.18.0→0.23.0 共 6 版 |
+| 原生体积（arm64） | `cefrium-native-libre-arm64-v8a` AAR **90,409,924 B**；`cefrium-sdk-core` 42,915,662 B | 单 abi 引擎约 90 MB，官方「每架构下载约 91 MB」 |
+| 最低 Android | **minSdk 29**（Android 10） | 本项目 minSdk 26，会丢掉 Android 8/9 用户 |
+| 工具链 | **JDK 25 / Gradle 9.7.1 / AGP 9.4 / compileSdk 37** | 本项目 JDK 17 / AGP 8.6.1 / compileSdk 36 |
+| 许可证 | SDK 双许可 **LGPL-3.0-or-later** 或商业许可；上游 CEF 为 BSD-3 | LGPL 允许闭源 App 使用，但**修改 SDK 本身须开源** |
+| JS 桥 | `window.cefriumQuery` + `setQueryHandler`（**异步**，带 origin 白名单） | 与本项目 4 个**同步返回值**的 `addJavascriptInterface` 桥不同构 |
+| 无 Google 依赖 | 0.22.0 起可只用 `cefrium-sdk-core`，0 个 Google 类 | 对国内无 GMS 环境友好 |
 
-## 六、未取证 / 失效条件
+工具链是硬门槛中最疼的一条。官方文档把「JDK 25 不能降」解释得很清楚：Chromium 152+ 用
+`--release 25` 编译自带 Java 代码，0.23.0 的 AAR 里 32,292 个类有 32,100 个是 class-file
+major 69（Java 25），其中 31,727 个属于 Chromium 而非 Cefrium。JDK 17 工具链读不了那些类。
 
-- **Play 政策条款未取到原文**：本轮搜到的 Play 政策页面均为非英文镜像或落在
-  「设备与网络滥用」条目，未找到「不得分发自有 WebView 实现」的独立条款原文。
-  但**第一、二条系统级约束（包名白名单 + 签名）本身就已经让这条路在普通设备上不可达**，
-  政策问题不构成额外阻碍，故不再依赖它作为论据。
-- Maven 版本号与 AAR 体积取自 `maven.mozilla.org` 的 metadata 与 HEAD 请求，
-  是**发布产物的字节数**，不是解压后占用；实际 APK 增量可能更高（含资源与 so 压缩差异）。
-- MDN 版本号为兼容数据表值，是「首次支持」版本，不代表该 WebView 厂商实现完整度。
-- 若未来上游前端不再依赖 `addJavascriptInterface` 与 JS 注入，GeckoView 的评估前提才成立，
-  届时需重测。
+官方为此给了官方的隔离做法（原文）：
+
+> "An app that cannot move to AGP 9.4 yet. Gradle resolves one AGP version per build, so
+> a Cefrium module cannot sit in the same build as an AGP 8 app. **Give it its own Gradle
+> build**, with its own `settings.gradle.kts` and wrapper, and build it from its own directory.
+> Source and assets can still be shared through source sets."
+
+也就是说：**不必把主工程升到 AGP 9.4 / JDK 25**，而是给 Cefrium 单独一个 Gradle 构建
+（自己的 wrapper + settings），主工程继续 AGP 8.6.1。产物仍可以是一个 APK（module 依赖）。
+
+另一条官方给的分级策略（正对本项目的矛盾）：
+
+> "**Android 9 and older: keep the System WebView** … Chromium sets `minSdk 29` …
+> If you must support Android 7 to 9, **pick the engine once at startup**. Put each engine
+> behind one interface, and put each implementation in its own class. The class loader on
+> an Android 9 device then never loads the Cefrium one."
+
+### 若真要做，需要付的代价（逐项，可核对）
+
+1. **体积**：单 abi +90 MB（且需 App Bundle / abiFilters 才能避免双 abi 翻倍）。
+   现行 debug APK 45,698,129 B；完整运行时包约 150 MB。Cefrium 后每架构再加 ~90 MB。
+2. **丢掉 Android 8/9**：除非按官方建议做双引擎分流（WebView + Cefrium 两套实现、
+   启动时按 `SDK_INT >= 29` 选一个）。这意味着**两条渲染路径都要维护**，
+   而本项目有 4 个 JS 桥 + 25 处 `evaluateJavascript`，双引擎等于双份桥实现。
+3. **JS 桥要重写**：`addJavascriptInterface` 是**同步返回值**，`cefriumQuery` 是
+   **异步 callback**。4 个桥都要改成 Promise 风格，并同步改 JS 侧调用点
+   （`WebViewDownloader.kt:333` 已有 `window.DshAndroidDownloader.saveBase64(...)` 这类直接调用）。
+4. **工具链第二套**：Cefrium 自己的 Gradle build 要 JDK 25 + Gradle 9.7.1 + AGP 9.4 +
+   compileSdk 37。本机现有 JDK 17、Gradle 9.2/9.3/9.5、AGP 8.x/9.1/9.3，**都还缺这四样**。
+   CI 也要加第二个构建阶段。
+5. **许可证义务**：LGPL-3.0-or-later 下可闭源分发 App，但**若修改 Cefrium SDK 本身**须按
+   LGPL 开源该修改；`libcef.so` 内第三方组件（如 FFmpeg LGPL-2.1）义务独立存在。
+
+### 建议的决策点（需要你拍板，我不自行决定）
+
+三条路，按「代价 vs 收益」排：
+
+- **A. 不做内置内核（维持现状）**：成本 0；低版本设备继续靠「升级 / 用系统浏览器打开 /
+  CSS 能力兜底插件」三条已有出路。缺点：仍有一批设备用着不完美。
+- **B. 做 Cefrium 单引擎（放弃 Android 8/9）**：+90 MB/架构、+一套工具链、+重写 4 个桥
+  与 JS 侧调用。收益：WebView 版本不一致问题彻底消失，CSS 门槛到 Chromium 158。
+- **C. 做双引擎分流（保留 8/9）**：B 的全部代价，**再加** WebView 路径的长期维护（两套桥）。
+
+我的判断：**如果能接受放弃 Android 8/9 与 +90 MB，B 是干净解**；否则 A 更划算。
+C 只在「必须覆盖 Android 8/9 且必须统一内核」时才值得，而这两个前提本项目未必同时成立。
+
+### 最小可验证 POC（若你选 B/C，第一步该做什么）
+
+1. 建独立 Gradle build（`cefrium/` 子目录，自己的 wrapper + settings，JDK 25），
+   依赖 `com.cefrium:cefrium-sdk:0.23.0`，先只做一个**空白页 + `loadUrl`** 的 Activity；
+2. 指标一：APK 增量（arm64 单 abi，AAB 与 APK 各测一次）；
+3. 指标二：冷启动到首帧时间（与 WebView 路径同机对照）；
+4. 指标三：把 1 个最简桥（`DshAndroidClipboard.copyText`）改写成 `cefriumQuery`，
+   验证同步→异步改写对页面侧的实际影响（这是最大的行为风险点）；
+5. 指标四：Android 9 设备上双引擎分流是否真的不会加载 Cefrium 类（官方说靠类加载器隔离，
+   需实测 `ClassNotFound` 而非崩溃）。
+
+只有 1–5 都过，才值得继续往 25 处调用点铺开。

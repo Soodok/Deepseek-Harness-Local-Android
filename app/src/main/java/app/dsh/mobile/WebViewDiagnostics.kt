@@ -24,18 +24,27 @@ import android.webkit.WebView
  *     （provider 尚未敲定），这是**正常设备**，不该被当成故障。现在拆出
  *     [Cause.UNKNOWN]：读不到 ≠ 太旧，走「放行 + 记日志」，不打扰用户。
  *
- * ## 「内置一个 WebView 内核」为什么不行（核实于 2026-11-05）
- * 本对象的引导逻辑围绕这个结论设计，不要试图改成「给 App 自带内核」：
+ * ## 「把本 App 变成系统 WebView provider」为什么不行（核实于 2026-11-05）
+ *
+ * ⚠ 先分清两件事：**成为系统 provider**（替换全设备内核）不可能；
+ * **自带一份内核只渲染自己的页面**（Edge / Chrome 的做法）可能，只是代价问题。
+ * 本对象只管前者；后者见 docs/reports/2026-12-04-builtin-browser-feasibility.md §5。
+ *
+ * 本对象的引导逻辑围绕这个结论设计，不要试图把 App 伪装成 provider：
  *  · Chromium 官方文档 `android_webview/docs/webview-providers.md` 明确三条硬约束：
  *    包名白名单（`com.google.android.webview` / `com.android.webview` 等，
  *    用户构建上仅前者）、**release 签名校验**（"only permitting apps signed with
  *    the expected release keys"）、`targetSdkVersion >= Build.VERSION.SDK_INT`。
  *    三者由系统 WebViewUpdateService 强制，第三方 App 无法成为 provider。
  *  · 于是「下载一个 WebView 包装上」只在 root 后改系统镜像才成立，普通用户不可达。
- *  · 唯一能打进 APK 的独立内核是 GeckoView，但它不是 WebView 的替代品：
+ *  · **能打进 APK 的独立内核不止一种**：GeckoView 与 Cefrium（CEF for Android 移植）。
+ *    GeckoView 不是 WebView 的替代品：
  *    实测 `org.mozilla.geckoview:geckoview-arm64-v8a` 的 AAR 为 **91,498,586 字节**
  *    （约 87 MB / 单 abi），且渲染 API 完全不同（GeckoSession/GeckoView），
  *    需要改写全部 WebView 调用点。代价与收益不匹配，故不采用。
+ *
+ *    Cefrium 则是 Chromium 系、API 更接近（`cefriumQuery` 异步桥），
+ *    但要求 JDK 25 / AGP 9.4 / minSdk 29，见 docs/reports/2026-12-04-builtin-browser-feasibility.md §5。
  *
  *    ★2026-12-04 复测（release `161.0.20261130185826`）：arm64 AAR 已涨到
  *    **93,448,531 字节**，x86_64 为 98,515,189。更关键的是它**没有**
