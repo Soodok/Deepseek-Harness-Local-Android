@@ -50,6 +50,9 @@ class SettingsActivity : ThemedActivity() {
     private var appliedPalette: String = ThemeAccent.BLUE
     private var appliedLayout: SettingsLayoutMode = SettingsLayoutMode.LIST
 
+    /** 扩展计数请求的代次：只有最新一轮的后台线程允许回填，见 [refreshExtEntry]。 */
+    private var extCountGeneration = 0
+
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(LocaleHelper.wrap(newBase))
     }
@@ -500,10 +503,14 @@ class SettingsActivity : ThemedActivity() {
         val tv = findViewById<TextView>(R.id.valExt) ?: return
         // 占位：数量未知时不给 0（0 会被读成「一个扩展都没装」）
         tv.text = getString(R.string.setting_ext_count_pending)
+        // 代次：这一轮的结果只在这一轮有效。连续进出设置页时，旧线程算完才回填，
+        // 会把新一轮的占位覆盖成上一轮的数（值虽相同，但语义上不该跨轮）。
+        val generation = ++extCountGeneration
         Thread({
             val count = runCatching { ExtensionManager(this).activeCount() }.getOrDefault(-1)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                if (generation != extCountGeneration) return@runOnUiThread
                 findViewById<TextView>(R.id.valExt)?.text = if (count < 0) {
                     // 读失败就回落到旧行为（0），至少界面不空着
                     getString(R.string.setting_ext_active_count, 0)
