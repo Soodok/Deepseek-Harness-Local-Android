@@ -18,13 +18,41 @@
   if (window.__dshBridgeInstalled) return;
   window.__dshBridgeInstalled = true;
 
+  // 直接连原生（与 DSHA 的 low 变体同一写法）：
+  // 先试 content 直连，失败再退回 background 转发。
+  let nativePort = null;
+  try {
+    nativePort = browser.runtime.connectNative('dsh');
+    nativePort.onMessage.addListener(() => {});
+  } catch (e) {
+    nativePort = null;
+  }
+
   function post(message) {
+    if (nativePort) {
+      try { nativePort.postMessage(message); return; } catch (e) { /* 落到下面 */ }
+    }
     try {
       browser.runtime.sendMessage(message);
     } catch (e) {
       // 扩展没生效（页面被其它宿主打开）时静默降级：桥存在但什么也不做
     }
   }
+
+  // 注入探针：content script 真跑起来的话标题会多一个前缀，
+  // 宿主侧靠 onTitleChange 就能判「注入成功/未注入」，不依赖任何日志通道。
+  setTimeout(() => {
+    try { document.title = 'BRIDGE-OK · ' + document.title; } catch (e) {}
+    // 再验一层：后台页是否活着（收到 pong 就把标题换成 BG-OK）。
+    try {
+      browser.runtime.sendMessage('ping').then(
+        () => { document.title = 'BG-OK · ' + document.title; },
+        () => { document.title = 'BG-DEAD · ' + document.title; },
+      );
+    } catch (e) {
+      try { document.title = 'BG-THROW · ' + document.title; } catch (_) {}
+    }
+  }, 2500);
 
   window.DshAndroidDownloader = window.DshAndroidDownloader || {
     saveBase64: function (mimeType, base64, fileName) {
