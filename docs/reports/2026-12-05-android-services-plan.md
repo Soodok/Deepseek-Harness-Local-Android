@@ -257,3 +257,27 @@ status 头（很可能需要 `[int32 status]` 而非空 data）。
 - bionic 只对 debuggable 进程认 `LD_PRELOAD`（lab-app 是 debug 包）；
 - App 进程不能写 `/data/local/tmp`，套接字必须用 `USBINDER_SOCK` 指到 filesDir；
 - 桥只跑在 arm64 真机上（模拟器 x86_64 需要另编一份）。
+
+
+## 夜间收尾状态（2026-12-06 00:4x）
+
+**已完成并验证**：P1（真实 `service list/check` 可见我们的服务）、P2（真实 `getprop` 读我们的属性）、
+AIDL 形态端到端、设备端回归脚本（7 项 ALL PASS，含负对照）。
+
+**今晚修掉的真问题**
+1. `bwr.write_consumed` 未上报 → libbinder 反复追加重发（ping 无限重试的总根因）；
+2. `__open_2`（fortify 形态）没拦 → 真实 libbinder 完全绕过我们；
+3. 多客户端 SIGPIPE → broker 被第二个客户端间接杀死；
+4. 属性接管混进 binder shim → `service list` 卡死（拆成独立 `libprop_shim.so`）；
+5. 我自己的回归判据 `"found"` 被 `"not found"` 假绿 → 改为精确短语。
+
+**明确阻塞**
+`AIBinder_prepareTransaction` 对 remote binder 恒返回 **-38**（直接调用、`dlsym` 调用、真实系统服务、
+root 与 shell 身份均一致），而 `AIBinder_ping` 正常返回 0 → 该设备上 NDK 事务路线不可用。
+下一轮换 **C++ libbinder**（需 AOSP 头）或手写 AIDL 客户端来继续 P3。
+
+**下一步（按序）**
+1. 用 C++ libbinder 做 AIDL 客户端回归（`libbinder.so` 在设备上，头可从 AOSP 取）；
+2. 服务端 `ABinderProcess_joinThreadPool` 的 abort 定位；
+3. P3 真正的 AIDL 服务闭环（事务进/出）；
+4. 之后才是 HAL / init / zygote（P4–P5）。
