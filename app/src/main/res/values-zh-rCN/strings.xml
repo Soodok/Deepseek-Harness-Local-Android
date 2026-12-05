@@ -25,6 +25,12 @@
     <string name="btn_hide">隐藏</string>
     <string name="btn_back">← 主页</string>
     <string name="status_preview">预览模式 · 127.0.0.1:%1$d</string>
+    <!-- 自带内核（-PwithGecko=true）网页宿主的少量文案 -->
+    <string name="low_browser_booting">内置浏览器内核启动中…</string>
+    <string name="low_browser_title">内置浏览器</string>
+    <string name="low_browser_load_failed">页面加载失败</string>
+    <string name="low_browser_engine_failed">引擎异常：%1$s</string>
+    <string name="low_browser_unavailable">此版本不含内置浏览器内核，请改用标准版。</string>
     <string name="menu_title">设置选项</string>
     <string name="menu_landscape">横屏模式</string>
     <string name="menu_hide_toolbar">隐藏工具栏</string>

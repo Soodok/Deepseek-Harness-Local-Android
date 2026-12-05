@@ -206,6 +206,18 @@ class MainActivity : ThemedActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 自带内核构建（-PwithGecko=true）：把用户直接交给 Gecko 宿主。
+        //
+        // 为什么在这里转交而不是把 LowBrowserActivity 设成 launcher：
+        // launcher 是清单里的静态声明，没法随构建属性切换；而给它加
+        // exported="true" 又会把「启动引擎并加载本机页面」暴露给任意 App。
+        // 由 MainActivity（唯一 launcher、exported 但受首启保护）转交，
+        // 入口唯一且不新增对外暴露面。
+        if (BuildConfig.HAS_GECKO) {
+            startActivity(Intent(this, LowBrowserActivity::class.java))
+            finish()
+            return
+        }
         appliedTheme = ThemePref.get(this)
         appliedAccent = Accent.current(this).argb
         appliedPalette = ThemeAccent.selected(this)

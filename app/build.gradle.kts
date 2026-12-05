@@ -13,6 +13,17 @@ plugins {
 // 构建目标 ABI 可由 -Pabi=x86_64 覆盖（CI 双架构矩阵 / 模拟器测试用），默认真机 arm64
 val targetAbi = (project.findProperty("abi") as String?) ?: "arm64-v8a"
 
+// ── 自带网页内核（Gecko）开关 ─────────────────────────────────────────────
+// -PwithGecko=true 时打进 GeckoView 并要求使用 LowBrowserActivity；
+// 默认 false，标准包不含任何内核依赖，体积与产物与以前完全一致。
+//
+// 为什么不用 product flavor：本项目 CI 与发布脚本大量依赖 assembleDebug /
+// assembleRelease 这类**不带变体前缀**的任务名与 APK 路径，加 flavor 会把它们
+// 全部改写成 assembleStandardDebug / apk/standard/debug/...，改动面远大于收益。
+// 用属性开关把「内核只出现在用户显式要求的构建里」这件事做到同样效果，
+// 而默认构建保持零影响。等 low 包真的要进入发布矩阵，再迁移到 flavor。
+val withGecko = (project.findProperty("withGecko") as String?) == "true"
+
 // ── 自动更新链接：Fork 构建自动指向 Fork ─────────────────────────────────
 // Soodok 上游构建原样保留；Fork 构建（GITHUB_REPOSITORY owner != Soodok）时
 // 由 scripts/apply-fork-links.py 用正则把 Soodok/Deepseek-Harness-Local-Android
@@ -225,6 +236,12 @@ tasks.matching { it.name.startsWith("process") && it.name.endsWith("Resources") 
 
 android {
     namespace = "app.dsh.mobile"
+
+    // 内核宿主实现按开关二选一：gecko 版真正接 GeckoView，nogecko 版是同名空壳，
+    // 这样 AndroidManifest 可以无条件声明 LowBrowserActivity，标准包也不会缺类。
+    sourceSets.getByName("main") {
+        java.srcDir(if (withGecko) "src/gecko/java" else "src/nogecko/java")
+    }
     // CI 上 compileSdk=35；本地 SDK 只有 33/36/36.1 时可临时降/升到此值，
     // compileSdk 仅决定编译期 API 可见性，不影响运行时行为（targetSdk=28 才是生效阈值）。
     compileSdk = 36
@@ -235,8 +252,15 @@ android {
     // 本地 / CI / 文档三处的版本号才对得上，构建产物也可复现。
     ndkVersion = "26.1.10909125"
 
+    buildFeatures {
+        // 需要 BuildConfig.HAS_GECKO：MainActivity 据此把启动交给 LowBrowserActivity。
+        // 默认构建的字段值是 false，行为与之前完全一致。
+        buildConfig = true
+    }
+
     defaultConfig {
         applicationId = "app.dsh.mobile"
+        buildConfigField("boolean", "HAS_GECKO", withGecko.toString())
         minSdk = 26
         // 关键决策：targetSdk 28 —— sideload 分发，豁免 Android 10+ 的 W^X 限制，
         // 允许从 filesDir 直接 execve bionic 二进制（Termux 同款策略）。
@@ -905,6 +929,21 @@ tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }
     .configureEach { dependsOn(prepareRuntimeAssets) }
 
 dependencies {
+    // 自带网页内核：只在 -PwithGecko=true 时进依赖图，标准包不受任何影响。
+    //
+    // 选 GeckoView 而不是 Cefrium 的依据（同机实测，见
+    // docs/reports/2026-12-04-builtin-browser-feasibility.md §五之九）：
+    //   arm64 release 空壳包 85.5 MB vs 154.8 MB、连续运行不崩 vs 每次启动必崩。
+    // 版本与 DSH-APP/DSHA 的 low 变体保持一致，那套宿主代码（MIT）可直接借鉴。
+    if (withGecko) {
+        // ★ 必须排掉 GeckoView 带的 kotlin-stdlib 2.2.x：本项目 Kotlin 编译器是 1.9.24，
+        //   读到 2.2.0 的 metadata 会直接 "incompatible version of Kotlin" 报错，
+        //   连本文件里的基本语法都解释不了（报的错会指到 apply/gravity 这些无关行）。
+        //   GeckoView 的对外 API 全是 Java，运行时只需一个能用的 stdlib。
+        implementation("org.mozilla.geckoview:geckoview-$targetAbi:143.0.20251003115653") {
+            exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
+        }
+    }
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     // 扩展中心解包链路：Termux .deb 的 data.tar.xz 解码（纯 Java 实现，~110KB）
     implementation("org.tukaani:xz:1.10")
