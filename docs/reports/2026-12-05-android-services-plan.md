@@ -77,6 +77,16 @@ parcel: 00 00 00 00 | 01 00 00 00 | 00 00 00 00 | 01 00 00 00
 下一步建议：直接用真实 servicemanager 的 reply parcel 与我们的做一个**逐字节 diff**，
 并用 `AParcel_readNullableStrongBinder` 的最小 C 程序验证（而不是靠 ndk_client 的黑盒结果猜）。
 
+**P1 当前最新状态（2026-12-05 晚 22:5x）**
+
+- `addService`：**通过**（status=0，broker 解析出名字与 binder 对象）
+- `checkService`：**通过**（客户端打印 `found service, transacting`；关键是照抄真机 52 字节布局 + 双偏移 `[20,0]`，单偏移会被读成 null）
+- 下一步立刻卡在 `AIBinder_prepareTransaction` 返回 **-38 (ENOSYS)**，没有任何 IPC 发生
+  （broker 侧看不到发往 handle 1 的事务）。已确认 `AIBinder_prepareTransaction@LIBBINDER_NDK`
+  在设备 libbinder_ndk.so 里确实导出，所以不是符号缺失，而是该函数内部提前返回。
+  下一步查 libbinder_ndk 源码里 prepareTransaction 的 ENOSYS 分支（很可能与
+  `AIBinder::getInterfaceDescriptor()`/class 为空有关）。
+
 ## P1 剩余阻塞
 
 `addService` 返回 0 之后，服务端 `ABinderProcess_joinThreadPool()` 立刻报
