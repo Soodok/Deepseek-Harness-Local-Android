@@ -65,6 +65,17 @@ class LowBrowserActivity : Activity() {
      */
     private var canGoBack = false
 
+    /**
+     * 页面侧端口。返回键要向页面「问一句」：先让它关掉自己打开的浮层，
+     * 关不掉再由宿主回退历史。没有这个引用就只能盲退，浮层会被历史回退盖住
+     * ——用户看着像「返回键把对话框吃了」。
+     */
+    @Volatile private var pagePort: WebExtension.Port? = null
+
+    /** 正在等页面回答「这个返回我处理了吗」。1200ms 拿不到答复就按未处理继续。 */
+    private var backPending = false
+    private var backSequence = 0
+
     /** 页面侧桥消息。全部在后台线程处理，避免 base64 落盘卡住 UI 线程。 */
     private val bridgeDelegate = object : WebExtension.MessageDelegate {
         /**
@@ -74,6 +85,7 @@ class LowBrowserActivity : Activity() {
          */
         override fun onConnect(port: WebExtension.Port) {
             Log.i(TAG, "bridge port connected: ${port.name}")
+            pagePort = port
             port.setDelegate(object : WebExtension.PortDelegate {
                 override fun onPortMessage(message: Any, source: WebExtension.Port) {
                     // 不做 source === port 的身份判断：GeckoView 交回来的 Port 包装
@@ -85,6 +97,8 @@ class LowBrowserActivity : Activity() {
 
                 override fun onDisconnect(source: WebExtension.Port) {
                     Log.i(TAG, "bridge port disconnected")
+                    // 同样不做引用相等判断：包装不是同一实例，用 == 判会让引用永远不清。
+                    pagePort = null
                 }
             })
         }
@@ -148,6 +162,18 @@ class LowBrowserActivity : Activity() {
                     Log.i(TAG, "open action=$action ok=$ok")
                 }
                 "backState" -> Log.i(TAG, "backState: ${json.optString("payload")}")
+                // 页面回答了「这个返回我处理了吗」。id 必须与发起时一致 ——
+                // 用户连按两次时，后一次请求会让前一次的答复失效。
+                "back" -> {
+                    if (!backPending || json.optInt("id") != backSequence) {
+                        Log.i(TAG, "back reply ignored (stale): " + json)
+                    } else {
+                        backPending = false
+                        val handled = json.optBoolean("handled")
+                        Log.i(TAG, "back handled by page=" + handled)
+                        if (!handled) historyBack()
+                    }
+                }
                 "pageReady" -> Log.i(TAG, "page bridge ready: " + json)
                 // 内容脚本活着。页面世界那一层是否可用看 pageReady，不看这里：
                 // 内容脚本在隔离作用域，读 window.DshAndroid* 永远是 undefined。
@@ -449,12 +475,53 @@ class LowBrowserActivity : Activity() {
      */
     @Deprecated("Activity 未引入 onBackPressedDispatcher")
     override fun onBackPressed() {
-        if (canGoBack) {
-            runCatching { session.goBack() }
+        back()
+    }
+
+    /**
+     * 返回键的完整语义，三级降级（与 DSHA 的 low 变体一致）：
+     *
+     *  1. 先问页面：它自己有没有开着浮层/对话框。页面回 handled=true 就到此为止 ——
+     *     直接回退历史会把用户正在看的浮层一起盖掉，看着像「返回键把对话框吃了」。
+     *  2. 页面说没处理、或 1200ms 内不答复（页面卡住/没装桥），就回退网页历史。
+     *  3. 历史也退不动了，才退出宿主。
+     *
+     * 超时这条必须有：不设的话，页面一旦不回复，返回键就彻底失灵。
+     */
+    private fun back() {
+        if (backPending) return
+        val port = pagePort
+        if (port == null) {
+            historyBack()
             return
         }
-        @Suppress("DEPRECATION")
-        super.onBackPressed()
+        backPending = true
+        val id = ++backSequence
+        val sent = runCatching {
+            port.postMessage(org.json.JSONObject().put("type", "back").put("id", id))
+        }.isSuccess
+        if (!sent) {
+            backPending = false
+            historyBack()
+            return
+        }
+        // 页面不答复就别把返回键锁死：超时按「没处理」继续往下走。
+        window.decorView.postDelayed({
+            if (backPending && id == backSequence) {
+                backPending = false
+                Log.w(TAG, "back reply timeout, falling back to history")
+                historyBack()
+            }
+        }, BACK_REPLY_TIMEOUT_MS)
+    }
+
+    private fun historyBack() {
+        if (canGoBack) {
+            runCatching { session.goBack() }
+        } else {
+            @Suppress("DEPRECATION")
+            super.onBackPressed()
+        }
     }
 
     override fun onPause() {
@@ -480,6 +547,8 @@ class LowBrowserActivity : Activity() {
         const val EXTENSION_ID = "dsh-bridge@dsh.mobile"
         const val NATIVE_APP_NAME = "dsh"
         const val EXTRA_TEST_URL = "dsh_test_url"
+        /** 等页面回答「返回我处理了吗」的上限；超时即按未处理继续。 */
+        const val BACK_REPLY_TIMEOUT_MS = 1200L
         const val REQUEST_FILE = 4101
     }
 }
