@@ -459,3 +459,49 @@ low 版 APK **303,522,074 字节（289.46 MiB）**，只出 arm64-v8a，Android 
    我们都会再踩一遍；照抄这一套比继续啃 Cefrium 的崩溃更省时间。
 3. 但成熟项目最终选择「不背这个包袱」也是重要信号：若只为少数无法升级的用户，
    先评估用户占比与「引导装现代浏览器」的转化，可能比维护两条渲染路径划算。
+### 五之九、Cefrium 与 GeckoView 对照实测（2026-12-05，同一台模拟器）
+
+**结论：三项全输或持平，Cefrium 不值得继续投。**
+
+口径：同一个 emulator-5554（dsh36 / x86_64 / Android 16）、同一张探针页
+（`probe.html`，结果写 `document.title` 再打 logcat `PROBE_LOG`）、同一个空壳 Activity、
+同一个 AGP 9.4.1 / Gradle 9.7.1 / JDK 25 / compileSdk 37 / minSdk 29，两边都先
+`cmd package compile -m speed -f` 预编译再启动。
+
+| 指标 | Cefrium 0.23.0（Chromium 158） | GeckoView 143.0.20251003115653 |
+|---|---|---|
+| **arm64 release APK**（空白壳） | **154,772,494 B**（147.6 MiB） | **85,536,470 B**（81.6 MiB） |
+| x86_64 debug APK | 213,210,789 B | 114,084,743 B |
+| 引擎 .so 原始体积 | libcef.so 214.9 MB（arm64）/ 243.2 MB（x86_64） | libxul.so 158.1 MB（x86_64） |
+| dex | 20 个共 80.2 MB（release 里 46.6 MB） | 5 个共 13.4 MB |
+| 启动：第一次 loading 回调 | 1.98 s | 10.6 s |
+| 启动：首帧 / 标题 | 9.9 s（随后进程死亡） | 12.9 s（firstPaint 13.1 s） |
+| **稳定性** | **✗ 每次启动必崩**（AudioThread，见五之七） | **✓ 存活，30 s+ 稳定** |
+| 稳态 PSS | 峰值 170,833 KB 后崩溃（无稳态） | 187,187 KB（RSS 322,716 KB） |
+| `:has()` / `color-mix()` | ✓ / ✓ | ✓ / ✓ |
+| `position-anchor` / `anchor()` | ✓ / ✓ | **✗ / ✗** |
+| `viewTransition` | ✓ | **✗** |
+| 其它（dvh/backdrop/container/OffscreenCanvas/WASM） | 全 ✓ | 全 ✓ |
+
+#### 读法（别把这几行读错）
+
+1. **体积**：Cefrium 比 GeckoView 大 **约 69 MB**（arm64 release）。原因是 Java 层：
+   Cefrium 的 Chromium Java 类打包后 dex 46.6 MB，GeckoView 的 8.4~13.4 MB。
+   引擎本体（libcef 214.9 MB vs libxul 158.1 MB）也是一边大。
+2. **启动**：这一栏**不能算 Cefrium 赢**。它的 1.98 s 只是「开始加载」，9.9 s 出标题后进程就死了；
+   GeckoView 是 10.6 s 开始、13.1 s 首帧、**之后一直活着**。崩溃前的耗时不构成可用性证据。
+3. **内存**：Cefrium 的 170 MB 是**崩溃前的瞬时峰值**，不是稳态；GeckoView 的 187 MB 是稳定值。
+   两者量级相近（都在 170~190 MB），谁也不占明显优势。
+4. **能力**：唯一实质差别是锚定定位与 View Transitions —— GeckoView 没有 `anchor-name`/`position-anchor`。
+   本项目已有 `assets/android-plugins/chat-anchor-fallback/`（只在 `CSS.supports('position-anchor')===false` 时接管），
+   也就是说这一项**已有现成兜底**，不构成阻断。
+
+#### 判定
+
+- 继续投 Cefrium 的理由只剩下「API 更像 WebView」（`evaluateJavaScript`、`addDocumentStartJavaScript` 现成）。
+- 但代价是 **+69 MB、启动必崩、上游 0.23.0 未修**；而 GeckoView 的 API 差异
+  （WebExtension + Port 桥）**已有 MIT 许可的完整参考实现**（`DSH-APP/DSHA` 的 346 行 + 5 个扩展文件）。
+- 因此：**停止在 Cefrium 上加码**。若要做特殊包，走 GeckoView，照 DSHA 那套改。
+
+> 证据边界：单台模拟器、空壳 App、debug 包预编译后计时；真机与实装 App 的绝对耗时会不同，
+> 但「Cefrium 崩 / GeckoView 稳」「Cefrium 大 69 MB」这两个相对结论不受影响。
