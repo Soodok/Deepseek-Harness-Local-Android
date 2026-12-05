@@ -62,6 +62,22 @@ PASS getprop list
 ALL PASS
 ```
 
+### 回归脚本的负对照（脚本自己也要能转红）
+
+去掉 `libbinder_shim.so` 再跑：
+
+```
+FAIL client2 echo (... shim not found)
+FAIL service list (...)
+FAIL service check (...)
+PASS service check missing
+PASS getprop demo.prop     ← 属性用的是独立 libprop_shim，符合预期
+SOME FAILED   script-rc=1
+```
+
+**这一步抓到并修掉了我自己的假绿**：原来判据写 `"found"`，而 `"not found"` 也含 `"found"`，
+导致没 shim 时 `service check` 也判 PASS。改成精确短语 `"Service demo.echo: found"` 后才真正转红。
+
 ### 一个明确排除的项（不冤枉 broker）
 
 NDK 客户端 `AIBinder_transact` 返回 **-22 (EINVAL)**，在**真实 binder**（UB_PASS=1）上同样复现
