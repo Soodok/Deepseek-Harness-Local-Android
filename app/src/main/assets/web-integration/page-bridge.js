@@ -53,4 +53,47 @@
   // 上报「页面世界注入成功」。这是唯一能证明桥对页面可用的信号 ——
   // 内容脚本自己看不到页面全局（隔离作用域），只能由页面世界自报。
   post({ type: "pageReady", url: location.href });
+
+  // 原生 → 页面：返回键先问「页面自己有没有开着浮层」。
+  // 逻辑取自 DSHA 的 page.js（MIT）：只处理网页已展示的最上层，
+  // 普通历史回退交给原生；页面不做任何 DOM 删除（React 持有的节点不能硬拔）。
+  function visible(el) {
+    return el && el.getClientRects().length && getComputedStyle(el).visibility !== "hidden";
+  }
+
+  function sendEscape(target) {
+    (target || document.activeElement || document.body).dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true })
+    );
+  }
+
+  function pageBack() {
+    const layers = Array.from(document.querySelectorAll(
+      '[role="dialog"], [aria-modal="true"], [role="menu"], [data-trigger-menu], dialog[open]'
+    )).filter(visible);
+    const top = layers[layers.length - 1];
+    if (top) {
+      const focus = document.activeElement;
+      sendEscape(top.contains(focus) ? focus : top);
+      return true;
+    }
+    const frame = document.querySelector('[data-mobile-nav="frame"]');
+    if (visible(frame) && !frame.hasAttribute("data-sidebar-collapsed")) {
+      sendEscape();
+      return true;
+    }
+    return false;
+  }
+
+  window.addEventListener("message", event => {
+    if (event.source !== window) return;
+    const data = event.data;
+    if (!data || data.__dshBridge !== "dsh-bridge-page" || !data.fromNative) return;
+    const message = data.fromNative;
+    if (message.type !== "back") return;
+    let handled = false;
+    try { handled = pageBack(); } catch (e) { handled = false; }
+    // 必须答复：原生在等这个结果才决定回退历史还是停住。
+    post({ type: "back", id: message.id, handled: handled });
+  });
 })();

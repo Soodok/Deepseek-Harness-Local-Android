@@ -17,7 +17,11 @@
   let nativePort = null;
   try {
     nativePort = browser.runtime.connectNative("dsh");
-    nativePort.onMessage.addListener(() => {});
+    // 原生 → 页面：目前只有一种消息（返回键先问页面要不要自己吃掉）。
+    nativePort.onMessage.addListener(message => {
+      if (!message || message.type !== "back") return;
+      window.postMessage({ __dshBridge: "dsh-bridge-page", fromNative: message }, "*");
+    });
   } catch (e) {
     nativePort = null;
   }
@@ -54,7 +58,8 @@
     if (event.source !== window) return;
     const data = event.data;
     if (!data || data.__dshBridge !== "dsh-bridge-page") return;
-    postToNative(data.message);
+    // 页面 → 原生。back 答复也走这条，原生按 id 对上原来那一次请求。
+    if (data.message) postToNative(data.message);
   });
 
   // 自检：报「内容脚本已活」以及「页面世界是否真的拿到了四个对象」。
