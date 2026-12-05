@@ -5,6 +5,18 @@
 > 商业产品（光速 / VMOS）都不需要 PID 1、不需要 namespace，第一块基石是 **syscall 服务器**，
 > 其中 binder 必须自己实现。
 
+## 夜间执行计划（2026-12-05 夜，无人工介入）
+
+| 序号 | 任务 | 验收判据 |
+|---|---|---|
+| N1 | P2 属性服务：shim 拦截 `__system_property_get`，提供我们自己的属性表 | 真机 `/system/bin/getprop demo.prop` 打印我们给的值 |
+| N2 | 属性列表路径 `__system_property_foreach`（getprop 无参） | `getprop` 至少列出我们伪造的属性 |
+| N3 | 回归脚本 `scripts/probes/usbinder-device-regression.sh`：一条命令跑完 broker/服务/list/check | 脚本 exit 0 且输出关键行 |
+| N4 | 文档收尾：把 N1–N3 的证据写进本文档 | 文档含原始输出 |
+| N5 | 全量回归：自有两进程链路 + service list/check + 属性 | 四条全绿 |
+
+失败即如实记录，不把「能启动」当验收。
+
 ## 阶段划分与验收判据
 
 | 阶段 | 内容 | 验收判据 | 状态 |
@@ -16,6 +28,45 @@
 | P3 | 属性服务（`/dev/__properties__` + `__system_property_get`） | `getprop` 读到我们伪造的属性 | 未开始 |
 | P4 | sensor/audio 之类的原生服务 | 服务进程能注册并被客户端发现 | 未开始 |
 | P5 | init/zygote/system_server（需要系统级 syscall 服务器） | `system_server` 起来并注册 activity 等服务 | 远期（VMOS 级工程量） |
+
+## 夜间里程碑（2026-12-05 23:0x – 次日）：P2 属性层 + 设备端回归
+
+### P2 属性服务（已验证）
+
+真机 `getprop` 能读到我们提供的属性（用户态接管，不碰 /dev/__properties__）：
+
+```
+$ LD_PRELOAD=libprop_shim.so /system/bin/getprop demo.prop
+usbinder-ok
+$ LD_PRELOAD=libprop_shim.so /system/bin/getprop | head -2
+[demo.prop]: [usbinder-ok]
+```
+
+实现：`prop_shim.c` 接管 `__system_property_get` / `__system_property_find` /
+`__system_property_read_callback` / `__system_property_foreach`。
+
+**踩到的坑（重要）**：属性接管必须拆成**独立的 .so**。把它放进 `libbinder_shim.so`
+会让 `service list` 启动时读不到真实属性而**直接卡住**（实测 rc=124），拆开后恢复正常。
+
+### 设备端回归脚本（一条命令验收）
+
+`src/usbinder/regression.sh`，在设备上 `su 2000 sh regression.sh`：
+
+```
+PASS client2 echo
+PASS service list
+PASS service check
+PASS service check missing
+PASS getprop demo.prop
+PASS getprop list
+ALL PASS
+```
+
+### 一个明确排除的项（不冤枉 broker）
+
+NDK 客户端 `AIBinder_transact` 返回 **-22 (EINVAL)**，在**真实 binder**（UB_PASS=1）上同样复现
+→ 属于我们这套「直接链接设备 libbinder_ndk.so」的客户端用法问题，与 broker 无关。
+真实 AOSP 客户端（`service`）已能正常工作，P1/P2 结论不受影响。
 
 ## P1 验收：真机 `service` 工具已能列出/检查我们的服务（2026-12-05 23:0x）
 
