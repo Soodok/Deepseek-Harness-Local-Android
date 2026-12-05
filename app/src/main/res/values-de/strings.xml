@@ -32,6 +32,8 @@
     <string name="low_browser_booting">Eingebauter Browser-Kern startet…</string>
     <string name="low_browser_title">Eingebauter Browser</string>
     <string name="low_browser_load_failed">Seite konnte nicht geladen werden</string>
+    <string name="low_browser_crashed">Die Seite ist abgestürzt. Tippen zum Wiederholen.</string>
+    <string name="low_browser_killed">Die Seite wurde vom System beendet. Tippen zum Wiederholen.</string>
     <string name="low_browser_engine_failed">Engine-Fehler: %1$s</string>
     <string name="low_browser_unavailable">Diese Version enthält keinen eingebauten Browser-Kern. Bitte die Standardversion installieren.</string>
     <string name="menu_title">Einstellungen</string>

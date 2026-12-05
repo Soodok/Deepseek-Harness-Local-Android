@@ -214,7 +214,12 @@ class MainActivity : ThemedActivity() {
         // 由 MainActivity（唯一 launcher、exported 但受首启保护）转交，
         // 入口唯一且不新增对外暴露面。
         if (BuildConfig.HAS_GECKO) {
-            startActivity(Intent(this, LowBrowserActivity::class.java))
+            // 透传 extras：自带内核的宿主是唯一加载网页的地方，验收时需要能从
+            // launcher 入口（MainActivity，exported）把测试地址交给它 ——
+            // 直接 am start LowBrowserActivity 会被 exported=false 挡住。
+            val forward = Intent(this, LowBrowserActivity::class.java)
+            intent?.extras?.let { forward.putExtras(it) }
+            startActivity(forward)
             finish()
             return
         }

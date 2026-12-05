@@ -30,6 +30,8 @@
     <string name="low_browser_booting">Iniciando o motor de navegador integrado…</string>
     <string name="low_browser_title">Navegador integrado</string>
     <string name="low_browser_load_failed">Falha ao carregar a página</string>
+    <string name="low_browser_crashed">A página travou. Toque para tentar de novo.</string>
+    <string name="low_browser_killed">A página foi encerrada pelo sistema. Toque para tentar de novo.</string>
     <string name="low_browser_engine_failed">Falha no motor: %1$s</string>
     <string name="low_browser_unavailable">Esta versão não inclui motor de navegador integrado.</string>
     <string name="menu_title">Configurações</string>

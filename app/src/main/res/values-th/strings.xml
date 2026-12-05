@@ -29,6 +29,8 @@
     <string name="low_browser_booting">กำลังเริ่มต้นเบราว์เซอร์ในตัว…</string>
     <string name="low_browser_title">เบราว์เซอร์ในตัว</string>
     <string name="low_browser_load_failed">โหลดหน้าไม่สำเร็จ</string>
+    <string name="low_browser_crashed">หน้าเว็บขัดข้อง แตะเพื่อลองใหม่</string>
+    <string name="low_browser_killed">ระบบเรียกคืนหน้าเว็บ แตะเพื่อลองใหม่</string>
     <string name="low_browser_engine_failed">เอ็นจินขัดข้อง: %1$s</string>
     <string name="low_browser_unavailable">เวอร์ชันนี้ไม่มีเบราว์เซอร์ในตัว</string>
     <string name="menu_title">การตั้งค่า</string>
