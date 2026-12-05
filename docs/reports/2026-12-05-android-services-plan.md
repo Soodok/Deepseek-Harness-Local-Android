@@ -48,12 +48,30 @@ $ LD_PRELOAD=libprop_shim.so /system/bin/getprop | head -2
 **踩到的坑（重要）**：属性接管必须拆成**独立的 .so**。把它放进 `libbinder_shim.so`
 会让 `service list` 启动时读不到真实属性而**直接卡住**（实测 rc=124），拆开后恢复正常。
 
+### AIDL 形态的端到端（2026-12-06 00:2x）
+
+服务端现在能识别 AIDL 形态的请求（首个 String16 是描述符），并回 `[status][String16]`：
+
+```
+$ ./client_aidl demo.echo hello-aidl
+status=0 reply=aidl-echo:hello-aidl
+--- server
+aidl request token=demo.echo arg=hello-aidl
+```
+
+### 回归抓到的第二个真 bug：多客户端 SIGPIPE
+
+回归里第一个客户端（client2）退出后，第二个客户端（client_aidl）**必然超时**。
+根因：broker 回包时对方已关闭连接 → SIGPIPE → 默认动作**直接杀进程**。
+修法：`signal(SIGPIPE, SIG_IGN)` + 读失败时 `drop_conn()`（同时加了 poll 循环的越界保护）。
+
 ### 设备端回归脚本（一条命令验收）
 
 `src/usbinder/regression.sh`，在设备上 `su 2000 sh regression.sh`：
 
 ```
 PASS client2 echo
+PASS client_aidl echo
 PASS service list
 PASS service check
 PASS service check missing
