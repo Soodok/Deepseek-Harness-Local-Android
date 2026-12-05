@@ -155,6 +155,36 @@
   （b）借道一个已有 binder 访问权的宿主服务（需要额外进程与权限模型）。
   这是后面最需要设计取舍的一处。
 
+## 10. 用户态 binder 代理（自写，2026-12-05）
+
+背景：路线①（容器共享内核）在原厂内核上被否决，但「Android 服务模型」的核心是 binder；
+把它搬到用户态后，**不需要内核 binder 权限、也不需要 root**。本仓库 `dsh-linux-runtime/src/usbinder/`
+是这条路的第一个可用原型。
+
+### 10.1 已验证（真机 PLZ110 / Android 16 / arm64 / uid 2000 非 root）
+
+| 里程碑 | 证据 |
+|---|---|
+| 单次事务闭环 | `client hello-usbinder` → `pong:hello-usbinder`（`BC_TRANSACTION`→`BR_REPLY`） |
+| 透明拦截 | `LD_PRELOAD=libbinder_shim.so ./client_ioctl` → `binder protocol version = 8`、`cmd=0x80407203`（`BR_REPLY`） |
+| 服务注册表 + 双进程 | server 注册 `demo.echo` 得 handle 1；client `GET_SERVICE`→事务→`reply=echo:hello-service` |
+
+### 10.2 与内核 binder 的语义差异（必须改的地方）
+
+- `binder_transaction_data.data.ptr.buffer` 是**裸指针**，跨进程无意义 → 本实现改成「相对本帧的偏移」；
+- `write_size` 必须包含 parcel（否则对端收不到数据）；
+- `mmap(binder fd)` 由代理返回匿名映射。
+
+### 10.3 已知坑
+
+- shim 里不能用 `dlsym(RTLD_NEXT)`：dlsym 自身会触发 ioctl/mmap，preload 递归会死锁（表现为静默无输出）→ 全部走 `syscall()`；
+- `pkill -f <关键字>` 会匹配到自己所在的 shell 命令行而自杀（本项目已两次踩到）→ 用 `pkill -x <名>`。
+
+### 10.4 未完成
+
+- loader 侧自动注入（`DSH_BINDER_SHIM` → bionic 直通时自动加 `LD_PRELOAD`）源码已加，**未端到端验证**：需要完整的容器 rootfs，临时拼的 rootfs 下 loader 直接 SIGSEGV（无 shim 时同样崩，故与注入无关）；
+- servicemanager 兼容（`LIST_SERVICES` 等命令与 parcel 布局）尚未实现。
+
 ---
 
 **给接手的 AI 的话**：路线①在原厂内核上已被实测否决，不要再花时间试 redroid/Waydroid；路线③是唯一能"原生速度跑完整 Android"的非特权路径，但它是产品级工程量；如果目标只是"AI 能调试 Android 应用"，路线②（TCG）现在就能给，慢但真实。**不要在没有 PID namespace 的内核上假设容器能起 Android。**
