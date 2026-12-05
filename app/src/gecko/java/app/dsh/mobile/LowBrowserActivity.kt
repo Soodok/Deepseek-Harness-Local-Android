@@ -1,6 +1,8 @@
 package app.dsh.mobile
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.view.Gravity
@@ -9,10 +11,14 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlinx.coroutines.launch
+import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoSession.PromptDelegate
 import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.WebRequestError
 
 /**
  * 自带内核的网页宿主（-PwithGecko=true 时启用）。
@@ -39,6 +45,16 @@ class LowBrowserActivity : Activity() {
     private lateinit var runtime: GeckoRuntime
     private lateinit var status: TextView
     private var loadedUrl: String? = null
+
+    /**
+     * 文件选择器的挂起请求。
+     *
+     * GeckoView 的 onFilePrompt 要求返回一个「稍后才有结果」的 GeckoResult，
+     * 所以不能让用户点选的这段时间被 GC —— 两个字段都必须在选完之后才清空。
+     * 不接这个回调的表现是：聊天里点「上传附件」什么都不发生（页面以为用户取消了）。
+     */
+    private var filePrompt: PromptDelegate.FilePrompt? = null
+    private var fileResult: GeckoResult<PromptDelegate.PromptResponse>? = null
 
     /** 页面侧桥消息。全部在后台线程处理，避免 base64 落盘卡住 UI 线程。 */
     private val bridgeDelegate = object : WebExtension.MessageDelegate {
@@ -72,8 +88,20 @@ class LowBrowserActivity : Activity() {
     }
 
     private fun handleBridgeMessage(message: Any) {
-            val json = message as? org.json.JSONObject ?: return
-            when (json.optString("type")) {
+        // GeckoView 交过来的类型不一定是 JSONObject：port.postMessage 的对象在某些
+        // 路径上是 JSON 文本，直接强转会把**每一条**消息静默丢掉 ——
+        // 症状正是「端口连上了、页面也在发，但原生一条都没收到」。
+        val json = when (message) {
+            is org.json.JSONObject -> message
+            is String -> runCatching { org.json.JSONObject(message) }.getOrNull()
+            else -> runCatching { org.json.JSONObject(message.toString()) }.getOrNull()
+        }
+        if (json == null) {
+            Log.w(TAG, "bridge message not JSON: " + message.javaClass.name + " " + message)
+            return
+        }
+        Log.i(TAG, "bridge msg: " + json.optString("type"))
+        when (json.optString("type")) {
                 "download" -> Thread {
                     val result = runCatching {
                         app.dsh.mobile.engine.WebViewDownloader.saveBase64(
@@ -173,7 +201,90 @@ class LowBrowserActivity : Activity() {
 
         session.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(s: GeckoSession, title: String?) {
-                Log.i(TAG, "title: $title")
+                Log.i(TAG, "title: " + title)
+            }
+
+            /**
+             * 内容进程崩溃 / 被回收：两者都不是「加载失败」，必须分别给话，
+             * 而且都得让用户点一下重试 —— 停在白屏上用户只会以为 App 死了。
+             */
+            override fun onCrash(s: GeckoSession) {
+                Log.w(TAG, "content process crashed")
+                showRetry(getString(R.string.low_browser_crashed))
+            }
+
+            override fun onKill(s: GeckoSession) {
+                Log.w(TAG, "content process killed")
+                showRetry(getString(R.string.low_browser_killed))
+            }
+        }
+
+        session.navigationDelegate = object : GeckoSession.NavigationDelegate {
+            /**
+             * 页面内的外站链接交给系统浏览器：Gecko 壳里没有我们的桥，也没有
+             * DSH 的会话，留在壳里打开只会是一个转圈的白页。本机地址是 DSH 自己，必须放行。
+             */
+            override fun onLoadRequest(
+                s: GeckoSession,
+                request: GeckoSession.NavigationDelegate.LoadRequest,
+            ): GeckoResult<AllowOrDeny> {
+                val uri = request.uri
+                if (isLocal(uri)) return GeckoResult.fromValue(AllowOrDeny.ALLOW)
+                if (request.hasUserGesture) {
+                    Log.i(TAG, "external link: " + uri)
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
+                    }
+                }
+                return GeckoResult.fromValue(AllowOrDeny.DENY)
+            }
+
+            override fun onLoadError(
+                s: GeckoSession,
+                uri: String?,
+                error: WebRequestError,
+            ): GeckoResult<String>? {
+                Log.w(TAG, "load error: " + error.code + " " + uri)
+                showRetry(getString(R.string.low_browser_load_failed))
+                return null
+            }
+        }
+
+        session.promptDelegate = object : GeckoSession.PromptDelegate {
+            /**
+             * 聊天里的「上传附件」。GeckoView 不像 WebView 那样自带选择器，
+             * 不实现这个回调，input type=file 点了没有任何反应。
+             */
+            override fun onFilePrompt(
+                s: GeckoSession,
+                prompt: PromptDelegate.FilePrompt,
+            ): GeckoResult<PromptDelegate.PromptResponse> {
+                if (prompt.type == PromptDelegate.FilePrompt.Type.FOLDER) {
+                    // DSH 的附件都是单文件；让用户选目录只会是「选完没反应」。
+                    return GeckoResult.fromValue(prompt.dismiss())
+                }
+                cancelFilePrompt()
+                val result = GeckoResult<PromptDelegate.PromptResponse>()
+                filePrompt = prompt
+                fileResult = result
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*")
+                    .putExtra(
+                        Intent.EXTRA_ALLOW_MULTIPLE,
+                        prompt.type == PromptDelegate.FilePrompt.Type.MULTIPLE,
+                    )
+                prompt.mimeTypes?.takeIf { it.isNotEmpty() }?.let {
+                    intent.putExtra(Intent.EXTRA_MIME_TYPES, it)
+                }
+                return try {
+                    startActivityForResult(intent, REQUEST_FILE)
+                    result
+                } catch (e: RuntimeException) {
+                    Log.w(TAG, "file picker unavailable: " + e.message)
+                    cancelFilePrompt()
+                    GeckoResult.fromValue(prompt.dismiss())
+                }
             }
         }
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
@@ -190,6 +301,17 @@ class LowBrowserActivity : Activity() {
                     status.visibility = android.view.View.VISIBLE
                 }
             }
+        }
+
+        // 验收用：允许用 Intent 直接指一个页面（只在自家进程内启动，exported=false）。
+        // 存在的意义是把「桥是否通」与「DSH 宿主是否起来」解耦 —— 宿主挂了也能单独验桥。
+        val testUrl = intent?.getStringExtra(EXTRA_TEST_URL)
+        if (!testUrl.isNullOrEmpty()) {
+            Log.i(TAG, "test url: " + testUrl)
+            loadedUrl = testUrl
+            status.visibility = android.view.View.GONE
+            session.loadUri(testUrl)
+            return
         }
 
         val app = application as DshApp
@@ -224,7 +346,90 @@ class LowBrowserActivity : Activity() {
         else -> getString(R.string.low_browser_booting)
     }
 
+    /**
+     * 失败态统一入口：给一句话 + 一个可点的重试。
+     *
+     * 之前 onPageStop 失败时只把文案写上去，用户点它没反应 —— 在自带内核这条线上
+     * 「白屏 + 一句死文案」和不做提示差不多，所以这里把点击也接上。
+     */
+    private fun showRetry(text: String) {
+        status.text = text
+        status.visibility = android.view.View.VISIBLE
+        status.isClickable = true
+        status.setOnClickListener {
+            val url = loadedUrl
+            if (url.isNullOrEmpty()) {
+                finish()
+            } else {
+                status.visibility = android.view.View.GONE
+                session.loadUri(url)
+            }
+        }
+    }
+
+    /** 只放行 DSH 自己的地址；其余都按外站链接处理。 */
+    private fun isLocal(uri: String): Boolean {
+        val host = runCatching { Uri.parse(uri).host }.getOrNull() ?: return false
+        return host == "127.0.0.1" || host == "localhost" || host == "::1"
+    }
+
+    /** 放弃挂起的文件请求：必须 complete，否则页面会一直等这个 Promise。 */
+    private fun cancelFilePrompt() {
+        val prompt = filePrompt ?: return
+        val result = fileResult
+        filePrompt = null
+        fileResult = null
+        runCatching { result?.complete(prompt.dismiss()) }
+    }
+
+    @Deprecated("Activity 没有 registerForActivityResult，这里只能用旧接口")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != REQUEST_FILE) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val prompt = filePrompt
+        val result = fileResult
+        filePrompt = null
+        fileResult = null
+        if (prompt == null || result == null) return
+
+        val uris = ArrayList<Uri>()
+        data?.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri)
+        }
+        if (uris.isEmpty()) data?.data?.let { uris.add(it) }
+        if (resultCode != RESULT_OK || uris.isEmpty()) {
+            result.complete(prompt.dismiss())
+            return
+        }
+        // 拿持久读权限：上传后进程被杀、页面重建时，Uri 仍在但权限没了，
+        // 表现是「附件在列表里但读不出内容」。拿不到也不算失败（可能本来就不支持）。
+        uris.forEach {
+            runCatching {
+                contentResolver.takePersistableUriPermission(
+                    it,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+        }
+        result.complete(prompt.confirm(this, uris.toTypedArray()))
+    }
+
+    override fun onPause() {
+        // 与 DSHA 一致：退到后台就停内容进程的活动，省电也省内存；
+        // 不 setActive(false) 的话，后台标签页的定时器/动画仍然跑。
+        runCatching { session.setActive(false) }
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        runCatching { session.setActive(true) }
+    }
+
     override fun onDestroy() {
+        cancelFilePrompt()
         runCatching { session.close() }
         super.onDestroy()
     }
@@ -233,5 +438,7 @@ class LowBrowserActivity : Activity() {
         const val TAG = "LowBrowser"
         const val EXTENSION_ID = "dsh-bridge@dsh.mobile"
         const val NATIVE_APP_NAME = "dsh"
+        const val EXTRA_TEST_URL = "dsh_test_url"
+        const val REQUEST_FILE = 4101
     }
 }

@@ -29,6 +29,8 @@
     <string name="low_browser_booting">内置浏览器内核启动中…</string>
     <string name="low_browser_title">内置浏览器</string>
     <string name="low_browser_load_failed">页面加载失败</string>
+    <string name="low_browser_crashed">页面进程崩溃了，点击重试。</string>
+    <string name="low_browser_killed">页面进程被系统回收，点击重试。</string>
     <string name="low_browser_engine_failed">引擎异常：%1$s</string>
     <string name="low_browser_unavailable">此版本不含内置浏览器内核，请改用标准版。</string>
     <string name="menu_title">设置选项</string>

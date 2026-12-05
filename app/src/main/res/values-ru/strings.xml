@@ -29,6 +29,8 @@
     <string name="low_browser_booting">Запуск встроенного движка браузера…</string>
     <string name="low_browser_title">Встроенный браузер</string>
     <string name="low_browser_load_failed">Не удалось загрузить страницу</string>
+    <string name="low_browser_crashed">Страница аварийно завершилась. Нажмите, чтобы повторить.</string>
+    <string name="low_browser_killed">Система выгрузила страницу. Нажмите, чтобы повторить.</string>
     <string name="low_browser_engine_failed">Сбой движка: %1$s</string>
     <string name="low_browser_unavailable">В этой сборке нет встроенного движка браузера.</string>
     <string name="menu_title">Настройки</string>
