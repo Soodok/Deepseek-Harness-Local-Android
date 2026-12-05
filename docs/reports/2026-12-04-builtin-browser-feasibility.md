@@ -408,3 +408,54 @@ F DEBUG: Abort message: 'Failed to find class static method
    这条今天就能用，零改码。
 3. 若要继续走自带内核：等上游修这个 JNI 查找问题，或试更早版本（0.22.0 及以下未验证）；
    继续投入前必须先在**目标真机**（不是模拟器）复现并确认不崩。
+### 五之八、同类项目先例：DSH-APP/DSHA 已经做过，且后来删掉了（2026-12-05 核实）
+
+`DSH-APP/DSHA`（GitHub 3,847 stars，**MIT**，包名 `dsh.android.client`）是同类里最成熟的一支。
+它在 **v1.2.0-rc1.4** 里真的做过「自带内核」，用的**不是 Cefrium 而是 GeckoView**，
+并且有真机证据；到 **build209 又把整条线删了**。两条都值得记。
+
+#### 他们怎么做的（可直接读的代码）
+
+| 位置（tag `v1.2.0-rc1.4`） | 内容 |
+|---|---|
+| `app/build.gradle` | `low` product flavor：`minSdk 23`、`versionName '1.2.0-rc1.4low'`、`lowImplementation 'org.mozilla.geckoview:geckoview-arm64-v8a:143.0.20251003115653'` |
+| `app/src/low/java/.../ui/GeckoPreviewActivity.java` | 346 行，完整网页宿主：token→Cookie 鉴权、返回、桌面 UA、文件选择上传、错误重试、全屏 |
+| `app/src/low/java/.../ui/PreviewFallback.java` | 旧系统/低版本 WebView 自动切 Gecko，配置页也可手动开启 |
+| `app/src/main/assets/web-integration/{manifest.json,content.js,page.js,blob.js,compat.js}` | 页面侧 WebExtension，靠 **Port 消息**与原生通信 |
+| `app/src/low/AndroidManifest.xml` | `requestLegacyExternalStorage` + 存储权限 `maxSdkVersion=29` |
+| `docs/evidence/rc1.4-functional/gecko-live.png` + `gecko-live-*.log` | 真机跑通留证 |
+
+关键 API 形态（纠正本项目早期调研的一处判断）：GeckoView 确实没有 `addJavascriptInterface`，
+但他们用 **WebExtension + Port** 把它补上了 ——
+`runtime.getWebExtensionController().ensureBuiltIn("resource://android/assets/web-integration/", "dsha-page@dsh.client")`，
+原生侧 `setMessageDelegate`/`PortDelegate` 收发 JSON（`{"type":"back","id":...}`）。
+也就是说「GeckoView 没法接 JS 桥」不成立，只是要换一套接法。
+
+#### 代价（他们自己量的）
+
+low 版 APK **303,522,074 字节（289.46 MiB）**，只出 arm64-v8a，Android 6+。
+他们文档写明 Gecko 143 是「面向旧系统的固定版本，后续新内核不再支持 Android 6/7，
+不能承诺与新版浏览器具有相同更新周期」。
+
+#### 然后他们放弃了
+
+`docs/releases/build209-changes.zh.md` 原文：
+
+> 放弃 Android 10 及以下：**删除 low / GeckoView 兼容线**，最低 Android 11（API 30），仅 arm64-v8a。
+
+现行 `docs/browser-engines.md` 写得很干脆：「单 Standard 变体没有备用网页内核」，
+`openGeckoAfterWebViewFailure` 在 Standard 里直接返回 false，失败只提示升级系统 WebView 或外部浏览器打开。
+仓库里保留了 `docs/android-low.md` 作为历史记录，并明确标注「不再可构建、不再受支持」。
+
+**没有找到他们公开的删除理由**（build209 说明只有那一行）。可确认的只有：他们做成了、验过了、
+然后主动砍掉并放弃 Android ≤10 —— 这与「维护成本 + 289 MB 体积 + Gecko 冻结版本」的方向一致，
+但**这是推测，未取证**。
+
+#### 对本项目的含义
+
+1. 「同类项目做过浏览器内核」属实，**是 GeckoView 不是 Cefrium**，代码在 `DSH-APP/DSHA` tag
+   `v1.2.0-rc1.4`，MIT 许可可直接参考移植。
+2. 他们踩过的坑（WebExtension 桥、legacy storage、低版本 NDK 重编 proot、旧系统权限）
+   我们都会再踩一遍；照抄这一套比继续啃 Cefrium 的崩溃更省时间。
+3. 但成熟项目最终选择「不背这个包袱」也是重要信号：若只为少数无法升级的用户，
+   先评估用户占比与「引导装现代浏览器」的转化，可能比维护两条渲染路径划算。
