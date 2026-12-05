@@ -60,12 +60,9 @@
   // 自检：报「内容脚本已活」以及「页面世界是否真的拿到了四个对象」。
   // 后者要等注入脚本执行完才能看，所以延迟一拍再发。
   setTimeout(() => {
-    postToNative({
-      type: "hello",
-      contentScript: true,
-      // 内容脚本看不到页面世界的全局，这两项必然为 false —— 只作为对照记录。
-      hasDownloader: typeof window.DshAndroidDownloader !== "undefined",
-      url: location.href,
-    });
+    // 只报「内容脚本活着」。页面世界那一层由 page-bridge.js 自己发 pageReady 证明 ——
+    // 曾经在这里报 hasDownloader，而隔离作用域必然读到 false，日志里就成了
+    // 「bridge ready: downloader=false」这种自相矛盾的假信号。
+    postToNative({ type: "hello", contentScript: true, url: location.href });
   }, 0);
 })();

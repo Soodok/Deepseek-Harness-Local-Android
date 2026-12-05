@@ -53,7 +53,19 @@
      新增 `page-bridge.js` 走 `web_accessible_resources` + `<script src>` 注入页面世界，
      两边用 `window.postMessage` 通信（DSHA 的 blob.js 同一手法）。提交 1b778720。
   **安全**：`dsh_test_url` 已限定 `BuildConfig.DEBUG`（MainActivity 是 exported=true）。
-- **仍待验**：真实 DSH 页面（宿主在本机未起来）、系统返回键、外站链接跳转。
+- **★补齐并实测（2026-12-05 21:05，emulator-5560 / Android 11）**：
+  ① **系统返回键**原来直接 finish 回桌面，现接 `NavigationDelegate.onCanGoBack`，
+     先 `session.goBack()` 再退出。实测 page2.html → BACK → index.html，Activity 保留。
+  ② **Activity 重建必崩**：`GeckoRuntime.create` 每进程只能调一次，第二次进抛
+     `IllegalStateException: Only one GeckoRuntime instance is allowed`（抛在 onCreate，
+     表现为一进就闪退）。改用 `GeckoRuntime.getDefault`（DSHA 同样用法）。
+  ③ **外站链接**：点击命中 `onLoadRequest` 的 external 分支，Chrome 置顶，
+     页内导航被 DENY（`page stop: success=false` 属正常）。
+  ④ `hello` 日志曾自相矛盾（`bridge ready: downloader=false`）—— 内容脚本在隔离作用域
+     必然读不到页面全局。改为只报「内容脚本活着」，页面世界由 `pageReady` 证明。
+  提交 ad87f8bf。
+- **仍待验**：真实 DSH 页面（本机 noruntime 包仍在下载，宿主未起）；
+  页面内浮层返回（DSHA 会向页面发 Escape 让 React 自己关，需页面侧配合）。
 - **已打通（2026-12-05 15:21 实测）**：补齐 manifest 权限后
   `bridge port connected: dsh` 出现，且每次启动都连上（07:21:50、07:25:41 两次）。
   根因是 **缺 `nativeMessagingFromContent`**——只有 `nativeMessaging` 时 content script

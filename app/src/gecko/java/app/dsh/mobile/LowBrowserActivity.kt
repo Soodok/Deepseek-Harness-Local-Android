@@ -149,13 +149,9 @@ class LowBrowserActivity : Activity() {
                 }
                 "backState" -> Log.i(TAG, "backState: ${json.optString("payload")}")
                 "pageReady" -> Log.i(TAG, "page bridge ready: " + json)
-                "hello" -> Log.i(
-                    TAG,
-                    "bridge ready: downloader=${json.optBoolean("hasDownloader")}" +
-                        " clipboard=${json.optBoolean("hasClipboard")}" +
-                        " open=${json.optBoolean("hasOpen")}" +
-                        " back=${json.optBoolean("hasBack")} url=${json.optString("url")}",
-                )
+                // 内容脚本活着。页面世界那一层是否可用看 pageReady，不看这里：
+                // 内容脚本在隔离作用域，读 window.DshAndroid* 永远是 undefined。
+                "hello" -> Log.i(TAG, "content script alive: " + json.optString("url"))
             }
     }
 
