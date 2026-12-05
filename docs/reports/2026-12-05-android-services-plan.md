@@ -57,6 +57,15 @@ parcel: 00 00 00 00 | 01 00 00 00 | 00 00 00 00 | 01 00 00 00
 - 我们目前回的是 `[status][HANDLE object]`（28 字节、1 个 offset），客户端解析成 null；
 - 需要按这份 52 字节的真实布局逐字段还原（下一步：把 5 个头部字与尾部 2 个字与 AIDL 的 nullable-binder 编码对上）。
 
+**已试过的回复形态**（全部仍被读成 null / 挂起）：
+1. `[status][object] + offsets=[4]`（28 字节）
+2. 逐字照抄真机 52 字节布局、只替换 handle（`UB_AIDL_MIMIC=1`）
+3. `[status][int32 null]`（未找到时的 AIDL null）
+
+说明真正的编码差异不在「长度/对象位置」，更可能在 **AIDL 版本化的 binder 表示**（例如 bundle/stability 头）。
+下一步建议：直接用真实 servicemanager 的 reply parcel 与我们的做一个**逐字节 diff**，
+并用 `AParcel_readNullableStrongBinder` 的最小 C 程序验证（而不是靠 ndk_client 的黑盒结果猜）。
+
 ## P1 剩余阻塞
 
 `addService` 返回 0 之后，服务端 `ABinderProcess_joinThreadPool()` 立刻报
