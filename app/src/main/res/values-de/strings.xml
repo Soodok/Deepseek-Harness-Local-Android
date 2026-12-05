@@ -28,6 +28,12 @@
     <string name="btn_hide">Ausblenden</string>
     <string name="btn_back">← Startseite</string>
     <string name="status_preview">Vorschau · 127.0.0.1:%1$d</string>
+    <!-- 自带内核（-PwithGecko=true）网页宿主的少量文案 -->
+    <string name="low_browser_booting">Eingebauter Browser-Kern startet…</string>
+    <string name="low_browser_title">Eingebauter Browser</string>
+    <string name="low_browser_load_failed">Seite konnte nicht geladen werden</string>
+    <string name="low_browser_engine_failed">Engine-Fehler: %1$s</string>
+    <string name="low_browser_unavailable">Diese Version enthält keinen eingebauten Browser-Kern. Bitte die Standardversion installieren.</string>
     <string name="menu_title">Einstellungen</string>
     <string name="menu_landscape">Bildschirmausrichtung</string>
     <string name="menu_hide_toolbar">Symbolleiste ausblenden</string>

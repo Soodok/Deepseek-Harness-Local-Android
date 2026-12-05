@@ -25,6 +25,12 @@
     <string name="btn_hide">Скрыть</string>
     <string name="btn_back">← Домой</string>
     <string name="status_preview">Предпросмотр · 127.0.0.1:%1$d</string>
+    <!-- 自带内核（-PwithGecko=true）网页宿主的少量文案 -->
+    <string name="low_browser_booting">Запуск встроенного движка браузера…</string>
+    <string name="low_browser_title">Встроенный браузер</string>
+    <string name="low_browser_load_failed">Не удалось загрузить страницу</string>
+    <string name="low_browser_engine_failed">Сбой движка: %1$s</string>
+    <string name="low_browser_unavailable">В этой сборке нет встроенного движка браузера.</string>
     <string name="menu_title">Настройки</string>
     <string name="menu_landscape">Альбомный режим</string>
     <string name="menu_hide_toolbar">Скрыть панель</string>

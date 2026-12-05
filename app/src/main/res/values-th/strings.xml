@@ -25,6 +25,12 @@
     <string name="btn_hide">ซ่อน</string>
     <string name="btn_back">← หน้าแรก</string>
     <string name="status_preview">ดูตัวอย่าง · 127.0.0.1:%1$d</string>
+    <!-- 自带内核（-PwithGecko=true）网页宿主的少量文案 -->
+    <string name="low_browser_booting">กำลังเริ่มต้นเบราว์เซอร์ในตัว…</string>
+    <string name="low_browser_title">เบราว์เซอร์ในตัว</string>
+    <string name="low_browser_load_failed">โหลดหน้าไม่สำเร็จ</string>
+    <string name="low_browser_engine_failed">เอ็นจินขัดข้อง: %1$s</string>
+    <string name="low_browser_unavailable">เวอร์ชันนี้ไม่มีเบราว์เซอร์ในตัว</string>
     <string name="menu_title">การตั้งค่า</string>
     <string name="menu_landscape">โหมดแนวนอน</string>
     <string name="menu_hide_toolbar">ซ่อนแถบเครื่องมือ</string>

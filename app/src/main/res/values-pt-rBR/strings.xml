@@ -26,6 +26,12 @@
     <string name="btn_hide">Ocultar</string>
     <string name="btn_back">← Início</string>
     <string name="status_preview">Pré-visualização · 127.0.0.1:%1$d</string>
+    <!-- 自带内核（-PwithGecko=true）网页宿主的少量文案 -->
+    <string name="low_browser_booting">Iniciando o motor de navegador integrado…</string>
+    <string name="low_browser_title">Navegador integrado</string>
+    <string name="low_browser_load_failed">Falha ao carregar a página</string>
+    <string name="low_browser_engine_failed">Falha no motor: %1$s</string>
+    <string name="low_browser_unavailable">Esta versão não inclui motor de navegador integrado.</string>
     <string name="menu_title">Configurações</string>
     <string name="menu_landscape">Modo paisagem</string>
     <string name="menu_hide_toolbar">Ocultar barra de ferramentas</string>

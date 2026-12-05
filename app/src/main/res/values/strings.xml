@@ -25,6 +25,12 @@
     <string name="btn_hide">Hide</string>
     <string name="btn_back">← Home</string>
     <string name="status_preview">Preview · 127.0.0.1:%1$d</string>
+    <!-- 自带内核（-PwithGecko=true）网页宿主的少量文案 -->
+    <string name="low_browser_booting">Starting the built-in browser engine…</string>
+    <string name="low_browser_title">Built-in browser</string>
+    <string name="low_browser_load_failed">Page failed to load</string>
+    <string name="low_browser_engine_failed">Engine error: %1$s</string>
+    <string name="low_browser_unavailable">This build has no built-in browser engine. Install the standard build.</string>
     <string name="menu_title">Settings</string>
     <string name="menu_landscape">Landscape mode</string>
     <string name="menu_hide_toolbar">Hide toolbar</string>
