@@ -71,8 +71,15 @@
   桥会自动接上，不需要任何额外配置。
   页面本身回 401（`dsh web authentication required`）——因为缺当前会话的 token，
   token 只在 dsh web 启动时打印、不落盘，所以**真实 WebUI 的视觉渲染未验**。
-- **仍待验**：真实 WebUI 的渲染与交互（需 dsh web 的 token）；
-  页面内浮层返回（DSHA 会向页面发 Escape 让 React 自己关，需页面侧配合）。
+- **★返回键三级降级（2026-12-05 22:28 实测，提交 2927fcfe）**：
+  ① 发 `{type:"back", id}` 给页面 → 页面世界里判最上层浮层
+     （`[role=dialog]` / `[aria-modal]` / `[role=menu]` / `dialog[open]` 且可见），
+     用 `dispatchEvent(Escape)` 让 React 自己关，页面不删自己的 DOM；
+  ② 页面回 `{id, handled}`：true 停手；③ false 或 **1200ms 无答复**回退历史；
+  ④ 历史退不动才退出宿主。id 比对让连按两次时迟到答复不误判。
+  实测：开浮层 BACK → `DIALOG-OPEN`→`ESC-CLOSED` + `back handled by page=true`（URL 未变）；
+  无浮层 BACK → `back handled by page=false` → 回到上一页。
+- **仍待验**：真实 WebUI 的渲染与交互（需 dsh web 的 token，只在启动时打印、不落盘）。
 - **已打通（2026-12-05 15:21 实测）**：补齐 manifest 权限后
   `bridge port connected: dsh` 出现，且每次启动都连上（07:21:50、07:25:41 两次）。
   根因是 **缺 `nativeMessagingFromContent`**——只有 `nativeMessaging` 时 content script
