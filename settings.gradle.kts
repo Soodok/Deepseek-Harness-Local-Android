@@ -19,4 +19,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "dsh-android"
+include(":lab-usbinder")
 include(":app")
