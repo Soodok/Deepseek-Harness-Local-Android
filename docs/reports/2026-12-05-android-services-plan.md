@@ -105,6 +105,10 @@ SOME FAILED   script-rc=1
   2. 链接 NDK 自带的 API34 桩库（`sysroot/usr/lib/aarch64-linux-android/34/libbinder_ndk.so`）+ `dlopen` 取 `AServiceManager_*`。
 - 对照：`AIBinder_ping` 在同一个 binder 上返回 **0**（进程状态、fd、事务通道都正常）。
 
+补充对照（2026-12-06 00:3x）：`dlsym("libbinder_ndk.so", "AIBinder_prepareTransaction")` 拿到的函数指针
+调用同样返回 **-38**，排除「链接到桩库导致的假符号」；`AIBinder_ping` 同一 binder 仍返回 0。
+→ 该设备上 `prepareTransaction` 对 remote binder 不可用，NDK 客户端路线暂时走不通。
+
 结论：这是**客户端 API/环境**层面的问题，与我们的 broker 无关；真实 AOSP 客户端（`service`）已证明
 broker 的 servicemanager 兼容层可用。后续要么查 prepareTransaction 的 -38 具体分支，要么改用 C++ libbinder
 （需要 AOSP 头）来做 AIDL 客户端回归。
