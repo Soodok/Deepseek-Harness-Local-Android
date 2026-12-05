@@ -40,6 +40,16 @@ Service no.such.svc: not found
 - PING 回 `BR_SPAWN_LOOPER(0x720c) + BR_TRANSACTION_COMPLETE + BR_REPLY`；
 - 服务的 `INTERFACE_TRANSACTION` 由 broker 代答（服务端不用实现描述符查询）。
 
+## P1 补充：NDK 客户端的事务路径（仍未通，但不影响 P1 结论）
+
+- `AParcel_create()` 返回的是 `AParcel*` 不是 status（我之前当 status 判断，误报 rc=3）；
+- 修正后 `AIBinder_transact` 返回 **-22 (EINVAL)**，broker 完全没收到事务（只有 ACQUIRE/RELEASE）；
+- `AIBinder_prepareTransaction` 仍返回 **-38 (ENOSYS)**，且在**真实 binder**（UB_PASS=1）上同样失败
+  → 属于我们这套「直接链接设备 libbinder_ndk.so」的用法问题，与本项目 broker 无关。
+
+结论：真实 AOSP 客户端（`service`）已经能列出/检查我们的服务，NDK 客户端这条仅用于后续做 AIDL 事务回归，
+需要换成 `AIBinder_prepareTransaction` 的可用姿势（或直接链 NDK stub 库）再修。
+
 ## P1 早期进展（2026-12-05 晚）
 
 已经打通到「**真实 AIDL 服务能被注册**」：
