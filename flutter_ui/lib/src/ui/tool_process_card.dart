@@ -671,7 +671,15 @@ class _ProcessSection extends StatelessWidget {
   );
 }
 
-class _TextOutput extends StatelessWidget {
+/// One labelled output field of a tool card.
+///
+/// Streaming rebuilds every visible card many times per second while its
+/// output stays the same, and the field subtree (selectable text, sliced
+/// inline scroller, selection containers) is several hundred elements. The
+/// state therefore keeps the subtree it built and hands back the identical
+/// widget until an input or an inherited dependency (theme, palette, text
+/// scale) changes, which lets the framework skip the whole subtree.
+class _TextOutput extends StatefulWidget {
   const _TextOutput({
     super.key,
     required this.id,
@@ -697,8 +705,51 @@ class _TextOutput extends StatelessWidget {
   final int? compactMaxLines;
   final bool inline;
 
+  bool _sameAs(_TextOutput other) =>
+      id == other.id &&
+      label == other.label &&
+      accent == other.accent &&
+      monospace == other.monospace &&
+      compact == other.compact &&
+      showCopy == other.showCopy &&
+      compactMaxLines == other.compactMaxLines &&
+      inline == other.inline &&
+      text == other.text;
+
   @override
-  Widget build(BuildContext context) {
+  State<_TextOutput> createState() => _TextOutputState();
+}
+
+class _TextOutputState extends State<_TextOutput> {
+  Widget? _built;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _built = null;
+  }
+
+  @override
+  void didUpdateWidget(covariant _TextOutput oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget._sameAs(oldWidget)) _built = null;
+  }
+
+  @override
+  Widget build(BuildContext context) => _built ??= _buildField(context);
+
+  Widget _buildField(BuildContext context) {
+    final _TextOutput(
+      :id,
+      :label,
+      :text,
+      :accent,
+      :monospace,
+      :compact,
+      :showCopy,
+      :compactMaxLines,
+      :inline,
+    ) = widget;
     final source = compact && !monospace && !inline
         ? text.replaceAll(RegExp(r'\n{2,}'), '\n')
         : text;

@@ -157,6 +157,42 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
   bool _reportedLaunchReady = false;
   bool _sidebarOpen = true;
 
+  /// Wakes the shell chrome only when something it draws has changed.
+  ///
+  /// The controller notifies on every streamed token and the draft on every
+  /// keystroke. The chrome (top bar, banners, composer frame, backdrop) depends
+  /// on a handful of derived values only, so rebuilding it on each of those
+  /// notifications cost a full shell rebuild per token. The transcript, which
+  /// does change per token, listens on its own below.
+  late final _ShellSignal _chromeSignal = _ShellSignal(_chromeSignature);
+
+  /// Everything the shell chrome reads from the controller, the draft and the
+  /// action layer. Records compare structurally, so an unchanged value set
+  /// does not rebuild the chrome.
+  Object _chromeSignature() {
+    final state = widget.controller.state;
+    final actions = _actions;
+    return (
+      _titleOf(
+        state.messages
+            .where((m) => m.role == ChatRole.user)
+            .map((m) => m.text)
+            .firstOrNull,
+      ),
+      state.status,
+      state.error,
+      state.generation >= 0 && !state.needsResync,
+      widget.controller.configurationError,
+      _draft.isBlank,
+      actions?.isEditing ?? false,
+      actions?.editingText,
+      actions?.editing?.messageId,
+    );
+  }
+
+  void _bindChromeSignal() =>
+      _chromeSignal.bind([widget.controller, _draft, _actions]);
+
   void _reportLaunchReady() {
     if (!mounted || _reportedLaunchReady) return;
     final state = widget.controller.state;
@@ -388,6 +424,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
       _retryTimer?.cancel();
       _retryTimer = null;
       unawaited(widget.controller.start());
+      _bindChromeSignal();
     }
     if (oldWidget.actions != widget.actions) _bindActions();
     if (oldWidget.draft != widget.draft) {
@@ -405,6 +442,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
     final backend = widget.actions;
     if (backend == null) {
       _actions = null;
+      _bindChromeSignal();
       return;
     }
     final actions = MessageActions(
@@ -414,6 +452,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
       onNotice: _notice,
     );
     _actions = actions;
+    _bindChromeSignal();
     unawaited(actions.refresh());
   }
 
@@ -582,6 +621,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
     widget.controller.removeListener(_onControllerChanged);
     _retryTimer?.cancel();
     _retryTimer = null;
+    _chromeSignal.dispose();
     if (_ownsDraft) _draft.dispose();
     _actions?.dispose();
     if (widget.disposeController) widget.controller.dispose();
@@ -968,7 +1008,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: Listenable.merge([widget.controller, _draft, _actions]),
+      animation: _chromeSignal,
       builder: (context, _) {
         final state = widget.controller.state;
         final firstPrompt = state.messages
@@ -1083,33 +1123,39 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
                     onCancelEdit: () => _actions?.cancelEdit(),
                     onSubmitEdit: _submitEdit,
                   ),
-                  transcriptBuilder: (context, insets) => TurnNoticeActionScope(
-                    actions: _noticeActions,
-                    child: MessageList(
-                      controller: widget.controller,
-                      actions: _bindings,
-                      onFileTap: widget.fileDelivery == null
-                          ? null
-                          : (file, action) =>
-                                unawaited(_handleFileTap(file, action)),
-                      onFileShare: widget.fileDelivery == null
-                          ? null
-                          : (file) => unawaited(_shareFile(file)),
-                      editingMessageId: _actions?.editing?.messageId,
-                      padding: insets,
-                      edgeBlurInsets: insets,
-                      onStarter: _draft.append,
-                      agentPresets: widget.agentPresets,
-                      selectedAgentPresetId: widget.selectedAgentPresetId,
-                      onSelectAgentPreset: widget.agentPresetLocked
-                          ? null
-                          : widget.onSelectAgentPreset,
-                      workspaceOptions: widget.workspaceOptions,
-                      selectedWorkspaceId: widget.selectedWorkspaceId,
-                      onSelectWorkspace: widget.onSelectWorkspace,
-                      onRetryWorkspace: widget.onRetryWorkspace,
-                      workspaceStatus: widget.workspaceStatus,
-                      workspaceConfirmed: widget.workspaceConfirmed,
+                  // The transcript is the one part that changes per streamed
+                  // token, so it follows the controller and the action layer
+                  // directly instead of through the chrome signal.
+                  transcriptBuilder: (context, insets) => ListenableBuilder(
+                    listenable: Listenable.merge([widget.controller, _actions]),
+                    builder: (context, _) => TurnNoticeActionScope(
+                      actions: _noticeActions,
+                      child: MessageList(
+                        controller: widget.controller,
+                        actions: _bindings,
+                        onFileTap: widget.fileDelivery == null
+                            ? null
+                            : (file, action) =>
+                                  unawaited(_handleFileTap(file, action)),
+                        onFileShare: widget.fileDelivery == null
+                            ? null
+                            : (file) => unawaited(_shareFile(file)),
+                        editingMessageId: _actions?.editing?.messageId,
+                        padding: insets,
+                        edgeBlurInsets: insets,
+                        onStarter: _draft.append,
+                        agentPresets: widget.agentPresets,
+                        selectedAgentPresetId: widget.selectedAgentPresetId,
+                        onSelectAgentPreset: widget.agentPresetLocked
+                            ? null
+                            : widget.onSelectAgentPreset,
+                        workspaceOptions: widget.workspaceOptions,
+                        selectedWorkspaceId: widget.selectedWorkspaceId,
+                        onSelectWorkspace: widget.onSelectWorkspace,
+                        onRetryWorkspace: widget.onRetryWorkspace,
+                        workspaceStatus: widget.workspaceStatus,
+                        workspaceConfirmed: widget.workspaceConfirmed,
+                      ),
                     ),
                   ),
                 ),
@@ -1675,5 +1721,45 @@ class _RecoveredDraftBanner extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Forwards notifications from several sources only when [signature] changes.
+///
+/// Rebinding replaces the sources (the draft, controller or action layer can
+/// be swapped by the parent) and adopts the current signature, so the next
+/// notification compares against what the chrome was last built from.
+class _ShellSignal extends ChangeNotifier {
+  _ShellSignal(this.signature);
+
+  final Object Function() signature;
+  List<Listenable> _sources = const [];
+  Object? _last;
+
+  void bind(List<Listenable?> sources) {
+    for (final source in _sources) {
+      source.removeListener(_onSource);
+    }
+    _sources = [for (final source in sources) ?source];
+    for (final source in _sources) {
+      source.addListener(_onSource);
+    }
+    _last = signature();
+  }
+
+  void _onSource() {
+    final next = signature();
+    if (next == _last) return;
+    _last = next;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    for (final source in _sources) {
+      source.removeListener(_onSource);
+    }
+    _sources = const [];
+    super.dispose();
   }
 }
