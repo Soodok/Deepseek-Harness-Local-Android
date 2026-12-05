@@ -39,6 +39,15 @@
 - 扩展**安装成功**，metadata 读回正确：`dsh-bridge@dsh.mobile` / name=DSH native bridge /
   origins=`http://127.0.0.1/*,http://localhost/*` / perms=nativeMessaging。
 - 但页面侧消息**没有到达原生**：无 hello 自检、无 copy 回执。
+- **★已打通（2026-12-05 15:21 实测）**：补齐 manifest 权限后
+  `bridge port connected: dsh` 出现，且每次启动都连上（07:21:50、07:25:41 两次）。
+  根因是 **缺 `nativeMessagingFromContent`**——只有 `nativeMessaging` 时 content script
+  侧的原生消息会被静默拒绝。DSHA 的权限是三项
+  `["nativeMessaging","nativeMessagingFromContent","geckoViewAddons"]`，我们原来只有第一项。
+  提交 466df60d。
+- **尚未验证**：页面侧 `hello` 未出现，因为本轮两次启动都只加载了 `about:blank`
+  （进程内 3080 端口未监听，宿主未起来；数据目录在，但引擎状态未核）。
+  即「通道已建立」已证，「真实页面消息往返」未证。
 - **假设①已排除（2026-12-05 15:00 实测）**：content script 确实注入 ——
   页面标题被改成 `BRIDGE-OK · BRIDGE-OK · DeepSeek Harness`，宿主 onTitleChange 读到。
   前缀出现两次说明注入了两次（可能多个 frame），待核。
