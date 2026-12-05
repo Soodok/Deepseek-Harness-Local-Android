@@ -16,7 +16,13 @@ port.onDisconnect.addListener(() => {
   // 页面下次重新加载时后台页会随之重启并重新连接。
 });
 
-browser.runtime.onMessage.addListener(message => {
+browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // 探针：内容脚本发 'ping'，后台回 pong —— 用来判「后台页到底起没起来」，
+  // 与原生端口无关，纯 WebExtension 内部通路。
+  if (message === 'ping') {
+    sendResponse({ pong: true });
+    return true;
+  }
   console.log('[DSH-BRIDGE] relay ' + (message && message.type));
   try {
     port.postMessage(message);
