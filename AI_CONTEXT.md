@@ -79,7 +79,21 @@
   ④ 历史退不动才退出宿主。id 比对让连按两次时迟到答复不误判。
   实测：开浮层 BACK → `DIALOG-OPEN`→`ESC-CLOSED` + `back handled by page=true`（URL 未变）；
   无浮层 BACK → `back handled by page=false` → 回到上一页。
-- **仍待验**：真实 WebUI 的渲染与交互（需 dsh web 的 token，只在启动时打印、不落盘）。
+- **★★真实 WebUI 渲染已在 Gecko 内验证（2026-12-05 23:26，emulator-5560 / Android 11）**：
+  另起一个 `dsh --profile web --no-open --port 0` 拿到带 token 的地址
+  （`http://127.0.0.1:51668/?token=…`），`adb reverse` 后由宿主加载：
+  `title: DeepSeek Harness`、`page stop: success=true`、`page bridge ready`、
+  `content script alive`。截图 `/tmp/realdsh.png` 显示完整 DSH UI（左侧栏图标组、
+  深海鲸、`Into the Unknown` + Preview、工作区 `shi vela`、模式 `Standard mode`、
+  输入框、模型 `DeepSeek-V41-F…`、发送按钮、底部齿轮）。**渲染与桥都成立**。
+- **CSS 能力实测（同一台设备上的对照，探针页 css.html）**：
+  `has=true colorMix=true dvh=true container=true backdrop=true offscreen=true wasm=true`，
+  **`positionAnchor=false`、`viewTransition=false`** —— 与该机系统 WebView
+  （`com.google.android.webview 83.0.4103.106`，等价 Chrome 83）形成明确差距：
+  后者连 `:has()`（105）、`color-mix()`（111）都没有。项目已有
+  `assets/android-plugins/chat-anchor-fallback` 兜底 anchor 定位，View Transitions
+  在 DSH UI 里不是必需路径。
+- **仍未验**：端到端交互（在 Gecko 里真实发一条消息走通引擎回合）。
 - **已打通（2026-12-05 15:21 实测）**：补齐 manifest 权限后
   `bridge port connected: dsh` 出现，且每次启动都连上（07:21:50、07:25:41 两次）。
   根因是 **缺 `nativeMessagingFromContent`**——只有 `nativeMessaging` 时 content script
