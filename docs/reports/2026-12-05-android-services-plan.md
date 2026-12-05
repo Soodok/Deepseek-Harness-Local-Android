@@ -11,13 +11,36 @@
 |---|---|---|---|
 | P0 | broker + 服务注册表 + shim（LD_PRELOAD 接管 open/ioctl/mmap） | 自有两进程跑通「注册→查询→事务→回包」 | **完成**（032d0f6 / 859f7e3） |
 | P0.5 | 独立测试 App（lab-usbinder） | 普通应用 UID 下界面打出 `reply=echo:hello-from-app` | **完成**（0dda3243） |
-| P1 | 真实 libbinder 客户端接入（`/system/bin/service`） | `service list` 能列出我们注册的服务 | **进行中**（见下行） |
+| P1 | 真实 libbinder 客户端接入（`/system/bin/service`） | `service list` 能列出我们注册的服务 | **完成**（2026-12-05 23:0x） |
 | P2 | servicemanager 完整 AIDL（getService/listServices/INTERFACE/death 通知） | `service check <name>` 成功 | 未开始 |
 | P3 | 属性服务（`/dev/__properties__` + `__system_property_get`） | `getprop` 读到我们伪造的属性 | 未开始 |
 | P4 | sensor/audio 之类的原生服务 | 服务进程能注册并被客户端发现 | 未开始 |
 | P5 | init/zygote/system_server（需要系统级 syscall 服务器） | `system_server` 起来并注册 activity 等服务 | 远期（VMOS 级工程量） |
 
-## P1 进展（2026-12-05 晚）
+## P1 验收：真机 `service` 工具已能列出/检查我们的服务（2026-12-05 23:0x）
+
+```
+$ /system/bin/service list
+Found 1 services:
+0	demo.echo: []
+
+$ /system/bin/service check demo.echo
+Service demo.echo: found
+
+$ /system/bin/service check no.such.svc
+Service no.such.svc: not found
+```
+
+用的是设备自带 AOSP 的 `service` 二进制（libbinder C++ 路径），中间只加了我们的 shim，
+说明 **servicemanager 兼容层（getService/checkService/listServices）已经可用**。
+
+关键实现（都写在 `broker.c` 里，且是实测反推的）：
+- `checkService/getService` 回复用真机同款 **52 字节布局 + 双偏移 `[20, 0]`**（单偏移会被读成 null）；
+- `listServices` 回复 `[status][count][String16...]`；
+- PING 回 `BR_SPAWN_LOOPER(0x720c) + BR_TRANSACTION_COMPLETE + BR_REPLY`；
+- 服务的 `INTERFACE_TRANSACTION` 由 broker 代答（服务端不用实现描述符查询）。
+
+## P1 早期进展（2026-12-05 晚）
 
 已经打通到「**真实 AIDL 服务能被注册**」：
 
