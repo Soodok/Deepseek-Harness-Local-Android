@@ -34,6 +34,20 @@
 
 构建命令：`gradle :app:assembleDebug -PwithGecko=true -Pabi=<abi> -Ppackage=noruntime`
 
+### 2026-12-05 追加：桥的验证状态（提交 c5df5326）
+
+- 扩展**安装成功**，metadata 读回正确：`dsh-bridge@dsh.mobile` / name=DSH native bridge /
+  origins=`http://127.0.0.1/*,http://localhost/*` / perms=nativeMessaging。
+- 但页面侧消息**没有到达原生**：无 hello 自检、无 copy 回执。
+- 三个候选假设：① content script 未注入（需 debugger 通道取证）；
+  ② background 页未启动使 sendMessage 无处可去（DSHA 是 content 里直接
+  `connectNative`，可先退回该写法验证）；③ 内置扩展需显式授予 host 权限。
+- 另注：**并发 Gradle 会话会锁住 `app/build/intermediates`**，表现为
+  `processDebugResources` 报 "Couldn't delete ... R.jar"；用
+  `--init-script` 改 buildDir 或等对方构建结束再跑。
+
+
+
 
 ## 2026-12-04 发布页只发 arm64；内置 WebView 内核改为「Android 10+ 独立特殊包」
 
