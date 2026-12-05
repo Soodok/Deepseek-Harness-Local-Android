@@ -17,7 +17,39 @@
 | P4 | sensor/audio 之类的原生服务 | 服务进程能注册并被客户端发现 | 未开始 |
 | P5 | init/zygote/system_server（需要系统级 syscall 服务器） | `system_server` 起来并注册 activity 等服务 | 远期（VMOS 级工程量） |
 
-## P1 现在卡在哪（可复现）
+## P1 进展（2026-12-05 晚）
+
+已经打通到「**真实 AIDL 服务能被注册**」：
+
+```
+$ LD_PRELOAD=libbinder_shim.so ./ndk_server        # 用 NDK libbinder_ndk 写的真实 AIDL 服务
+addService(demo.ndk) status=0                     # ← 经我们 broker 注册成功
+```
+
+broker 侧同时解析出服务名与 binder 对象：
+`aidl addService demo.ndk binder=b400007d... cookie=b400007d...` → 分配 handle 1。
+
+关键突破（每一条都是实测踩出来的）：
+
+1. **`bwr->write_consumed` 必须报告**。内核会告诉 libbinder「写缓冲消费了多少」；
+   不设置它的话 libbinder 认为命令没写出去，会把同一批命令反复追加重发
+   （实测写缓冲 68 → 136 → 204 累加），这是所有「ping 无限重试」的真正根因。
+2. libbinder 的 open 走 **`__open_2`（fortify）**，只拦 `open/openat` 全漏。
+3. 请求方向 `data.ptr.buffer` 是**客户端用户态指针**，必须拷进帧改成帧内偏移；
+   回复方向要反过来还原成真实指针，且 **offsets 偏移表**同样要还原。
+4. 单程请求（read_size=0）多出来的回复必须丢弃，否则写穿客户端缓冲。
+5. 本机 `BR_SPAWN_LOOPER` 的编号是 **0x720c**（NDK 头里写的是 13 / 0x720d）。
+
+## P1 剩余阻塞
+
+`addService` 返回 0 之后，服务端 `ABinderProcess_joinThreadPool()` 立刻报
+`getAndExecuteCommand(fd=3) returned unexpected error -2147483648, aborting`。
+轨迹显示失败发生在注册后的下一条事务（68 字节、带读缓冲）——我们回的是
+`BR_REPLY + 空 data_size`，libbinder_ndk 侧拿到 -`INT_MIN`。
+下一步：把这条事务的 code 与 parcel 抓出来（`UB_DUMP_STRUCT=1`），按 AIDL 语义回
+status 头（很可能需要 `[int32 status]` 而非空 data）。
+
+## P1 早前卡点（已解释，保留作记录）
 
 已解决：
 - libbinder 打开 `/dev/binder` 走的是 **`__open_2`（fortify 形态）**，只拦 `open/openat` 会全部漏掉；

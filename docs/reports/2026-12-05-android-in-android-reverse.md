@@ -316,15 +316,78 @@ PY
 
 ---
 
-## 6. 未完成项 / 下一步（动态阶段）
+## 6. 动态验证（2026-12-05 执行）
+
+环境：新开模拟器 `emulator-5556/dshv`（Android 16, x86_64）、`emulator-5558/dsh34`（Android 14, x86_64）、`emulator-5560/dsh30x`（Android 11/API30, x86_64，含 `libndk_translation`）、真机 OnePlus PLZ110（Android 16, arm64，与其他 AI 共用，仅短暂使用后清理）。全部未改动现有 `emulator-5554`。
+
+### 6.1 关键结论：两家都硬依赖 host ISA == guest ISA
+
+| 事实 | 证据 |
+|---|---|
+| VMOS 的 ARM64 组件在 x86_64 上靠 `ndk_translation` 跑，`init_seccomp()` 在翻译层里崩 | `notes/p2all.strace`：`readlinkat("/proc/self/exe") → /system/bin/ndk_translation_prog...`；`openat("/system/lib64/libndk_translation.so")` |
+| 光速 `libuserkernel64.so` 独立执行时在 bionic 初始化后立刻 SIGSEGV，未发出任何 ptrace | `notes/uk2.strace`：`execve("./userkernel64")` → `clone(...)` → `execve("/system/bin/crash_dump64", ["11912","11913","1"])`；唯一 `ptrace` 来自 **crash_dump64**（PID 11915，`PTRACE_SEIZE 11912` 返回 EPERM），**不是引擎自己发出的** |
+| 光速 App 在 x86_64 + 翻译下启动即崩 | `StartActivity.onCreate → setContentView` 触发 `SIGSEGV/SEGV_ACCERR`（vdex 帧）；换 API 30/34/36 三个镜像表现一致 |
+| 光速实例进程能起来但随即自毁 | `am start -a com.vphonegaga.titan.MyNativeActivity1` → `com.vphonegaga.titan:instance1` 起来、日志 `Titan.NativeActivity: android_main enter`，随后 `onDestroy` |
+
+→ **动态验证的正确平台必须是 ARM64 原生设备**（真机或 ARM 服务器），x86_64 模拟器的翻译层无法承载这两套"同 ISA 假设"的用户态内核。
+
+### 6.2 VMOS：seccomp + SIGSYS 在 syscall 级被证实（部分）
+
+用 NDK 编译 ARM64 探针 `probe/seccomp_probe2`，在 API30 模拟器上 `dlopen` VMOS 的 `libprelinker64.so` 并调用其 `init_seccomp`：
+
+```
+# notes/p2all.strace
+11997 rt_sigaction(SIGSYS, {sa_handler=0x...bef0, sa_mask=[SYS], sa_flags=SA_RESTORER|SA_SIGINFO}, ...) = 0   # 库自己装了 SIGSYS handler
+11997 prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) = 0                                                              # seccomp 前置
+11997 --- SIGSEGV {si_code=SEGV_MAPERR} ---                                                                    # 翻译层死在 seccomp() 之前
+```
+
+- **A 级**：`libprelinker64.so` 确实执行 `install_sigsys_handler`（`rt_sigaction(SIGSYS, ...)`），随后走 `PR_SET_NO_NEW_PRIVS` 的 seccomp 安装流程；与静态反汇编的 BPF 构造完全对应。
+- **未完成**：`seccomp()` 本身在 x86_64→ARM 翻译层里没走到（崩在构造阶段），所以没抓到最终 `seccomp(1, 2, filter, ...)` 的返回值；需要 ARM64 原生环境补这一行。
+
+### 6.3 VMOS：HiddenApiBypass 是真实产品缺陷，已定位并 patch
+
+原始 APK 在 Android 11/14/16 上必崩（与模拟器无关）：
+
+```
+java.lang.ExceptionInInitializerError
+  at org.lsposed.hiddenapibypass.HiddenApiBypass.<clinit>(:238)
+  at ty2.ॱ(:137)                          ← 引擎服务基类 com.vmos.core.ˊˊ.onCreate 调用
+  at com.vmos.core.VMOSEngineServiceFactory$VMS01.onCreate(:1)
+Caused by: IllegalAccessException: member is private to package: ly2, from ly2
+  at MethodHandles$Lookup.unreflectGetter → qy2.ॱ
+```
+
+即 VMOS 把 LSPosed 的 `HiddenApiBypass` 打包进 `ty2`，但其 `Helper` 类被 R8 改名成 `ly2` 且跨 classloader 解析，`unreflectGetter` 直接抛异常，**引擎服务进程 `com.vmos.pro:vms01` 起不来**。
+
+**破解处置（已完成并验证）**：apktool 反编译 → 把 `ܕ.smali`（U+0715）与 `ty2.smali` 的 `ॱ()V` 改为 `return-void`（跳过 HiddenApiBypass）→ apktool 重打包 → zipalign → `dsh-release.keystore` 签名 → 安装。结果：
+
+- 引擎服务 `com.vmos.pro:vms01` 能正常启动并驻留（修复前 641ms 即崩）；实测进程 11752 存活，`TracerPid=0`、`Seccomp=2`；
+- `dsh-release` 签名未触发 VMOS 的强校验（`getSignatureMD5` 只用于统计/上报）；
+- 副作用：主界面 `VmListFragment.setUp` 出现 `Handler.postDelayed` NPE（缺 hidden-API 豁免导致），UI 仍不可用，但**引擎服务本身已可被拉活**，足以做 syscall 级验证。
+
+### 6.4 光速：ptrace 证据仍停留在静态（诚实标注）
+
+- `libuserkernel64.so` 里 `PTRACE_SEIZE/SYSCALL/GET_SYSCALL_INFO/GETREGSET` 等常量齐全（A），但动态执行在 x86_64 翻译层下未进入该路径；
+- 唯一观察到的 `PTRACE_SEIZE` 来自 Android 系统 `crash_dump64`，**不能**作为光速使用 ptrace 的证据；
+- 真机 OnePlus（arm64）可跑，但与其他 AI 共用，本次只做了安装/启动/清理，未占用其做完整实例启动。
+
+### 6.5 清理与合规
+
+- 真机上安装的光速 APK 已卸载，推送的截图已删除，未改动其他 App/设置；
+- 模拟器为独立 AVD（`dshv/dsh34/dsh30x`），未触碰 `emulator-5554`；
+- 修改后的 VMOS APK 与补丁脚本保存在 `reverse/patched/`、`reverse/probe/`，可复现。
+
+---
+
+## 7. 未完成项 / 下一步
 
 | 项 | 状态 | 下一步 |
 |---|---|---|
-| 动态验证光速 ptrace 拦截 | 未执行 | 新开模拟器（不要用现有 emulator-5554），装 APK，`strace -f -p <userkernel>` 或 frida hook `ptrace` |
-| 动态验证 VMOS seccomp/SIGSYS 跳板 | 静态已确认（BPF 构造 + SIGSYS 注册）；未动态 | 新开模拟器，装 APK，frida hook `prctl`/`seccomp`/`sigaction`，dump BPF；确认 `jmp_syscall_handler` 运行时生成方式 |
-| `libvmoskernel.so` 静态分析 | 未取得 | 从 VMOS 下载的 ROM 包中提取（`osimg/r/otNN/libvmoskernel.so`） |
-| `androidfs` 容器格式 | 未解包 | 解析 `androidfs.bin`/`superblock.bin`/`fscache.bin`；先看 64 字节头 |
-| 光速 x86 线（QEMU/Box64/FEX） | 仅识别 | 需要时单独逆向 `libtranslator*.so` 的 guest 入口与 syscall 桥 |
-| 破解/去授权 | 未做（静态阶段不需要） | 两家均**无壳、无强签名校验阻断反编译**；若后续要脱离官方 App 运行引擎，再处理签名/设备校验（另行评估） |
-
-> 注：按用户要求，全程未启动/操作模拟器；上表动态项留到新开实例后执行。
+| 光速 ptrace 动态验证 | 静态 A、动态未完成 | 需 ARM64 原生设备（真机或 ARM 云主机）：`am start -a com.vphonegaga.titan.MyNativeActivity1` 后 `su -c 'strace -f -p <userkernel_pid> -e trace=ptrace'`，抓 `PTRACE_SEIZE` 由引擎进程发出的那一条 |
+| VMOS 最终 `seccomp()` 调用 | 前半段（SIGSYS handler + NO_NEW_PRIVS）已抓到 | ARM64 原生环境重跑 `seccomp_probe2`，在 `PR_SET_NO_NEW_PRIVS` 后应出现 `seccomp(0x1, 0x2, ...)` |
+| VMOS 完整 guest 启动（initlinker → libvmoskernel → zygote） | 引擎服务可拉活，UI 被 NPE 卡住 | 修 `VmListFragment` NPE 或用 SDK `ExEngineService` 直接下发 `vm_id` + ROM；或 ARM64 真机走正常 UI |
+| `libvmoskernel.so` 静态分析 | 未取得 | 从本地 ROM（`/data/data/com.vmos.pro/rom/android71_lite10399`，292MB）解包后取 `osimg/r/otNN/libvmoskernel.so` |
+| `androidfs` 容器格式 | 未解包 | 解析 `androidfs.bin`/`superblock.bin`/`fscache.bin` 的 64 字节头 |
+| 光速 x86 线 | 仅识别 | 单独逆向 `libtranslator*.so` 的 guest 入口与 syscall 桥 |
+| 破解/去授权 | VMOS 已完成 HiddenApiBypass 绕过；光速未做 | 两家均无壳、签名校验不阻断重打包；光速若需脱离官方 UI 运行，再处理 `StartActivity` 崩溃点 |
