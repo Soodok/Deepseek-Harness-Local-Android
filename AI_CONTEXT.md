@@ -1,5 +1,40 @@
 # DSH Android · 交接文档
 
+## 2026-12-05 自带网页内核（Gecko）：宿主已跑通，桥未接
+
+**决策依据**（详见 docs/reports/2026-12-04-builtin-browser-feasibility.md）：
+- 成为系统 WebView provider 不可能；自带内核只渲染自己页面可行（Edge 同款）。
+- Cefrium 0.23.0 同机实测每次启动必崩（AudioThread，缺 Java 静态方法），
+  arm64 release 空壳 154,772,494 B；GeckoView 143 稳定，空壳 85,536,470 B。
+  → 停止投 Cefrium，改用 GeckoView。
+- 同类先例 DSH-APP/DSHA（MIT）做过 low/GeckoView 变体并有真机证据，
+  但 build209 整条删除、放弃 Android ≤10；其宿主代码可直接借鉴。
+
+**本轮已实现**（提交 c59eaf98）：
+- `-PwithGecko=true` 才加 `org.mozilla.geckoview:geckoview-<abi>:143.0.20251003115653`；
+  默认构建零影响（已用标准构建编译验证）。
+- 源码按开关二选一：`app/src/gecko/java/.../LowBrowserActivity.kt`（真实现）/
+  `app/src/nogecko/java/...`（同名空壳），清单无条件声明该 Activity。
+- `MainActivity` 在 `BuildConfig.HAS_GECKO` 时转交；不做 launcher、不 exported，
+  避免把「启动引擎并加载本机页面」暴露给任意 App。
+- 踩坑：GeckoView 带 kotlin-stdlib 2.2.x，Kotlin 1.9.24 读不了其 metadata，
+  必须 exclude；不能用 lifecycleScope 收集状态，改用 app.appScope + runOnUiThread。
+
+**已验证**（emulator-5554 / x86_64 / Android 16，2026-12-05）：
+- Gecko 内加载 `http://127.0.0.1:3080/?token=…` 成功：title=DeepSeek Harness、
+  page stop success=true，界面正常渲染（侧边栏、鲸鱼、Get started 弹窗）。
+
+**未做 / 下一步**：
+1. **四个 JS 桥全未接**：下载落盘、剪贴板、系统打开、返回栈。Gecko 没有
+   `addJavascriptInterface`，要按 DSHA 的方式用 WebExtension + Port
+   （`assets/web-integration/`）；25 处 `evaluateJavascript` 也要换成
+   `session.evaluateJS`。**在此之前 low 包只能看不能操作，不能发给用户。**
+2. 发布形态：独立 applicationId / versionName / 分发脚本 / CI 任务名。
+3. 真机验证（现在只有模拟器）。
+
+构建命令：`gradle :app:assembleDebug -PwithGecko=true -Pabi=<abi> -Ppackage=noruntime`
+
+
 ## 2026-12-04 发布页只发 arm64；内置 WebView 内核改为「Android 10+ 独立特殊包」
 
 ### 一、发布页收窄（已落地，提交见 git log 最新两条）
