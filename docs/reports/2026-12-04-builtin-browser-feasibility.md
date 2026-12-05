@@ -349,3 +349,62 @@ Codeberg 的 Maven 注册表只镜像最新版（0.23.0 正是最新），因此
 
 **尚未做**：没有在设备上跑起来（本机两个可用设备：PLZ110 是真机、emulator-5554 是共享模拟器，
 都未经授权占用）。所以「冷启动到首帧」「CSS.supports 实测」这两项**仍未验证**。
+### 五之七、POC 上机实测（2026-12-05，emulator-5554 / dsh36 / x86_64 / Android 16）
+
+**结论先行**：**渲染链路与 CSS 能力全部通过；但 Cefrium 0.23.0 启动时必崩，暂不可发布。**
+
+#### 通过的部分（这是「自带内核能解决旧 WebView 问题」的直接证据）
+
+探针页 `file:///android_asset/probe.html` 在 Cefrium 内执行并把结果写进 `document.title`，
+由 `setOnTitleChangedListener` 打到 logcat（`PROBE_LOG`）。实测返回：
+
+```json
+{"ua":"Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.8127.18 Cefrium/1.0 Mobile Safari/537.36",
+ "has":true, "colorMix":true, "positionAnchor":true, "anchorFunc":true,
+ "dvh":true, "backdrop":true, "container":true, "viewTransition":true,
+ "offscreen":true, "wasm":true, "devicePixelRatio":2.625, "screen":"411x785"}
+```
+
+对照本项目真实的兼容痛点（Chrome 85 门禁下 85–124 的 CSS 静默降级）：
+`:has()` 需 105、`color-mix()` 需 111、`anchor-name`/`position-try` 需 125 ——
+**这一份内核实测三项全部为 true**，等于把用户端内核直接抬到 Chromium 158。
+
+引擎自报：`Cefrium.initialize=true version=0.23.0 chromium=158.0.8127.18`。
+
+#### 没通过的部分（阻断发布）
+
+每次启动都会在引擎起来 ~2 秒后炸掉：
+
+```
+F libc: Fatal signal 5 (SIGTRAP) in tid (AudioThread), pid (.dsh.cefriumpoc)
+F DEBUG: Abort message: 'Failed to find class static method
+        createAudioManagerAndroid (J)Lorg/chromium/media/AudioManagerAndroid;'
+```
+
+已排除的原因（逐条实测，不要重复走）：
+| 假设 | 验证方式 | 结果 |
+|---|---|---|
+| R8 把类/方法裁掉 | debug（minifyEnabled=false）同样崩 | 排除 |
+| 打包漏了类 | `dexdump` 在 `classes19.dex` 找到 `createAudioManagerAndroid (J)Lorg/chromium/media/AudioManagerAndroid;`，`PRIVATE STATIC` | 排除 |
+| 没调 `Cefrium.initialize()` | 补 `PocApp.onCreate → Cefrium.initialize(this)`，日志确认返回 true | 已修，但仍崩 |
+| 引擎变体（codecs vs libre）不匹配 | 两种引擎各测一次（`cefrium-native-codecs-x86_64` / `cefrium-native-libre-x86_64`） | 均崩，同一 Abort |
+| debug 包启动太慢被 ANR 打断 | `cmd package compile -m speed -f` 预编译后仍崩 | 排除（ANR 是另一个独立现象） |
+
+补充观察：崩溃信号发出后进程并未立刻死，页面仍能加载并回传探针结果，
+约 20 秒后进程消失。所以「能渲染」和「能稳定用」是两件事，不能拿前者当结论。
+
+#### 上机得到的其他数字
+
+- x86_64 debug APK **213,210,789 B**（libcef.so 原始 243.2 MB）；
+  release **164,924,370 B**（R8 + 资源压缩）。
+- 冷启动（预编译后、release）：`loading=true@1.98s`、首帧标题 `@9.9s`、`loading=false@11.7s`；
+  debug 未预编译时启动超过系统阈值会 ANR（`failed to complete startup`）。
+
+#### 对「发给旧浏览器用户」的建议
+
+1. **不要发 Cefrium 特殊包** —— 现在是必崩，发出去只会更糟。
+2. 这批用户当下可用的路径是已有的「**用系统浏览器打开**」出口 + 让用户装一个现代浏览器
+   （Chrome / Edge / Firefox / Cromite 的 APK 都能装，不依赖系统 WebView 能不能升级），
+   这条今天就能用，零改码。
+3. 若要继续走自带内核：等上游修这个 JNI 查找问题，或试更早版本（0.22.0 及以下未验证）；
+   继续投入前必须先在**目标真机**（不是模拟器）复现并确认不崩。
