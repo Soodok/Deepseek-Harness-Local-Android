@@ -218,7 +218,9 @@ class MainActivity : ThemedActivity() {
             // launcher 入口（MainActivity，exported）把测试地址交给它 ——
             // 直接 am start LowBrowserActivity 会被 exported=false 挡住。
             val forward = Intent(this, LowBrowserActivity::class.java)
-            intent?.extras?.let { forward.putExtras(it) }
+            // ★只透传 extras 于 debug 构建：本 Activity 是 exported=true，
+            //   若正式包也转发，任何 App 都能塞一个 dsh_test_url 让宿主加载任意页面。
+            if (BuildConfig.DEBUG) intent?.extras?.let { forward.putExtras(it) }
             startActivity(forward)
             finish()
             return

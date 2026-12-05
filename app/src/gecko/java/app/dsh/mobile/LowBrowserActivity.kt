@@ -67,7 +67,11 @@ class LowBrowserActivity : Activity() {
             Log.i(TAG, "bridge port connected: ${port.name}")
             port.setDelegate(object : WebExtension.PortDelegate {
                 override fun onPortMessage(message: Any, source: WebExtension.Port) {
-                    if (source === port) handleBridgeMessage(message)
+                    // 不做 source === port 的身份判断：GeckoView 交回来的 Port 包装
+                    // 不保证与 onConnect 里那个是同一个对象实例，用引用相等去过滤
+                    // 会把**每一条**消息静默丢掉。只有一个端口，来源无需再鉴权。
+                    Log.i(TAG, "port msg " + message?.javaClass?.simpleName + " " + message)
+                    handleBridgeMessage(message)
                 }
 
                 override fun onDisconnect(source: WebExtension.Port) {
@@ -135,6 +139,7 @@ class LowBrowserActivity : Activity() {
                     Log.i(TAG, "open action=$action ok=$ok")
                 }
                 "backState" -> Log.i(TAG, "backState: ${json.optString("payload")}")
+                "pageReady" -> Log.i(TAG, "page bridge ready: " + json)
                 "hello" -> Log.i(
                     TAG,
                     "bridge ready: downloader=${json.optBoolean("hasDownloader")}" +
@@ -184,8 +189,12 @@ class LowBrowserActivity : Activity() {
         controller.ensureBuiltIn("resource://android/assets/web-integration/", EXTENSION_ID)
             .accept({ extension ->
                 if (extension != null) {
-                    // setMessageDelegate 在 WebExtension 上，不在 controller 上
-                    extension.setMessageDelegate(bridgeDelegate, NATIVE_APP_NAME)
+                    // ★必须挂在 **session 级 controller** 上（DSHA 的做法）。
+                    //   扩展级 extension.setMessageDelegate 能让 onConnect 触发 —— 端口能连上 ——
+                    //   但页面后续 postMessage 的消息不会被派发到这里，表现为
+                    //   「端口连上了、一条消息都收不到」。session 级才是消息的实际路由点。
+                    session.webExtensionController
+                        .setMessageDelegate(extension, bridgeDelegate, NATIVE_APP_NAME)
                     val md = extension.metaData
                     Log.i(
                         TAG,
@@ -305,7 +314,8 @@ class LowBrowserActivity : Activity() {
 
         // 验收用：允许用 Intent 直接指一个页面（只在自家进程内启动，exported=false）。
         // 存在的意义是把「桥是否通」与「DSH 宿主是否起来」解耦 —— 宿主挂了也能单独验桥。
-        val testUrl = intent?.getStringExtra(EXTRA_TEST_URL)
+        // 仅 debug 构建接受这个入口：正式包只走监督器给的地址。
+        val testUrl = intent?.getStringExtra(EXTRA_TEST_URL)?.takeIf { BuildConfig.DEBUG }
         if (!testUrl.isNullOrEmpty()) {
             Log.i(TAG, "test url: " + testUrl)
             loadedUrl = testUrl
