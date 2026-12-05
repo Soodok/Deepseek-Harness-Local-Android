@@ -10,6 +10,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlinx.coroutines.launch
 import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
 
@@ -38,6 +39,83 @@ class LowBrowserActivity : Activity() {
     private lateinit var runtime: GeckoRuntime
     private lateinit var status: TextView
     private var loadedUrl: String? = null
+
+    /** 页面侧桥消息。全部在后台线程处理，避免 base64 落盘卡住 UI 线程。 */
+    private val bridgeDelegate = object : WebExtension.MessageDelegate {
+        /**
+         * connectNative 走的是 Port，不是 onMessage —— 页面里 content.js 用的是
+         * browser.runtime.connectNative('dsh')，所以消息全部从这里进来。
+         * 只实现 onMessage 的话表现是「扩展装上了但一条消息都收不到」。
+         */
+        override fun onConnect(port: WebExtension.Port) {
+            Log.i(TAG, "bridge port connected: ${port.name}")
+            port.setDelegate(object : WebExtension.PortDelegate {
+                override fun onPortMessage(message: Any, source: WebExtension.Port) {
+                    if (source === port) handleBridgeMessage(message)
+                }
+
+                override fun onDisconnect(source: WebExtension.Port) {
+                    Log.i(TAG, "bridge port disconnected")
+                }
+            })
+        }
+
+        override fun onMessage(
+            nativeApp: String,
+            message: Any,
+            sender: WebExtension.MessageSender,
+        ): org.mozilla.geckoview.GeckoResult<Any?>? {
+            handleBridgeMessage(message)
+            // 桥是单向的（页面不等回复），返回 null 表示不需要回包。
+            return null
+        }
+    }
+
+    private fun handleBridgeMessage(message: Any) {
+            val json = message as? org.json.JSONObject ?: return
+            when (json.optString("type")) {
+                "download" -> Thread {
+                    val result = runCatching {
+                        app.dsh.mobile.engine.WebViewDownloader.saveBase64(
+                            applicationContext,
+                            json.optString("mime"),
+                            json.optString("data"),
+                            json.optString("name"),
+                        )
+                    }.getOrElse { it.message ?: "save failed" }
+                    Log.i(TAG, "download result: $result")
+                }.start()
+                "copy" -> {
+                    val text = json.optString("text")
+                    val ok = runCatching {
+                        val cm = getSystemService(android.content.ClipboardManager::class.java)
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("text", text))
+                        true
+                    }.getOrDefault(false)
+                    Log.i(TAG, "copy ok=$ok")
+                }
+                "open" -> {
+                    val action = if (json.optString("action") == "share") {
+                        android.content.Intent.ACTION_SEND
+                    } else {
+                        android.content.Intent.ACTION_VIEW
+                    }
+                    val ok = runCatching {
+                        app.dsh.mobile.engine.OpenBridge(applicationContext)
+                            .dispatchFromHost(action, json.optString("path"), json.optString("mime"))
+                    }.getOrDefault(false)
+                    Log.i(TAG, "open action=$action ok=$ok")
+                }
+                "backState" -> Log.i(TAG, "backState: ${json.optString("payload")}")
+                "hello" -> Log.i(
+                    TAG,
+                    "bridge ready: downloader=${json.optBoolean("hasDownloader")}" +
+                        " clipboard=${json.optBoolean("hasClipboard")}" +
+                        " open=${json.optBoolean("hasOpen")}" +
+                        " back=${json.optBoolean("hasBack")} url=${json.optString("url")}",
+                )
+            }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,6 +148,28 @@ class LowBrowserActivity : Activity() {
         runtime = GeckoRuntime.create(applicationContext)
         session = GeckoSession().also { it.open(runtime) }
         browser.setSession(session)
+
+        // 原生桥：页面侧由 assets/web-integration/content.js 提供与 WebView 同名的
+        // window.DshAndroidDownloader / Clipboard / Open / Back，原生侧在这里收消息。
+        // 名称 "dsh" 必须和 content.js 里的 connectNative('dsh') 一致。
+        val controller = runtime.webExtensionController
+        controller.ensureBuiltIn("resource://android/assets/web-integration/", EXTENSION_ID)
+            .accept({ extension ->
+                if (extension != null) {
+                    // setMessageDelegate 在 WebExtension 上，不在 controller 上
+                    extension.setMessageDelegate(bridgeDelegate, NATIVE_APP_NAME)
+                    val md = extension.metaData
+                    Log.i(
+                        TAG,
+                        "bridge extension ready: ${extension.id}" +
+                            " name=${md?.name}" +
+                            " origins=${md?.requiredOrigins?.joinToString(",")}" +
+                            " perms=${md?.requiredPermissions?.joinToString(",")}",
+                    )
+                } else {
+                    Log.w(TAG, "bridge extension not installed")
+                }
+            }, { e -> Log.w(TAG, "bridge extension failed: ${e?.message}") })
 
         session.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(s: GeckoSession, title: String?) {
@@ -131,5 +231,7 @@ class LowBrowserActivity : Activity() {
 
     private companion object {
         const val TAG = "LowBrowser"
+        const val EXTENSION_ID = "dsh-bridge@dsh.mobile"
+        const val NATIVE_APP_NAME = "dsh"
     }
 }

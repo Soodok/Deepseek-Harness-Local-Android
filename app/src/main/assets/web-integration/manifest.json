@@ -1,0 +1,20 @@
+{
+  "manifest_version": 2,
+  "name": "DSH native bridge",
+  "version": "1.0.0",
+  "description": "把网页侧的窗口桥接到 App（下载落盘、剪贴板、系统打开、返回栈）",
+  "browser_specific_settings": {
+    "gecko": { "id": "dsh-bridge@dsh.mobile" },
+    "gecko_android": { "strict_min_version": "79.0" }
+  },
+  "permissions": ["nativeMessaging"],
+  "background": { "scripts": ["background.js"], "persistent": true },
+  "content_scripts": [
+    {
+      "matches": ["http://127.0.0.1/*", "http://localhost/*"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ]
+}
