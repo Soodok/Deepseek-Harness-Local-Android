@@ -1208,6 +1208,7 @@
     <string name="setting_bg_blur">ความเบลอ</string>
     <string name="setting_bg_blur_sub">สี่ระดับสำเร็จรูป — การเบลอต่อเนื่องคำนวณช้าเกินไป</string>
     <string name="setting_bg_blur_value">%d</string>
+    <string name="setting_bg_blur_hint">ความเบลอเป็นเปอร์เซ็น (0-75)</string>
     <string name="setting_status_preview">ตัวอย่าง</string>
     <string name="ob_wizard_language_title">เลือกภาษา</string>
     <string name="ob_wizard_language_desc">เปลี่ยนได้ภายหลังในการตั้งค่า</string>

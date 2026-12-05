@@ -1265,6 +1265,7 @@
     <string name="setting_bg_blur">Unschärfe</string>
     <string name="setting_bg_blur_sub">Vier Stufen — kontinuierliche Unschärfe ist zu rechenintensiv</string>
     <string name="setting_bg_blur_value">%d</string>
+    <string name="setting_bg_blur_hint">Unschärfe in Prozent (0-75)</string>
     <string name="setting_status_preview">Vorschau</string>
     <string name="ob_wizard_language_title">Sprache wählen</string>
     <string name="ob_wizard_language_desc">Kann später in den Einstellungen geändert werden.</string>

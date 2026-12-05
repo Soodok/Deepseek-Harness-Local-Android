@@ -1219,6 +1219,7 @@
     <string name="setting_bg_blur">Desfoque</string>
     <string name="setting_bg_blur_sub">Quatro predefinições — desfoque contínuo é lento demais</string>
     <string name="setting_bg_blur_value">%d</string>
+    <string name="setting_bg_blur_hint">Desfoque em porcentagem (0-75)</string>
     <string name="setting_status_preview">Prévia</string>
     <string name="ob_wizard_language_title">Escolha o idioma</string>
     <string name="ob_wizard_language_desc">Você pode mudar depois nas configurações.</string>

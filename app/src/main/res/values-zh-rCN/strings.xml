@@ -1258,6 +1258,7 @@
     <string name="setting_bg_blur">模糊程度</string>
     <string name="setting_bg_blur_sub">四档预设 —— 连续模糊每次都要重算整张图，太卡</string>
     <string name="setting_bg_blur_value">%d</string>
+    <string name="setting_bg_blur_hint">模糊百分比（0-75）</string>
     <string name="setting_status_preview">预览</string>
     <string name="ob_wizard_language_title">选择语言</string>
     <string name="ob_wizard_language_desc">之后随时可以在设置里更改。</string>

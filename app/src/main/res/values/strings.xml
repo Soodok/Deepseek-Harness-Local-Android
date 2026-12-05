@@ -1259,6 +1259,7 @@
     <string name="setting_bg_blur">Blur</string>
     <string name="setting_bg_blur_sub">Four presets — continuous blur is too slow to compute</string>
     <string name="setting_bg_blur_value">%d</string>
+    <string name="setting_bg_blur_hint">Blur percentage (0-75)</string>
     <string name="setting_status_preview">Preview</string>
     <string name="ob_wizard_language_title">Choose your language</string>
     <string name="ob_wizard_language_desc">You can change this later in Settings.</string>
