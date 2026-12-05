@@ -7,13 +7,13 @@
     "gecko": { "id": "dsh-bridge@dsh.mobile" },
     "gecko_android": { "strict_min_version": "79.0" }
   },
-  "permissions": ["nativeMessaging"],
+  "permissions": ["nativeMessaging", "nativeMessagingFromContent", "geckoViewAddons"],
   "background": { "scripts": ["background.js"], "persistent": true },
   "content_scripts": [
     {
       "matches": ["http://127.0.0.1/*", "http://localhost/*"],
       "js": ["content.js"],
-      "run_at": "document_start",
+      "run_at": "document_end",
       "all_frames": false
     }
   ]
