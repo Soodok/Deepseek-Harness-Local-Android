@@ -64,7 +64,14 @@
   ④ `hello` 日志曾自相矛盾（`bridge ready: downloader=false`）—— 内容脚本在隔离作用域
      必然读不到页面全局。改为只报「内容脚本活着」，页面世界由 `pageReady` 证明。
   提交 ad87f8bf。
-- **仍待验**：真实 DSH 页面（本机 noruntime 包仍在下载，宿主未起）；
+- **★在真实 DSH 源上验证（2026-12-05 21:30）**：用 `adb reverse tcp:54953`
+  指向本机正在运行的 dsh web（`http://127.0.0.1:54953/`），宿主加载后：
+  `page bridge ready: {"url":"http://127.0.0.1:54953/","type":"pageReady"}` +
+  `content script alive`。**说明 manifest 的 origins 匹配对真实 DSH 源同样成立**，
+  桥会自动接上，不需要任何额外配置。
+  页面本身回 401（`dsh web authentication required`）——因为缺当前会话的 token，
+  token 只在 dsh web 启动时打印、不落盘，所以**真实 WebUI 的视觉渲染未验**。
+- **仍待验**：真实 WebUI 的渲染与交互（需 dsh web 的 token）；
   页面内浮层返回（DSHA 会向页面发 Escape 让 React 自己关，需页面侧配合）。
 - **已打通（2026-12-05 15:21 实测）**：补齐 manifest 权限后
   `bridge port connected: dsh` 出现，且每次启动都连上（07:21:50、07:25:41 两次）。
