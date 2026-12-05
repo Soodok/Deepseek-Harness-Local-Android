@@ -39,7 +39,22 @@
 - 扩展**安装成功**，metadata 读回正确：`dsh-bridge@dsh.mobile` / name=DSH native bridge /
   origins=`http://127.0.0.1/*,http://localhost/*` / perms=nativeMessaging。
 - 但页面侧消息**没有到达原生**：无 hello 自检、无 copy 回执。
-- **★已打通（2026-12-05 15:21 实测）**：补齐 manifest 权限后
+- **★四个桥全部实测通过（2026-12-05 19:45，emulator-5560 / Android 11 / x86_64）**：
+  独立探针页 + adb reverse，不依赖 DSH 宿主。证据：
+  `page bridge ready: {"type":"pageReady"}`、`copy ok=true`、
+  `download result: ok`（落盘 content://media/external/downloads/18，21 B）、
+  `backState: {"canGoBack":true}`、真实点击 Browse 后 documentsui/PickActivity 置顶。
+  **三条缺陷叠加**，缺一条都是「扩展装好、页面用不了」：
+  ① manifest 缺 `nativeMessagingFromContent`（466df60d）；
+  ② 委托须挂 **session 级 controller**（`session.webExtensionController.setMessageDelegate`），
+     扩展级只能让 onConnect 触发、消息不派发；另去掉 `if (source === port)` 引用相等过滤；
+  ③ **最本质**：内容脚本跑在隔离作用域，它写的 `window.DshAndroid*` 页面看不见 ——
+     WebView 的 addJavascriptInterface 直接挂页面 window，所以标准包从未暴露此问题。
+     新增 `page-bridge.js` 走 `web_accessible_resources` + `<script src>` 注入页面世界，
+     两边用 `window.postMessage` 通信（DSHA 的 blob.js 同一手法）。提交 1b778720。
+  **安全**：`dsh_test_url` 已限定 `BuildConfig.DEBUG`（MainActivity 是 exported=true）。
+- **仍待验**：真实 DSH 页面（宿主在本机未起来）、系统返回键、外站链接跳转。
+- **已打通（2026-12-05 15:21 实测）**：补齐 manifest 权限后
   `bridge port connected: dsh` 出现，且每次启动都连上（07:21:50、07:25:41 两次）。
   根因是 **缺 `nativeMessagingFromContent`**——只有 `nativeMessaging` 时 content script
   侧的原生消息会被静默拒绝。DSHA 的权限是三项
