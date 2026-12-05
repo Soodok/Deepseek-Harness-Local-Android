@@ -40,6 +40,23 @@ broker 侧同时解析出服务名与 binder 对象：
 4. 单程请求（read_size=0）多出来的回复必须丢弃，否则写穿客户端缓冲。
 5. 本机 `BR_SPAWN_LOOPER` 的编号是 **0x720c**（NDK 头里写的是 13 / 0x720d）。
 
+## P1 新证据：真实 checkService 的回复字节（2026-12-05 晚）
+
+透传模式（`UB_PASS=1`，直接问真机 servicemanager）抓到的回复原文：
+
+```
+BR_REPLY: data_size=52  offsets_size=8
+parcel: 00 00 00 00 | 01 00 00 00 | 00 00 00 00 | 01 00 00 00
+        24 00 00 00 | 85 2a 68 73 | 00 00 00 00 | 01 00 00 00
+        00 00 00 00 | 00 00 00 00 | 00 00 00 00 | 0c 00 00 00
+        00 00 00 00
+```
+
+要点：
+- 回复里 `offsets_size=8`（**两个**对象槽），说明 AIDL 的 `checkService` 返回不像我们想的「status + 一个 object」那么简单；
+- 我们目前回的是 `[status][HANDLE object]`（28 字节、1 个 offset），客户端解析成 null；
+- 需要按这份 52 字节的真实布局逐字段还原（下一步：把 5 个头部字与尾部 2 个字与 AIDL 的 nullable-binder 编码对上）。
+
 ## P1 剩余阻塞
 
 `addService` 返回 0 之后，服务端 `ABinderProcess_joinThreadPool()` 立刻报
