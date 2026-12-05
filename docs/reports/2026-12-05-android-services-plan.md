@@ -78,6 +78,19 @@ SOME FAILED   script-rc=1
 **这一步抓到并修掉了我自己的假绿**：原来判据写 `"found"`，而 `"not found"` 也含 `"found"`，
 导致没 shim 时 `service check` 也判 PASS。改成精确短语 `"Service demo.echo: found"` 后才真正转红。
 
+### NDK 客户端最终定位（2026-12-06 00:2x）
+
+- 官方文档明确：`AIBinder_transact` 必须配合 **`AIBinder_prepareTransaction` 产出的 parcel** 使用；
+  我们手工 `AParcel_create` 的 parcel 一律 **-22 (EINVAL)**（四种布局都试过，含空 parcel）；
+- `AIBinder_prepareTransaction` 在**真实服务**（activity）上返回 **-38**，两种链接方式都一样：
+  1. 直接链接设备 `/system/lib64/libbinder_ndk.so`；
+  2. 链接 NDK 自带的 API34 桩库（`sysroot/usr/lib/aarch64-linux-android/34/libbinder_ndk.so`）+ `dlopen` 取 `AServiceManager_*`。
+- 对照：`AIBinder_ping` 在同一个 binder 上返回 **0**（进程状态、fd、事务通道都正常）。
+
+结论：这是**客户端 API/环境**层面的问题，与我们的 broker 无关；真实 AOSP 客户端（`service`）已证明
+broker 的 servicemanager 兼容层可用。后续要么查 prepareTransaction 的 -38 具体分支，要么改用 C++ libbinder
+（需要 AOSP 头）来做 AIDL 客户端回归。
+
 ### 一个明确排除的项（不冤枉 broker）
 
 NDK 客户端 `AIBinder_transact` 返回 **-22 (EINVAL)**，在**真实 binder**（UB_PASS=1）上同样复现
