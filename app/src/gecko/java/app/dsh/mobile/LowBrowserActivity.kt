@@ -56,6 +56,15 @@ class LowBrowserActivity : Activity() {
     private var filePrompt: PromptDelegate.FilePrompt? = null
     private var fileResult: GeckoResult<PromptDelegate.PromptResponse>? = null
 
+    /**
+     * 页面当前能不能后退。
+     *
+     * 不接 onBackPressed 的后果是实测过的：按系统返回键，Activity 直接 finish
+     * 掉回桌面，用户以为「App 崩了」——DSH 的 WebUI 明明是能退一步的。
+     * 这里用 Gecko 自己的历史状态，不猜页面语义。
+     */
+    private var canGoBack = false
+
     /** 页面侧桥消息。全部在后台线程处理，避免 base64 落盘卡住 UI 线程。 */
     private val bridgeDelegate = object : WebExtension.MessageDelegate {
         /**
@@ -178,7 +187,12 @@ class LowBrowserActivity : Activity() {
         )
         setContentView(root)
 
-        runtime = GeckoRuntime.create(applicationContext)
+        // ★必须用 getDefault 而不是 create：整个进程只允许一个 GeckoRuntime 实例。
+        //   用 create 的话，Activity 被重建（旋转、返回栈恢复、崩溃重启）时必抛
+        //   IllegalStateException: Only one GeckoRuntime instance is allowed，
+        //   而且它抛在 onCreate 里 —— 表现就是「App 一进就闪退」。
+        //   DSHA 用的也是 GeckoRuntime.getDefault(this)。
+        runtime = GeckoRuntime.getDefault(applicationContext)
         session = GeckoSession().also { it.open(runtime) }
         browser.setSession(session)
 
@@ -229,6 +243,10 @@ class LowBrowserActivity : Activity() {
         }
 
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
+            override fun onCanGoBack(s: GeckoSession, allowed: Boolean) {
+                canGoBack = allowed
+            }
+
             /**
              * 页面内的外站链接交给系统浏览器：Gecko 壳里没有我们的桥，也没有
              * DSH 的会话，留在壳里打开只会是一个转圈的白页。本机地址是 DSH 自己，必须放行。
@@ -424,6 +442,23 @@ class LowBrowserActivity : Activity() {
             }
         }
         result.complete(prompt.confirm(this, uris.toTypedArray()))
+    }
+
+    /**
+     * 系统返回键：先退网页历史，退不动了才退出宿主。
+     *
+     * DSHA 在 low 变体里对「页面里还有浮层」做了额外处理（向页面发 Escape 让
+     * React 自己关），那需要页面侧配合；这里先只做历史回退，行为明确、不会
+     * 误关用户正在看的内容。
+     */
+    @Deprecated("Activity 未引入 onBackPressedDispatcher")
+    override fun onBackPressed() {
+        if (canGoBack) {
+            runCatching { session.goBack() }
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     override fun onPause() {
