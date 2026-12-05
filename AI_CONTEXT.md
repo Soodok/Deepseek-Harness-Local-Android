@@ -93,7 +93,14 @@
   后者连 `:has()`（105）、`color-mix()`（111）都没有。项目已有
   `assets/android-plugins/chat-anchor-fallback` 兜底 anchor 定位，View Transitions
   在 DSH UI 里不是必需路径。
-- **仍未验**：端到端交互（在 Gecko 里真实发一条消息走通引擎回合）。
+- **★★端到端回合已打通（2026-12-05 23:58）**：在 Gecko 内的真实 DSH UI 里
+  点输入框、输入 `hello-from-gecko`、点发送，**完整跑完一个 AI 回合**：
+  `title: hello-from-gecko — DeepSeek Harness` → `hello-from-gecko project update …`，
+  回复正文正常渲染（中文、markdown 列表、工具行 Glob/Think/Read 都显示）。
+  证据 `D:/dsh-native-chat-validation/gecko-ui/`：`real-dsh-welcome.png`、
+  `real-dsh-message-typed.png`、`real-dsh-turn-completed.png`、`css-capability.png`。
+  **结论：自带内核这条线从「能渲染」到「能真正用」的全部判据都通过了。**
+  仍未验：外站链接之外的深链、分享、下载在真实 UI 里的触发路径。
 - **已打通（2026-12-05 15:21 实测）**：补齐 manifest 权限后
   `bridge port connected: dsh` 出现，且每次启动都连上（07:21:50、07:25:41 两次）。
   根因是 **缺 `nativeMessagingFromContent`**——只有 `nativeMessaging` 时 content script
