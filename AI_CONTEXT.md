@@ -39,9 +39,14 @@
 - 扩展**安装成功**，metadata 读回正确：`dsh-bridge@dsh.mobile` / name=DSH native bridge /
   origins=`http://127.0.0.1/*,http://localhost/*` / perms=nativeMessaging。
 - 但页面侧消息**没有到达原生**：无 hello 自检、无 copy 回执。
-- 三个候选假设：① content script 未注入（需 debugger 通道取证）；
-  ② background 页未启动使 sendMessage 无处可去（DSHA 是 content 里直接
-  `connectNative`，可先退回该写法验证）；③ 内置扩展需显式授予 host 权限。
+- **假设①已排除（2026-12-05 15:00 实测）**：content script 确实注入 ——
+  页面标题被改成 `BRIDGE-OK · BRIDGE-OK · DeepSeek Harness`，宿主 onTitleChange 读到。
+  前缀出现两次说明注入了两次（可能多个 frame），待核。
+- 真正的问题在**原生端口连不上**：从未出现 `bridge port connected`
+  （`MessageDelegate.onConnect` 未触发），也没有 copy/hello 到达。
+- 下一轮判据已埋好：content.js 发 'ping'，收到后台 pong 就把标题换成 `BG-OK`，
+  失败换 `BG-DEAD`/`BG-THROW` —— 一条标题即可区分「后台页没起来」与「原生端口拒绝」。
+- ⚠️ 标题探针是诊断脚手架，接桥完成前必须删掉（会改用户看到的页面标题）。
 - 另注：**并发 Gradle 会话会锁住 `app/build/intermediates`**，表现为
   `processDebugResources` 报 "Couldn't delete ... R.jar"；用
   `--init-script` 改 buildDir 或等对方构建结束再跑。
