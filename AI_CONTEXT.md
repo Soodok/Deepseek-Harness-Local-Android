@@ -7,6 +7,7 @@
 - 产品缺陷 1 处：账号快照缓存写入失败会使已确认的退出报错、或在读取资料时抛出未处理异步错误，已改为尽力而为并补测试。设计决定 1 处：发送/停止圆恢复 40dp、权限圆 38dp。其余为测试未随既定设计更新（键盘 inset 移入浮动布局、玻璃底色改由 ColoredBox 绘制、欢迎页快捷卡片已移除、原生入口加触感），逐条说明见报告 §4。
 - 本轮按路径分组提交了此前所有未提交的源码、测试、脚本与文档；未提交 `.kotlin/errors/*.log`。
 - 遗留：`MessageList.onStarter` 死参数；`floating_chrome_test` 的 composer 上限断言未触及边界；真机截图与 GPU 数据仍待用户。
+- 装机：递增至 `1.6.0-beta.191` / `566`。本工作树无 `keystore/`，签名材料经 `DSH_RELEASE_*` 环境变量指向主仓库 `E:/Deepeek harness/dsh-android/keystore/`（未复制、未打印口令）。`:app:assembleRelease -Pabi=arm64-v8a -Ppackage=noruntime -PdebuggableRelease=true -PrequireReleaseSigning=true --offline -Pkotlin.incremental=false` 成功；APK 69116706 bytes，`aapt2` 回读 `566` / `1.6.0-beta.191` / `arm64-v8a`，`apksigner` v2/v3 均 true，证书 `CN=DSH Mobile` SHA-256 `d28ca4f5…`；`libapp.so` 含本轮新增的 `assistant-code-copy`、`dock-plan-progress`、`composer-viewport-fade`、`conversation-status-line`。PLZ110 `192.168.101.21:9000` 执行 `adb install -r -t --no-streaming` 返回 `Success`，回读 `566` / `1.6.0-beta.191` / `arm64-v8a`，`firstInstallTime=2026-11-20 21:35:03` 未变。未打开应用、未清数据。下一步：用户真机截图验收后再调视觉。
 
 ## 2026-12-05 欢迎页图标纵向收短
 
