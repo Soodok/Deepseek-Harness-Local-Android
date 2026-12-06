@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/dsh_theme.dart';
@@ -6,7 +7,12 @@ import 'chat_shell.dart' show ChatLayout;
 import 'glass_panel.dart';
 
 /// Floating input geometry shared by every conversation, including short views.
-class ComposerViewport extends StatelessWidget {
+///
+/// When the dock above the field (questions, plan, approvals) is taller than
+/// the room it gets, the viewport scrolls with the field pinned at the bottom.
+/// The part cut off at the top then fades out instead of ending on a hard
+/// edge, so a clipped card reads as "scroll for more" rather than as broken.
+class ComposerViewport extends StatefulWidget {
   const ComposerViewport({
     super.key,
     required this.child,
@@ -17,28 +23,120 @@ class ComposerViewport extends StatelessWidget {
   final double? availableHeight;
   final Key? scrollKey;
 
+  /// Height of the fade at the top edge while content is hidden above.
+  static const fadeExtent = 28.0;
+
+  @override
+  State<ComposerViewport> createState() => _ComposerViewportState();
+}
+
+class _ComposerViewportState extends State<ComposerViewport> {
+  bool _hiddenAbove = false;
+
+  bool _track(ScrollMetrics metrics) {
+    // reverse: pixels count up from the bottom, so what lies past the
+    // current offset is the part above the visible window.
+    final hidden = metrics.extentAfter > .5;
+    if (hidden != _hiddenAbove) setState(() => _hiddenAbove = hidden);
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final gutter = ChatLayout.gutter(MediaQuery.sizeOf(context).width);
     return ConstrainedBox(
       constraints: BoxConstraints(
-        maxHeight: (availableHeight ?? MediaQuery.sizeOf(context).height) * .75,
+        maxHeight:
+            (widget.availableHeight ?? MediaQuery.sizeOf(context).height) * .75,
       ),
-      child: SingleChildScrollView(
-        key: scrollKey,
-        reverse: true,
-        child: Padding(
-          key: const ValueKey('composer-viewport-content'),
-          padding: EdgeInsets.fromLTRB(gutter - 2, 8, gutter - 2, 12),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: ChatLayout.maxColumn),
-              child: child,
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (n) => n.depth == 0 && _track(n.metrics),
+        child: NotificationListener<ScrollUpdateNotification>(
+          onNotification: (n) => n.depth == 0 && _track(n.metrics),
+          child: _TopFade(
+            key: const ValueKey('composer-viewport-fade'),
+            extent: _hiddenAbove ? ComposerViewport.fadeExtent : 0,
+            child: SingleChildScrollView(
+              key: widget.scrollKey,
+              reverse: true,
+              child: Padding(
+                key: const ValueKey('composer-viewport-content'),
+                padding: EdgeInsets.fromLTRB(gutter - 2, 8, gutter - 2, 8),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: ChatLayout.maxColumn,
+                    ),
+                    child: widget.child,
+                  ),
+                ),
+              ),
             ),
           ),
         ),
       ),
     );
+  }
+}
+
+/// Fades the top [extent] pixels of its child to transparent.
+///
+/// Unlike [ShaderMask] it adds no layer while [extent] is 0, which is the
+/// usual case, so the composer does not pay for an offscreen pass on every
+/// keystroke just to be ready for the rare overflow. The widget tree stays the
+/// same either way, so toggling the fade never remounts the field.
+class _TopFade extends SingleChildRenderObjectWidget {
+  const _TopFade({super.key, required this.extent, super.child});
+  final double extent;
+
+  @override
+  RenderTopFade createRenderObject(BuildContext context) =>
+      RenderTopFade(extent);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderTopFade renderObject) {
+    renderObject.extent = extent;
+  }
+}
+
+@visibleForTesting
+class RenderTopFade extends RenderProxyBox {
+  RenderTopFade(this._extent);
+
+  double _extent;
+  double get extent => _extent;
+  set extent(double value) {
+    if (value == _extent) return;
+    final wasActive = _extent > 0;
+    _extent = value;
+    if (wasActive != (value > 0)) markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => child != null && _extent > 0;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (child == null) return;
+    if (_extent <= 0 || size.height <= 0) {
+      layer = null;
+      context.paintChild(child!, offset);
+      return;
+    }
+    final stop = (_extent / size.height).clamp(0.0, 1.0);
+    final mask = (layer as ShaderMaskLayer?) ?? ShaderMaskLayer();
+    mask
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: const [Color(0x00FFFFFF), Color(0xFFFFFFFF)],
+        stops: [0, stop],
+      ).createShader(Offset.zero & size)
+      ..maskRect = offset & size
+      ..blendMode = BlendMode.dstIn;
+    layer = mask;
+    context.pushLayer(mask, super.paint, offset);
   }
 }
 
@@ -74,8 +172,9 @@ class ComposerSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GlassPanel(
     composerGlass: true,
+    showShadow: false,
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 6, 6),
+      padding: const EdgeInsets.fromLTRB(10, 2, 4, 2),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -98,8 +197,8 @@ class ComposerSurface extends StatelessWidget {
                     keyboardType: TextInputType.multiline,
                     cursorColor: DshPalette.of(context).ink,
                     style: TextStyle(
-                      fontSize: 17,
-                      height: 1.5,
+                      fontSize: 16,
+                      height: 1.4,
                       color: DshPalette.of(context).ink,
                     ),
                     decoration: InputDecoration(
@@ -113,7 +212,7 @@ class ComposerSurface extends StatelessWidget {
                       disabledBorder: InputBorder.none,
                       filled: false,
                       isDense: true,
-                      contentPadding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
+                      contentPadding: const EdgeInsets.fromLTRB(4, 2, 4, 2),
                     ),
                     onChanged: onChanged,
                     onSubmitted: onSubmitted == null

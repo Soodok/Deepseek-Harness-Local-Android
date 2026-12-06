@@ -50,7 +50,7 @@ class FakeService implements SettingsService {
 
 void main() {
   test(
-    'failed profile refresh clears a previously visible identity only',
+    'failed profile refresh keeps a previously visible identity',
     () async {
       final service = FakeService();
       final c = SettingsController(service);
@@ -59,7 +59,7 @@ void main() {
       expect(c.usage, isNotNull);
       service.failProfile = true;
       await c.refresh();
-      expect(c.profile, isNull);
+      expect(c.profile?.id, 'a');
       expect(c.usage, isNotNull);
       expect(c.error, contains('profile unavailable'));
       c.dispose();

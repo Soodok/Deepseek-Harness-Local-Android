@@ -73,13 +73,16 @@ void main() {
     final panels = find.byType(GlassPanel);
     // The real material is the pane's own fill over a blurred backdrop, so the
     // light/dark assertion reads that fill instead of a package settings object.
+    // GlassPanel paints that fill with the ColoredBox directly under its
+    // BackdropFilter; the first DecoratedBox is panel content, not the pane.
     Color surfacePaint() {
-      final pane = find
-          .descendant(of: panels.last, matching: find.byType(DecoratedBox))
+      final backdrop = find
+          .descendant(of: panels.last, matching: find.byType(BackdropFilter))
           .first;
-      final decoration =
-          tester.widget<DecoratedBox>(pane).decoration as BoxDecoration;
-      return decoration.color!;
+      final pane = find
+          .descendant(of: backdrop, matching: find.byType(ColoredBox))
+          .first;
+      return tester.widget<ColoredBox>(pane).color;
     }
 
     expect(Theme.of(tester.element(panels.last)).brightness, Brightness.light);

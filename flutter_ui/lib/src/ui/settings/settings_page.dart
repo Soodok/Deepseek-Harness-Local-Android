@@ -302,19 +302,15 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _profileSection(DshColors colors) {
     final profile = widget.profile;
     final name = profile == null
-        ? '登录 DeepSeek'
+        ? (widget.loading ? '正在读取账号…' : '登录 DeepSeek')
         : (profile.displayName.trim().isEmpty
               ? 'DeepSeek 账户'
               : profile.displayName);
     final subtitle = profile == null
-        ? '连接账户，查看个人资料'
+        ? (widget.loading ? '正在同步个人资料' : '连接账户，查看个人资料')
         : (profile.email.trim().isEmpty ? '已连接 DeepSeek 账户' : profile.email);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final textScale = MediaQuery.textScalerOf(context).scale(13) / 13;
-        final stackLogout =
-            profile != null &&
-            constraints.maxWidth < 300 + 80 * (textScale - 1);
         final logout = profile == null
             ? null
             : _action(
@@ -325,29 +321,42 @@ class _SettingsPageState extends State<SettingsPage> {
                   if (!_blocked) widget.onLogout();
                 },
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text(
-                    '退出登录',
-                    style: TextStyle(color: colors.inkSoft, fontSize: 13),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.logout_rounded,
+                        size: 16,
+                        color: colors.inkSoft,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        '退出',
+                        style: TextStyle(color: colors.inkSoft, fontSize: 11),
+                      ),
+                    ],
                   ),
                 ),
               );
         final identity = Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              _avatar(colors),
-              const SizedBox(width: 16),
+              _avatar(colors, size: 40),
+              const SizedBox(width: 8),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.ink,
-                        fontSize: 18,
+                        fontSize: 15,
                         height: 1.25,
                         fontWeight: FontWeight.w600,
                       ),
@@ -355,10 +364,12 @@ class _SettingsPageState extends State<SettingsPage> {
                     const SizedBox(height: 3),
                     Text(
                       subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.inkSoft,
-                        fontSize: 13,
-                        height: 1.45,
+                        fontSize: 12,
+                        height: 1.3,
                       ),
                     ),
                   ],
@@ -371,8 +382,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   color: colors.inkSoft,
                   size: 22,
                 ),
-              ] else if (!stackLogout)
+              ] else ...[
+                const SizedBox(width: 6),
                 logout!,
+              ],
             ],
           ),
         );
@@ -391,15 +404,13 @@ class _SettingsPageState extends State<SettingsPage> {
               )
             else
               identity,
-            if (stackLogout)
-              Align(alignment: AlignmentDirectional.centerEnd, child: logout!),
           ],
         );
       },
     );
   }
 
-  Widget _avatar(DshColors colors) {
+  Widget _avatar(DshColors colors, {double size = 46}) {
     final uri = widget.profile?.avatarUrl;
     final valid =
         uri != null &&
@@ -416,8 +427,8 @@ class _SettingsPageState extends State<SettingsPage> {
       label: 'DeepSeek 个人资料头像',
       child: ExcludeSemantics(
         child: Container(
-          width: 52,
-          height: 52,
+          width: size,
+          height: size,
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: colors.userWash,
@@ -427,8 +438,8 @@ class _SettingsPageState extends State<SettingsPage> {
               ? Image.network(
                   uri.toString(),
                   fit: BoxFit.cover,
-                  width: 52,
-                  height: 52,
+                  width: size,
+                  height: size,
                   cacheWidth: 156,
                   errorBuilder: (context, error, stackTrace) => fallback(),
                 )
@@ -480,7 +491,7 @@ class _SettingsPageState extends State<SettingsPage> {
         side: BorderSide(color: colors.line.withValues(alpha: .34)),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -495,7 +506,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     'Token 记录',
                     style: TextStyle(
                       color: colors.ink,
-                      fontSize: 16,
+                      fontSize: 15,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -558,27 +569,29 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
             Text(
-              available ? '最近 12 周 · ${history.sourceLabel}' : '暂无 Token 记录',
+              available
+                  ? '最近 12 周 · ${_compactSourceLabel(history.sourceLabel)}'
+                  : '暂无 Token 记录',
               style: TextStyle(
                 color: colors.inkSoft,
                 fontSize: 13,
                 height: 1.5,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 5),
             if (entries.isNotEmpty) ...[
               Text(
                 _number(total),
                 style: TextStyle(
                   color: colors.ink,
-                  fontSize: 24,
-                  height: 1.25,
+                  fontSize: 20,
+                  height: 1.15,
                   fontWeight: FontWeight.w600,
                 ),
               ),
               Text(
                 '已记录日的输入 + 输出',
-                style: TextStyle(color: colors.inkSoft, fontSize: 12),
+                style: TextStyle(color: colors.inkSoft, fontSize: 11),
               ),
             ] else if (available)
               Text(
@@ -587,25 +600,25 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             if (error != null && error.trim().isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 12),
+                padding: const EdgeInsets.only(top: 8),
                 child: Semantics(
                   liveRegion: true,
                   child: Text(
                     error,
                     style: TextStyle(
                       color: colors.bad,
-                      fontSize: 13,
-                      height: 1.5,
+                      fontSize: 12,
+                      height: 1.35,
                     ),
                   ),
                 ),
               ),
             if (available) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 6),
               _usageGrid(colors, entries, start, peak),
-              const SizedBox(height: 8),
+              const SizedBox(height: 4),
               _usageDetail(colors, selected, record),
-              const SizedBox(height: 8),
+              const SizedBox(height: 4),
 
               Wrap(
                 spacing: 16,
@@ -636,6 +649,15 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
     );
+  }
+
+  String _compactSourceLabel(String source) {
+    final value = source.trim();
+    if (value.contains('演示')) return '演示数据';
+    if (value.contains('本地') || value.contains('主会话')) return '本地会话';
+    if (value.contains('账号') || value.contains('账单')) return '账号用量';
+    if (value.isEmpty) return '本地会话';
+    return value.length <= 12 ? value : '${value.substring(0, 12)}…';
   }
 
   Color _usageColor(int? total, int peak, DshColors colors) => total == null
@@ -720,8 +742,8 @@ class _SettingsPageState extends State<SettingsPage> {
       onTap: select,
       child: ExcludeSemantics(
         child: SizedBox(
-          width: 20,
-          height: 20,
+          width: 15,
+          height: 15,
           child: InkWell(
             onTap: select,
             borderRadius: BorderRadius.circular(4),
@@ -730,8 +752,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 : null,
             child: Center(
               child: Container(
-                width: 13,
-                height: 13,
+                width: 10,
+                height: 10,
                 decoration: BoxDecoration(
                   color: color,
                   borderRadius: BorderRadius.circular(3),

@@ -46,7 +46,11 @@ class DshGlassStyle {
   }) {
     final palette = DshPalette.of(context);
     final light = Theme.of(context).brightness == Brightness.light;
-    final ink = light ? const Color(0xFF1D2320) : const Color(0xFF000000);
+    // Shadows carry a cool blue-black rather than neutral black: a neutral
+    // drop shadow on a cool page reads as dirt, a tinted one as depth. Dark
+    // mode keeps it lighter and closer, since a heavy halo on a dark page
+    // turns the floating bar into a smudge instead of lifting it.
+    final ink = light ? const Color(0xFF0B152D) : const Color(0xFF03060D);
     if (composer) {
       // The composer floats over the transcript rather than sitting in its own
       // band, so it needs the lift that separation used to give it: one soft
@@ -60,7 +64,7 @@ class DshGlassStyle {
         saturation: 1,
         shadows: [
           BoxShadow(
-            color: ink.withValues(alpha: light ? .10 : .34),
+            color: ink.withValues(alpha: light ? .09 : .30),
             blurRadius: 22,
             offset: const Offset(0, 8),
           ),
@@ -77,13 +81,13 @@ class DshGlassStyle {
             saturation: 1.12,
             shadows: [
               BoxShadow(
-                color: ink.withValues(alpha: .10),
-                blurRadius: 26,
-                offset: const Offset(0, 10),
+                color: ink.withValues(alpha: .08),
+                blurRadius: 24,
+                offset: const Offset(0, 8),
               ),
               BoxShadow(
-                color: ink.withValues(alpha: .06),
-                blurRadius: 3,
+                color: ink.withValues(alpha: .05),
+                blurRadius: 2,
                 offset: const Offset(0, 1),
               ),
             ],
@@ -97,13 +101,13 @@ class DshGlassStyle {
             saturation: 1.06,
             shadows: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: .38),
-                blurRadius: 26,
-                offset: const Offset(0, 10),
+                color: ink.withValues(alpha: .26),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
               ),
               BoxShadow(
-                color: Colors.black.withValues(alpha: .22),
-                blurRadius: 3,
+                color: ink.withValues(alpha: .16),
+                blurRadius: 2,
                 offset: const Offset(0, 1),
               ),
             ],
@@ -145,12 +149,14 @@ class GlassPanel extends StatelessWidget {
     this.radius = 28,
     this.blurScale = 1,
     this.composerGlass = false,
+    this.showShadow = true,
   });
 
   final Widget child;
   final double radius;
   final double blurScale;
   final bool composerGlass;
+  final bool showShadow;
 
   @override
   Widget build(BuildContext context) {
@@ -199,7 +205,7 @@ class GlassPanel extends StatelessWidget {
       key: const ValueKey('glass-panel'),
       painter: _GlassShadowPainter(
         borderRadius: borderRadius,
-        shadows: style.shadows,
+        shadows: showShadow ? style.shadows : const [],
       ),
       child: pane,
     );

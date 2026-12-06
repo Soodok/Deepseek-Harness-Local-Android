@@ -2,12 +2,17 @@ import 'dart:async';
 
 import '../model/settings_model.dart';
 import '../state/settings_controller.dart';
+import '../bridge/host_bridge.dart';
 import 'dsh_rpc_connection.dart';
 import 'local_usage_reader.dart';
 
 /// Platform credentials remain in the DSH Host.
 class NativeSettingsService
-    implements SettingsService, CancelableSignIn, AccountUsageLink, ModelProviderSettings {
+    implements
+        SettingsService,
+        CancelableSignIn,
+        AccountUsageLink,
+        ModelProviderSettings {
   NativeSettingsService({
     required this.rpc,
     required this.callbackOrigin,
@@ -25,6 +30,7 @@ class NativeSettingsService
   String? _attemptId;
   Future<void>? _login;
   bool _closed = false;
+  int _profileEpoch = 0;
   int _loginEpoch = 0;
   @override
   bool get isDemo => false;
@@ -64,7 +70,9 @@ class NativeSettingsService
     for (final section in raw['namespaces'] as List) {
       if (section is! Map || section['ns'] != _providerNamespace) continue;
       final revision = section['revision'], value = section['value'];
-      if (revision is! int || revision < 0 || value is! Map ||
+      if (revision is! int ||
+          revision < 0 ||
+          value is! Map ||
           value['providers'] is! Map) {
         throw const FormatException('Invalid Host provider settings');
       }
@@ -76,20 +84,30 @@ class NativeSettingsService
         }
         final models = fields['models'];
         final ref = fields['apiKeyEnv'];
-        providers.add(ModelProviderProfile(
-          route: route,
-          api: fields['api'] is String ? fields['api'] as String : '',
-          baseUrl: fields['baseURL'] is String ? fields['baseURL'] as String : '',
-          models: List.unmodifiable([
-            if (models is List)
-              for (final entry in models)
-                if (entry is Map && entry['id'] is String) entry['id'] as String,
-          ]),
-          credentialRef: ref is String && _credentialPattern.hasMatch(ref) ? ref : null,
-        ));
+        providers.add(
+          ModelProviderProfile(
+            route: route,
+            api: fields['api'] is String ? fields['api'] as String : '',
+            baseUrl: fields['baseURL'] is String
+                ? fields['baseURL'] as String
+                : '',
+            models: List.unmodifiable([
+              if (models is List)
+                for (final entry in models)
+                  if (entry is Map && entry['id'] is String)
+                    entry['id'] as String,
+            ]),
+            credentialRef: ref is String && _credentialPattern.hasMatch(ref)
+                ? ref
+                : null,
+          ),
+        );
       }
-      return (revision: revision, writable: raw['writable'] == true,
-          providers: List<ModelProviderProfile>.unmodifiable(providers));
+      return (
+        revision: revision,
+        writable: raw['writable'] == true,
+        providers: List<ModelProviderProfile>.unmodifiable(providers),
+      );
     }
     return null;
   }
@@ -101,13 +119,17 @@ class NativeSettingsService
   ) async {
     final endpoint = _publicUri(profile.baseUrl);
     final ref = profile.credentialRef;
-    if (!snapshot.writable || snapshot.providers.any((p) => p.route == profile.route)) {
+    if (!snapshot.writable ||
+        snapshot.providers.any((p) => p.route == profile.route)) {
       throw StateError('Provider cannot be created');
     }
     if (!ModelProviderProfile.routePattern.hasMatch(profile.route) ||
-        !ModelProviderProfile.protocols.contains(profile.api) || endpoint == null ||
-        endpoint.hasQuery || endpoint.hasFragment ||
-        profile.models.isEmpty || profile.models.any((id) => id.trim().isEmpty) ||
+        !ModelProviderProfile.protocols.contains(profile.api) ||
+        endpoint == null ||
+        endpoint.hasQuery ||
+        endpoint.hasFragment ||
+        profile.models.isEmpty ||
+        profile.models.any((id) => id.trim().isEmpty) ||
         profile.models.toSet().length != profile.models.length ||
         (ref != null && !_credentialPattern.hasMatch(ref))) {
       throw const FormatException('Invalid provider configuration');
@@ -122,7 +144,9 @@ class NativeSettingsService
           'value': {
             'api': profile.api,
             'baseURL': profile.baseUrl,
-            'models': [for (final id in profile.models) {'id': id}],
+            'models': [
+              for (final id in profile.models) {'id': id},
+            ],
             'apiKeyEnv': ?ref,
           },
         },
@@ -130,8 +154,10 @@ class NativeSettingsService
     });
     final value = result is Map ? result['value'] : null;
     final routes = value is Map ? value['providers'] : null;
-    if (result is! Map || result['ns'] != _providerNamespace ||
-        routes is! Map || !routes.containsKey(profile.route)) {
+    if (result is! Map ||
+        result['ns'] != _providerNamespace ||
+        routes is! Map ||
+        !routes.containsKey(profile.route)) {
       throw const FormatException('Host did not confirm the provider');
     }
   }
@@ -147,7 +173,9 @@ class NativeSettingsService
     });
     final value = result is Map ? result['value'] : null;
     final routes = value is Map ? value['providers'] : null;
-    if (result is! Map || result['ns'] != _providerNamespace || routes is! Map) {
+    if (result is! Map ||
+        result['ns'] != _providerNamespace ||
+        routes is! Map) {
       throw const FormatException('Invalid Host provider acknowledgement');
     }
     return routes;
@@ -158,14 +186,17 @@ class NativeSettingsService
     ProviderSettingsSnapshot snapshot,
     ModelProviderProfile profile,
   ) async {
-    final previous = snapshot.providers.where((p) => p.route == profile.route).firstOrNull;
+    final previous = snapshot.providers
+        .where((p) => p.route == profile.route)
+        .firstOrNull;
     if (!snapshot.writable || previous == null) {
       throw StateError('Provider cannot be edited');
     }
     final endpoint = _providerEndpoint(profile.baseUrl);
     final ref = profile.credentialRef;
     if ((profile.baseUrl != previous.baseUrl && endpoint == null) ||
-        (profile.api != previous.api && !ModelProviderProfile.protocols.contains(profile.api)) ||
+        (profile.api != previous.api &&
+            !ModelProviderProfile.protocols.contains(profile.api)) ||
         profile.models.any((id) => id.trim().isEmpty) ||
         profile.models.toSet().length != profile.models.length ||
         (ref != null && !_credentialPattern.hasMatch(ref))) {
@@ -176,26 +207,37 @@ class NativeSettingsService
     final current = await rpc.call('settings/describe', {});
     final sections = current is Map ? current['namespaces'] : null;
     final section = sections is List
-        ? sections.whereType<Map>().where((n) => n['ns'] == _providerNamespace).firstOrNull
+        ? sections
+              .whereType<Map>()
+              .where((n) => n['ns'] == _providerNamespace)
+              .firstOrNull
         : null;
     final value = section?['value'];
     final routes = value is Map ? value['providers'] : null;
     final fields = routes is Map ? routes[profile.route] : null;
-    if (current is! Map || current['writable'] != true ||
-        section?['revision'] != snapshot.revision || fields is! Map) {
-      throw const DshRpcException('settings/conflict', 'Provider settings changed');
+    if (current is! Map ||
+        current['writable'] != true ||
+        section?['revision'] != snapshot.revision ||
+        fields is! Map) {
+      throw const DshRpcException(
+        'settings/conflict',
+        'Provider settings changed',
+      );
     }
     final changesRef = ref != null && ref != previous.credentialRef;
     final oldEndpoint = _providerEndpoint(previous.baseUrl);
-    final changesDestination = (profile.baseUrl != previous.baseUrl &&
-        (oldEndpoint == null || endpoint?.origin != oldEndpoint.origin)) ||
+    final changesDestination =
+        (profile.baseUrl != previous.baseUrl &&
+            (oldEndpoint == null || endpoint?.origin != oldEndpoint.origin)) ||
         profile.api != previous.api;
     if ((changesRef && (endpoint == null || !_canSendProviderKey(endpoint))) ||
         (changesDestination &&
-            ((fields['headers'] is Map && (fields['headers'] as Map).isNotEmpty) ||
+            ((fields['headers'] is Map &&
+                    (fields['headers'] as Map).isNotEmpty) ||
                 (fields['apiKeyEnv'] != null && !changesRef)))) {
       throw const DshRpcException(
-        'settings/provider-destination', 'Existing authorization cannot be sent to the new destination',
+        'settings/provider-destination',
+        'Existing authorization cannot be sent to the new destination',
       );
     }
     final storedModels = fields['models'];
@@ -208,14 +250,22 @@ class NativeSettingsService
       if (profile.api != previous.api) 'api': profile.api,
       if (profile.baseUrl != previous.baseUrl) 'baseURL': profile.baseUrl,
       if (profile.models.length != previous.models.length ||
-          !profile.models.asMap().entries.every((e) => previous.models[e.key] == e.value))
-        'models': [for (final id in profile.models) records[id] ?? {'id': id}],
+          !profile.models.asMap().entries.every(
+            (e) => previous.models[e.key] == e.value,
+          ))
+        'models': [
+          for (final id in profile.models) records[id] ?? {'id': id},
+        ],
       if (changesRef) 'apiKeyEnv': ref,
     };
     if (values.isEmpty) return;
     final updated = await _mutateProviders(snapshot, [
       for (final entry in values.entries)
-        {'op': 'set', 'path': ['providers', profile.route, entry.key], 'value': entry.value},
+        {
+          'op': 'set',
+          'path': ['providers', profile.route, entry.key],
+          'value': entry.value,
+        },
     ]);
     if (updated[profile.route] is! Map) {
       throw const FormatException('Host did not confirm the provider edit');
@@ -223,13 +273,20 @@ class NativeSettingsService
   }
 
   @override
-  Future<void> removeModelProvider(ProviderSettingsSnapshot snapshot, String route) async {
-    if (!snapshot.writable || !snapshot.providers.any((p) => p.route == route)) {
+  Future<void> removeModelProvider(
+    ProviderSettingsSnapshot snapshot,
+    String route,
+  ) async {
+    if (!snapshot.writable ||
+        !snapshot.providers.any((p) => p.route == route)) {
       throw StateError('Provider cannot be removed');
     }
     // The reference can be shared by another provider or namespace.
     final routes = await _mutateProviders(snapshot, [
-      {'op': 'unset', 'path': ['providers', route]},
+      {
+        'op': 'unset',
+        'path': ['providers', route],
+      },
     ]);
     if (routes.containsKey(route)) {
       throw const FormatException('Host did not confirm provider removal');
@@ -238,10 +295,13 @@ class NativeSettingsService
 
   static Uri? _providerEndpoint(String url) {
     final endpoint = _publicUri(url);
-    return endpoint == null || endpoint.hasQuery || endpoint.hasFragment ? null : endpoint;
+    return endpoint == null || endpoint.hasQuery || endpoint.hasFragment
+        ? null
+        : endpoint;
   }
 
-  static bool _canSendProviderKey(Uri endpoint) => endpoint.scheme == 'https' ||
+  static bool _canSendProviderKey(Uri endpoint) =>
+      endpoint.scheme == 'https' ||
       const ['127.0.0.1', '::1', 'localhost'].contains(endpoint.host);
 
   @override
@@ -251,8 +311,10 @@ class NativeSettingsService
     String? apiKey,
   }) async {
     final endpoint = _providerEndpoint(baseUrl);
-    if (endpoint == null || !ModelProviderProfile.protocols.contains(api) ||
-        (apiKey != null && (apiKey.isEmpty || !_canSendProviderKey(endpoint)))) {
+    if (endpoint == null ||
+        !ModelProviderProfile.protocols.contains(api) ||
+        (apiKey != null &&
+            (apiKey.isEmpty || !_canSendProviderKey(endpoint)))) {
       throw const FormatException('Invalid model discovery configuration');
     }
     final raw = await rpc.call('llm/discoverModels', {
@@ -265,7 +327,9 @@ class NativeSettingsService
     final ids = <String>{};
     for (final item in raw) {
       final id = item is Map ? item['id'] : null;
-      if (id is! String || id.trim().isEmpty || id.trim() != id ||
+      if (id is! String ||
+          id.trim().isEmpty ||
+          id.trim() != id ||
           id.contains(RegExp(r'[,，\r\n]'))) {
         throw const FormatException('Invalid model directory entry');
       }
@@ -279,17 +343,23 @@ class NativeSettingsService
     if (!_credentialPattern.hasMatch(reference) || value.isEmpty) {
       throw const FormatException('Invalid credential input');
     }
-    if (await rpc.call('credentials/set', {'ref': reference, 'value': value}) != null) {
+    if (await rpc.call('credentials/set', {'ref': reference, 'value': value}) !=
+        null) {
       throw const FormatException('Invalid credential acknowledgement');
     }
   }
 
   @override
   Future<AccountProfile?> loadProfile() async {
+    final epoch = ++_profileEpoch;
     final state = _state(await rpc.call('account/getState', {}));
-    if (state['status'] == 'signed-out') return null;
+    if (state['status'] == 'signed-out') {
+      if (!_closed && epoch == _profileEpoch) {
+        unawaited(_mirrorProfile(null));
+      }
+      return null;
+    }
     final raw = await rpc.call('account/getProfile', {'client': _client});
-    if (raw == null) return null;
     if (raw is! Map || raw['status'] != 'ready' || raw['value'] is! Map)
       throw StateError('无法读取DeepSeek个人资料，请刷新重试');
     final value = raw['value'] as Map;
@@ -297,18 +367,23 @@ class NativeSettingsService
         ? value['contact'] as String
         : '';
     final name = value['name'] is String ? value['name'] as String : '';
-    return AccountProfile(
-      id: value['id'] is String
-          ? value['id'] as String
-          : contact.isEmpty
+    final id = value['id'];
+    final profile = AccountProfile(
+      id: id is String && id.trim().isNotEmpty
+          ? id
+          : contact.trim().isEmpty
           ? 'deepseek-account'
           : contact,
-      displayName: name.isEmpty
-          ? (contact.isEmpty ? 'DeepSeek账号' : contact)
+      displayName: name.trim().isEmpty
+          ? (contact.trim().isEmpty ? 'DeepSeek账号' : contact)
           : name,
       email: contact,
       avatarUrl: _publicUri(value['avatarUrl']),
     );
+    if (!_closed && epoch == _profileEpoch) {
+      unawaited(_mirrorProfile(profile));
+    }
+    return profile;
   }
 
   @override
@@ -461,6 +536,7 @@ class NativeSettingsService
   /// The UI confirms possible effects on active account tasks before this call.
   @override
   Future<void> signOut() async {
+    ++_profileEpoch;
     final running = await rpc.call('account/hasRunningAccountTasks', {});
     if (running is! bool)
       throw const FormatException('Invalid account task state');
@@ -468,6 +544,19 @@ class NativeSettingsService
       await rpc.call('account/signOut', {'client': _client}),
     );
     if (state['status'] != 'signed-out') throw StateError('引擎尚未确认退出，请刷新重试');
+    await _mirrorProfile(null);
+  }
+
+  /// The Host keeps this snapshot only so the settings page can paint the
+  /// account on its first frame. It is a cache, not the source of truth: a
+  /// failed write (no host binding, malformed reply) must not turn a confirmed
+  /// engine result into an error, nor escape as an unhandled async error.
+  static Future<void> _mirrorProfile(AccountProfile? profile) async {
+    try {
+      await HostBridge.writeCachedAccountProfile(profile);
+    } catch (_) {
+      // Best effort; the next successful profile load rewrites the cache.
+    }
   }
 
   @override

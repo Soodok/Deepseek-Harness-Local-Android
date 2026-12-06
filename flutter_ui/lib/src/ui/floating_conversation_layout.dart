@@ -16,9 +16,11 @@ class FloatingConversationLayout extends StatefulWidget {
     required this.composer,
     required this.transcriptBuilder,
     this.onContentLaidOut,
+    this.bottomInset = 0,
   });
 
   final VoidCallback? onContentLaidOut;
+  final double bottomInset;
 
   final Widget header;
   final Widget composer;
@@ -60,16 +62,22 @@ class _FloatingConversationLayoutState
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
+        final usableHeight = math.max(
+          0.0,
+          constraints.maxHeight - widget.bottomInset,
+        );
         final composerLimit = math.max(
           96.0,
           math.min(
-            (constraints.maxHeight - _headerHeight) * .62,
-            constraints.maxHeight * .5 - 40,
+            (usableHeight - _headerHeight) * .62,
+            usableHeight * .5 - 40,
           ),
         );
         final insets = EdgeInsets.only(
           top: _headerHeight,
-          bottom: math.min(_composerNaturalHeight, composerLimit),
+          bottom:
+              widget.bottomInset +
+              math.min(_composerNaturalHeight, composerLimit),
         );
         final onContentLaidOut = widget.onContentLaidOut;
         if (_headerHeight > 0 &&
@@ -98,7 +106,7 @@ class _FloatingConversationLayoutState
             ),
             Positioned(
               key: const ValueKey('floating-composer-extent'),
-              bottom: 0,
+              bottom: widget.bottomInset,
               left: 0,
               right: 0,
               child: ConstrainedBox(

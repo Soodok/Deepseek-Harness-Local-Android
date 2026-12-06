@@ -132,7 +132,7 @@ void main() {
   });
 
   testWidgets(
-    'long account identity keeps logout visible at narrow large text',
+    'long account identity keeps logout in the same compact row',
     (tester) async {
       final semantics = tester.ensureSemantics();
       var logoutCount = 0;
@@ -168,8 +168,8 @@ void main() {
       expect(logoutRect.right, lessThanOrEqualTo(viewport.right));
       expect(logoutRect.top, greaterThanOrEqualTo(viewport.top));
       expect(logoutRect.bottom, lessThanOrEqualTo(viewport.bottom));
-      expect(logoutRect.top, greaterThanOrEqualTo(nameRect.bottom));
-      expect(logoutRect.top, greaterThanOrEqualTo(emailRect.bottom));
+      expect(logoutRect.center.dy, closeTo(nameRect.center.dy, 48));
+      expect(logoutRect.top, lessThan(emailRect.bottom));
       expect(
         tester.getSemantics(logout),
         isSemantics(

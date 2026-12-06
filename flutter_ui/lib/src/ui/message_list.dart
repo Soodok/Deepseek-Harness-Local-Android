@@ -8,77 +8,26 @@ import '../model/engine_workspace.dart';
 import 'native_workspace_picker.dart';
 import '../state/chat_controller.dart';
 import '../state/message_actions.dart';
+import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
 import 'action_cards.dart';
 import 'chat_strings.dart';
 import 'conversation_flow.dart';
+import 'conversation_search.dart';
 import 'file_delivery_card.dart';
 import 'glass_panel.dart';
 import 'interaction_haptics.dart';
 
-const _welcomeBrand = Size(268, 197);
+const _whaleViewBox = Size(56.2, 41.36);
+const _welcomeWhaleYScale = .84;
+const _welcomeBrand = Size(252, 156);
 const _welcomeGreetingSize = 32.0;
 const _welcomeGreetingHeight = 1.2;
-const _welcomeScrollPadding = EdgeInsets.symmetric(
-  horizontal: 18,
-  vertical: 10,
-);
-const _welcomeTopGap = 72.0;
-const _welcomeCompactTopGap = 30.0;
-const _welcomeControlGap = 18.0;
-const _welcomeWorkspaceGap = 14.0;
+const _welcomeScrollPadding = EdgeInsets.fromLTRB(18, 10, 18, 16);
+const _welcomeModeVerticalGap = 24.0;
 const _welcomeModeGap = 2.0;
 const _welcomeModeDuration = Duration(milliseconds: 240);
 const _welcomeBuiltInPresetIds = {'standard', 'ptc', 'minimal', 'cordis'};
-
-/// Narrowest a workspace pill may get before the pair stops sharing a row.
-///
-/// A capsule narrower than this ellipsises the value down to something like
-/// 「工作区…」, which names nothing: stacking is the better answer there.
-const _welcomeWorkspaceMinWidth = 150.0;
-
-/// Whether both welcome pills can share one row at the current width, text
-/// scale and language.
-///
-/// The mode pill is measured at its full value because it is short and always
-/// meant to be read whole. The workspace pill only needs its minimum readable
-/// width here: a long directory name is a short value plus a semantic label, so
-/// it ellipsises instead of forcing the row apart. What actually stacks the
-/// pair is a narrow screen or a large text scale — the cases where even that
-/// minimum no longer fits beside the mode pill.
-// ignore: unused_element
-bool _pillsShareOneRow(
-  BuildContext context, {
-  required String modeText,
-  required String workspaceText,
-  required double contentWidth,
-}) {
-  final scaler = MediaQuery.textScalerOf(context);
-  const style = TextStyle(fontSize: kWelcomePickerTextSize);
-  double textWidth(String text) {
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: TextDirection.ltr,
-      textScaler: scaler,
-      maxLines: 1,
-    )..layout();
-    final width = painter.width;
-    painter.dispose();
-    return width;
-  }
-
-  const modeChrome = 24.0 + 8 + 20; // padding, gap, chevron
-  const workspaceChrome = 24.0 + 4 + 20;
-  final mode = textWidth(modeText) + modeChrome;
-  // A long name must not push the row apart — that is what the ellipsis and the
-  // semantic label are for — so only the minimum readable width counts here.
-  final workspace = math.max(
-    _welcomeWorkspaceMinWidth,
-    math.min(textWidth(workspaceText) + workspaceChrome, 240.0),
-  );
-  return mode + _welcomeControlGap + workspace <= contentWidth ||
-      mode + _welcomeControlGap + _welcomeWorkspaceMinWidth <= contentWidth;
-}
 
 class MessageList extends StatelessWidget {
   const MessageList({
@@ -101,6 +50,7 @@ class MessageList extends StatelessWidget {
     this.workspaceStatus,
     this.workspaceConfirmed = false,
     this.now = DateTime.now,
+    this.searchRequest,
   });
   final ChatController controller;
 
@@ -129,6 +79,9 @@ class MessageList extends StatelessWidget {
   final bool workspaceConfirmed;
   final DateTime Function() now;
 
+  /// Search opened from the shell's top bar.
+  final ConversationSearchRequest? searchRequest;
+
   @override
   Widget build(BuildContext context) {
     final state = controller.state;
@@ -149,6 +102,7 @@ class MessageList extends StatelessWidget {
       onFileShare: onFileShare,
       padding: padding,
       edgeBlurInsets: edgeBlurInsets,
+      searchRequest: searchRequest,
       empty:
           state.approval == null && state.question == null && !state.needsResync
           ? _EmptyConversation(
@@ -303,14 +257,10 @@ class _EmptyConversationState extends State<_EmptyConversation> {
         })
         .toList(growable: false);
     if (enabled.length <= 4) return enabled;
-    final selected = enabled.where((preset) => preset.id == widget.selected);
-    if (selected.isNotEmpty) {
-      return [
-        selected.first,
-        ...enabled.where((preset) => preset.id != widget.selected).take(3),
-      ];
-    }
-    return enabled.take(4).toList(growable: false);
+    final selected = enabled.indexWhere(
+      (preset) => preset.id == widget.selected,
+    );
+    return [...enabled.take(3), enabled[selected >= 4 ? selected : 3]];
   }
 
   bool _showMore(List<EngineAgentPreset> thirdParty) {
@@ -330,8 +280,17 @@ class _EmptyConversationState extends State<_EmptyConversation> {
         final strings = DshChatStrings.of(context);
         final availableHeight = math.max(
           0.0,
-          bounds.maxHeight - widget.padding.vertical,
+          bounds.maxHeight -
+              widget.padding.vertical -
+              _welcomeScrollPadding.vertical,
         );
+        // The keyboard is already reserved in padding.bottom. Keep the
+        // intro anchored to the full viewport and let short views scroll.
+        final introHeight =
+            bounds.maxHeight -
+            widget.padding.top -
+            MediaQuery.viewPaddingOf(context).bottom;
+        final introTop = (introHeight * .31 - 12).clamp(72.0, 320.0);
         final contentWidth = math.min(
           420.0,
           math.max(
@@ -346,9 +305,6 @@ class _EmptyConversationState extends State<_EmptyConversation> {
         final brandWidth = math.min(_welcomeBrand.width, contentWidth * .9);
         final brandHeight =
             brandWidth * _welcomeBrand.height / _welcomeBrand.width;
-        final topGap = availableHeight < 380
-            ? _welcomeCompactTopGap
-            : _welcomeTopGap;
         final whaleColor = Theme.of(context).brightness == Brightness.light
             ? Colors.black
             : Colors.white;
@@ -358,17 +314,12 @@ class _EmptyConversationState extends State<_EmptyConversation> {
             key: const ValueKey('welcome-scroll-viewport'),
             padding: _welcomeScrollPadding,
             child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: math.max(
-                  0.0,
-                  availableHeight - _welcomeScrollPadding.vertical,
-                ),
-              ),
+              constraints: BoxConstraints(minHeight: availableHeight),
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
                   Positioned(
-                    top: 14,
+                    top: 7,
                     left: 0,
                     right: 0,
                     height: brandHeight,
@@ -378,8 +329,10 @@ class _EmptyConversationState extends State<_EmptyConversation> {
                           key: const ValueKey('welcome-brand'),
                           width: brandWidth,
                           height: brandHeight,
-                          child: CustomPaint(
-                            painter: _DeepSeekWhalePainter(whaleColor),
+                          child: RepaintBoundary(
+                            child: CustomPaint(
+                              painter: _DeepSeekWhalePainter(whaleColor),
+                            ),
                           ),
                         ),
                       ),
@@ -389,22 +342,18 @@ class _EmptyConversationState extends State<_EmptyConversation> {
                     alignment: Alignment.topCenter,
                     child: SizedBox(
                       width: contentWidth,
-                      child: Padding(
-                        padding: EdgeInsets.only(top: topGap),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minHeight: availableHeight),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Center(
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 320,
-                                ),
-                                child: _HourlyGreeting(now: widget.now),
-                              ),
+                            SizedBox(height: introTop),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 320),
+                              child: _HourlyGreeting(now: widget.now),
                             ),
                             if (hasMode) ...[
-                              const SizedBox(height: _welcomeControlGap),
+                              const SizedBox(height: _welcomeModeVerticalGap),
                               _agentPresetPicker(
                                 context,
                                 width: contentWidth,
@@ -413,14 +362,14 @@ class _EmptyConversationState extends State<_EmptyConversation> {
                               ),
                             ],
                             if (hasWorkspace) ...[
-                              const SizedBox(height: _welcomeWorkspaceGap),
-                              GlassPanel(
-                                radius: 14,
-                                blurScale: .5,
-                                child: SizedBox(
-                                  width: double.infinity,
-                                  child: _workspacePicker(context, wide: true),
+                              SizedBox(
+                                height: hasMode ? 12 : _welcomeModeVerticalGap,
+                              ),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 264,
                                 ),
+                                child: _workspacePicker(),
                               ),
                             ],
                           ],
@@ -437,20 +386,6 @@ class _EmptyConversationState extends State<_EmptyConversation> {
     );
   }
 
-  /// The value the welcome pills measure. It comes from the same rule the
-  /// picker paints, so the two can never disagree about how wide it is.
-  // ignore: unused_element
-  String _workspacePillText(BuildContext context) =>
-      DshChatStrings.of(context).workspaceCapsule(
-        workspaceCapsuleLabels(
-          context,
-          workspaces: widget.workspaceOptions,
-          selected: widget.selectedWorkspaceId,
-          status: widget.workspaceStatus,
-          confirmed: widget.workspaceConfirmed,
-        ).name,
-      );
-
   Widget _agentPresetPicker(
     BuildContext context, {
     required double width,
@@ -461,6 +396,11 @@ class _EmptyConversationState extends State<_EmptyConversation> {
     final visible = _visiblePresets();
     final thirdParty = _thirdPartyPresets(widget.presets);
     final showMore = _showMore(thirdParty);
+    final optionCount = visible.length + (showMore ? 1 : 0);
+    final segmentWidth = optionCount <= 3 ? 88.0 : 66.0;
+    final textScale =
+        MediaQuery.textScalerOf(context).scale(kWelcomePickerTextSize) /
+        kWelcomePickerTextSize;
     final selectedIndex = visible.indexWhere(
       (preset) => preset.id == widget.selected,
     );
@@ -468,7 +408,10 @@ class _EmptyConversationState extends State<_EmptyConversation> {
         ? Duration.zero
         : _welcomeModeDuration;
     return SizedBox(
-      width: width,
+      width: math.min(
+        width,
+        8 + optionCount * segmentWidth * math.max(1, textScale),
+      ),
       child: Tooltip(
         message: strings.selectAgentMode,
         child: Semantics(
@@ -479,29 +422,25 @@ class _EmptyConversationState extends State<_EmptyConversation> {
           ),
           child: KeyedSubtree(
             key: const ValueKey('welcome-agent-preset'),
-            child: GlassPanel(
-              key: const ValueKey('welcome-agent-glass'),
-              radius: 24,
-              blurScale: .7,
+            child: Material(
+              type: MaterialType.transparency,
               child: Container(
                 key: const ValueKey('welcome-agent-capsule'),
-                constraints: const BoxConstraints(
-                  minHeight: kMinInteractiveDimension,
-                ),
-                padding: const EdgeInsets.all(3),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
                 decoration: BoxDecoration(
-                  color: palette.surface.withValues(alpha: .34),
-                  border: Border.all(color: palette.line),
-                  borderRadius: BorderRadius.circular(24),
+                  color: welcomePickerFill(palette),
+                  borderRadius: BorderRadius.circular(kWelcomePickerRadius),
                 ),
                 child: LayoutBuilder(
                   builder: (context, bounds) {
-                    final optionCount = visible.length + (showMore ? 1 : 0);
                     final optionWidth = optionCount == 0
                         ? 0.0
-                        : (bounds.maxWidth -
-                                  (optionCount - 1) * _welcomeModeGap) /
-                              optionCount;
+                        : math.max(
+                            0.0,
+                            (bounds.maxWidth -
+                                    (optionCount - 1) * _welcomeModeGap) /
+                                optionCount,
+                          );
                     return Stack(
                       children: [
                         if (selectedIndex >= 0)
@@ -510,22 +449,25 @@ class _EmptyConversationState extends State<_EmptyConversation> {
                             curve: Curves.easeInOutCubic,
                             start:
                                 selectedIndex * (optionWidth + _welcomeModeGap),
-                            top: 0,
-                            bottom: 0,
+                            top: 4,
+                            bottom: 4,
                             width: optionWidth,
                             child: IgnorePointer(
                               key: const ValueKey('welcome-agent-indicator'),
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
-                                  color: palette.surface,
-                                  borderRadius: BorderRadius.circular(21),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: palette.ink.withValues(alpha: .08),
-                                      blurRadius: 8,
-                                      offset: const Offset(0, 2),
-                                    ),
-                                  ],
+                                  color:
+                                      Theme.of(context).brightness ==
+                                          Brightness.light
+                                      ? palette.surface
+                                      : Color.lerp(
+                                          palette.surfaceRaised,
+                                          palette.ink,
+                                          .18,
+                                        ),
+                                  borderRadius: BorderRadius.circular(
+                                    kWelcomePickerRadius - 4,
+                                  ),
                                 ),
                               ),
                             ),
@@ -587,7 +529,7 @@ class _EmptyConversationState extends State<_EmptyConversation> {
       label: strings.agentPresetLabel(preset.id, preset.label),
       child: InkWell(
         key: ValueKey('welcome-agent-option-${preset.id}'),
-        borderRadius: BorderRadius.circular(21),
+        borderRadius: BorderRadius.circular(kWelcomePickerRadius - 4),
         splashFactory: NoSplash.splashFactory,
         highlightColor: Colors.transparent,
         onTap: widget.onSelect == null || preset.broken != null
@@ -604,9 +546,11 @@ class _EmptyConversationState extends State<_EmptyConversation> {
                 }
               },
         child: Container(
-          constraints: const BoxConstraints(minHeight: 42),
+          constraints: BoxConstraints(
+            minHeight: DshDisplayScope.minTargetOf(context),
+          ),
           alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           child: AnimatedDefaultTextStyle(
             duration: duration,
             maxLines: 1,
@@ -614,7 +558,7 @@ class _EmptyConversationState extends State<_EmptyConversation> {
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: kWelcomePickerTextSize,
-              fontWeight: FontWeight.w600,
+              fontWeight: chosen ? FontWeight.w700 : FontWeight.w500,
               color: chosen ? palette.ink : palette.inkSoft,
             ),
             child: Text(strings.agentPresetShortLabel(preset.id, preset.label)),
@@ -635,14 +579,16 @@ class _EmptyConversationState extends State<_EmptyConversation> {
       label: strings.moreAgentModes,
       child: InkWell(
         key: const ValueKey('welcome-agent-option-more'),
-        borderRadius: BorderRadius.circular(21),
+        borderRadius: BorderRadius.circular(kWelcomePickerRadius - 4),
         splashFactory: NoSplash.splashFactory,
         highlightColor: Colors.transparent,
         onTap: () => _showThirdPartyModes(context, strings),
         child: Container(
-          constraints: const BoxConstraints(minHeight: 42),
+          constraints: BoxConstraints(
+            minHeight: DshDisplayScope.minTargetOf(context),
+          ),
           alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           child: AnimatedDefaultTextStyle(
             duration: duration,
             maxLines: 1,
@@ -650,17 +596,10 @@ class _EmptyConversationState extends State<_EmptyConversation> {
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: kWelcomePickerTextSize,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
               color: palette.inkSoft,
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.more_horiz_rounded, size: 18),
-                const SizedBox(width: 3),
-                Flexible(child: Text(strings.moreAgentModes)),
-              ],
-            ),
+            child: Text(strings.moreAgentModes),
           ),
         ),
       ),
@@ -802,16 +741,15 @@ class _EmptyConversationState extends State<_EmptyConversation> {
     );
   }
 
-  Widget _workspacePicker(BuildContext context, {bool wide = false}) =>
-      NativeWorkspacePicker(
-        workspaces: widget.workspaceOptions,
-        selected: widget.selectedWorkspaceId,
-        confirmed: widget.workspaceConfirmed,
-        onSelect: widget.onSelectWorkspace!,
-        onRetry: widget.onRetryWorkspace,
-        status: widget.workspaceStatus,
-        wide: wide,
-      );
+  Widget _workspacePicker() => NativeWorkspacePicker(
+    workspaces: widget.workspaceOptions,
+    selected: widget.selectedWorkspaceId,
+    confirmed: widget.workspaceConfirmed,
+    onSelect: widget.onSelectWorkspace!,
+    onRetry: widget.onRetryWorkspace,
+    status: widget.workspaceStatus,
+    compact: true,
+  );
 }
 
 // Whale path adapted from app/src/main/res/drawable/ic_launcher_foreground.xml.
@@ -821,7 +759,17 @@ class _DeepSeekWhalePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / 56.2, size.height / 41.36);
+    // Optical adjustment for the welcome watermark only, not the launcher.
+    final visualHeight = _whaleViewBox.height * _welcomeWhaleYScale;
+    final scale = math.min(
+      size.width / _whaleViewBox.width,
+      size.height / visualHeight,
+    );
+    canvas.translate(
+      (size.width - _whaleViewBox.width * scale) / 2,
+      (size.height - visualHeight * scale) / 2,
+    );
+    canvas.scale(scale, scale * _welcomeWhaleYScale);
     final path = Path()
       ..moveTo(55.6128, 3.4712)
       ..relativeCubicTo(-.5953, -.2917, -.8517, .2642, -1.1998, .5466)
@@ -903,18 +851,19 @@ class _DeepSeekWhalePainter extends CustomPainter {
       ..relativeCubicTo(.1557, .4556, -.0458, .8291, -.5862, 1.0569)
       ..close();
     final paint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          color.withValues(alpha: 0),
-          color.withValues(alpha: 0),
-          color.withValues(alpha: .085),
-          color.withValues(alpha: .035),
-          color.withValues(alpha: 0),
-        ],
-        stops: const [0, .18, .43, .7, 1],
-      ).createShader(const Rect.fromLTWH(0, 0, 56.2, 41.36));
+      ..shader =
+          LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              color.withValues(alpha: .085),
+              color.withValues(alpha: .035),
+              color.withValues(alpha: 0),
+            ],
+            stops: const [0, .7, 1],
+          ).createShader(
+            Rect.fromLTWH(0, 0, _whaleViewBox.width, _whaleViewBox.height),
+          );
     canvas.drawPath(path, paint);
   }
 

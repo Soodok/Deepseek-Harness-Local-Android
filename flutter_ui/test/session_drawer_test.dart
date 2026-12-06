@@ -9,8 +9,150 @@ import 'package:dsh_native_chat/src/state/settings_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-
 void main() {
+  testWidgets('opening a different active session leaves the archive filter', (
+    tester,
+  ) async {
+    final catalog = EngineWorkspaceCatalog()
+      ..accept({
+        'type': 'baseline',
+        'value': {
+          'items': [],
+          'archivedSessionIds': ['old'],
+          'pinnedSessionIds': [],
+        },
+      });
+    final currentId = ValueNotifier<String?>('active');
+    addTearDown(currentId.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ValueListenableBuilder<String?>(
+          valueListenable: currentId,
+          builder: (context, id, _) => SessionWorkspaceScope(
+            catalog: catalog,
+            online: true,
+            error: null,
+            onCreate: null,
+            child: Scaffold(
+              drawer: SessionDrawer(
+                currentSessionId: id,
+                sessions: const [
+                  EngineSession(id: 'active', updatedAt: 3, title: 'Active'),
+                  EngineSession(id: 'fresh', updatedAt: 2, title: 'Fresh chat'),
+                  EngineSession(
+                    id: 'old',
+                    updatedAt: 1,
+                    title: 'Archived chat',
+                  ),
+                ],
+              ),
+              body: Builder(
+                builder: (context) => IconButton(
+                  icon: const Icon(Icons.menu),
+                  onPressed: () => Scaffold.of(context).openDrawer(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('sessions-archived-toggle')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('session-row-old')), findsOneWidget);
+    expect(find.byKey(const ValueKey('session-row-fresh')), findsNothing);
+
+    currentId.value = 'fresh';
+    await tester.pump();
+
+    expect(find.text('已归档会话'), findsNothing);
+    expect(find.byKey(const ValueKey('session-row-fresh')), findsOneWidget);
+    expect(find.byKey(const ValueKey('session-row-old')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('empty archive view keeps its way back to active sessions', (
+    tester,
+  ) async {
+    final catalog = EngineWorkspaceCatalog()
+      ..accept({
+        'type': 'baseline',
+        'value': {
+          'items': [],
+          'archivedSessionIds': [],
+          'pinnedSessionIds': [],
+        },
+      });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SessionWorkspaceScope(
+          catalog: catalog,
+          online: true,
+          error: null,
+          onCreate: null,
+          child: const Scaffold(body: SessionDrawer()),
+        ),
+      ),
+    );
+    final toggle = find.byKey(const ValueKey('sessions-archived-toggle'));
+    expect(toggle, findsOneWidget);
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(find.text('没有已归档的会话'), findsOneWidget);
+    expect(find.text('返回会话'), findsOneWidget);
+    await tester.tap(find.text('返回会话'));
+    await tester.pump();
+    expect(find.text('没有未归档的会话'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'successful new chat leaves archive view even when reusing the current blank',
+    (tester) async {
+      final catalog = EngineWorkspaceCatalog()
+        ..accept({
+          'type': 'baseline',
+          'value': {
+            'items': [],
+            'archivedSessionIds': ['old'],
+            'pinnedSessionIds': [],
+          },
+        });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SessionWorkspaceScope(
+            catalog: catalog,
+            online: true,
+            error: null,
+            onCreate: null,
+            child: Scaffold(
+              body: SessionDrawer(
+                currentSessionId: 'blank',
+                sessions: const [
+                  EngineSession(id: 'blank', updatedAt: 2, blank: true),
+                  EngineSession(id: 'old', updatedAt: 1),
+                ],
+                onNewSession: () async => true,
+              ),
+            ),
+          ),
+        ),
+      );
+      final toggle = find.byKey(const ValueKey('sessions-archived-toggle'));
+      final blank = find.byKey(const ValueKey('session-row-blank'));
+      await tester.tap(toggle);
+      await tester.pump();
+      expect(blank, findsNothing);
+      await tester.tap(find.text('新建会话'));
+      await tester.pump();
+      expect(blank, findsOneWidget);
+      expect(find.byKey(const ValueKey('session-row-old')), findsNothing);
+      expect(catalog.archived, {'old'});
+    },
+  );
+
   testWidgets('workspace titles and members keep host order and create by id', (
     tester,
   ) async {
@@ -74,6 +216,15 @@ void main() {
       tester.getTopLeft(earlier).dy,
       lessThan(tester.getTopLeft(recent).dy),
     );
+    expect(find.byKey(const ValueKey('session-row-archive')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('sessions-archived-toggle')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('session-row-archive')), findsOneWidget);
+    expect(find.byKey(const ValueKey('session-row-recent')), findsNothing);
+    expect(find.byKey(const ValueKey('new-session-workspace-z')), findsNothing);
+    expect(find.text('Alpha'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('sessions-archived-toggle')));
+    await tester.pump();
     expect(find.byKey(const ValueKey('session-row-archive')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('workspace-collapse-z')));
     await tester.pump();
@@ -161,7 +312,11 @@ void main() {
               child: Scaffold(
                 drawer: SessionDrawer(
                   sessions: const [
-                    EngineSession(id: 'one', updatedAt: 5, title: 'Session one'),
+                    EngineSession(
+                      id: 'one',
+                      updatedAt: 5,
+                      title: 'Session one',
+                    ),
                   ],
                   onOpenSettings: () {},
                 ),

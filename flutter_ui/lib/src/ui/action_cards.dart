@@ -25,10 +25,10 @@ class ApprovalCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       key: const ValueKey('approval-card'),
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
       decoration: BoxDecoration(
         color: DshPalette.of(context).surface,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -242,7 +242,7 @@ class _QuestionCardState extends State<QuestionCard>
             onPressed: widget.busy ? null : () => _toggleChoice(index),
             style: OutlinedButton.styleFrom(
               minimumSize: DshDisplayScope.targetSize(context),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               alignment: Alignment.centerLeft,
               foregroundColor: DshPalette.of(context).ink,
               backgroundColor: selected
@@ -284,27 +284,59 @@ class _QuestionCardState extends State<QuestionCard>
     super.build(context);
     return Container(
       key: const ValueKey('question-card'),
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+      padding: EdgeInsets.fromLTRB(
+        14,
+        widget.onStructuredSubmit != null ? 0 : 10,
+        14,
+        12,
+      ),
       decoration: BoxDecoration(
         color: DshPalette.of(context).surface,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            widget.request.multiSelect && widget.request.choices.isNotEmpty
-                ? '想确认一下 · 可多选'
-                : '想确认一下',
-            style: TextStyle(
-              color: DshPalette.of(context).ice,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
-            ),
+          // Skip sits on the label row rather than on a line of its own under
+          // the field: in the dock every row counts, and a full-height row for
+          // one secondary action pushed the question itself out of view.
+          Row(
+            key: const ValueKey('question-header'),
+            children: [
+              Expanded(
+                child: Text(
+                  widget.request.multiSelect &&
+                          widget.request.choices.isNotEmpty
+                      ? '想确认一下 · 可多选'
+                      : '想确认一下',
+                  style: TextStyle(
+                    color: DshPalette.of(context).ice,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+              ),
+              if (widget.onStructuredSubmit != null)
+                // Pulled into the card's right padding so the word lines up
+                // with the options' right edge instead of floating inside it.
+                Transform.translate(
+                  offset: const Offset(10, 0),
+                  child: TextButton(
+                    key: const ValueKey('question-skip'),
+                    style: TextButton.styleFrom(
+                      minimumSize: DshDisplayScope.targetSize(context),
+                      foregroundColor: DshPalette.of(context).inkSoft,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    onPressed: widget.busy ? null : _skip,
+                    child: const Text('跳过'),
+                  ),
+                ),
+            ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 2),
           Text(
             widget.request.title,
             style: TextStyle(
@@ -380,18 +412,6 @@ class _QuestionCardState extends State<QuestionCard>
               ),
             ],
           ),
-          if (widget.onStructuredSubmit != null)
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                key: const ValueKey('question-skip'),
-                style: TextButton.styleFrom(
-                  minimumSize: DshDisplayScope.targetSize(context),
-                ),
-                onPressed: widget.busy ? null : _skip,
-                child: const Text('跳过'),
-              ),
-            ),
         ],
       ),
     );

@@ -42,18 +42,20 @@ Future<void> main() async {
   //
   // 这次读取就是一次 SharedPreferences 往返（毫秒级），换来首帧即正确的外观；
   // Web 预览下没有桥，readAppearance 返回 null，行为不变。
-  final appearance = await HostBridge.readAppearance();
+  final appearance = HostBridge.readAppearance();
+  final cachedProfile = HostBridge.readCachedAccountProfile();
   // 入场底图：宿主在点击「切换原生对话」那一刻拍下的 Web 那一屏。
   // 它在冷启动那几秒里替我们挡住黑屏，起来后再由 LaunchFade 在自己这层淡掉。
-  final backdrop = await HostBridge.readBackdrop();
-  final locale = await HostBridge.readLocale();
+  final backdrop = HostBridge.readBackdrop();
+  final locale = HostBridge.readLocale();
   // The chrome is drawn with Flutter's own BackdropFilter/ImageFilter, so the
   // app no longer initializes a third-party glass renderer at startup.
   runApp(
     DshApp(
-      initialAppearance: appearance,
-      backdrop: backdrop,
-      initialLocale: locale,
+      initialAppearance: await appearance,
+      initialProfile: await cachedProfile,
+      backdrop: await backdrop,
+      initialLocale: await locale,
     ),
   );
 }
@@ -85,6 +87,7 @@ class DshApp extends StatefulWidget {
     super.key,
     this.preview = kIsWeb,
     this.initialAppearance,
+    this.initialProfile,
     this.backdrop,
     this.initialLocale,
   });
@@ -93,6 +96,7 @@ class DshApp extends StatefulWidget {
 
   /// 启动前就读到的外观；非 null 时首帧直接用它，不再先画深色再改。
   final Map<String, Object?>? initialAppearance;
+  final AccountProfile? initialProfile;
 
   /// 宿主拍下的 Web 那一屏：入场时盖在页面之上，再淡掉露出会话页。
   final Uint8List? backdrop;
@@ -145,10 +149,14 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
                 available: false,
               ),
       ),
+      initialProfile: widget.initialProfile,
     );
     _hostResolved = widget.preview;
-    _settings.refresh();
-    if (!widget.preview) _refreshHostInfo();
+    if (widget.preview) {
+      unawaited(_settings.refresh());
+    } else {
+      _refreshHostInfo();
+    }
     _applyInitialAppearance();
     _readAppearance();
     _readDisplaySize();
@@ -248,11 +256,8 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
     final mode = saved['mode'];
     final mood = saved['mood'];
     _themeMode =
-        ThemeMode.values.where((m) => m.name == mode).firstOrNull ??
-        _themeMode;
-    _mood =
-        DshMood.values.where((m) => m.name == mood).firstOrNull ??
-        _mood;
+        ThemeMode.values.where((m) => m.name == mode).firstOrNull ?? _themeMode;
+    _mood = DshMood.values.where((m) => m.name == mood).firstOrNull ?? _mood;
     final sidebar = _boolFromWire(saved['sessionSidebarOpen']);
     if (sidebar != null) _sessionSidebarOpen = sidebar;
   }
@@ -280,9 +285,7 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
       _themeMode =
           ThemeMode.values.where((m) => m.name == mode).firstOrNull ??
           _themeMode;
-      _mood =
-          DshMood.values.where((m) => m.name == mood).firstOrNull ??
-          _mood;
+      _mood = DshMood.values.where((m) => m.name == mood).firstOrNull ?? _mood;
       if (!_sessionSidebarChanged && saved.containsKey('sessionSidebarOpen')) {
         final sidebar = _boolFromWire(saved['sessionSidebarOpen']);
         if (sidebar != null) _sessionSidebarOpen = sidebar;
@@ -300,13 +303,13 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
     if (saved || !mounted || epoch != _sessionSidebarWriteEpoch) return;
     final persisted = await HostBridge.readAppearance();
     if (!mounted || epoch != _sessionSidebarWriteEpoch) return;
-    final restored = _boolFromWire(persisted?['sessionSidebarOpen']) ?? previous;
+    final restored =
+        _boolFromWire(persisted?['sessionSidebarOpen']) ?? previous;
     setState(() => _sessionSidebarOpen = restored);
     final context = _navigatorKey.currentContext;
     if (context != null && context.mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('侧栏状态未能保存，已恢复原设置。')),
-      );
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(const SnackBar(content: Text('侧栏状态未能保存，已恢复原设置。')));
     }
   }
 
@@ -339,7 +342,10 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
     final epoch = ++_settingsIndexLayoutEpoch;
     setState(() => _settingsIndexLayout = layout);
     final saved = await HostBridge.writeSettingsIndexLayout(layout.name);
-    if (saved || !mounted || widget.preview || epoch != _settingsIndexLayoutEpoch) {
+    if (saved ||
+        !mounted ||
+        widget.preview ||
+        epoch != _settingsIndexLayoutEpoch) {
       return;
     }
     final context = _navigatorKey.currentContext;
@@ -369,10 +375,14 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
       if (!_hostResolved || changed || !next.hasSameSnapshot(_hostInfo)) {
         setState(() {
           if (changed) {
+            final oldProfile = _settings.profile;
+            final oldUsage = _settings.usage;
             _settings.dispose();
             _settingsHostUrl = key;
             _settings = SettingsController(
               createSettingsService(key == 'unavailable' ? unavailable : next),
+              initialProfile: oldProfile,
+              initialUsage: oldUsage,
             );
           }
           _hostResolved = true;
@@ -396,7 +406,7 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && !widget.preview) {
       _readLocale();
-      _refreshHostInfo();
+      _refreshHostInfo(refreshSettings: false);
       if (_hostInfo != null) _startHostPolling();
     } else {
       _hostPoll?.cancel();

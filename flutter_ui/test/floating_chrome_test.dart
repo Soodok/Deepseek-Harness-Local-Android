@@ -67,9 +67,13 @@ void main() {
         find.byKey(const ValueKey('floating-composer-extent')),
       );
       final list = tester.widget<MessageList>(find.byType(MessageList));
+      // The transcript runs to the screen edge behind the keyboard, so its
+      // reserve is everything between its own bottom and the composer's top.
+      final listRect = tester.getRect(find.byType(MessageList));
+      expect(composer.bottom, closeTo(800 - inset, .1), reason: 'inset $inset');
       expect(
         list.padding!.bottom,
-        closeTo(composer.height, .1),
+        closeTo(listRect.bottom - composer.top, .1),
         reason: 'inset $inset',
       );
     }
@@ -108,8 +112,11 @@ void main() {
         final beforeMeasure = tester.widget<MessageList>(
           find.byType(MessageList),
         );
+        // The reserve covers the keyboard plus the composer; only the
+        // composer share is capped, against the height above the keyboard.
+        final listBottom = tester.getRect(find.byType(MessageList)).bottom;
         expect(
-          beforeMeasure.padding!.bottom,
+          beforeMeasure.padding!.bottom - (listBottom - (800 - inset)),
           lessThanOrEqualTo((800 - inset) * .5 - 40),
         );
         // The text line budget changes in this layout pass. The measured
@@ -121,7 +128,7 @@ void main() {
         expect(measured.bottom, closeTo(composer.bottom, .1));
         expect(
           tester.widget<MessageList>(find.byType(MessageList)).padding!.bottom,
-          closeTo(measured.height, .1),
+          closeTo(listBottom - measured.top, .1),
           reason: 'inset $inset',
         );
       }

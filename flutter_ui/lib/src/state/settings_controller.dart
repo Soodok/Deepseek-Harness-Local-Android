@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../model/settings_model.dart';
+import 'user_error_text.dart';
 
 abstract interface class SettingsService {
   bool get isDemo;
@@ -40,7 +41,10 @@ abstract interface class ModelProviderSettings {
     ProviderSettingsSnapshot snapshot,
     ModelProviderProfile profile,
   );
-  Future<void> removeModelProvider(ProviderSettingsSnapshot snapshot, String route);
+  Future<void> removeModelProvider(
+    ProviderSettingsSnapshot snapshot,
+    String route,
+  );
   Future<List<String>> discoverProviderModels({
     required String baseUrl,
     required String api,
@@ -58,7 +62,12 @@ abstract interface class CancelableSignIn {
 }
 
 class SettingsController extends ChangeNotifier {
-  SettingsController(this.service);
+  SettingsController(
+    this.service, {
+    AccountProfile? initialProfile,
+    UsageHistory? initialUsage,
+  }) : profile = initialProfile,
+       usage = initialUsage;
   final SettingsService service;
   AccountProfile? profile;
   UsageHistory? usage;
@@ -79,15 +88,14 @@ class SettingsController extends ChangeNotifier {
   }
 
   Future<void> _load(int epoch) async {
-    final errors = <String>[];
+    Object? profileError, usageError;
     await Future.wait([
       (() async {
         try {
           final next = await service.loadProfile();
           if (_current(epoch)) profile = next;
         } catch (e) {
-          if (_current(epoch)) profile = null;
-          errors.add('账号资料暂不可用：' + e.toString());
+          profileError = e;
         }
       })(),
       (() async {
@@ -96,14 +104,29 @@ class SettingsController extends ChangeNotifier {
           if (_current(epoch)) usage = next;
         } catch (e) {
           if (_current(epoch)) usage = null;
-          errors.add('用量暂不可用：' + e.toString());
+          usageError = e;
         }
       })(),
     ]);
     if (!_current(epoch)) return;
     loading = false;
-    error = errors.isEmpty ? null : errors.join('\n');
+    error = _loadError(profileError, usageError);
     notifyListeners();
+  }
+
+  /// One line per distinct cause: with the engine offline both reads fail for
+  /// the same reason, and saying it twice only doubles the alarm.
+  static String? _loadError(Object? profileError, Object? usageError) {
+    final profile = profileError == null ? null : userErrorText(profileError);
+    final usage = usageError == null ? null : userErrorText(usageError);
+    if (profile != null && profile == usage) {
+      return '账号资料和用量暂不可用：' + profile;
+    }
+    final lines = [
+      if (profile != null) '账号资料暂不可用：' + profile,
+      if (usage != null) '用量暂不可用：' + usage,
+    ];
+    return lines.isEmpty ? null : lines.join('\n');
   }
 
   Future<void> signIn() async {
@@ -117,7 +140,7 @@ class SettingsController extends ChangeNotifier {
       await service.signIn();
       if (_current(epoch)) await _load(epoch);
     } catch (e) {
-      if (_current(epoch)) error = '登录未完成：' + e.toString();
+      if (_current(epoch)) error = '登录未完成：' + userErrorText(e);
     } finally {
       if (_current(epoch)) {
         busy = false;
@@ -156,7 +179,7 @@ class SettingsController extends ChangeNotifier {
         usage = null;
       }
     } catch (e) {
-      if (_current(epoch)) error = '退出失败：' + e.toString();
+      if (_current(epoch)) error = '退出失败：' + userErrorText(e);
     } finally {
       if (_current(epoch)) {
         busy = false;

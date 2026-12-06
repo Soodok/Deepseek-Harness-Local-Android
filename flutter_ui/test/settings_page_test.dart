@@ -15,12 +15,16 @@ const _profile = AccountProfile(
   email: 'lin@example.com',
 );
 
-UsageHistory _history(List<TokenUsageDay> days, {bool available = true}) =>
+UsageHistory _history(
+  List<TokenUsageDay> days, {
+  bool available = true,
+  String sourceLabel = '本机会话',
+}) =>
     UsageHistory(
       days: days,
       from: DateTime(2026, 8, 25),
       through: _last,
-      sourceLabel: '本机会话',
+      sourceLabel: sourceLabel,
       available: available,
     );
 
@@ -123,6 +127,20 @@ void main() {
     expect(find.text(_profile.email), findsOneWidget);
     await _tap(tester, 'settings-logout');
     expect(logouts, 1);
+  });
+
+  testWidgets('token history keeps the source description compact', (tester) async {
+    await _pump(
+      tester,
+      usage: _history(
+        const [],
+        sourceLabel:
+            '主会话最近记录 · 本地时区 · 含缓存输入 · 非账号账单（最多50个会话）',
+      ),
+    );
+    expect(find.text('最近 12 周 · 本地会话'), findsOneWidget);
+    expect(find.textContaining('缓存输入'), findsNothing);
+    expect(find.textContaining('最多50个会话'), findsNothing);
   });
 
   testWidgets('signed in layout remains usable at 360dp and 2x text', (

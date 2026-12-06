@@ -26,6 +26,7 @@ class _Rpc extends DshRpcConnection {
   Future<Object?>? creation;
   Future<Object?>? promptReceipt;
   Object? workspaceRegistration;
+  Set<String> archivedSessions = {};
   List<Map<String, Object?>>? workspaceItems;
   StreamController<Map<String, Object?>>? workspaceStream;
   StreamController<Map<String, Object?>>? sessionStream;
@@ -42,7 +43,7 @@ class _Rpc extends DshRpcConnection {
     'type': 'baseline',
     'value': {
       'items': workspaceItems ?? [],
-      'archivedSessionIds': [],
+      'archivedSessionIds': archivedSessions.toList(),
       'pinnedSessionIds': [],
     },
   });
@@ -82,6 +83,17 @@ class _Rpc extends DshRpcConnection {
             : await selectedPreset!;
       case 'workspace/create':
         return workspaceRegistration;
+      case 'workspace/archiveSession':
+      case 'workspace/unarchiveSession':
+        final id = (args['request'] as Map)['sessionId'] as String;
+        if (endpoint == 'workspace/archiveSession') {
+          archivedSessions.add(id);
+        } else {
+          archivedSessions.remove(id);
+        }
+        final ids = archivedSessions.toList();
+        workspaceStream!.add({'type': 'archived', 'archivedSessionIds': ids});
+        return {'archivedSessionIds': ids};
       case 'session/create':
         if (failCreation) {
           throw const DshRpcException(
@@ -1360,10 +1372,7 @@ void main() {
       await _ordinaryWorkspaceCreate(tester);
       catalog.creation = Future.value({'sessionId': 'second-alpha'});
       await _ordinaryWorkspaceCreate(tester);
-      expect(_workspaceRequests(catalog), [
-        _homeRequest,
-        _alphaRequest,
-      ]);
+      expect(_workspaceRequests(catalog), [_homeRequest, _alphaRequest]);
       expect(_transport(tester).sessionId, 'retained-alpha');
       expect(prefs.disk[_localDomain], _alphaTarget);
       expect(
@@ -1416,10 +1425,10 @@ void main() {
       await _settle(tester);
       expect(prefs.writes, isEmpty);
       expect(_workspaceRequests(catalog), [_homeRequest]);
-      catalog.creation = Future.value({'sessionId': 'retried-home'});
+      catalog.creation = Future.value({'sessionId': 'retried-in-alpha'});
       await _ordinaryWorkspaceCreate(tester);
-      expect(_workspaceRequests(catalog), [_homeRequest]);
-      expect(_transport(tester).sessionId, 'recovered-home');
+      expect(_workspaceRequests(catalog), [_homeRequest, _alphaRequest]);
+      expect(_transport(tester).sessionId, 'retried-in-alpha');
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -1710,9 +1719,186 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets(
+    'archive and restore only the selected session without moving its group',
+    (tester) async {
+      _workspacePhone(tester);
+      final catalog = _Rpc()
+        ..workspaceItems = [
+          _workspace('alpha', 'Alpha', ['one', 'two']),
+        ]
+        ..catalog = Future.value({
+          'items': [
+            _row('one', title: 'First chat'),
+            _row('two', title: 'Second chat'),
+          ],
+        });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: EngineHome(host: _host('archive'), createRpc: (_) => catalog),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('session-menu')));
+      await _settle(tester);
+      final toggle = find.byKey(const ValueKey('sessions-archived-toggle'));
+      const first = ValueKey('session-row-one');
+      const second = ValueKey('session-row-two');
+      final menu = find.byKey(const ValueKey('session-archive-menu-one'));
+      await tester.tap(toggle);
+      await _settle(tester);
+      expect(find.text('没有已归档的会话'), findsOneWidget);
+      expect(catalog.archivedSessions, isEmpty);
+      await tester.tap(toggle);
+      await _settle(tester);
+      await tester.tap(menu);
+      await _settle(tester);
+      await tester.tap(find.text('归档会话'));
+      await _settle(tester);
+      expect(_transport(tester).sessionId, 'two');
+      await tester.tap(find.byKey(const ValueKey('session-menu')));
+      await _settle(tester);
+      expect(find.byKey(first), findsNothing);
+      expect(find.byKey(second), findsOneWidget);
+      expect(catalog.archivedSessions, {'one'});
+      await tester.tap(toggle);
+      await _settle(tester);
+      expect(find.byKey(first), findsOneWidget);
+      await tester.tap(find.byKey(first));
+      await _settle(tester);
+      expect(_transport(tester).sessionId, 'two');
+      expect(menu.hitTestable(), findsOneWidget);
+      expect(find.byKey(second), findsNothing);
+      await tester.tap(menu);
+      await _settle(tester);
+      await tester.tap(find.text('取消归档'));
+      await _settle(tester);
+      expect(catalog.archivedSessions, isEmpty);
+      expect(
+        catalog.calls
+            .where(
+              (call) =>
+                  call.endpoint.endsWith('archiveSession') ||
+                  call.endpoint.endsWith('ArchiveSession'),
+            )
+            .map((call) => call.args),
+        [
+          {
+            'request': {'sessionId': 'one'},
+          },
+          {
+            'request': {'sessionId': 'one'},
+          },
+        ],
+      );
+      await tester.tap(toggle);
+      await _settle(tester);
+      expect(find.text('Alpha'), findsOneWidget);
+      expect(find.text('未分组'), findsNothing);
+      expect(find.byKey(first), findsOneWidget);
+      expect(find.byKey(second), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'archiving the open blank replaces it even when it is missing from the list',
+    (tester) async {
+      _workspacePhone(tester);
+      final catalog = _Rpc()..creation = Future.value({'sessionId': 'blank'});
+      await tester.pumpWidget(
+        MaterialApp(
+          home: EngineHome(
+            host: _host('archive-blank'),
+            createRpc: (_) => catalog,
+          ),
+        ),
+      );
+      await _settle(tester);
+      expect(_transport(tester).sessionId, 'blank');
+      catalog.creation = Future.value({'sessionId': 'fresh'});
+      catalog.archivedSessions.add('blank');
+      catalog.workspaceStream!.add({
+        'type': 'archived',
+        'archivedSessionIds': ['blank'],
+      });
+      await _settle(tester);
+      expect(_transport(tester).sessionId, 'fresh');
+      await _ordinaryWorkspaceCreate(tester);
+      expect(_transport(tester).sessionId, 'fresh');
+      expect(_workspaceRequests(catalog), [_homeRequest, _homeRequest]);
+      expect(catalog.archivedSessions, {'blank'});
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('delayed archive baseline rejects an archived handoff', (
+    tester,
+  ) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(nativeChannel, (call) async {
+          if (call.method == 'initialSession') return 'old';
+          return defaultPrefs.handle(call);
+        });
+    final catalog = _Rpc()
+      ..holdWorkspaceBaseline = true
+      ..archivedSessions = {'old'}
+      ..catalog = Future.value({
+        'items': [
+          _row('old', title: 'Archived'),
+          _row('active', title: 'Active'),
+        ],
+      });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: EngineHome(
+          host: _host('archived-handoff'),
+          createRpc: (_) => catalog,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(ChatShell), findsNothing);
+    catalog.emitWorkspaceBaseline();
+    await _settle(tester);
+    expect(_transport(tester).sessionId, 'active');
+    expect(_workspaceRequests(catalog), isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'empty session catalog waits for archive baseline before create',
+    (tester) async {
+      _workspacePhone(tester);
+      final catalog = _Rpc()
+        ..holdWorkspaceBaseline = true
+        ..catalog = Future.value({'items': []})
+        ..creation = Future.value({'sessionId': 'fresh'});
+      await tester.pumpWidget(
+        MaterialApp(
+          home: EngineHome(
+            host: _host('empty-catalog-delayed-archive'),
+            createRpc: (_) => catalog,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(_workspaceRequests(catalog), isEmpty);
+      expect(find.byType(ChatShell), findsNothing);
+
+      catalog.emitWorkspaceBaseline();
+      await _settle(tester);
+
+      expect(_workspaceRequests(catalog), [_homeRequest]);
+      expect(_transport(tester).sessionId, 'fresh');
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('welcome selection creates once for the chosen workspace', (
     tester,
   ) async {
+    defaultPrefs.disk[_localDomain] = _homeTarget;
     final catalog = _Rpc()
       ..workspaceItems = [_workspace('alpha', 'Alpha', [])]
       ..catalog = Future.value({'items': []})
@@ -1767,37 +1953,65 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  for (final waiting in [false, true]) {
-    testWidgets('new Home session after a prompt ${waiting ? 'in flight' : 'is accepted'}', (
-      tester,
-    ) async {
-      final response = Completer<Object?>();
-      final catalog = _Rpc()..creation = Future.value({'sessionId': 'first'});
-      final chat = _Rpc()..promptReceipt = response.future;
-      var peerCount = 0;
-      await tester.pumpWidget(MaterialApp(
-        home: EngineHome(
-          host: _host('prompt-then-new'),
-          createRpc: (_) => peerCount++ == 0 ? catalog : chat,
+  testWidgets(
+    'new chats default to a real Host group when preference is unset',
+    (tester) async {
+      final catalog = _Rpc()
+        ..workspaceItems = [_workspace('alpha', 'Alpha', [])]
+        ..creation = Future.value({'sessionId': 'grouped'});
+      await tester.pumpWidget(
+        MaterialApp(
+          home: EngineHome(
+            host: _host('first-workspace'),
+            createRpc: (_) => catalog,
+          ),
         ),
-      ));
+      );
       await _settle(tester);
-      final sent = _transport(tester).sendPrompt('First message');
-      final settled = sent.then<void>((_) {}, onError: (Object _) {});
-      await _settle(tester);
-      expect(chat.calls.where((c) => c.endpoint == 'session/prompt'), hasLength(1));
-      if (!waiting) {
-        response.complete({'accepted': true});
-        await sent;
-      }
-      catalog.creation = Future.value({'sessionId': 'second'});
-      await _ordinaryWorkspaceCreate(tester);
-      expect(_workspaceRequests(catalog), [_homeRequest, _homeRequest]);
-      expect(_transport(tester).sessionId, 'second');
-      if (waiting) response.complete({'accepted': true});
-      await settled;
+      expect(_workspaceRequests(catalog), [_alphaRequest]);
+      expect(find.text('工作区：Alpha'), findsOneWidget);
+      expect(defaultPrefs.writes, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
-    });
+    },
+  );
+
+  for (final waiting in [false, true]) {
+    testWidgets(
+      'new Home session after a prompt ${waiting ? 'in flight' : 'is accepted'}',
+      (tester) async {
+        final response = Completer<Object?>();
+        final catalog = _Rpc()..creation = Future.value({'sessionId': 'first'});
+        final chat = _Rpc()..promptReceipt = response.future;
+        var peerCount = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: EngineHome(
+              host: _host('prompt-then-new'),
+              createRpc: (_) => peerCount++ == 0 ? catalog : chat,
+            ),
+          ),
+        );
+        await _settle(tester);
+        final sent = _transport(tester).sendPrompt('First message');
+        final settled = sent.then<void>((_) {}, onError: (Object _) {});
+        await _settle(tester);
+        expect(
+          chat.calls.where((c) => c.endpoint == 'session/prompt'),
+          hasLength(1),
+        );
+        if (!waiting) {
+          response.complete({'accepted': true});
+          await sent;
+        }
+        catalog.creation = Future.value({'sessionId': 'second'});
+        await _ordinaryWorkspaceCreate(tester);
+        expect(_workspaceRequests(catalog), [_homeRequest, _homeRequest]);
+        expect(_transport(tester).sessionId, 'second');
+        if (waiting) response.complete({'accepted': true});
+        await settled;
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   }
 
   testWidgets(
@@ -1908,12 +2122,15 @@ void main() {
     final picker = find.byKey(const ValueKey('welcome-agent-preset'));
     bool optionSelected(String id) => tester
         .widget<Semantics>(
-          find.ancestor(
-            of: find.byKey(ValueKey('welcome-agent-option-$id')),
-            matching: find.byWidgetPredicate(
-              (widget) => widget is Semantics && widget.properties.selected != null,
-            ),
-          ).first,
+          find
+              .ancestor(
+                of: find.byKey(ValueKey('welcome-agent-option-$id')),
+                matching: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is Semantics && widget.properties.selected != null,
+                ),
+              )
+              .first,
         )
         .properties
         .selected!;
@@ -1921,17 +2138,13 @@ void main() {
     final capsule = tester.widget<Container>(
       find.byKey(const ValueKey('welcome-agent-capsule')),
     );
-    expect((capsule.decoration! as BoxDecoration).border, isNotNull);
+    expect((capsule.decoration! as BoxDecoration).border, isNull);
     await tester.ensureVisible(picker);
     await tester.tap(picker);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('welcome-agent-glass')), findsOneWidget);
     expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('welcome-agent-glass')),
-        matching: find.byType(BackdropFilter),
-      ),
-      findsOneWidget,
+      find.descendant(of: picker, matching: find.byType(BackdropFilter)),
+      findsNothing,
     );
     expect(find.text('Host default'), findsOneWidget);
     await tester.tap(find.text('Creative'));
@@ -2044,69 +2257,89 @@ void main() {
     },
   );
 
-  testWidgets('a local queue follows its session through the drawer and lost receipts', (
-    tester,
-  ) async {
-    final catalog = _Rpc()..catalog = Future.value({
-      'items': [_row('A', title: 'First', updatedAt: 2), _row('B', title: 'Second')],
-    });
-    final peers = <_Rpc>[];
-    await tester.pumpWidget(MaterialApp(home: EngineHome(
-      host: _host('queue'),
-      createRpc: (_) {
-        final peer = peers.isEmpty ? catalog : (_Rpc()..sessionValues = {
-          'permissions': {'currentValue': 'read-only'},
+  testWidgets(
+    'a local queue follows its session through the drawer and lost receipts',
+    (tester) async {
+      final catalog = _Rpc()
+        ..catalog = Future.value({
+          'items': [
+            _row('A', title: 'First', updatedAt: 2),
+            _row('B', title: 'Second'),
+          ],
         });
-        peers.add(peer);
-        return peer;
-      },
-    )));
-    await _settle(tester);
-    Future<void> open(String id) async {
-      await tester.tap(find.byKey(const ValueKey('session-menu')));
+      final peers = <_Rpc>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: EngineHome(
+            host: _host('queue'),
+            createRpc: (_) {
+              final peer = peers.isEmpty
+                  ? catalog
+                  : (_Rpc()
+                      ..sessionValues = {
+                        'permissions': {'currentValue': 'read-only'},
+                      });
+              peers.add(peer);
+              return peer;
+            },
+          ),
+        ),
+      );
       await _settle(tester);
-      await tester.tap(find.byKey(ValueKey('session-row-$id')));
+      Future<void> open(String id) async {
+        await tester.tap(find.byKey(const ValueKey('session-menu')));
+        await _settle(tester);
+        await tester.tap(find.byKey(ValueKey('session-row-$id')));
+        await _settle(tester);
+        expect(_transport(tester).sessionId, id);
+      }
+
+      final shell = find.byType(ChatShell);
+      final original = tester.widget<ChatShell>(shell).controller;
+      await original.queuePrompt('only for A');
+      await original.queuePrompt('second draft');
+      await original.queuePrompt('discard third draft');
+      await tester.pump();
+      await tester.tap(find.byTooltip('移除待发消息'));
       await _settle(tester);
-      expect(_transport(tester).sessionId, id);
-    }
-    final shell = find.byType(ChatShell);
-    final original = tester.widget<ChatShell>(shell).controller;
-    await original.queuePrompt('only for A');
-    await original.queuePrompt('second draft');
-    await original.queuePrompt('discard third draft');
-    await tester.pump();
-    await tester.tap(find.byTooltip('移除待发消息'));
-    await _settle(tester);
-    await tester.tap(find.text('discard third draft'));
-    await _settle(tester);
-    expect(original.state.queuedPrompts, ['only for A', 'second draft']);
-    await tester.tap(find.byTooltip('移除待发消息'));
-    await _settle(tester);
-    await tester.tap(find.widgetWithText(PopupMenuItem<PromptSubmission>, 'second draft'));
-    await _settle(tester);
-    await open('B');
-    expect(tester.widget<ChatShell>(shell).controller.state.queuedPrompts, isEmpty);
-    await open('A');
-    expect(find.text('only for A'), findsOneWidget);
-    List<Map<String, Object?>> attempts() => peers.expand((p) => p.calls)
-        .where((c) => c.endpoint == 'session/prompt')
-        .map((c) => c.args['request'] as Map<String, Object?>).toList();
-    expect(attempts(), isEmpty);
-    peers.last.promptReceipt = Future.value({});
-    await tester.tap(find.widgetWithText(TextButton, '发送下一条'));
-    await _settle(tester);
-    expect(attempts(), hasLength(1));
-    await open('B');
-    await open('A');
-    expect(find.textContaining('尚未确认'), findsWidgets);
-    await tester.tap(find.widgetWithText(TextButton, '发送下一条'));
-    await _settle(tester);
-    expect(attempts().map((r) => r['sessionId']), ['A', 'A']);
-    expect(attempts().map((r) => r['requestId']).toSet(), hasLength(1));
-    expect(find.byKey(const ValueKey('queue-card')), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await _settle(tester);
-  });
+      await tester.tap(find.text('discard third draft'));
+      await _settle(tester);
+      expect(original.state.queuedPrompts, ['only for A', 'second draft']);
+      await tester.tap(find.byTooltip('移除待发消息'));
+      await _settle(tester);
+      await tester.tap(
+        find.widgetWithText(PopupMenuItem<PromptSubmission>, 'second draft'),
+      );
+      await _settle(tester);
+      await open('B');
+      expect(
+        tester.widget<ChatShell>(shell).controller.state.queuedPrompts,
+        isEmpty,
+      );
+      await open('A');
+      expect(find.text('only for A'), findsOneWidget);
+      List<Map<String, Object?>> attempts() => peers
+          .expand((p) => p.calls)
+          .where((c) => c.endpoint == 'session/prompt')
+          .map((c) => c.args['request'] as Map<String, Object?>)
+          .toList();
+      expect(attempts(), isEmpty);
+      peers.last.promptReceipt = Future.value({});
+      await tester.tap(find.widgetWithText(TextButton, '发送下一条'));
+      await _settle(tester);
+      expect(attempts(), hasLength(1));
+      await open('B');
+      await open('A');
+      expect(find.textContaining('尚未确认'), findsWidgets);
+      await tester.tap(find.widgetWithText(TextButton, '发送下一条'));
+      await _settle(tester);
+      expect(attempts().map((r) => r['sessionId']), ['A', 'A']);
+      expect(attempts().map((r) => r['requestId']).toSet(), hasLength(1));
+      expect(find.byKey(const ValueKey('queue-card')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _settle(tester);
+    },
+  );
 
   testWidgets('the drawer lists Sessions by title only and switches', (
     tester,

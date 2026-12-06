@@ -155,7 +155,7 @@ class _ComposerState extends State<Composer> {
     await widget.controller.stop();
   }
 
-  Future<void> _pick() async {
+  Future<void> _pick({bool imagesOnly = false}) async {
     if (_picking || widget.editing) return;
     setState(() => _picking = true);
     final controller = widget.controller;
@@ -164,8 +164,11 @@ class _ComposerState extends State<Composer> {
       final files = await AttachmentPicker.pick(
         remainingFiles: ChatController.maxFiles - current.length,
         remainingBytes: AttachmentPicker.remainingBytes(current),
+        imagesOnly: imagesOnly,
       );
-      if (mounted && !widget.editing && identical(controller, widget.controller)) {
+      if (mounted &&
+          !widget.editing &&
+          identical(controller, widget.controller)) {
         controller.addAttachments(files);
       }
     } on Object catch (error) {
@@ -177,6 +180,16 @@ class _ComposerState extends State<Composer> {
     }
   }
 
+  Future<void> _openAttachmentActions() async {
+    if (_picking || widget.editing) return;
+    InteractionHaptics.modeSelected();
+    await showAttachmentActions(
+      context,
+      onPick: () => _pick(),
+      onPickImages: () => _pick(imagesOnly: true),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final child = LayoutBuilder(builder: _buildComposer);
@@ -184,7 +197,10 @@ class _ComposerState extends State<Composer> {
     if (session == null) return child;
     return ComposerShareInbox(
       key: ObjectKey(widget.controller),
-      sessionId: session, controller: widget.controller, editing: widget.editing, child: child,
+      sessionId: session,
+      controller: widget.controller,
+      editing: widget.editing,
+      child: child,
     );
   }
 
@@ -326,9 +342,12 @@ class _ComposerState extends State<Composer> {
                       : !controller.supportsAttachments
                       ? '当前引擎尚未接入附件'
                       : (_picking ? '正在选择文件' : '添加文件'),
-                  onPressed: _picking || widget.editing || !controller.supportsAttachments
+                  onPressed:
+                      _picking ||
+                          widget.editing ||
+                          !controller.supportsAttachments
                       ? null
-                      : _pick,
+                      : _openAttachmentActions,
                   style: IconButton.styleFrom(
                     backgroundColor: Colors.transparent,
                     padding: EdgeInsets.zero,
@@ -336,7 +355,7 @@ class _ComposerState extends State<Composer> {
                   ),
                   icon: Container(
                     width: 34,
-                    height: 34,
+                    height: 32,
                     decoration: BoxDecoration(
                       color: DshPalette.of(context).ink.withValues(alpha: .06),
                       shape: BoxShape.circle,
@@ -424,7 +443,12 @@ class _ComposerState extends State<Composer> {
 }
 
 class _QueueTray extends StatelessWidget {
-  const _QueueTray({required this.controller, required this.prompts, this.onSend, this.error});
+  const _QueueTray({
+    required this.controller,
+    required this.prompts,
+    this.onSend,
+    this.error,
+  });
 
   final ChatController controller;
   final List<String> prompts;
@@ -510,8 +534,11 @@ class _QueueTray extends StatelessWidget {
                 PopupMenuItem(
                   value: entry,
                   enabled: controller.canRemoveQueued(entry),
-                  child: Text(entry.displayText, maxLines: 2,
-                      overflow: TextOverflow.ellipsis),
+                  child: Text(
+                    entry.displayText,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
             ],
           ),

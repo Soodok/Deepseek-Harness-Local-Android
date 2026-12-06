@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +12,7 @@ import '../model/engine_workspace.dart';
 import '../model/engine_session.dart';
 import '../model/settings_model.dart';
 import '../bridge/host_bridge.dart';
+import 'conversation_search.dart';
 import 'floating_conversation_layout.dart';
 import 'chat_strings.dart';
 import 'launch_fade.dart';
@@ -24,6 +26,7 @@ import '../state/chat_state.dart';
 import '../state/conversation_actions.dart';
 import '../state/message_actions.dart';
 import '../state/turn_plan.dart';
+import '../state/user_error_text.dart';
 import 'retract_dialog.dart';
 import 'share_preview.dart';
 import 'file_delivery_card.dart';
@@ -189,6 +192,9 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
       actions?.editing?.messageId,
     );
   }
+
+  /// Opens the transcript's search from the top bar.
+  final _searchRequest = ConversationSearchRequest();
 
   void _bindChromeSignal() =>
       _chromeSignal.bind([widget.controller, _draft, _actions]);
@@ -491,7 +497,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
     try {
       return await actions.planForFresh(message);
     } on Object catch (error) {
-      _notice('读不到这一段的文件记录，先不改动：' + error.toString(), isError: true);
+      _notice('读不到这一段的文件记录，先不改动：' + userErrorText(error), isError: true);
       return null;
     }
   }
@@ -622,6 +628,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
     _retryTimer?.cancel();
     _retryTimer = null;
     _chromeSignal.dispose();
+    _searchRequest.dispose();
     if (_ownsDraft) _draft.dispose();
     _actions?.dispose();
     if (widget.disposeController) widget.controller.dispose();
@@ -964,7 +971,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
     } on Object catch (error) {
       return ChatActionReport(
         ok: false,
-        message: '打不开运行环境：' + error.toString(),
+        message: '打不开运行环境：' + userErrorText(error),
       );
     }
     // The route is pushed now; the panel's own controls report whatever happens
@@ -973,7 +980,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
     unawaited(
       opening.catchError((Object error) {
         if (!mounted) return;
-        _notice('运行环境面板出错了：' + error.toString(), isError: true);
+        _notice('运行环境面板出错了：' + userErrorText(error), isError: true);
       }),
     );
     return const ChatActionReport(ok: true, message: '已打开运行环境面板');
@@ -1060,76 +1067,85 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
           child: SafeArea(
             left: !showSidebar,
             bottom: false,
-            child: Padding(
-              padding: EdgeInsets.only(bottom: bottomInset),
-              child: LayoutBuilder(
-                builder: (context, viewport) => FloatingConversationLayout(
-                  onContentLaidOut:
-                      !_reportedLaunchReady &&
-                          state.generation >= 0 &&
-                          !state.needsResync &&
-                          !_linkBroken
-                      ? _reportLaunchReady
-                      : null,
-                  header: Opacity(
-                    key: editing ? const ValueKey('edit-dimmed-chrome') : null,
-                    opacity: editing ? .45 : 1,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _TopBar(
+            child: LayoutBuilder(
+              builder: (context, viewport) => FloatingConversationLayout(
+                bottomInset: bottomInset,
+                onContentLaidOut:
+                    !_reportedLaunchReady &&
+                        state.generation >= 0 &&
+                        !state.needsResync &&
+                        !_linkBroken
+                    ? _reportLaunchReady
+                    : null,
+                header: Opacity(
+                  key: editing ? const ValueKey('edit-dimmed-chrome') : null,
+                  opacity: editing ? .45 : 1,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _TopBar(
+                        controller: widget.controller,
+                        title: title,
+                        hostInfo: widget.hostInfo,
+                        onOpenWebFallback: widget.onOpenWebFallback,
+                        onToggleSidebar: wide ? toggleSidebar : null,
+                        sidebarOpen: showSidebar,
+                        onSearch: _searchRequest.open,
+                      ),
+                      if (state.status == ChatStatus.reconnecting ||
+                          state.status == ChatStatus.error ||
+                          state.error != null)
+                        _ConnectionBanner(
                           controller: widget.controller,
-                          title: title,
-                          hostInfo: widget.hostInfo,
-                          onOpenWebFallback: widget.onOpenWebFallback,
-                          onToggleSidebar: wide ? toggleSidebar : null,
-                          sidebarOpen: showSidebar,
+                          status: state.status,
+                          detail: state.error,
+                          destination: _bannerDestination(state),
+                          retry: _linkBroken ? _retryConnection : null,
+                          diagnostics: () => _diagnosticsFor(null),
+                          onOpenRuntime: _openRuntimePanel,
+                          onOpenSettings: () => _openBannerSettings(state),
                         ),
-                        if (state.status == ChatStatus.reconnecting ||
-                            state.status == ChatStatus.error ||
-                            state.error != null)
-                          _ConnectionBanner(
-                            controller: widget.controller,
-                            status: state.status,
-                            detail: state.error,
-                            destination: _bannerDestination(state),
-                            retry: _linkBroken ? _retryConnection : null,
-                            diagnostics: () => _diagnosticsFor(null),
-                            onOpenRuntime: _openRuntimePanel,
-                            onOpenSettings: () => _openBannerSettings(state),
-                          ),
-                        if (_recoveredDraft != null)
-                          _RecoveredDraftBanner(
-                            text: _recoveredDraft!,
-                            // Read live: text typed while the offer is
-                            // showing decides whether the draft is appended
-                            // or replaces an empty field.
-                            appends: !_draft.isBlank,
-                            onRestore: _restoreParkedDraft,
-                            onDiscard: _discardParkedDraft,
-                          ),
-                      ],
-                    ),
+                      if (_recoveredDraft != null)
+                        _RecoveredDraftBanner(
+                          text: _recoveredDraft!,
+                          // Read live: text typed while the offer is
+                          // showing decides whether the draft is appended
+                          // or replaces an empty field.
+                          appends: !_draft.isBlank,
+                          onRestore: _restoreParkedDraft,
+                          onDiscard: _discardParkedDraft,
+                        ),
+                    ],
                   ),
-                  composer: Composer(
-                    sharedSessionId: widget.currentSessionId,
-                    controller: widget.controller,
-                    availableHeight: viewport.maxHeight,
-                    draft: _draft,
-                    editing: _actions?.isEditing ?? false,
-                    editText: _actions?.editingText,
-                    inlineApproval: true,
-                    onEditChanged: _actions?.recordEditText,
-                    onCancelEdit: () => _actions?.cancelEdit(),
-                    onSubmitEdit: _submitEdit,
-                  ),
-                  // The transcript is the one part that changes per streamed
-                  // token, so it follows the controller and the action layer
-                  // directly instead of through the chrome signal.
-                  transcriptBuilder: (context, insets) => ListenableBuilder(
-                    listenable: Listenable.merge([widget.controller, _actions]),
-                    builder: (context, _) => TurnNoticeActionScope(
-                      actions: _noticeActions,
+                ),
+                composer: Composer(
+                  sharedSessionId: widget.currentSessionId,
+                  controller: widget.controller,
+                  availableHeight: viewport.maxHeight,
+                  draft: _draft,
+                  editing: _actions?.isEditing ?? false,
+                  editText: _actions?.editingText,
+                  inlineApproval: true,
+                  onEditChanged: _actions?.recordEditText,
+                  onCancelEdit: () => _actions?.cancelEdit(),
+                  onSubmitEdit: _submitEdit,
+                ),
+                // The transcript is the one part that changes per streamed
+                // token, so it follows the controller and the action layer
+                // directly instead of through the chrome signal.
+                transcriptBuilder: (context, insets) => ListenableBuilder(
+                  listenable: Listenable.merge([widget.controller, _actions]),
+                  builder: (context, _) => TurnNoticeActionScope(
+                    actions: _noticeActions,
+                    child: _SessionMenuSwipe(
+                      onOpen: showSidebar
+                          ? null
+                          : wide
+                          ? toggleSidebar
+                          : () {
+                              final scaffold = Scaffold.of(context);
+                              if (!scaffold.isDrawerOpen) scaffold.openDrawer();
+                            },
                       child: MessageList(
                         controller: widget.controller,
                         actions: _bindings,
@@ -1155,6 +1171,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
                         onRetryWorkspace: widget.onRetryWorkspace,
                         workspaceStatus: widget.workspaceStatus,
                         workspaceConfirmed: widget.workspaceConfirmed,
+                        searchRequest: _searchRequest,
                       ),
                     ),
                   ),
@@ -1194,6 +1211,43 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
   }
 }
 
+class _SessionMenuSwipe extends StatefulWidget {
+  const _SessionMenuSwipe({required this.child, required this.onOpen});
+
+  final Widget child;
+  final VoidCallback? onOpen;
+
+  @override
+  State<_SessionMenuSwipe> createState() => _SessionMenuSwipeState();
+}
+
+class _SessionMenuSwipeState extends State<_SessionMenuSwipe> {
+  double _distance = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final open = widget.onOpen;
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      excludeFromSemantics: true,
+      dragStartBehavior: DragStartBehavior.down,
+      onHorizontalDragStart: open == null ? null : (_) => _distance = 0,
+      onHorizontalDragUpdate: open == null
+          ? null
+          : (details) {
+              _distance += details.primaryDelta ?? 0;
+            },
+      onHorizontalDragEnd: open == null
+          ? null
+          : (details) {
+              if (_distance >= 72 && (details.primaryVelocity ?? 0) >= -100)
+                open();
+            },
+      child: widget.child,
+    );
+  }
+}
+
 class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.controller,
@@ -1202,6 +1256,7 @@ class _TopBar extends StatelessWidget {
     this.onOpenWebFallback,
     this.onToggleSidebar,
     required this.sidebarOpen,
+    this.onSearch,
   });
   final ChatController controller;
 
@@ -1212,14 +1267,36 @@ class _TopBar extends StatelessWidget {
   final VoidCallback? onOpenWebFallback;
   final VoidCallback? onToggleSidebar;
   final bool sidebarOpen;
+
+  /// Opens search over the loaded transcript. Null hides the entry.
+  final VoidCallback? onSearch;
+
   @override
   Widget build(BuildContext context) {
     final host = hostInfo ?? HostInfo.preview;
+    final palette = DshPalette.of(context);
     final strings = DshChatStrings.of(context);
+    final status = controller.state.status;
+    final statusStyle = TextStyle(
+      fontSize: 11,
+      height: 1.2,
+      color: palette.inkFaint,
+    );
+    final fixture = controller.transport.isFixture;
+    Widget statusText = Text(
+      ' · ' + strings.status(_statusLabel(status)) + (fixture ? ' · 演示' : ''),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: statusStyle,
+    );
+    if (fixture) {
+      statusText = Tooltip(message: 'fixture 模式', child: statusText);
+    }
     // The catalog is the only source of truth: an icon that leads to an empty
     // sheet would be a dead end, so it is not laid out at all until the parent
     // conversation has actually observed a child.
     final hasAgents = collectSubagents(controller).isNotEmpty;
+    final actionColor = palette.inkSoft;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 5, 12, 5),
       child: Center(
@@ -1248,20 +1325,71 @@ class _TopBar extends StatelessWidget {
                           ? Icons.menu_rounded
                           : Icons.view_sidebar_outlined,
                       size: 23,
-                      color: DshPalette.of(context).inkSoft,
+                      color: actionColor,
                     ),
                   ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: 2),
+                  // Title over one quiet status line: where the session runs
+                  // and whether the link is up, readable without opening the
+                  // runtime panel, so the runtime entry itself can stay small.
                   Expanded(
-                    child: OverflowTitle(
-                      key: const ValueKey('conversation-title'),
-                      text: title,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        OverflowTitle(
+                          key: const ValueKey('conversation-title'),
+                          text: title,
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -.1,
+                            color: palette.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 1),
+                        LayoutBuilder(
+                          builder: (context, line) => Row(
+                            key: const ValueKey('conversation-status-line'),
+                            children: [
+                              _StatusDot(status: status),
+                              const SizedBox(width: 5),
+                              // The runtime name takes whatever the state
+                              // leaves; the state keeps its full width up to
+                              // 60% of the line, then ellipsizes, so neither
+                              // can push the row past the bar.
+                              Flexible(
+                                child: Text(
+                                  host.runtimeLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: statusStyle,
+                                ),
+                              ),
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth:
+                                      math.max(0.0, line.maxWidth - 11) * .6,
+                                ),
+                                child: statusText,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (onSearch != null)
+                    IconButton(
+                      key: const ValueKey('conversation-search-open'),
+                      tooltip: '搜索已加载消息',
+                      onPressed: onSearch,
+                      icon: Icon(
+                        Icons.search_rounded,
+                        size: 22,
+                        color: actionColor,
                       ),
                     ),
-                  ),
                   if (hasAgents)
                     IconButton(
                       key: const ValueKey('subagent-selector'),
@@ -1271,91 +1399,49 @@ class _TopBar extends StatelessWidget {
                       icon: Icon(
                         Icons.people_alt_outlined,
                         size: 21,
-                        color: DshPalette.of(context).ice,
+                        color: palette.ice,
                       ),
                     ),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: MediaQuery.sizeOf(context).width * .48,
-                    ),
-                    child: Tooltip(
-                      message: controller.transport.isFixture
-                          ? 'fixture 模式'
-                          : 'engine',
-                      child: KeyedSubtree(
-                        key: const ValueKey('web-fallback'),
-                        child: TextButton(
-                          key: const ValueKey('runtime-selector'),
-                          onPressed: () => showRuntimePanel(
+                  Tooltip(
+                    message: '运行环境：' + host.runtimeLabel,
+                    child: KeyedSubtree(
+                      key: const ValueKey('web-fallback'),
+                      child: TextButton(
+                        key: const ValueKey('runtime-selector'),
+                        onPressed: () => showRuntimePanel(
+                          context,
+                          hostInfo: hostInfo,
+                          isFixture: controller.transport.isFixture,
+                          isConversationBusy: () => controller.isBusy,
+                          onOpenWebFallback: onOpenWebFallback,
+                        ),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          shape: const StadiumBorder(),
+                          // Width follows the row; the height stays a real
+                          // 48dp target at every display size.
+                          minimumSize: DshDisplayScope.targetSize(
                             context,
-                            hostInfo: hostInfo,
-                            isFixture: controller.transport.isFixture,
-                            isConversationBusy: () => controller.isBusy,
-                            onOpenWebFallback: onOpenWebFallback,
+                            width: 0,
                           ),
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            // Width follows the row; the height stays a real
-                            // 48dp target at every display size.
-                            minimumSize: DshDisplayScope.targetSize(
-                              context,
-                              width: 0,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              host.runtimeMode.startsWith('ssh_')
+                                  ? Icons.dns_outlined
+                                  : Icons.terminal_rounded,
+                              size: 19,
+                              color: actionColor,
                             ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                host.runtimeMode.startsWith('ssh_')
-                                    ? Icons.dns_outlined
-                                    : Icons.terminal_rounded,
-                                size: 18,
-                                color: DshPalette.of(context).inkSoft,
-                              ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      host.runtimeLabel,
-                                      textWidthBasis:
-                                          TextWidthBasis.longestLine,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        color: DshPalette.of(context).ink,
-                                      ),
-                                    ),
-                                    Text(
-                                      (controller.transport.isFixture
-                                              ? '演示 · '
-                                              : '') +
-                                          strings.status(
-                                            _statusLabel(
-                                              controller.state.status,
-                                            ),
-                                          ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: DshPalette.of(context).inkFaint,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 5),
-                              Icon(
-                                Icons.expand_more_rounded,
-                                size: 15,
-                                color: DshPalette.of(context).inkSoft,
-                              ),
-                            ],
-                          ),
+                            const SizedBox(width: 2),
+                            Icon(
+                              Icons.expand_more_rounded,
+                              size: 16,
+                              color: actionColor,
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -1377,6 +1463,31 @@ class _TopBar extends StatelessWidget {
     ChatStatus.reconnecting => '重连中',
     ChatStatus.error => '连接异常',
   };
+}
+
+/// A 6dp dot beside the status line: the one coloured mark in the top bar,
+/// so the link state reads at a glance and still says it in words beside it.
+class _StatusDot extends StatelessWidget {
+  const _StatusDot({required this.status});
+
+  final ChatStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = DshPalette.of(context);
+    final color = switch (status) {
+      ChatStatus.ready => palette.good,
+      ChatStatus.streaming || ChatStatus.waitingAction => palette.ice,
+      ChatStatus.connecting || ChatStatus.reconnecting => palette.warn,
+      ChatStatus.error => palette.bad,
+    };
+    return Container(
+      key: const ValueKey('conversation-status-dot'),
+      width: 6,
+      height: 6,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    );
+  }
 }
 
 /// The link-failure strip above the transcript.
@@ -1440,7 +1551,7 @@ class _ConnectionBannerState extends State<_ConnectionBanner> {
     } on Object catch (error) {
       report = ChatActionReport(
         ok: false,
-        message: '操作没有完成：' + error.toString(),
+        message: '操作没有完成：' + userErrorText(error),
       );
     }
     if (!mounted) return;

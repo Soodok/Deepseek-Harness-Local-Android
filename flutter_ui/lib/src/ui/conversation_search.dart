@@ -3,6 +3,15 @@ import 'package:material_ui/material_ui.dart';
 import '../model/chat_model.dart';
 import '../theme/dsh_theme.dart';
 
+/// Asks a transcript to open its search bar.
+///
+/// The conversation shell puts the search entry in its top bar, away from the
+/// rows it would otherwise cover; the transcript still owns the query, hits and
+/// navigation. A transcript without a request keeps its own floating opener.
+class ConversationSearchRequest extends ChangeNotifier {
+  void open() => notifyListeners();
+}
+
 /// A row-level hit. Only the loaded page is passed here; no widgets are built
 /// to search a message, a folded reasoning block, or a tool summary.
 class ConversationSearchHit {

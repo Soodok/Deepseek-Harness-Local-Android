@@ -80,6 +80,18 @@ void main() {
       expect(p.defaultTarget, alpha);
     },
   );
+  test(
+    'unset preference uses a Host group, explicit Home stays ungrouped',
+    () async {
+      final unset = policy(read: () async => receipt(null));
+      await unset.refresh();
+      expect(unset.resolve(rows: rows, online: true).workspace, rows.first);
+      expect(unset.resolve(rows: [], online: true).workspace, isNull);
+      final explicit = policy(read: () async => receipt(home));
+      await explicit.refresh();
+      expect(explicit.resolve(rows: rows, online: true).workspace, isNull);
+    },
+  );
   test('only the actual override snapshot is consumed', () async {
     final p = policy();
     await p.refresh();
@@ -123,7 +135,7 @@ void main() {
       final p = policy(read: () async => receipt(null));
       await p.refresh();
       expect(p.known, isTrue);
-      expect(p.resolve(rows: rows, online: true).workspace, isNull);
+      expect(p.resolve(rows: rows, online: true).workspace, rows.first);
       final bad = policy(read: () async => null);
       await bad.refresh();
       expect(bad.known, isFalse);

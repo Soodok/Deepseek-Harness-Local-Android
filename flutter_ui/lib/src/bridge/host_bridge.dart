@@ -163,6 +163,45 @@ class HostBridge {
     }
   }
 
+  static Future<AccountProfile?> readCachedAccountProfile() async {
+    try {
+      final raw = await _channel.invokeMethod<Object?>(
+        'readCachedAccountProfile',
+      );
+      if (raw is! Map ||
+          raw['id'] is! String ||
+          raw['displayName'] is! String) {
+        return null;
+      }
+      final avatar = raw['avatarUrl'];
+      return AccountProfile(
+        id: raw['id'] as String,
+        displayName: raw['displayName'] as String,
+        email: raw['email'] is String ? raw['email'] as String : '',
+        avatarUrl: avatar is String && avatar.isNotEmpty
+            ? Uri.tryParse(avatar)
+            : null,
+      );
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  static Future<bool> writeCachedAccountProfile(AccountProfile? profile) =>
+      _open(
+        'writeCachedAccountProfile',
+        profile == null
+            ? null
+            : {
+                'id': profile.id,
+                'displayName': profile.displayName,
+                'email': profile.email,
+                'avatarUrl': profile.avatarUrl?.toString() ?? '',
+              },
+      );
+
   static Future<Map<Object?, Object?>?> consumeInitialSettings() async {
     try {
       final raw = await _channel.invokeMethod<Object?>(

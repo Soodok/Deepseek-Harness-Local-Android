@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge/host_bridge.dart';
@@ -63,6 +66,12 @@ Widget _buildBlock(BuildContext context, _Block block, int index) {
       block: block,
     );
   if (block is _TableBlock) return _TableView(block: block);
+  if (block is _CodeBlock) {
+    return Padding(
+      padding: EdgeInsets.only(top: index == 0 ? 0 : 10, bottom: 2),
+      child: _CodeBlockView(block: block),
+    );
+  }
   final textBlock = block as _TextBlock;
   final text = textBlock.text;
   if (textBlock.literal) {
@@ -331,6 +340,20 @@ List<_Block> _parse(String source) {
   }
 
   while (i < lines.length) {
+    final fence = _fenceOpen.firstMatch(lines[i]);
+    if (fence != null && fence.group(1) != 'chart') {
+      flush();
+      i++;
+      final code = <String>[];
+      while (i < lines.length && !_fenceClose.hasMatch(lines[i])) {
+        code.add(lines[i++]);
+      }
+      // An unclosed fence is a block still streaming in: show it as code
+      // now rather than as prose that jumps into a box when it closes.
+      if (i < lines.length) i++;
+      out.add(_CodeBlock(fence.group(1) ?? '', code.join(_newline)));
+      continue;
+    }
     if (lines[i].trim() == '```chart') {
       flush();
       final start = i++;
@@ -427,6 +450,10 @@ List<String> _cells(String line) {
   return cells;
 }
 
+final _fenceOpen = RegExp(r'^\s{0,3}`{3,}\s*([\w+#.-]*)\s*$');
+const _newline = '\n';
+final _fenceClose = RegExp(r'^\s{0,3}`{3,}\s*$');
+
 abstract class _Block {
   const _Block();
 }
@@ -435,6 +462,12 @@ class _TextBlock extends _Block {
   const _TextBlock(this.text, {this.literal = false});
   final String text;
   final bool literal;
+}
+
+class _CodeBlock extends _Block {
+  const _CodeBlock(this.language, this.code);
+  final String language;
+  final String code;
 }
 
 class _TableBlock extends _Block {
@@ -575,3 +608,117 @@ class _ChartView extends StatelessWidget {
 String _number(double value) => value == value.roundToDouble()
     ? value.toInt().toString()
     : value.toString();
+
+/// A fenced code block: a quiet header with the language and a copy action,
+/// then the code in monospace. Lines keep their breaks and indentation and
+/// scroll sideways, because wrapped code reads as different code.
+class _CodeBlockView extends StatefulWidget {
+  const _CodeBlockView({required this.block});
+  final _CodeBlock block;
+
+  @override
+  State<_CodeBlockView> createState() => _CodeBlockViewState();
+}
+
+class _CodeBlockViewState extends State<_CodeBlockView> {
+  static const _confirmTime = Duration(milliseconds: 1600);
+  Timer? _reset;
+  bool _copied = false;
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.block.code));
+    if (!mounted) return;
+    _reset?.cancel();
+    setState(() => _copied = true);
+    _reset = Timer(_confirmTime, () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _reset?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = DshPalette.of(context);
+    final language = widget.block.language.trim();
+    final meta = TextStyle(
+      color: colors.inkFaint,
+      fontSize: 12,
+      height: 1.2,
+      fontWeight: FontWeight.w500,
+    );
+    return DecoratedBox(
+      key: const ValueKey('assistant-code-block'),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(
+          colors.ink.withValues(alpha: .035),
+          colors.surface,
+        ),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.line.withValues(alpha: .7)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    language.isEmpty ? '代码' : language,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: meta,
+                  ),
+                ),
+                Semantics(
+                  liveRegion: _copied,
+                  child: TextButton.icon(
+                    key: const ValueKey('assistant-code-copy'),
+                    onPressed: _copy,
+                    style: TextButton.styleFrom(
+                      foregroundColor: _copied ? colors.good : colors.inkSoft,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      minimumSize: const Size(48, 36),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                      textStyle: const TextStyle(fontSize: 12),
+                    ),
+                    icon: Icon(
+                      _copied ? Icons.check_rounded : Icons.copy_rounded,
+                      size: 15,
+                    ),
+                    label: Text(_copied ? '已复制' : '复制'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Divider(
+            height: 1,
+            thickness: 1,
+            color: colors.line.withValues(alpha: .6),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+            child: SelectableText(
+              widget.block.code,
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 13.5,
+                height: 1.5,
+                color: colors.ink,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

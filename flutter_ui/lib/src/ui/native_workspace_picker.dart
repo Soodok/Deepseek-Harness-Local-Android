@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../model/engine_workspace.dart';
+import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
 import 'glass_panel.dart';
 import 'chat_strings.dart';
@@ -28,16 +29,14 @@ class NativeWorkspaceDirectoryScope extends InheritedWidget {
       onPickShared != oldWidget.onPickShared;
 }
 
-/// Secondary-control type size on the welcome page. The pills read as actions
-/// under the card grid, not as a second headline.
+/// Secondary-control type size on the welcome page.
 const double kWelcomePickerTextSize = 13.0;
+const double kWelcomePickerRadius = 32.0;
 
-/// The short value the capsule shows and the welcome grid measures, plus the
-/// full meaning assistive tech and the menu speak.
-///
-/// Both surfaces call this one function: the picker paints [name] and
-/// [fullName], the welcome layout measures [name] before deciding whether the
-/// two pills share a row. A second copy of this rule would drift silently.
+Color welcomePickerFill(DshColors colors) =>
+    Color.lerp(colors.paper, colors.surfaceRaised, .8)!;
+
+/// The visible value and its full label for assistive technology.
 ({String name, String fullName}) workspaceCapsuleLabels(
   BuildContext context, {
   required List<EngineWorkspace> workspaces,
@@ -82,7 +81,7 @@ class NativeWorkspacePicker extends StatelessWidget {
     this.onPickPrivate,
     this.onPickShared,
     this.confirmed = true,
-    this.wide = false,
+    this.compact = false,
   });
   final List<EngineWorkspace> workspaces;
   final String? selected, status;
@@ -94,7 +93,7 @@ class NativeWorkspacePicker extends StatelessWidget {
   final Future<bool> Function(String?) onSelect;
   final VoidCallback? onRetry;
   final Future<bool> Function()? onPickPrivate, onPickShared;
-  final bool wide;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -162,37 +161,43 @@ class NativeWorkspacePicker extends StatelessWidget {
         child: Container(
           key: const ValueKey('welcome-workspace-capsule'),
           constraints: BoxConstraints(
-            minHeight: 48,
-            maxWidth: wide ? double.infinity : 240,
+            minHeight: compact ? DshDisplayScope.minTargetOf(context) : 48,
+            maxWidth: compact ? double.infinity : 240,
           ),
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-          decoration: wide
-              ? null
-              : BoxDecoration(
-                  color: palette.surface,
-                  border: Border.all(color: palette.line),
-                  borderRadius: BorderRadius.circular(24),
-                ),
+          padding: EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+          decoration: BoxDecoration(
+            color: compact ? welcomePickerFill(palette) : palette.surface,
+            border: compact ? null : Border.all(color: palette.line),
+            borderRadius: BorderRadius.circular(
+              compact ? kWelcomePickerRadius : 24,
+            ),
+          ),
           child: Row(
-            mainAxisSize: wide ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.folder_outlined, size: 20, color: palette.inkSoft),
+              Icon(
+                Icons.folder_outlined,
+                size: compact ? 18 : 20,
+                color: palette.inkSoft,
+              ),
               const SizedBox(width: 8),
               Flexible(
-                fit: wide ? FlexFit.tight : FlexFit.loose,
                 child: Text(
                   strings.workspaceCapsule(name),
                   maxLines: 1,
                   softWrap: false,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: kWelcomePickerTextSize),
+                  style: TextStyle(
+                    fontSize: kWelcomePickerTextSize,
+                    color: compact ? palette.ink : null,
+                  ),
                 ),
               ),
-              SizedBox(width: wide ? 8 : 4),
+              SizedBox(width: compact ? 8 : 4),
               Icon(
                 Icons.keyboard_arrow_down_rounded,
-                size: 20,
-                color: wide ? palette.inkSoft : null,
+                size: compact ? 18 : 20,
+                color: compact ? palette.inkSoft : null,
               ),
             ],
           ),

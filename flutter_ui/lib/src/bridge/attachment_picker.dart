@@ -11,8 +11,19 @@ class AttachmentPicker {
   static Future<List<PromptAttachment>> pick({
     required int remainingFiles,
     required int remainingBytes,
+    bool imagesOnly = false,
   }) async {
-    final files = await openFiles();
+    final files = await openFiles(
+      acceptedTypeGroups: imagesOnly
+          ? const [
+              XTypeGroup(
+                label: 'Images',
+                extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic'],
+                mimeTypes: ['image/*'],
+              ),
+            ]
+          : const [],
+    );
     return readSelection(
       files,
       remainingFiles: remainingFiles,

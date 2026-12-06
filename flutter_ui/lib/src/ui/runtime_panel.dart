@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../bridge/host_bridge.dart';
 import '../theme/dsh_theme.dart';
 import 'glass_panel.dart';
+import 'interaction_haptics.dart';
 import 'manual_ssh_page.dart';
 import 'settings/settings_detail_pages.dart';
 import 'settings/settings_page.dart';
@@ -133,6 +134,9 @@ class _RuntimePanelState extends State<_RuntimePanel> {
         );
       }
       return;
+    }
+    if (result.ok && result.applied != _mode) {
+      InteractionHaptics.modeSelected();
     }
     setState(() {
       _switching = null;

@@ -64,53 +64,55 @@ Future<void> frames(WidgetTester tester, [int count = 8]) async {
 }
 
 void main() {
-  testWidgets('floating model sheet clears system navigation on phone and tablet', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.padding = const FakeViewPadding(bottom: 32);
-    tester.view.viewPadding = const FakeViewPadding(bottom: 32);
-    addTearDown(tester.view.reset);
-    final controller = ChatController(ReasoningModelFixture());
-    for (final size in [const Size(320, 640), const Size(1100, 800)]) {
-      tester.view.physicalSize = size;
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: DshTheme.light(),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: const TextScaler.linear(2),
+  testWidgets(
+    'floating model sheet clears system navigation on phone and tablet',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(bottom: 32);
+      tester.view.viewPadding = const FakeViewPadding(bottom: 32);
+      addTearDown(tester.view.reset);
+      final controller = ChatController(ReasoningModelFixture());
+      for (final size in [const Size(320, 640), const Size(1100, 800)]) {
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DshTheme.light(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
             ),
-            child: child!,
-          ),
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () => showModelSelector(context, controller),
-                child: const Text('Open'),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showModelSelector(context, controller),
+                  child: const Text('Open'),
+                ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.tap(find.text('Open'));
-      await tester.pumpAndSettle();
+        );
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
 
-      final glass = find.byKey(const ValueKey('glass-panel'));
-      final bounds = tester.getRect(glass);
-      expect(size.height - bounds.bottom, greaterThanOrEqualTo(32));
-      expect(bounds.center.dx, closeTo(size.width / 2, 1));
-      expect(bounds.width, lessThanOrEqualTo(560));
-      expect(find.byTooltip('关闭').hitTestable(), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tester.tap(find.byTooltip('关闭'));
-      await tester.pumpAndSettle();
-      await tester.pumpWidget(const SizedBox.shrink());
-    }
-    controller.dispose();
-  });
+        final glass = find.byKey(const ValueKey('glass-panel'));
+        final bounds = tester.getRect(glass);
+        expect(size.height - bounds.bottom, greaterThanOrEqualTo(32));
+        expect(bounds.center.dx, closeTo(size.width / 2, 1));
+        expect(bounds.width, lessThanOrEqualTo(560));
+        expect(find.byTooltip('关闭').hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.byTooltip('关闭'));
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+      controller.dispose();
+    },
+  );
 
-  testWidgets('model row opens effort choices before confirming', (tester) async {
+  testWidgets('model row opens effort choices before confirming', (
+    tester,
+  ) async {
     final controller = ChatController(ReasoningModelFixture());
     controller.selectModel('reasoning-model', reasoningEffort: 'low');
     await tester.pumpWidget(
@@ -124,7 +126,9 @@ void main() {
     await frames(tester);
     expect(find.text('Provider description'), findsNothing);
     expect(find.text('High'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('model-option-reasoning-model')));
+    await tester.tap(
+      find.byKey(const ValueKey('model-option-reasoning-model')),
+    );
     await frames(tester);
     expect(find.text('推理强度'), findsOneWidget);
     expect(controller.selectedReasoningEffort, 'low');
@@ -221,9 +225,12 @@ void main() {
     expect(tester.widget<IconButton>(attachButton).onPressed, isNull);
     expect(find.text('正在编辑这条消息，发送会从这里继续'), findsNothing);
     expect(tester.getRect(surface).height, closeTo(initial.height, .01));
-    expect(initial.height, lessThanOrEqualTo(110));
-    expect(attach.left - initial.left, closeTo(12, .01));
-    expect(tester.getRect(find.byKey(const ValueKey('composer-attach'))).center, attach.center);
+    expect(initial.height, lessThanOrEqualTo(104));
+    expect(attach.left - initial.left, closeTo(10, .01));
+    expect(
+      tester.getRect(find.byKey(const ValueKey('composer-attach'))).center,
+      attach.center,
+    );
     expect(model.left - attach.right, lessThanOrEqualTo(4));
     expect(send.left - permission.right, closeTo(0, .01));
     expect(
@@ -372,6 +379,15 @@ void main() {
         );
         await tester.tap(find.byKey(const ValueKey('composer-attach')));
         await frames(tester);
+        expect(
+          find.byKey(const ValueKey('composer-attachment-sheet')),
+          findsOneWidget,
+        );
+        expect(picker.calls, 0);
+        await tester.tap(
+          find.byKey(const ValueKey('composer-attachment-cancel')),
+        );
+        await frames(tester);
         expect(controller.attachments, isEmpty);
         expect(find.text('保留草稿'), findsOneWidget);
         picker.result = [
@@ -383,8 +399,12 @@ void main() {
         ];
         await tester.tap(find.byKey(const ValueKey('composer-attach')));
         await frames(tester);
+        await tester.tap(
+          find.byKey(const ValueKey('composer-attachment-pick')),
+        );
+        await frames(tester);
         expect(find.text('需求.txt'), findsOneWidget);
-        expect(picker.calls, 2);
+        expect(picker.calls, 1);
         final remove = find.byKey(
           ValueKey('attachment-remove-' + controller.attachments.single.id),
         );
@@ -392,6 +412,10 @@ void main() {
         await frames(tester);
         expect(controller.attachments, isEmpty);
         await tester.tap(find.byKey(const ValueKey('composer-attach')));
+        await frames(tester);
+        await tester.tap(
+          find.byKey(const ValueKey('composer-attachment-pick')),
+        );
         await frames(tester);
         await tester.enterText(
           find.byKey(const ValueKey('composer-input')),

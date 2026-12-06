@@ -41,6 +41,7 @@ class ConversationFlow extends StatefulWidget {
     this.edgeBlurInsets,
     this.historyPageSize,
     this.pendingApproval,
+    this.searchRequest,
   });
 
   final Object? conversationIdentity;
@@ -70,6 +71,10 @@ class ConversationFlow extends StatefulWidget {
 
   /// Insets reserved for floating chrome; the edge effect stays below controls.
   final EdgeInsets? edgeBlurInsets;
+
+  /// Opens search from an entry outside the transcript. With one, the list
+  /// draws no opener of its own over its first rows.
+  final ConversationSearchRequest? searchRequest;
 
   @override
   State<ConversationFlow> createState() => _ConversationFlowState();
@@ -105,6 +110,15 @@ class _ConversationFlowState extends State<ConversationFlow> {
   void initState() {
     super.initState();
     _scroll.addListener(_scheduleReadingPosition);
+    widget.searchRequest?.addListener(_openSearch);
+  }
+
+  void _openSearch() {
+    if (!mounted || _searchOpen) return;
+    setState(() {
+      _searchOpen = true;
+      _hideLatestHint();
+    });
   }
 
   bool get _atLatest =>
@@ -362,6 +376,10 @@ class _ConversationFlowState extends State<ConversationFlow> {
   @override
   void didUpdateWidget(covariant ConversationFlow oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.searchRequest, widget.searchRequest)) {
+      oldWidget.searchRequest?.removeListener(_openSearch);
+      widget.searchRequest?.addListener(_openSearch);
+    }
     final changedConversation =
         oldWidget.conversationIdentity != widget.conversationIdentity;
     if (changedConversation) {
@@ -453,6 +471,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
 
   @override
   void dispose() {
+    widget.searchRequest?.removeListener(_openSearch);
     _navigation++;
     _hideLatestHint();
     _search.dispose();
@@ -472,6 +491,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
       if (insets == null) return empty;
       return ConversationEdgeBlur(
         contentInsets: insets,
+        showTop: false,
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
           onTap: () => FocusScope.of(context).unfocus(),
@@ -865,7 +885,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
       Positioned.fill(child: transcriptContent),
       // The collapsed opener sits above the transcript without claiming a
       // layout strip of its own, so a closed search costs no vertical space.
-      if (!_searchOpen)
+      if (!_searchOpen && widget.searchRequest == null)
         Positioned(
           top: (widget.padding?.top ?? 0) + 4,
           right: gutter,
@@ -873,10 +893,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
             key: const ValueKey('conversation-search-open'),
             tooltip: '搜索已加载消息',
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            onPressed: () => setState(() {
-              _searchOpen = true;
-              _hideLatestHint();
-            }),
+            onPressed: _openSearch,
             icon: const Icon(Icons.search),
           ),
         ),
@@ -898,40 +915,41 @@ class _ConversationFlowState extends State<ConversationFlow> {
     // transcript rows, and short screens scroll the bar inside that strip.
     return Column(
       children: [
-        if (_searchOpen) Padding(
-          padding: EdgeInsets.fromLTRB(
-            gutter,
-            (widget.padding?.top ?? 0) + 4,
-            gutter,
-            4,
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: (MediaQuery.sizeOf(context).height / 3).clamp(
-                72,
-                double.infinity,
-              ),
+        if (_searchOpen)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              gutter,
+              (widget.padding?.top ?? 0) + 4,
+              gutter,
+              4,
             ),
-            child: SingleChildScrollView(
-              child: ConversationSearchBar(
-                controller: _search,
-                loadedCount: messages.length,
-                hitCount: _hits.length,
-                selectedIndex: _hits.indexWhere(
-                  (hit) => hit.rowKey == _selectedHit,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: (MediaQuery.sizeOf(context).height / 3).clamp(
+                  72,
+                  double.infinity,
                 ),
-                seeking: _seeking,
-                onChanged: _searchChanged,
-                onPrevious: () => _moveHit(-1),
-                onNext: () => _moveHit(1),
-                onClose: () {
-                  FocusScope.of(context).unfocus();
-                  setState(_resetSearch);
-                },
+              ),
+              child: SingleChildScrollView(
+                child: ConversationSearchBar(
+                  controller: _search,
+                  loadedCount: messages.length,
+                  hitCount: _hits.length,
+                  selectedIndex: _hits.indexWhere(
+                    (hit) => hit.rowKey == _selectedHit,
+                  ),
+                  seeking: _seeking,
+                  onChanged: _searchChanged,
+                  onPrevious: () => _moveHit(-1),
+                  onNext: () => _moveHit(1),
+                  onClose: () {
+                    FocusScope.of(context).unfocus();
+                    setState(_resetSearch);
+                  },
+                ),
               ),
             ),
           ),
-        ),
         Expanded(
           key: const ValueKey('conversation-transcript'),
           child: Stack(fit: StackFit.expand, children: overlay),
@@ -1279,7 +1297,8 @@ class _MessageBlockState extends State<_MessageBlock> {
     if (!_expanded) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_expanded) return;
-      context.findAncestorStateOfType<_ConversationFlowState>()
+      context
+          .findAncestorStateOfType<_ConversationFlowState>()
           ?._revealReasoning(context);
     });
   }

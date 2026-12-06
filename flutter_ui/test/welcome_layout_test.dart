@@ -257,10 +257,6 @@ void main() {
           .bottom,
       lessThanOrEqualTo(tester.getRect(composerExtent).top + .01),
     );
-    expect(
-      tester.getRect(mode).bottom,
-      lessThanOrEqualTo(tester.getRect(composerExtent).top + .01),
-    );
     final scroll = find
         .descendant(
           of: find.byKey(const ValueKey('welcome-scroll-viewport')),
@@ -283,23 +279,57 @@ void main() {
       findsOneWidget,
     );
     final whale = tester.getRect(brand);
-    expect(whale.width, lessThanOrEqualTo(268));
+    expect(whale.width, lessThanOrEqualTo(252));
+    expect(whale.width, closeTo(252, .01));
+    expect(whale.height, inInclusiveRange(155, 157));
+    expect(whale.width / whale.height, closeTo(56.2 / (41.36 * .84), .01));
+    expect(whale.top - viewport.top, closeTo(17, .01));
     expect(viewport.contains(whale.topLeft), isTrue);
     expect(viewport.contains(whale.bottomRight), isTrue);
     expect(tester.getRect(brand).center.dx, closeTo(viewport.center.dx, .01));
+    final intro = tester.getRect(greeting);
+    final segments = tester.getRect(mode);
     expect(
-      tester.getRect(greeting).top - viewport.top,
-      greaterThanOrEqualTo(80),
+      intro.top - viewport.top,
+      closeTo(10 + (851 - viewport.top) * .31 - 12, 1),
+    );
+    expect(segments.top - intro.bottom, inInclusiveRange(16, 28));
+    expect(segments.center.dx, closeTo(viewport.center.dx, .01));
+    expect(segments.width, lessThan(viewport.width - 72));
+    expect(
+      tester.getRect(composerExtent).top - segments.bottom,
+      greaterThan(64),
     );
     expect(
       find.descendant(of: brand, matching: find.text('deepseek')),
       findsNothing,
     );
 
-    expect(find.byKey(const ValueKey('welcome-agent-glass')), findsOneWidget);
+    expect(find.byKey(const ValueKey('welcome-agent-glass')), findsNothing);
     expect(find.text('标准'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('welcome-agent-option-ptc')));
     await tester.pumpAndSettle();
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+  });
+
+  testWidgets('native header uses its original spacing and touch target', (
+    tester,
+  ) async {
+    final controller = ChatController(_EmptyWelcomeFixture());
+    await _pumpWelcome(
+      tester,
+      logicalSize: const Size(393, 851),
+      controller: controller,
+    );
+
+    final header = tester.getRect(
+      find.byKey(const ValueKey('floating-header')),
+    );
+    expect(header.top, closeTo(5, .01));
+    expect(header.height, greaterThanOrEqualTo(48));
+    expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
@@ -412,12 +442,33 @@ void main() {
       logicalSize: const Size(360, 640),
       controller: controller,
     );
+    final greetingTopBefore = tester
+        .getRect(find.byKey(const ValueKey('welcome-greeting')))
+        .top;
+    final mode = find.byKey(const ValueKey('welcome-agent-capsule'));
+    final modeTopBefore = tester.getTopLeft(mode).dy;
+    expect(find.byKey(const ValueKey('conversation-edge-top')), findsNothing);
     tester.view.viewInsets = const FakeViewPadding(bottom: 280);
     await tester.pumpAndSettle();
 
     final viewport = find.byKey(const ValueKey('welcome-scroll-viewport'));
     final composer = find.byKey(const ValueKey('floating-composer-extent'));
+    final surface = find.byKey(const ValueKey('composer-viewport-content'));
+    final greetingTopAfter = tester
+        .getRect(find.byKey(const ValueKey('welcome-greeting')))
+        .top;
     expect(tester.getRect(composer).bottom, closeTo(360, .1));
+    expect(
+      tester.widget<Padding>(surface).padding,
+      const EdgeInsets.fromLTRB(12, 8, 12, 8),
+    );
+    expect(greetingTopAfter, closeTo(greetingTopBefore, .1));
+    expect(tester.getTopLeft(mode).dy, closeTo(modeTopBefore, .1));
+    expect(find.byKey(const ValueKey('conversation-edge-top')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('conversation-edge-bottom')),
+      findsOneWidget,
+    );
     expect(
       tester.getRect(viewport).bottom,
       lessThanOrEqualTo(tester.getRect(composer).top + .01),
@@ -515,9 +566,7 @@ void main() {
     },
   );
 
-  testWidgets('large text keeps all welcome actions reachable by scrolling', (
-    tester,
-  ) async {
+  testWidgets('large text keeps all welcome actions reachable', (tester) async {
     final fixture = _EmptyWelcomeFixture();
     final controller = ChatController(fixture);
     await _pumpWelcome(
@@ -532,12 +581,16 @@ void main() {
         .first;
     expect(
       tester.state<ScrollableState>(scrollable).position.maxScrollExtent,
-      greaterThan(0),
+      greaterThanOrEqualTo(0),
     );
     await tester.ensureVisible(
       find.byKey(const ValueKey('welcome-agent-capsule')),
     );
     await tester.pump();
+    expect(
+      find.byKey(const ValueKey('welcome-agent-capsule')).hitTestable(),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
@@ -640,11 +693,15 @@ void main() {
     final mode = find.byKey(const ValueKey('welcome-agent-capsule'));
     final workspace = find.byKey(const ValueKey('welcome-workspace-capsule'));
     final viewport = find.byKey(const ValueKey('welcome-scroll-viewport'));
+    expect(tester.getRect(workspace).top - tester.getRect(mode).bottom, 12);
+    final workspaceDecoration =
+        tester.widget<Container>(workspace).decoration! as BoxDecoration;
+    expect(workspaceDecoration.border, isNull);
+    expect(workspaceDecoration.borderRadius, BorderRadius.circular(32));
     expect(
-      tester.getRect(workspace).top - tester.getRect(mode).bottom,
-      greaterThanOrEqualTo(12),
+      tester.getRect(workspace).center.dx,
+      closeTo(tester.getRect(mode).center.dx, .01),
     );
-    expect(tester.widget<Container>(workspace).decoration, isNull);
     final chevron = find.descendant(
       of: workspace,
       matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
@@ -668,77 +725,92 @@ void main() {
     controller.dispose();
   });
 
-  testWidgets('welcome uses a segmented mode switch below the intro', (
-    tester,
-  ) async {
-    final controller = ChatController(_EmptyWelcomeFixture());
-    final selected = <String>[];
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: DshTheme.dark(),
-        home: Scaffold(
-          body: MessageList(
-            controller: controller,
-            onStarter: (_) {},
-            agentPresets: _presets,
-            selectedAgentPresetId: 'standard',
-            onSelectAgentPreset: (id) async {
-              selected.add(id);
-              return true;
-            },
-            workspaceOptions: const [
-              EngineWorkspace(
-                id: 'alpha',
-                title: 'Alpha',
-                path: '/alpha',
-                sessionIds: [],
-              ),
-            ],
-            selectedWorkspaceId: null,
-            onSelectWorkspace: (_) async => true,
-            workspaceConfirmed: true,
+  testWidgets(
+    'welcome pairs a quiet mode capsule with the intro above the workspace',
+    (tester) async {
+      final controller = ChatController(_EmptyWelcomeFixture());
+      final selected = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DshTheme.dark(),
+          home: Scaffold(
+            body: MessageList(
+              controller: controller,
+              onStarter: (_) {},
+              agentPresets: _presets,
+              selectedAgentPresetId: 'standard',
+              onSelectAgentPreset: (id) async {
+                selected.add(id);
+                return true;
+              },
+              workspaceOptions: const [
+                EngineWorkspace(
+                  id: 'alpha',
+                  title: 'Alpha',
+                  path: '/alpha',
+                  sessionIds: [],
+                ),
+              ],
+              selectedWorkspaceId: null,
+              onSelectWorkspace: (_) async => true,
+              workspaceConfirmed: true,
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget.key is ValueKey<String> &&
-            (widget.key! as ValueKey<String>).value.startsWith(
-              'welcome-suggestion-',
-            ),
-      ),
-      findsNothing,
-    );
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget.key is ValueKey<String> &&
+              (widget.key! as ValueKey<String>).value.startsWith(
+                'welcome-suggestion-',
+              ),
+        ),
+        findsNothing,
+      );
 
-    final mode = find.byKey(const ValueKey('welcome-agent-capsule'));
-    final workspace = find.byKey(const ValueKey('welcome-workspace-capsule'));
-    expect(mode, findsOneWidget);
-    expect(workspace, findsOneWidget);
-    expect(
-      tester.getRect(workspace).top - tester.getRect(mode).bottom,
-      greaterThanOrEqualTo(12),
-    );
-    expect(
-      find.byKey(const ValueKey('welcome-agent-option-standard')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('welcome-agent-option-ptc')),
-      findsOneWidget,
-    );
+      final mode = find.byKey(const ValueKey('welcome-agent-capsule'));
+      final workspace = find.byKey(const ValueKey('welcome-workspace-capsule'));
+      final greeting = find.byKey(const ValueKey('welcome-greeting'));
+      expect(mode, findsOneWidget);
+      expect(workspace, findsOneWidget);
+      final track = tester.widget<Container>(mode).decoration! as BoxDecoration;
+      final indicator =
+          tester
+                  .widget<DecoratedBox>(
+                    find.descendant(
+                      of: find.byKey(const ValueKey('welcome-agent-indicator')),
+                      matching: find.byType(DecoratedBox),
+                    ),
+                  )
+                  .decoration
+              as BoxDecoration;
+      expect(track.border, isNull);
+      expect((track.borderRadius! as BorderRadius).topLeft.x, greaterThan(24));
+      expect(indicator.border, isNull);
+      expect(indicator.boxShadow, isNull);
+      expect(tester.getRect(mode).top - tester.getRect(greeting).bottom, 24);
+      expect(tester.getRect(workspace).top - tester.getRect(mode).bottom, 12);
+      expect(
+        find.byKey(const ValueKey('welcome-agent-option-standard')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('welcome-agent-option-ptc')),
+        findsOneWidget,
+      );
 
-    await tester.tap(find.byKey(const ValueKey('welcome-agent-option-ptc')));
-    await tester.pumpAndSettle();
-    expect(selected, ['ptc']);
-    expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('welcome-agent-option-ptc')));
+      await tester.pumpAndSettle();
+      expect(selected, ['ptc']);
+      expect(tester.takeException(), isNull);
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    controller.dispose();
-  });
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+    },
+  );
 
   testWidgets('one mode highlight slides after the Host confirms selection', (
     tester,

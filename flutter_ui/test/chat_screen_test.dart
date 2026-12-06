@@ -13,33 +13,71 @@ const _longPrompt = 'A precise description of the tasks for the session';
 
 class _LongTitleFixture extends FixtureTransport {
   @override
-  Stream<ChatEvent> get events => Stream.value(const ChatEvent.snapshot(
-    generation: 1,
-    sequence: 0,
-    messages: [ChatMessage(id: 'first', role: ChatRole.user, text: _longPrompt)],
-  ));
+  Stream<ChatEvent> get events => Stream.value(
+    const ChatEvent.snapshot(
+      generation: 1,
+      sequence: 0,
+      messages: [
+        ChatMessage(id: 'first', role: ChatRole.user, text: _longPrompt),
+      ],
+    ),
+  );
 }
 
 class _EmptyChatFixture extends FixtureTransport {
   int sent = 0;
 
   @override
-  Stream<ChatEvent> get events => Stream.value(const ChatEvent.snapshot(
-    generation: 1, sequence: 0, messages: [],
-  ));
+  Stream<ChatEvent> get events => Stream.value(
+    const ChatEvent.snapshot(generation: 1, sequence: 0, messages: []),
+  );
 
   @override
   Future<void> sendPrompt(String text) async => sent++;
 }
 
 void main() {
-  testWidgets('an open welcome view updates every hour without remounting', (tester) async {
+  testWidgets('chat body right swipe opens the existing session menu', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = ChatController(_LongTitleFixture());
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DshTheme.light(),
+        home: ChatShell(controller: controller),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final bar = find.byKey(const ValueKey('floating-header'));
+    expect(tester.getSize(bar).height, greaterThanOrEqualTo(48));
+    const start = Offset(140, 340);
+    await tester.dragFrom(start, const Offset(-110, 0));
+    await tester.dragFrom(start, const Offset(22, 0));
+    await tester.dragFrom(start, const Offset(12, 110));
+    await tester.pumpAndSettle();
+    expect(find.text('新建会话').hitTestable(), findsNothing);
+    await tester.dragFrom(start, const Offset(142, 4));
+    await tester.pumpAndSettle();
+    expect(find.text('新建会话').hitTestable(), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+  });
+
+  testWidgets('an open welcome view updates every hour without remounting', (
+    tester,
+  ) async {
     var now = DateTime(2026, 11, 22, 23, 59, 59);
     final controller = ChatController(_EmptyChatFixture());
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: MessageList(
-      controller: controller,
-      now: () => now,
-    ))));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MessageList(controller: controller, now: () => now),
+        ),
+      ),
+    );
     final greeting = find.byKey(const ValueKey('welcome-greeting'));
     String text() => tester.widget<Text>(greeting).data!;
     expect(text(), '睡前有件事想弄明白吗？');
@@ -58,88 +96,66 @@ void main() {
     controller.dispose();
   });
 
-  testWidgets('new chat suggestions fill the composer without sending', (tester) async {
+  // The welcome starter cards were retired by the welcome redesign
+  // (welcome_layout_test asserts `welcome-suggestion-*` finds nothing, and its
+  // large-text case covers reachability). What remains true of a new chat is
+  // kept here: the brand sits centred over the greeting, and a typed draft is
+  // never sent by the welcome page itself.
+  testWidgets('new chat welcome centres the brand and never sends a draft', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(390, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final transport = _EmptyChatFixture();
     final controller = ChatController(transport);
-    await tester.pumpWidget(MaterialApp(theme: DshTheme.light(), home: ChatShell(controller: controller)));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DshTheme.light(),
+        home: ChatShell(controller: controller),
+      ),
+    );
     await tester.pumpAndSettle();
-    final cards = find.byWidgetPredicate((widget) => widget.key is ValueKey<String> && (widget.key! as ValueKey<String>).value.startsWith('welcome-suggestion-'));
-    expect(cards, findsNWidgets(4));
-    expect(find.byKey(const ValueKey('welcome-suggestion-build')), findsNothing);
-    expect(find.byKey(const ValueKey('welcome-suggestion-learn')), findsNothing);
     expect(find.byKey(const ValueKey('welcome-brand')), findsOneWidget);
     final brand = tester.getRect(find.byKey(const ValueKey('welcome-brand')));
-    final greeting = tester.getRect(find.byKey(const ValueKey('welcome-greeting')));
+    final greeting = tester.getRect(
+      find.byKey(const ValueKey('welcome-greeting')),
+    );
     expect(brand.center.dx, closeTo(greeting.center.dx, .01));
-    for (var i = 0; i < 4; i++) {
-      final card = cards.at(i);
-      final icon = find.descendant(of: card, matching: find.byType(Icon));
-      final label = find.descendant(of: card, matching: find.byType(Text));
-      final frame = tester.getRect(card);
-      expect(frame.width, closeTo(frame.height, 0.01), reason: 'card $i');
-      expect(frame.top, closeTo(tester.getRect(cards.first).top, .01));
-      if (i > 0) {
-        expect(frame.left, greaterThan(tester.getRect(cards.at(i - 1)).right));
-      }
-      expect(tester.getRect(icon).bottom, lessThan(tester.getRect(label).top), reason: 'card $i');
-    }
+    expect(brand.bottom, lessThanOrEqualTo(greeting.top));
     final input = find.byKey(const ValueKey('composer-input'));
     await tester.enterText(input, '已有草稿');
-    await tester.tap(find.byKey(const ValueKey('welcome-suggestion-code')));
     await tester.pump();
-    final editable = find.descendant(of: input, matching: find.byType(EditableText));
-    final draft = tester.widget<EditableText>(editable).controller.text;
-    expect(draft, startsWith('已有草稿\n\n'));
-    expect(draft, contains('代码'));
+    final editable = find.descendant(
+      of: input,
+      matching: find.byType(EditableText),
+    );
+    expect(tester.widget<EditableText>(editable).controller.text, '已有草稿');
     expect(transport.sent, 0);
     expect(transport.submissions, isEmpty);
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
   });
-  testWidgets('welcome squares stay reachable with narrow large text', (tester) async {
-    tester.view.physicalSize = const Size(320, 700);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final controller = ChatController(_EmptyChatFixture());
-    final selected = <String>[];
-    await tester.pumpWidget(MaterialApp(
-      theme: DshTheme.light(),
-      home: MediaQuery(
-        data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
-        child: Scaffold(body: MessageList(controller: controller, onStarter: selected.add)),
-      ),
-    ));
-    await tester.pump();
-    for (final id in ['code', 'chat', 'plan', 'access']) {
-      final card = find.byKey(ValueKey('welcome-suggestion-$id'));
-      await tester.ensureVisible(card);
+  testWidgets(
+    'header scrolls the whole first line before a Host title arrives',
+    (tester) async {
+      final controller = ChatController(_LongTitleFixture());
+      await tester.pumpWidget(
+        MaterialApp(home: ChatShell(controller: controller)),
+      );
       await tester.pump();
-      final size = tester.getSize(card);
-      expect(size.width, closeTo(size.height, 0.01));
-      expect(size.width, greaterThanOrEqualTo(48));
-      await tester.tap(card);
-      await tester.pump();
-    }
-    expect(selected, hasLength(4));
-    expect(selected[0], contains('代码'));
-    expect(selected[1], contains('聊'));
-    expect(selected[2], contains('步骤'));
-    expect(selected[3], contains('无障碍'));
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-    controller.dispose();
-  });
-  testWidgets('header scrolls the whole first line before a Host title arrives', (tester) async {
-    final controller = ChatController(_LongTitleFixture());
-    await tester.pumpWidget(MaterialApp(home: ChatShell(controller: controller)));
-    await tester.pump();
-    expect(tester.widget<OverflowTitle>(find.byKey(const ValueKey('conversation-title'))).text, _longPrompt);
-    await tester.pumpWidget(const SizedBox.shrink());
-    controller.dispose();
-  });
+      expect(
+        tester
+            .widget<OverflowTitle>(
+              find.byKey(const ValueKey('conversation-title')),
+            )
+            .text,
+        _longPrompt,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+    },
+  );
   testWidgets('renders the complete fixture lifecycle', (tester) async {
     final transport = FixtureTransport();
     final controller = ChatController(transport);
@@ -176,10 +192,13 @@ void main() {
     await tester.pump();
     await tester.ensureVisible(find.byKey(const ValueKey('approval-approve')));
     expect(find.text('允许继续读取吗？'), findsOneWidget);
-    expect(find.ancestor(
-      of: find.byKey(const ValueKey('approval-approve')),
-      matching: find.byKey(const ValueKey('conversation-list')),
-    ), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.byKey(const ValueKey('approval-approve')),
+        matching: find.byKey(const ValueKey('conversation-list')),
+      ),
+      findsOneWidget,
+    );
     final tool = find.text('读取项目状态');
     await tester.scrollUntilVisible(
       tool,

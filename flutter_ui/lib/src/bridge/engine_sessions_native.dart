@@ -43,6 +43,22 @@ class EngineSessionService {
   Stream<Map<String, Object?>> followWorkspaces() =>
       rpc.follow('workspace/follow', const {});
 
+  Future<List<String>> setSessionArchived(String id, bool archived) async {
+    final value = await rpc.call(
+      archived ? 'workspace/archiveSession' : 'workspace/unarchiveSession',
+      {
+        'request': {'sessionId': id},
+      },
+    );
+    final ids = value is Map ? value['archivedSessionIds'] : null;
+    if (ids is! List ||
+        ids.any((item) => item is! String || item.isEmpty) ||
+        ids.contains(id) != archived) {
+      throw const FormatException('引擎未确认会话的归档状态');
+    }
+    return List<String>.of(ids.cast<String>());
+  }
+
   Future<EngineWorkspace> registerWorkspace(String path) async {
     final value = await rpc.call('workspace/create', {
       'request': {'path': path},
@@ -270,6 +286,8 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
   int _workspaceFeedGeneration = 0;
   String? _workspaceError;
   bool _workspaceOnline = false;
+  bool _archivePending = false;
+  int _archiveRevision = 0;
   late final NativeWorkspacePolicy _workspacePolicy;
   bool _savingWorkspaceDefault = false;
   bool _awaitingExplicitCreate = false;
@@ -356,6 +374,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       _selectedDirectory = null;
       _cancelDirectoryConfirmation();
       _workspaceFeedRevision = 0;
+      _archivePending = false;
       _pickingDirectory = false;
       _creating = false;
       _controller = null;
@@ -408,20 +427,26 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
         return;
       }
       _catalogRetrySeconds = 1;
+      if (rows.isNotEmpty && !_workspaces.ready) return;
+      final archived = _workspaces.archived;
       if (handedOver != null) {
         final carried = rows
             .where((row) => row.openable && row.id == handedOver.id)
             .firstOrNull;
-        if (carried != null) {
+        if (carried != null && !archived.contains(carried.id)) {
           unawaited(_open(carried));
           return;
         }
-        if (!handedOver.preferred) {
+        if (carried == null &&
+            !handedOver.preferred &&
+            !archived.contains(handedOver.id)) {
           _scheduleCatalogRetry(rpc);
           return;
         }
       }
-      final target = rows.where((row) => row.openable).firstOrNull;
+      final target = rows
+          .where((row) => row.openable && !archived.contains(row.id))
+          .firstOrNull;
       if (target != null) {
         unawaited(_open(target));
         return;
@@ -513,6 +538,10 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
               .expand((row) => row.sessionIds)
               .toSet();
           _workspaces.accept(frame);
+          if (frame['type'] == 'archived' ||
+              frame['type'] == 'baseline' ||
+              frame['type'] == 'replace')
+            _archiveRevision++;
           needsBaseline = false;
           final known = _sessions.map((row) => row.id).toSet();
           final unknownMembers = _workspaces.workspaces
@@ -524,7 +553,11 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
             _workspaceRetrySeconds = 1;
           });
           _confirmRegisteredDirectory(frame, ++_workspaceFeedRevision);
-          if (_controller == null && !_workspaceBusy) unawaited(_bootstrap());
+          if (_controller == null && !_workspaceBusy) {
+            unawaited(_bootstrap());
+          } else {
+            _leaveArchivedSession(rpc);
+          }
           if (unknownMembers && _controller != null)
             unawaited(_refreshSessions());
         } on Object catch (error) {
@@ -550,6 +583,67 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       _workspaceRetry = null;
       _followWorkspaces(rpc);
     }
+  }
+
+  Future<void> _setSessionArchived(EngineSession row, bool archived) async {
+    final rpc = widget.rpc;
+    if (rpc == null ||
+        !_currentCatalog(rpc) ||
+        !_workspaceOnline ||
+        _archivePending ||
+        _workspaces.archived.contains(row.id) == archived) {
+      return;
+    }
+    final revision = _archiveRevision;
+    setState(() => _archivePending = true);
+    try {
+      final ids = await EngineSessionService(rpc)
+          .setSessionArchived(row.id, archived);
+      if (!_currentCatalog(rpc)) return;
+      if (revision == _archiveRevision) {
+        _workspaces.accept({'type': 'archived', 'archivedSessionIds': ids});
+        _leaveArchivedSession(rpc);
+      }
+    } on Object catch (error) {
+      // _currentCatalog already implies mounted; spelled out for the analyzer.
+      if (!mounted || !_currentCatalog(rpc)) return;
+      final message =
+          error is DshRpcException && error.code == 'workspace/session-active'
+          ? '会话仍在运行，结束后再归档。'
+          : archived
+          ? '归档失败，请重试。'
+          : '取消归档失败，请重试。';
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (_currentCatalog(rpc)) setState(() => _archivePending = false);
+    }
+  }
+
+  void _leaveArchivedSession(DshRpcConnection rpc) {
+    final current = _currentSessionId;
+    if (_creating ||
+        current == null ||
+        !_workspaces.archived.contains(current)) {
+      return;
+    }
+    final archived = _workspaces.archived;
+    final next = _sessions
+        .where((row) => row.openable && !archived.contains(row.id))
+        .firstOrNull;
+    if (next != null) {
+      unawaited(_open(next));
+      return;
+    }
+    _openRequest++;
+    _closeChatPeer();
+    setState(() {
+      _controller = null;
+      _currentSessionId = null;
+      _currentBlankTarget = null;
+      _draft = null;
+    });
+    unawaited(_createBlank(rpc));
   }
 
   Future<void> _loadPresets(DshRpcConnection rpc) =>
@@ -619,7 +713,13 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
     await _readWorkspacePreference();
   }
 
-  WorkspaceTarget? get _displayWorkspace => _workspacePolicy.defaultTarget;
+  String? get _displayWorkspaceId {
+    final target = _workspacePolicy.defaultTarget;
+    if (target != null) return target.id;
+    return _workspacePolicy.known
+        ? _workspaces.workspaces.firstOrNull?.id
+        : null;
+  }
 
   String? get _workspaceStatus => _workspacePolicy.error ?? _workspaceError;
 
@@ -812,21 +912,29 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       final target = resolvedWorkspace == null
           ? const WorkspaceTarget.home()
           : WorkspaceTarget.workspace(
-              resolvedWorkspace.id, resolvedWorkspace.path);
+              resolvedWorkspace.id,
+              resolvedWorkspace.path,
+            );
       final currentId = _currentSessionId;
       final listed = _sessions.where((row) => row.id == currentId).firstOrNull;
       final transport = _controller?.transport as NativeSessionTransport?;
-      if (!_agentPresetLocked &&
+      if (currentId != null &&
+          !_workspaces.archived.contains(currentId) &&
+          !_agentPresetLocked &&
           transport?.canReuseBlank == true &&
           (listed == null || _isReusableBlankRow(listed)) &&
           (_currentBlankTarget == target ||
               (listed != null && _matchesBlankWorkspace(listed, target)))) {
         return true;
       }
-      final existing = _sessions.where((row) =>
-          row.id != currentId &&
-          _isReusableBlankRow(row) &&
-          _matchesBlankWorkspace(row, target)).firstOrNull;
+      final existing = _sessions
+          .where(
+            (row) =>
+                row.id != currentId &&
+                _isReusableBlankRow(row) &&
+                _matchesBlankWorkspace(row, target),
+          )
+          .firstOrNull;
       if (existing != null) {
         await _open(existing, blankTarget: target);
         return _currentCatalog(rpc) && _currentSessionId == existing.id;
@@ -834,6 +942,9 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       final row = await EngineSessionService(rpc)
           .createSession(workspace: resolvedWorkspace);
       if (!_currentCatalog(rpc) || _openRequest != intent) return false;
+      if (_workspaces.archived.contains(row.id)) {
+        throw StateError('引擎返回了已归档会话，请重试');
+      }
       await _open(row, blankTarget: target);
       return _currentCatalog(rpc) && _currentSessionId == row.id;
     } on Object catch (error) {
@@ -846,7 +957,10 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       }
       return false;
     } finally {
-      if (_currentCatalog(rpc)) setState(() => _creating = false);
+      if (_currentCatalog(rpc)) {
+        setState(() => _creating = false);
+        _leaveArchivedSession(rpc);
+      }
     }
   }
 
@@ -861,16 +975,22 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
   bool _matchesBlankWorkspace(EngineSession row, WorkspaceTarget target) {
     if (target.id == null) {
       return _hostHomeCwd == row.cwd &&
-          !_workspaces.workspaces.any((group) =>
-              group.sessionIds.contains(row.id));
+          !_workspaces.workspaces.any(
+            (group) => group.sessionIds.contains(row.id),
+          );
     }
     return target.path == row.cwd &&
-        _workspaces.workspaces.any((group) =>
-            group.id == target.id && group.sessionIds.contains(row.id));
+        _workspaces.workspaces.any(
+          (group) => group.id == target.id && group.sessionIds.contains(row.id),
+        );
   }
 
   Future<void> _open(EngineSession row, {WorkspaceTarget? blankTarget}) async {
-    if (!mounted || !widget.current() || !row.openable) return;
+    if (!mounted ||
+        !widget.current() ||
+        !row.openable ||
+        _workspaces.archived.contains(row.id))
+      return;
     final request = ++_openRequest;
     if (row.id == _currentSessionId && _controller != null) return;
     // Newly created/forked rows can be missing cwd until the catalogue catches
@@ -890,11 +1010,13 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       }
     }
     if (!mounted || !widget.current() || request != _openRequest) return;
+    if (_workspaces.archived.contains(row.id)) return;
     final previous = _controller?.transport as NativeSessionTransport?;
     if (!_agentPresetLocked && previous != null && !previous.canReuseBlank) {
       _usedBlankSessions.add(previous.sessionId);
     }
-    if (blankTarget == const WorkspaceTarget.home() && workspaceRoot.isNotEmpty) {
+    if (blankTarget == const WorkspaceTarget.home() &&
+        workspaceRoot.isNotEmpty) {
       _hostHomeCwd = workspaceRoot;
     }
     final rpc = widget.createPeer();
@@ -1032,7 +1154,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
                     Text(
                       rpc == null
                           ? (widget.error ?? '等待本机引擎就绪')
-                          : (_sessionsError ?? '正在准备会话…'),
+                          : (_sessionsError ?? _workspaceError ?? '正在准备会话…'),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 8),
@@ -1050,7 +1172,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
                       const SizedBox(height: 8),
                       NativeWorkspacePicker(
                         workspaces: _workspaces.workspaces,
-                        selected: _displayWorkspace?.id,
+                        selected: _displayWorkspaceId,
                         confirmed: _workspacePolicy.known,
                         onSelect: _selectWelcomeWorkspace,
                         onRetry: () => unawaited(_retryWorkspace()),
@@ -1107,6 +1229,8 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
         catalog: _workspaces,
         online: _workspaceOnline,
         error: _workspaceError,
+        onSetArchived: _setSessionArchived,
+        archivePending: _archivePending,
         onCreate: _workspaceBusy
             ? null
             : (workspace) => unawaited(
@@ -1129,11 +1253,9 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
           onRefreshSessions: () =>
               unawaited(_refreshSessions(refreshPresets: true)),
           onOpenSession: (row) => unawaited(_open(row)),
-          onNewSession: _workspaceBusy
-              ? null
-              : () => _createBlank(rpc),
+          onNewSession: _workspaceBusy ? null : () => _createBlank(rpc),
           workspaceOptions: _workspaces.workspaces,
-          selectedWorkspaceId: _displayWorkspace?.id,
+          selectedWorkspaceId: _displayWorkspaceId,
           onSelectWorkspace: _selectWelcomeWorkspace,
           onRetryWorkspace: () => unawaited(_retryWorkspace()),
           workspaceStatus: _workspaceStatus,

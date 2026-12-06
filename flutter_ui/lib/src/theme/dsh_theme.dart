@@ -98,20 +98,25 @@ class DshColorTheme extends ThemeExtension<DshColorTheme> {
 
 class DshPalette {
   const DshPalette._();
+  // Default mood: a low-saturation cool grey-blue. Neutral text sits on a
+  // faintly blue page so the glass reads as frosted rather than tinted, and
+  // the accent stays a quiet slate blue: colour is reserved for send,
+  // selection, progress and links. Contrast is held to ink >= 7:1 and
+  // secondary text >= 4.5:1 on every surface (natural_glass_test).
   static const light = DshColors(
-    ink: Color(0xFF242E2C),
-    inkSoft: Color(0xFF4D5E59),
-    inkFaint: Color(0xFF52665E),
-    paper: Color(0xFFF5F5F2),
-    paperDeep: Color(0xFFEBEEEA),
-    surface: Color(0xFFFEFFFD),
-    surfaceRaised: Color(0xFFE8ECE8),
-    line: Color(0xFFC9D1CC),
-    ice: Color(0xFF356B59),
+    ink: Color(0xFF1E232E),
+    inkSoft: Color(0xFF4A5160),
+    inkFaint: Color(0xFF566072),
+    paper: Color(0xFFF3F5FA),
+    paperDeep: Color(0xFFE8ECF5),
+    surface: Color(0xFFFDFDFF),
+    surfaceRaised: Color(0xFFE8ECF4),
+    line: Color(0xFFD3D9E4),
+    ice: Color(0xFF3A5A8F),
     sendBlue: Color(0xFF2563D9),
-    sendBlueMuted: Color(0xFFB8CCDF),
-    iceDeep: Color(0xFF356B59),
-    userWash: Color(0xFFE3E8E4),
+    sendBlueMuted: Color(0xFFB8C7E0),
+    iceDeep: Color(0xFF3A5A8F),
+    userWash: Color(0xFFE3E8F2),
     good: Color(0xFF216B4A),
     warn: Color(0xFF875800),
     bad: Color(0xFFAE313F),
@@ -120,19 +125,19 @@ class DshPalette {
     edit: Color(0xFF286B50),
   );
   static const dark = DshColors(
-    ink: Color(0xFFE7EEE9),
-    inkSoft: Color(0xFFB7C6BC),
-    inkFaint: Color(0xFF9BB1A3),
-    paper: Color(0xFF151A19),
-    paperDeep: Color(0xFF101413),
-    surface: Color(0xFF202725),
-    surfaceRaised: Color(0xFF2B3531),
-    line: Color(0xFF3A4941),
-    ice: Color(0xFF93C8AE),
+    ink: Color(0xFFE6E9F0),
+    inkSoft: Color(0xFFB9C0CE),
+    inkFaint: Color(0xFF9DA6B7),
+    paper: Color(0xFF1B1E26),
+    paperDeep: Color(0xFF15171E),
+    surface: Color(0xFF242833),
+    surfaceRaised: Color(0xFF2E3340),
+    line: Color(0xFF3B4252),
+    ice: Color(0xFFA9BEE6),
     sendBlue: Color(0xFF3B82F6),
-    sendBlueMuted: Color(0xFF294C66),
-    iceDeep: Color(0xFF93C8AE),
-    userWash: Color(0xFF2C3B35),
+    sendBlueMuted: Color(0xFF2B3F60),
+    iceDeep: Color(0xFFA9BEE6),
+    userWash: Color(0xFF2D3547),
     good: Color(0xFF6FD3A0),
     warn: Color(0xFFF0BE62),
     bad: Color(0xFFFF978F),
@@ -412,7 +417,11 @@ class DshTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: colors.paperDeep,
+        // Light fields sit in a faint well; in dark mode a well reads as a
+        // black hole on a card, so the field lifts one step instead.
+        fillColor: brightness == Brightness.dark
+            ? colors.surfaceRaised
+            : colors.paperDeep,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.all(Radius.circular(14)),
           borderSide: BorderSide(color: colors.line),

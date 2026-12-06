@@ -232,18 +232,24 @@ class _ComposerDockState extends State<ComposerDock> {
     final running = steps
         .where((s) => s.status == StepState.running)
         .firstOrNull;
+    final next = steps.where((s) => s.status == StepState.pending).firstOrNull;
+    final allDone = completed == steps.length;
+    // The count already says how many are left; the summary names the step
+    // instead of repeating that number in words.
     final summary = running != null
         ? '正在进行 · ${running.title}'
-        : completed == steps.length
+        : allDone
         ? '全部完成'
-        : '${steps.length - completed} 项待完成';
+        : next != null
+        ? '下一步 · ${next.title}'
+        : '${steps.length - completed} 项未完成';
 
     return KeyedSubtree(
       key: ValueKey((_generation, tool.id)),
       child: Material(
         key: const ValueKey('dock-plan'),
         color: DshPalette.of(context).surfaceRaised,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         clipBehavior: Clip.antiAlias,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -251,10 +257,15 @@ class _ComposerDockState extends State<ComposerDock> {
           children: [
             _DockHeader(
               toggleKey: const ValueKey('dock-plan-toggle'),
-              icon: Icons.checklist_rounded,
+              icon: allDone
+                  ? Icons.check_circle_rounded
+                  : Icons.checklist_rounded,
+              iconColor: allDone ? DshPalette.of(context).good : null,
               label: '任务',
+              showLabel: false,
               title: summary,
               count: '$completed/${steps.length} 已完成',
+              progress: steps.isEmpty ? null : completed / steps.length,
               expanded: _planExpanded,
               onTap: _togglePlan,
             ),
@@ -290,13 +301,24 @@ class _DockHeader extends StatelessWidget {
     required this.expanded,
     required this.onTap,
     this.count,
+    this.iconColor,
+    this.showLabel = true,
+    this.progress,
   });
 
   final Key toggleKey;
   final IconData icon;
+  final Color? iconColor;
   final String label;
+
+  /// The plan's count already says what the row is; its label then stays in
+  /// the semantics only.
+  final bool showLabel;
   final String title;
   final String? count;
+
+  /// Fraction done, drawn as a short meter beside [count].
+  final double? progress;
   final bool expanded;
   final VoidCallback onTap;
 
@@ -308,32 +330,46 @@ class _DockHeader extends StatelessWidget {
     child: InkWell(
       key: toggleKey,
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(14),
       child: SizedBox(
         height: DshDisplayScope.minTargetOf(context),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(
             children: [
-              Icon(icon, size: 17, color: DshPalette.of(context).inkSoft),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  color: DshPalette.of(context).ink,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
+              Icon(
+                icon,
+                size: 17,
+                color: iconColor ?? DshPalette.of(context).inkSoft,
               ),
+              if (showLabel) ...[
+                const SizedBox(width: 8),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: DshPalette.of(context).ink,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
               if (count != null) ...[
                 const SizedBox(width: 8),
                 Text(
                   count!,
                   style: TextStyle(
-                    color: DshPalette.of(context).inkSoft,
-                    fontSize: 12,
+                    color: showLabel
+                        ? DshPalette.of(context).inkSoft
+                        : DshPalette.of(context).ink,
+                    fontSize: showLabel ? 12 : 13,
+                    fontWeight: showLabel ? null : FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
+              ],
+              if (progress != null) ...[
+                const SizedBox(width: 8),
+                _ProgressMeter(value: progress!),
               ],
               const SizedBox(width: 8),
               Expanded(
@@ -361,6 +397,38 @@ class _DockHeader extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// A 28 × 3 meter: enough to read "about half" at a glance without taking a
+/// line of its own. It turns to the success colour once every step is done.
+class _ProgressMeter extends StatelessWidget {
+  const _ProgressMeter({required this.value});
+  final double value;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = DshPalette.of(context);
+    final v = value.clamp(0.0, 1.0);
+    return ClipRRect(
+      key: const ValueKey('dock-plan-progress'),
+      borderRadius: BorderRadius.circular(2),
+      child: SizedBox(
+        width: 28,
+        height: 3,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(color: palette.line),
+            FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: v,
+              child: ColoredBox(color: v >= 1 ? palette.good : palette.ice),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _PlanRow extends StatelessWidget {
@@ -400,9 +468,20 @@ class _PlanRow extends StatelessWidget {
               step.title,
               softWrap: true,
               style: TextStyle(
-                color: DshPalette.of(context).ink,
+                color:
+                    step.status == StepState.pending ||
+                        step.status == StepState.cancelled
+                    ? DshPalette.of(context).inkSoft
+                    : DshPalette.of(context).ink,
                 fontSize: 13,
                 height: 1.45,
+                fontWeight: step.status == StepState.running
+                    ? FontWeight.w600
+                    : null,
+                decoration: step.status == StepState.cancelled
+                    ? TextDecoration.lineThrough
+                    : null,
+                decorationColor: DshPalette.of(context).inkFaint,
               ),
             ),
           ),
@@ -440,7 +519,7 @@ class _RequestDisclosureState extends State<_RequestDisclosure> {
   @override
   Widget build(BuildContext context) => Material(
     color: DshPalette.of(context).surface,
-    borderRadius: BorderRadius.circular(12),
+    borderRadius: BorderRadius.circular(14),
     clipBehavior: Clip.antiAlias,
     child: Column(
       mainAxisSize: MainAxisSize.min,

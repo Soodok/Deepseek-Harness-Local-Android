@@ -36,6 +36,8 @@ class SessionWorkspaceScope extends InheritedWidget {
     required this.online,
     required this.error,
     required this.onCreate,
+    this.onSetArchived,
+    this.archivePending = false,
     required super.child,
   });
 
@@ -43,6 +45,8 @@ class SessionWorkspaceScope extends InheritedWidget {
   final bool online;
   final String? error;
   final ValueChanged<EngineWorkspace?>? onCreate;
+  final Future<void> Function(EngineSession row, bool archived)? onSetArchived;
+  final bool archivePending;
 
   static SessionWorkspaceScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<SessionWorkspaceScope>();
@@ -55,7 +59,7 @@ class SessionWorkspaceScope extends InheritedWidget {
 ///
 /// Rows carry a human title only — a Session identity or a working directory is
 /// never rendered, because a person should not have to pick a technical handle.
-class SessionDrawer extends StatelessWidget {
+class SessionDrawer extends StatefulWidget {
   const SessionDrawer({
     super.key,
     this.onNewSession,
@@ -98,23 +102,39 @@ class SessionDrawer extends StatelessWidget {
   final String sessionsLabel;
 
   @override
+  State<SessionDrawer> createState() => _SessionDrawerState();
+}
+
+class _SessionDrawerState extends State<SessionDrawer> {
+  bool _showArchived = false;
+
+  @override
+  void didUpdateWidget(covariant SessionDrawer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.currentSessionId != widget.currentSessionId) {
+      _showArchived = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final workspaces = SessionWorkspaceScope.maybeOf(context);
     final scaffold = Scaffold.maybeOf(context);
     final strings = DshChatStrings.of(context);
     void dismissDrawer() {
-      if (onCollapse == null && scaffold?.mounted == true) {
+      if (widget.onCollapse == null && scaffold?.mounted == true) {
         scaffold!.closeDrawer();
       }
     }
 
-    final title = (currentTitle == null || currentTitle!.trim().isEmpty)
+    final currentTitle = widget.currentTitle?.trim();
+    final title = (currentTitle == null || currentTitle.isEmpty)
         ? '新的对话'
-        : currentTitle!.trim();
+        : currentTitle;
     return _frame(
       context,
       child: SafeArea(
-        right: onCollapse == null,
+        right: widget.onCollapse == null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -135,16 +155,16 @@ class SessionDrawer extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    tooltip: onCollapse == null
+                    tooltip: widget.onCollapse == null
                         ? strings.closeSessionDrawer
                         : strings.hideSessionSidebar,
                     icon: const Icon(Icons.close_rounded, size: 20),
-                    onPressed: onCollapse ?? dismissDrawer,
+                    onPressed: widget.onCollapse ?? dismissDrawer,
                   ),
                 ],
               ),
             ),
-            if (isFixture)
+            if (widget.isFixture)
               Padding(
                 padding: const EdgeInsets.fromLTRB(22, 0, 22, 8),
                 child: Text(
@@ -158,10 +178,14 @@ class SessionDrawer extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: TextButton.icon(
-                onPressed: onNewSession == null
+                onPressed: widget.onNewSession == null
                     ? null
                     : () async {
-                        if (await onNewSession!()) dismissDrawer();
+                        if (!await widget.onNewSession!() || !mounted) return;
+                        if (_showArchived) {
+                          setState(() => _showArchived = false);
+                        }
+                        dismissDrawer();
                       },
                 style: TextButton.styleFrom(
                   alignment: Alignment.centerLeft,
@@ -186,7 +210,7 @@ class SessionDrawer extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      '会话',
+                      _showArchived ? '已归档会话' : '会话',
                       style: TextStyle(
                         color: DshPalette.of(context).inkFaint,
                         fontSize: 12,
@@ -194,19 +218,21 @@ class SessionDrawer extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (onRefreshSessions != null)
+                  if (widget.onRefreshSessions != null)
                     SizedBox(
                       height: DshDisplayScope.atLeastTarget(context, 30),
                       child: TextButton(
                         key: const ValueKey('sessions-refresh'),
-                        onPressed: sessionsLoading ? null : onRefreshSessions,
+                        onPressed: widget.sessionsLoading
+                            ? null
+                            : widget.onRefreshSessions,
                         style: TextButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           minimumSize: Size.zero,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                         child: Text(
-                          sessionsLoading ? '刷新中…' : '刷新',
+                          widget.sessionsLoading ? '刷新中…' : '刷新',
                           style: const TextStyle(fontSize: 12),
                         ),
                       ),
@@ -227,50 +253,53 @@ class SessionDrawer extends StatelessWidget {
               ),
             Expanded(
               child: _SessionList(
-                sessions: sessions,
-                currentSessionId: currentSessionId,
+                sessions: widget.sessions,
+                currentSessionId: widget.currentSessionId,
                 currentTitle: title,
-                loading: sessionsLoading,
-                error: sessionsError,
-                onOpen: onOpenSession,
-                onRetry: onRefreshSessions,
+                loading: widget.sessionsLoading,
+                error: widget.sessionsError,
+                onOpen: widget.onOpenSession,
+                onRetry: widget.onRefreshSessions,
                 workspaceScope: workspaces,
                 onNavigate: dismissDrawer,
+                showArchived: _showArchived,
+                onToggleArchived: () =>
+                    setState(() => _showArchived = !_showArchived),
               ),
             ),
             // 抽屉只留「新建会话 + 会话列表」：工具展示、引擎跳转这类入口
             // 不属于「我在哪个会话」，混进来只会让列表变矮。
-            if (onShowcase != null)
+            if (widget.onShowcase != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(22, 4, 22, 0),
                 child: TextButton(
                   key: const ValueKey('tool-showcase'),
                   onPressed: () {
                     dismissDrawer();
-                    onShowcase!();
+                    widget.onShowcase!();
                   },
                   child: const Text('工具展示演示'),
                 ),
               ),
-            if (onOpenEngineSessions != null)
+            if (widget.onOpenEngineSessions != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(22, 0, 22, 4),
                 child: TextButton(
                   key: const ValueKey('engine-sessions'),
                   onPressed: () {
                     dismissDrawer();
-                    onOpenEngineSessions!();
+                    widget.onOpenEngineSessions!();
                   },
-                  child: Text(sessionsLabel),
+                  child: Text(widget.sessionsLabel),
                 ),
               ),
             // 外观与自然配色已经搬进「设置 · 个性化主题」，这里不再重复一份：
             // 同一个开关有两个入口，两边显示的当前值迟早会不一致。
-            if (onOpenSettings != null)
+            if (widget.onOpenSettings != null)
               AccountFooter(
                 onOpenSettings: () {
                   dismissDrawer();
-                  onOpenSettings!();
+                  widget.onOpenSettings!();
                 },
               ),
             const Divider(height: 1),
@@ -282,7 +311,7 @@ class SessionDrawer extends StatelessWidget {
 
   Widget _frame(BuildContext context, {required Widget child}) {
     final palette = DshPalette.of(context);
-    if (onCollapse != null) {
+    if (widget.onCollapse != null) {
       return Material(
         key: const ValueKey('session-sidebar'),
         color: palette.paperDeep,
@@ -319,6 +348,8 @@ class _SessionList extends StatefulWidget {
     required this.onRetry,
     required this.workspaceScope,
     required this.onNavigate,
+    required this.showArchived,
+    required this.onToggleArchived,
   });
 
   final List<EngineSession> sessions;
@@ -330,6 +361,8 @@ class _SessionList extends StatefulWidget {
   final VoidCallback? onRetry;
   final SessionWorkspaceScope? workspaceScope;
   final VoidCallback onNavigate;
+  final bool showArchived;
+  final VoidCallback onToggleArchived;
 
   @override
   State<_SessionList> createState() => _SessionListState();
@@ -337,6 +370,21 @@ class _SessionList extends StatefulWidget {
 
 class _SessionListState extends State<_SessionList> {
   final _collapsed = <String>{};
+  final _list = ScrollController();
+
+  @override
+  void dispose() {
+    _list.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(_SessionList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.showArchived != widget.showArchived && _list.hasClients) {
+      _list.jumpTo(0);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -365,8 +413,12 @@ class _SessionListState extends State<_SessionList> {
       );
     }
     final scope = widget.workspaceScope;
+    final showArchived = widget.showArchived;
     final workspaces = scope?.catalog.workspaces ?? const <EngineWorkspace>[];
-    if (widget.sessions.isEmpty && workspaces.isEmpty) {
+    if (widget.sessions.isEmpty &&
+        workspaces.isEmpty &&
+        scope?.catalog.ready != true &&
+        !showArchived) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(22, 4, 22, 8),
         child: Text(
@@ -379,29 +431,69 @@ class _SessionListState extends State<_SessionList> {
     final archived = scope?.catalog.archived ?? const <String>{};
     final listed = <String>{};
     final entries = <({EngineWorkspace? workspace, EngineSession? session})>[];
-    for (final workspace in workspaces) {
-      entries.add((workspace: workspace, session: null));
-      final collapsed = _collapsed.contains(workspace.id);
-      for (final id in workspace.sessionIds) {
-        final session = byId[id];
-        if (session != null && !archived.contains(id) && listed.add(id)) {
-          if (!collapsed) entries.add((workspace: null, session: session));
+    if (showArchived) {
+      entries.addAll(
+        widget.sessions
+            .where((row) => archived.contains(row.id))
+            .map((row) => (workspace: null, session: row)),
+      );
+    } else {
+      for (final workspace in workspaces) {
+        entries.add((workspace: workspace, session: null));
+        final collapsed = _collapsed.contains(workspace.id);
+        for (final id in workspace.sessionIds) {
+          final session = byId[id];
+          if (session != null && !archived.contains(id) && listed.add(id)) {
+            if (!collapsed) entries.add((workspace: null, session: session));
+          }
         }
       }
+      final ungrouped = widget.sessions.where(
+        (row) => !archived.contains(row.id) && !listed.contains(row.id),
+      );
+      if (workspaces.isNotEmpty && ungrouped.isNotEmpty) {
+        entries.add((workspace: null, session: null));
+      }
+      entries.addAll(ungrouped.map((row) => (workspace: null, session: row)));
     }
-    final ungrouped = widget.sessions.where(
-      (row) => !archived.contains(row.id) && !listed.contains(row.id),
-    );
-    if (workspaces.isNotEmpty && ungrouped.isNotEmpty) {
-      entries.add((workspace: null, session: null));
-    }
-    entries.addAll(ungrouped.map((row) => (workspace: null, session: row)));
+    final showToggle = scope?.catalog.ready == true || showArchived;
     return ListView.builder(
       key: const ValueKey('session-rows'),
+      controller: _list,
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      itemCount: entries.length,
+      itemCount: (entries.isEmpty ? 1 : entries.length) + (showToggle ? 1 : 0),
       itemBuilder: (context, index) {
-        final entry = entries[index];
+        if (index == 0 && showToggle) {
+          return Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              key: const ValueKey('sessions-archived-toggle'),
+              onPressed: widget.onToggleArchived,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                showArchived ? '返回会话' : '查看归档',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+          );
+        }
+        if (entries.isEmpty) {
+          return Padding(
+            padding: const EdgeInsets.all(10),
+            child: Text(
+              showArchived ? '没有已归档的会话' : '没有未归档的会话',
+              style: TextStyle(color: palette.inkFaint, fontSize: 12.5),
+            ),
+          );
+        }
+        final entry = entries[index - (showToggle ? 1 : 0)];
         final row = entry.session;
         if (row == null) {
           final workspace = entry.workspace;
@@ -467,6 +559,7 @@ class _SessionListState extends State<_SessionList> {
           );
         }
         final current = row.id == widget.currentSessionId;
+        final isArchived = archived.contains(row.id);
         final name = current && (row.title ?? '').trim().isEmpty
             ? widget.currentTitle
             : row.displayName;
@@ -475,60 +568,80 @@ class _SessionListState extends State<_SessionList> {
           child: Material(
             color: current ? palette.surface : Colors.transparent,
             borderRadius: BorderRadius.circular(9),
-            child: InkWell(
-              key: ValueKey('session-row-' + row.id),
-              borderRadius: BorderRadius.circular(9),
-              onTap: widget.onOpen == null || !row.openable
-                  ? null
-                  : () {
-                      widget.onNavigate();
-                      widget.onOpen!(row);
-                    },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 10,
-                ),
-                child: Row(
-                  children: [
-                    if (row.running)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: SizedBox(
-                          width: 8,
-                          height: 8,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: palette.ice,
-                              shape: BoxShape.circle,
+            child: Row(
+              children: [
+                Expanded(
+                  child: InkWell(
+                    key: ValueKey('session-row-' + row.id),
+                    borderRadius: BorderRadius.circular(9),
+                    onTap: widget.onOpen == null || !row.openable || isArchived
+                        ? null
+                        : () {
+                            widget.onNavigate();
+                            widget.onOpen!(row);
+                          },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          if (row.running)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: SizedBox(
+                                width: 8,
+                                height: 8,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: palette.ice,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          Expanded(
+                            child: OverflowTitle(
+                              text: name,
+                              style: TextStyle(
+                                color: current ? palette.ink : palette.inkSoft,
+                                fontSize: 14,
+                                fontWeight: current
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                    Expanded(
-                      child: OverflowTitle(
-                        text: name,
-                        style: TextStyle(
-                          color: current ? palette.ink : palette.inkSoft,
-                          fontSize: 14,
-                          fontWeight: current
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                        ),
+                          if (!row.openable)
+                            Tooltip(
+                              message: '该会话需要先在 Web 完成迁移',
+                              child: Icon(
+                                Icons.lock_clock_outlined,
+                                size: 15,
+                                color: palette.inkFaint,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
-                    if (!row.openable)
-                      Tooltip(
-                        message: '该会话需要先在 Web 完成迁移',
-                        child: Icon(
-                          Icons.lock_clock_outlined,
-                          size: 15,
-                          color: palette.inkFaint,
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
-              ),
+                if (scope?.onSetArchived case final setArchived?)
+                  PopupMenuButton<bool>(
+                    key: ValueKey('session-archive-menu-' + row.id),
+                    tooltip: '会话操作',
+                    enabled: scope!.online && !scope.archivePending,
+                    icon: const Icon(Icons.more_horiz_rounded, size: 20),
+                    onSelected: (value) => setArchived(row, value),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: !isArchived,
+                        child: Text(isArchived ? '取消归档' : '归档会话'),
+                      ),
+                    ],
+                  ),
+              ],
             ),
           ),
         );

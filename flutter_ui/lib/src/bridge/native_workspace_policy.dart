@@ -128,9 +128,10 @@ class NativeWorkspacePolicy {
       throw StateError(error ?? '默认工作区尚未读取，请重试或明确仅本次 Home');
     if (!online) throw StateError('工作区目录尚未就绪，请重试或明确仅本次 Home');
     final selected = target ?? defaultTarget;
-    if (selected?.id == null) return WorkspaceResolution(null, next);
+    if (selected == null) return WorkspaceResolution(rows.firstOrNull, next);
+    if (selected.id == null) return WorkspaceResolution(null, next);
     final match = rows
-        .where((row) => row.id == selected!.id && row.path == selected.path)
+        .where((row) => row.id == selected.id && row.path == selected.path)
         .firstOrNull;
     if (match == null) throw StateError('所选工作区已失效或路径已变化，请重新选择');
     return WorkspaceResolution(match, next);
