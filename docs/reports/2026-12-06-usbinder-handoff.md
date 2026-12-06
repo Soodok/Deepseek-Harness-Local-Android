@@ -28,7 +28,8 @@
 | P2 | 属性层（`__system_property_get/find/read_callback/foreach`） | ✅ | 真实 `/system/bin/getprop demo.prop` → `usbinder-ok` |
 | P3 | AIDL 服务闭环（code 5 注册 + 事务进出） | ✅ | AIDL 注册后被真实 `service check` 认出；事务回包 `aidl-server:hi` |
 | P4 | 真实客户端打到我们的服务（dumpsys / service call / cmd） | ✅ 已通 | `dumpsys activity` 输出 `usbinder-dump-ok svc=activity`；`service call demo.aidl 2 …` 拿到结构化 Parcel；`cmd demo.aidl hello world` 输出 `shell-ok svc=demo.aidl args=hello world` 且 rc=0（含反向回调，见 P4 续二） |
-| P5 | init / zygote / system_server | ❌ 未开始 | 需要系统级 syscall 服务器，工程量最大 |
+| D | syscall 服务器（ptrace，未修改的 AOSP 二进制不设 LD_PRELOAD） | 🟡 原型通 | 未修改 `service check/list`、`dumpsys activity`、`toybox` 均在跟踪器下原样工作（见「任务 D」）；`cmd` 的反向回调未通 |
+| P5 | init / zygote / system_server | ❌ 未开始 | 需要系统级 syscall 服务器，工程量最大；D 的 ptrace 原型是它的前置，但反向回调与纯读阻塞还要补 |
 
 ### 当前真机验收原文
 
@@ -295,13 +296,65 @@ cmd-rc=0
 - `service call demo.aidl 2 …`（真实 AOSP `service`，libbinder 解码）已拿到结构化 Parcel，见 P4 续；
 - `cmd demo.aidl hello world`（真实 AOSP `cmd`，含反向回调）rc=0 且输出服务端的结构化结果，见 P4 续二。
 
-### 任务 D：syscall 服务器雏形（P5 前置）—— ❌ 未开始
-- 本轮没有做；参考逆向报告（光速 ptrace、VMOS linker+seccomp）。
+### 任务 D：syscall 服务器雏形（P5 前置）—— 🟡 原型通（提交 `70aac53`）
 
-### 任务 D：syscall 服务器雏形（P5 前置）
-- 参考逆向报告：光速用 ptrace 截 syscall、VMOS 用 linker 替换 + seccomp/SIGSYS；
-- 第一版只需覆盖 `open/read/write/ioctl/mmap/clone` 的最小集合；
-- **验收**：一个未修改的 AOSP 二进制（如 toybox 子命令）在我们的环境里跑通。
+**机制选择**（实测依据见下）：用 ptrace，不用 seccomp+SIGSYS 与 linker 替换。
+- seccomp+SIGSYS 要在目标进程内安装过滤器并在信号处理里模拟 syscall，等于要目标配合，不算"外部"服务器；
+- linker 替换（VMOS 路线）要换掉动态链接器，侵入太大，且会牵连整个进程启动链；
+- ptrace 不改目标、不需要 LD_PRELOAD，由启动器 `TRACEME` 后在 syscall 入口/出口改写。代价是每个 syscall 两次上下文切换，且要处理多线程与阻塞读（见限制）。
+
+**前置实测**（`su 2000` 下，`ptrace_probe`）：
+```
+tracee 25187 stopped at exec
+...
+  openat(/dev/__properties__/property_info)
+  ...
+tracee exited rc=0 after 1048 syscalls
+total syscalls=1048 openat=59
+```
+内核 `6.12.38-android16`，SELinux Enforcing，`/proc/sys/kernel/yama` 不存在（无 Yama 限制）。
+
+**实现**：`src/usbinder/syscall_server.c`。
+- `openat("/dev/binder")` → 路径改成 `/dev/null`（内核给真实 fd），登记 fd 并连 broker；
+- `ioctl(BINDER_WRITE_READ)` → 经 `/proc/<pid>/mem` 读 bwr、parcel、offsets（指针先去掉 tag：实测 `0xb4…`，不去会 EINVAL）；parcel 里的 fd 用 `pidfd_getfd` 复制，随帧头 SCM_RIGHTS 发出；回复写回读缓冲，并更新 write/read_consumed；
+- `ioctl(BINDER_VERSION / SET_MAX_THREADS / ENABLE_ONEWAY_SPAM_DETECTION)` 与 shim 一致；
+- `mmap(binder fd)` → 匿名私有映射；
+- 多线程：`PTRACE_O_TRACECLONE`，每线程独立的入口/出口状态（`struct tst`）。
+
+**踩过的坑（都是实测才发现）**：
+1. 指针带 tag（`0xb4…`），`/proc/pid/mem` 返回 EINVAL → BWR 全部 `-EFAULT`；
+2. `SET_MAX_THREADS` 原先返回 ENOTTY（libbinder 会认为线程上限为 0）。改成与 shim 一致返回 0 是必要的，但**单独改它修不好 dumpsys**——改后仍报 `Error with service 'activity' while dumping: -25`，真正原因是下面第 3 条；
+3. `dumpsys` 会 `clone` 一个线程，线程不受控时它的 binder ioctl 落到 `/dev/null` 上也报 -25（`clone=1` 的 UB_TRACE 证据）→ 改为 `PTRACE_O_TRACECLONE`；
+4. 空的纯读（looper 等待工作）若同步等 broker，会把整个串行跟踪循环卡死 → 原型里立即返回 0 并让出 1ms。
+
+**真机原文**（uid 2000，**不设 LD_PRELOAD**）：
+```
+== A: unmodified service check (ptrace, no LD_PRELOAD)
+Service demo.aidl: found
+[sysrv] tracee exited rc=0 (syscalls=1568)
+== B: unmodified service list (ptrace)
+Found 1 services:
+0	demo.aidl: [demo.aidl]
+== C: negative control - same client without tracer
+Service demo.aidl: not found
+== D1: unmodified service call (structured reply)
+Result: Parcel(00000000 00000026 00690061 006c0064 ...)   → aidl-server:...
+== D2: unmodified dumpsys activity (fd passthrough, threads traced)
+usbinder-dump-ok svc=activity
+[sysrv] tracee exited rc=0 (syscalls=1624, threads seen=1)
+[sysrv] binder-related syscalls=17, clone=1
+```
+（D1 的 `rc=141` 是 `head` 提前关管道的 SIGPIPE，不是服务端错误。）
+
+**回归**：`regression.sh` **17/17 ALL PASS**（新增 4 项：`syscall_server runs toybox (no preload)`、`syscall_server service check (unmodified)`、`no tracer: service check misses demo.aidl`、`syscall_server dumpsys activity (unmodified)`）。
+负对照：改名 `libbinder_shim.so` 后 **12 项 FAIL**、`NEG_RC=1`，恢复后 md5 `2b3314cafb…` 校验一致。
+
+**未通 / 限制（诚实列出）**：
+- **`cmd` 的反向回调未通**：`cmd demo.aidl hello world` 能把 `shell-ok svc=demo.aidl args=hello world` 写到 out fd（请求方向的 fd 透传 OK），但 cmd 收不到 ResultReceiver 的回调，rc=124。原因：空纯读被立即返回，不再有任何东西投递给 looper 线程。要补的是：每线程一条 broker 连接 + 纯读挂起/轮询（与 shim 的 `1297c4e` 同理），以及把节点回调投递到跟踪进程里的 looper 线程；
+- 回复里带 fd 对象时无法装进被跟踪进程的 fd 表，目前丢弃并计数（`g_unsupported_fd_reply`）；
+- 仅 arm64 编译与测试，x86_64 未测；
+- 被跟踪进程的 `MAXB=16` 个 binder fd、`MAXT=64` 个线程都是写死的上限；超过时 openat 返回 ENOSPC（登记满时）。
+- 服务端仍是 LD_PRELOAD 的 `server_aidl`：D 验收的是**客户端**未修改，不是服务端。
 
 ### 任务 E：init/zygote/system_server（远期，按周计）
 - 前置：任务 A–D 全绿 + 属性区完整实现 + SELinux 标签伪造 + cgroup 委派；
@@ -364,6 +417,7 @@ adb shell "su 2000 sh /data/local/tmp/usbinder/regression.sh"
 - `240bf53` read_consumed 只覆盖 [cmd][tr]（修 ndk_server abort）+ 严格模式头解析 + regression 第 11 项（service call）
 - `1297c4e` shim 按线程建立 broker 连接（阻塞读不再占住共享 socket）
 - `f7580aa` 反向 binder 回调（节点表 + SO_PEERCRED 分组 + 单向事务）+ SHELL_COMMAND + regression 第 11–12 项（cmd）；dumpsys 顺延为第 13 项
+- `70aac53` 任务 D 原型：ptrace 版 syscall 服务器（`syscall_server`）+ regression 新增第 11–13 项（toybox、未修改 service check、无跟踪器负对照）与第 17 项（未修改 dumpsys）；此后共 17 项
 
 `dsh-android`
 - `92aeaf29` P1 验收原文

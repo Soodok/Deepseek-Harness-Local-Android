@@ -319,7 +319,15 @@ broker 目前还不支持 fd 透传——这是 P4 的第一个具体任务。
   ② 客户端本地 `ResultReceiver` 没有反向路由（`f7580aa`：broker 节点表 + SO_PEERCRED 分组 + 投递给同进程空闲 looper 线程）；
   ③ 回调描述符实测必须是 `com.android.internal.os.IResultReceiver`，`android.os.IResultReceiver` 会让 cmd 卡到超时（rc=124）。
 - 回归 13 项 ALL PASS；负对照（改名 shim）10 项 FAIL、rc=1。ndk_server 仍常驻（rc=124）。
-- 细节、未验证项与 commit 索引见交接文档「P4 续二」。任务 D（syscall 服务器）仍未开始。
+- 细节、未验证项与 commit 索引见交接文档「P4 续二」。
+
+### 2026-12-06 深夜：任务 D（syscall 服务器）原型
+- 机制：ptrace（TRACEME 启动、syscall 入口/出口改写），不用 seccomp+SIGSYS 与 linker 替换（理由见交接文档「任务 D」）。
+- 前置实测：`su 2000` 下 TRACEME + 逐 syscall 跟踪 `toybox echo` 跑完 1048 个 syscall，内核 6.12、SELinux Enforcing、无 Yama。
+- 真机（不设 LD_PRELOAD）：未修改 `service check demo.aidl` → `found`；`service list` 列出 `demo.aidl`；`dumpsys activity` → `usbinder-dump-ok svc=activity`；
+  不经跟踪器的 `service check` → `not found`（负对照）。
+- 回归 17 项 ALL PASS；改名 shim 后 12 项 FAIL、rc=1。提交 `70aac53`。
+- 未通：`cmd` 的反向回调（空纯读立即返回，回调收不到，rc=124）。
 
 ## 夜间收尾状态（2026-12-06 00:4x）
 
