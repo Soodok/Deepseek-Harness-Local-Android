@@ -27,7 +27,7 @@
 | P1 | servicemanager 兼容（getService/checkService/listServices/ping） | ✅ | 真实 `/system/bin/service list` / `check` |
 | P2 | 属性层（`__system_property_get/find/read_callback/foreach`） | ✅ | 真实 `/system/bin/getprop demo.prop` → `usbinder-ok` |
 | P3 | AIDL 服务闭环（code 5 注册 + 事务进出） | ✅ | AIDL 注册后被真实 `service check` 认出；事务回包 `aidl-server:hi` |
-| P4 | 真实客户端打到我们的服务（dumpsys / service call） | 🟡 大部分通 | `dumpsys activity` 输出 `usbinder-dump-ok svc=activity`；`service call demo.aidl 2 …` 拿到真实 libbinder 解码的结构化 Parcel（见 P4 小节）；`cmd` 未测 |
+| P4 | 真实客户端打到我们的服务（dumpsys / service call / cmd） | ✅ 已通 | `dumpsys activity` 输出 `usbinder-dump-ok svc=activity`；`service call demo.aidl 2 …` 拿到结构化 Parcel；`cmd demo.aidl hello world` 输出 `shell-ok svc=demo.aidl args=hello world` 且 rc=0（含反向回调，见 P4 续二） |
 | P5 | init / zygote / system_server | ❌ 未开始 | 需要系统级 syscall 服务器，工程量最大 |
 
 ### 当前真机验收原文
@@ -164,11 +164,45 @@ ALL PASS
 真正原因是读缓冲里 parcel 字节被当成命令（同 B）。修后 `service call` 直接成功。
 
 **未验证项（诚实列出）**：
-- `cmd`（另一个真实客户端）未测；
+- `cmd`：已测，见 P4 续二（客户端 → 服务的 fd 透传与服务 → 客户端的反向回调都已通）；
 - 回复方向（服务 → 客户端）携带 fd 的路径与请求方向共用同一套代码，但**没有真机用例**；
 - 单帧多 fd、超过 `UB_MAXFD`(16) 的情形未测；
 - 只测了 arm64；x86_64 未编、未测；
 - 第一次跑回归时，因 Git Bash 把 `/data/local/tmp` 转成 Windows 路径，新二进制**没有推上机**，那次 ALL PASS 跑的是旧二进制，已作废；推送后用 md5 校验（`6961a424…` / `7b0d3c70…`）再重跑。
+
+### P4 续二：cmd shellCommand 与反向回调（2026-12-06 深夜）✅
+
+`cmd demo.aidl hello world` 原先卡死（rc=124）。拆开查到三处独立根因：
+
+1. **线程共用一条 socket**（shim，提交 `1297c4e`）：libbinder 线程池线程阻塞在读上，和主线程共用 socket 时会占住整条流。现在按 (binder fd, tid) 每线程惰性建一条连接。
+2. **反向回调无路由**（broker，提交 `f7580aa`）：`shellCommand` 的 parcel 带着客户端本地的 `ResultReceiver` binder，服务必须能回调它。broker 为它建节点（BINDER → HANDLE，按 owner 连接的 `SO_PEERCRED` 进程号分组）；服务对节点的事务投递给**同进程的空闲 looper 线程**（`pick_reader` 优先纯读线程，并立即投递，不等 200 ms 轮询）。
+   最初投给了 cmd 的主线程——它正阻塞等自己这次调用的回复，之后不再读，回调永远停在队列里。
+3. **回调接口描述符**：用 `android.os.IResultReceiver` 时 cmd 永远等不到结果（rc=124）；改成 `com.android.internal.os.IResultReceiver` 后 cmd 正常退出（rc=0）。这是**实测结论**：cmd 是 stripped 二进制，没有符号可查，未对照 AOSP 源码。
+
+另有一处服务端 bug（同一提交）：`shell_scan` 把「第一个 FD 对象偏移为 0」误判成「未找到」，参数被整体丢掉（输出 `args=`）。改为单独返回 found 标志。
+
+**真机原文**（uid 2000，`su 2000`）：
+```
+$ cmd demo.aidl hello world ; echo cmd-rc=$?
+shell-ok svc=demo.aidl args=hello world
+cmd-rc=0
+```
+服务端日志：`txn code=SHELL fds=3 [5,6,7] binder_fd=4 rr=3 args=hello world`。
+参数解析的依据：parcel `dsize=164`、`osize=40`，即 3×24（fd）+ 4（计数）+ 40（"hello"+"world"）+ 2×24（binder）。
+
+**回归**：`regression.sh` 13/13 ALL PASS（新增 `cmd shell out (fd passthrough)`、`cmd exits 0 after reverse callback`）。
+负对照：把 `libbinder_shim.so` 改名后 **10 项 FAIL**、`NEG_RC=1`，随后改回（md5 `2b3314cafb…` 校验一致）。
+> 更正：提交 `f7580aa` 的提交信息写的是「9 项 FAIL」，实际数到的是 10 项，以本处为准。
+
+**ndk_server**：仍注册并常驻（`NDK_RC=124`），broker 的线程路由改动未影响它。
+
+**未验证 / 已知限制**：
+- 反向回调只在 `cmd` 上验证过一个客户端；`dumpsys` 没有回调路径；
+- 回调按 `resultCode=0`、`Bundle=null` 发送，没有携带真实数据；
+- 描述符是实测结果，不是读源码得到的；
+- broker 只改写请求中 **客户端 → 服务** 方向的 BINDER 对象，服务返回的对象没有翻译；
+- 服务端没有注册 pool 线程（服务只有一个主循环线程）；
+- 线程连接不回收：每个 (fd, tid) 一条，线程退出后 socket 仍保留。
 
 ---
 
@@ -257,9 +291,9 @@ ALL PASS
 - 根因与修法见 §3.6c 与 §四-3；**验收**：`ndk_server` 常驻（rc=124，非 134）。
 - 未做：NDK 客户端的 `AIBinder_prepareTransaction` -38 仍未查（与本项无关，独立问题）。
 
-### 任务 C（原 B）：真实客户端拿到结构化返回 —— ✅ 部分完成
+### 任务 C（原 B）：真实客户端拿到结构化返回 —— ✅ 完成
 - `service call demo.aidl 2 …`（真实 AOSP `service`，libbinder 解码）已拿到结构化 Parcel，见 P4 续；
-- 未做：`cmd` 客户端；需要真机再跑一次才能算完成。
+- `cmd demo.aidl hello world`（真实 AOSP `cmd`，含反向回调）rc=0 且输出服务端的结构化结果，见 P4 续二。
 
 ### 任务 D：syscall 服务器雏形（P5 前置）—— ❌ 未开始
 - 本轮没有做；参考逆向报告（光速 ptrace、VMOS linker+seccomp）。
@@ -328,6 +362,8 @@ adb shell "su 2000 sh /data/local/tmp/usbinder/regression.sh"
 - `1682983` build.sh 退出码修正（ls 文件名）
 - `764077a` fd 透传（SCM_RIGHTS）+ DUMP 分支 + regression 第 10 项
 - `240bf53` read_consumed 只覆盖 [cmd][tr]（修 ndk_server abort）+ 严格模式头解析 + regression 第 11 项（service call）
+- `1297c4e` shim 按线程建立 broker 连接（阻塞读不再占住共享 socket）
+- `f7580aa` 反向 binder 回调（节点表 + SO_PEERCRED 分组 + 单向事务）+ SHELL_COMMAND + regression 第 11–12 项（cmd）；dumpsys 顺延为第 13 项
 
 `dsh-android`
 - `92aeaf29` P1 验收原文

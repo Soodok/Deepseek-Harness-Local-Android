@@ -21,7 +21,8 @@ listServices=6；getService 回复 52 字节 + 双偏移 `[20,0]`；**`bwr.write
 
 2026-12-06 夜补记：fd 透传已通（dsh-linux-runtime 提交 `764077a`）——带 shim 的真实 `dumpsys activity` 输出 `usbinder-dump-ok svc=activity`。
 同日再补：`ABinderProcess_joinThreadPool` 的 abort 已修（提交 `240bf53`，根因：shim 把 parcel 计入 read_consumed → `BAD COMMAND 0`）；真实 `service call` 拿到结构化 Parcel。回归 11 项 ALL PASS。
-原文与未验证项见 `docs/reports/2026-12-06-usbinder-handoff.md` 的 P4 小节与 P4 续。未做：`cmd` 客户端、syscall 服务器雏形（任务 D）。
+原文与未验证项见 `docs/reports/2026-12-06-usbinder-handoff.md` 的 P4 小节与 P4 续。
+同夜再补：`cmd demo.aidl hello world` 打通（rc=0，含服务→客户端的反向回调；提交 `1297c4e`、`f7580aa`），回归 13 项 ALL PASS，见交接文档「P4 续二」。未做：syscall 服务器雏形（任务 D）。
 完整计划与证据见 `docs/reports/2026-12-05-android-services-plan.md`；
 **接手请先读 `docs/reports/2026-12-06-usbinder-handoff.md`**（实现要点、已知问题、P4/P5 任务与验收判据、调试开关、红线）。
 

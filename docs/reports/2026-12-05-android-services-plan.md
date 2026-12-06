@@ -313,6 +313,14 @@ broker 目前还不支持 fd 透传——这是 P4 的第一个具体任务。
   此前怀疑 INTERFACE 回复内容：四种形态结果相同，已排除。
 - 回归 11 项 ALL PASS；去掉 shim FAIL。未做：`cmd` 客户端；任务 D（syscall 服务器）未开始。
 
+### 2026-12-06 深夜：cmd（shellCommand + 反向回调）打通
+- 真机原文：`cmd demo.aidl hello world` → `shell-ok svc=demo.aidl args=hello world`，`cmd-rc=0`（uid 2000）。
+- 三处根因：① shim 所有线程共用一条 socket，阻塞读占住流（`1297c4e`，改为每 (fd, tid) 一条连接）；
+  ② 客户端本地 `ResultReceiver` 没有反向路由（`f7580aa`：broker 节点表 + SO_PEERCRED 分组 + 投递给同进程空闲 looper 线程）；
+  ③ 回调描述符实测必须是 `com.android.internal.os.IResultReceiver`，`android.os.IResultReceiver` 会让 cmd 卡到超时（rc=124）。
+- 回归 13 项 ALL PASS；负对照（改名 shim）10 项 FAIL、rc=1。ndk_server 仍常驻（rc=124）。
+- 细节、未验证项与 commit 索引见交接文档「P4 续二」。任务 D（syscall 服务器）仍未开始。
+
 ## 夜间收尾状态（2026-12-06 00:4x）
 
 **已完成并验证**：P1（真实 `service list/check` 可见我们的服务）、P2（真实 `getprop` 读我们的属性）、
