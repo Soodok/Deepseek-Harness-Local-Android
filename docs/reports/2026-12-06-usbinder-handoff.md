@@ -425,3 +425,35 @@ adb shell "su 2000 sh /data/local/tmp/usbinder/regression.sh"
 - `83c0c923` AIDL 闭环验收
 - `c4a8f59a` AI_CONTEXT 交接补记
 - `9ff83a4e` dumpsys 到达服务 + fd 透传为下一步
+
+## 稳定性修复：cmd 反向回调偶发丢失（2026-12-06 02:3x，提交 `fece4a2`）
+
+现象：`cmd demo.aidl hello world` 约 10–20% 概率超时（rc=124），两种形态——
+① 已经打印 `shell-ok` 但退出不了；② 什么都不打印。
+
+三个根因（都实测定位）：
+
+1. **反向回调投错了连接**：`pick_reader` 找不到纯读线程时会回落到「同进程任意阻塞读的连接」，
+   而那个连接往往正在等某个事务的 **reply**；它把收到的 `BR_TRANSACTION` 当成回复处理，回调就此丢失。
+   修法：反向回调**只投给 `pure_read` 的空闲 looper 线程**，没有就按 pid 挂起（`g_pend`），
+   等该进程下一次纯读或 poll 超时时再投。
+2. **挂起队列的刷新路径写错**（我在加挂起队列时引入的）：poll 超时分支在 `out_n==0` 时也调用
+   `deliver_queued()`，`out[0]` 为空 → 给客户端发了一个空读，客户端从此等不到回调。
+   修法：刷新分支区分「本连接有排队帧」与「只有 pid 挂起帧」，后者走 `pend_deliver_for()`。
+3. **回归脚本自己的竞态**：`pkill` 只发信号不等退出，下一段启动的客户端可能连到**正在退出**的旧 broker。
+   修法：cleanup 等 broker/server/server_aidl/ndk_server 进程全部消失（最多 5s）再删 socket、再 sleep 0.2。
+
+证据：
+
+```
+# 修复前：15 次里 3 次失败
+ok=12 bad=3
+# 修复后：连续两轮各 15 次，0 失败
+ok=15 bad=0   (×2)
+# 回归连续 5 次
+run 1..5: ALL PASS
+```
+
+同时把 `ndk_server` 的长驻检查补进回归（第 16/17 项）：
+`ndk_server alive after 3s` 与 `ndk_server registered (joinThreadPool)`，回归现为 **17 项**。
+
