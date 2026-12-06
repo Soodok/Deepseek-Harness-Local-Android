@@ -18,7 +18,8 @@ listServices=6；getService 回复 52 字节 + 双偏移 `[20,0]`；**`bwr.write
 
 仍未通：NDK `AIBinder_prepareTransaction` 在本机对 remote binder 恒 -38（直接/dlsym 都是，真实服务亦然），
 所以 AIDL 客户端回归改用自写 C 客户端；服务端 `ABinderProcess_joinThreadPool` 仍 abort。
-完整计划与证据见 `docs/reports/2026-12-05-android-services-plan.md`。
+完整计划与证据见 `docs/reports/2026-12-05-android-services-plan.md`；
+**接手请先读 `docs/reports/2026-12-06-usbinder-handoff.md`**（实现要点、已知问题、P4/P5 任务与验收判据、调试开关、红线）。
 
 
 ## 2026-12-05 自带网页内核（Gecko）：宿主已跑通，桥未接

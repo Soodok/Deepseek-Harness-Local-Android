@@ -1,0 +1,206 @@
+# 用户态 binder / Android 服务栈 —— 交接文档
+
+> 日期：2026-12-06
+> 执行域：真机 OnePlus PLZ110（Android 16 / arm64 / KernelSU），普通应用 UID `u0_a501` 与 `shell(2000)` 双域都验过
+> 代码位置：`dsh-linux-runtime/src/usbinder/`（C，NDK 28.2 构建）
+> 计划与逐日证据：`dsh-android/docs/reports/2026-12-05-android-services-plan.md`
+
+---
+
+## 一、这个项目在做什么
+
+目标：**不 root、不改内核、不依赖 namespace**，在普通 Android 进程里实现一套用户态 binder，
+让 Android 的服务模型（servicemanager → 服务 → 客户端）能跑起来，最终为"在 App 内启动 Android 系统服务"
+（init → zygote → system_server）铺路。
+
+依据：`docs/reports/2026-12-05-android-in-android-reverse.md` 对两家商业产品（光速虚拟机 / VMOS）的逆向结论——
+它们都不需要 PID 1、不需要 namespace，**第一块基石是 syscall 服务器，其中 binder 必须自己实现**。
+
+---
+
+## 二、当前进度（P0–P3 已完成并验收）
+
+| 阶段 | 内容 | 状态 | 验收证据 |
+|---|---|---|---|
+| P0 | broker + 服务注册表 + shim（LD_PRELOAD 接管 open/ioctl/mmap） | ✅ | 自有两进程 `reply=echo:hi` |
+| P0.5 | 独立测试 App（lab-usbinder） | ✅ | 普通应用 UID 下界面打出 `reply=echo:hello-from-app` |
+| P1 | servicemanager 兼容（getService/checkService/listServices/ping） | ✅ | 真实 `/system/bin/service list` / `check` |
+| P2 | 属性层（`__system_property_get/find/read_callback/foreach`） | ✅ | 真实 `/system/bin/getprop demo.prop` → `usbinder-ok` |
+| P3 | AIDL 服务闭环（code 5 注册 + 事务进出） | ✅ | AIDL 注册后被真实 `service check` 认出；事务回包 `aidl-server:hi` |
+| P4 | 真实客户端打到我们的服务（dumpsys） | 🟡 一半 | `dumpsys activity` 已投递 `DUMP_TRANSACTION`，但 fd 透传未实现，无输出 |
+| P5 | init / zygote / system_server | ❌ 未开始 | 需要系统级 syscall 服务器，工程量最大 |
+
+### 当前真机验收原文
+
+```
+$ /system/bin/service list
+Found 1 services:
+0	demo.aidl: []
+
+$ /system/bin/service check demo.aidl
+Service demo.aidl: found
+$ /system/bin/service check no.such.svc
+Service no.such.svc: not found
+
+$ LD_PRELOAD=libprop_shim.so /system/bin/getprop demo.prop
+usbinder-ok
+
+$ ./client_aidl demo.aidl hi
+status=0 reply=aidl-server:hi
+--- server
+txn code=2 tok=demo.aidl arg=hi
+```
+
+### 设备端回归（唯一权威判据）
+
+```
+adb push <所有二进制与 shim> /data/local/tmp/usbinder/
+adb shell "su 2000 sh /data/local/tmp/usbinder/regression.sh"
+```
+
+最后一次结果：**9 项 ALL PASS**（client2 echo / client_aidl echo / service list / service check /
+service check missing / getprop demo.prop / getprop list / service check (aidl reg) / aidl server txn）。
+负对照：把 `libbinder_shim.so` 改名再跑必须转红（脚本 exit 1）。
+
+---
+
+## 三、实现要点（照抄这些，别重新发明）
+
+### 3.1 传输层
+- shim 把 `/dev/binder` 的 open 重定向到 Unix socket（`USBINDER_SOCK`，默认 `/data/local/tmp/usbinder.sock`）；
+- 帧头 `ub_hdr{magic 'UBIN', type, write_size, read_size}`；type 1 = 请求，type 2 = 回复；
+- ioctl(BINDER_WRITE_READ) 整帧转发；BINDER_VERSION 本地回 8；SET_CONTEXT_MGR/MAX_THREADS 直接成功；
+- mmap(binder fd) → 匿名映射。
+
+### 3.2 必须拦的符号（少一个就静默漏接）
+`open` / `open64` / `openat` / `openat64` / `__openat` / **`__open_2`** / **`__openat_2`** / `ioctl` / `mmap`。
+> libbinder 实际用的是 fortify 形态 **`__open_2`**；只拦 open 系会全部漏掉，表现为"shim 明明加载了但 service 连到真 servicemanager"。
+
+### 3.3 指针与偏移（双向对称）
+- 请求方向：`tr.data.ptr.buffer` 是**客户端进程内指针** → shim 把 parcel 拷进帧、改成帧内偏移；
+- 回复方向：把偏移还原成**真实指针**，`offsets` 偏移表同样要还原；
+- 单程请求（read_size=0）多出来的回复必须丢弃，否则写穿客户端缓冲。
+
+### 3.4 三个必须上报/处理的字段
+1. **`bwr.write_consumed`**：内核会告诉 libbinder"写缓冲消费了多少"。不设置在，libbinder 认为命令没写出去，
+   会把同一批命令**反复追加重发**（实测 68→136→204）。这是所有"ping 无限重试"的总根因。
+2. `bwr.read_consumed` 按实际回包大小填。
+3. 无回复命令（BC_FREE_BUFFER / BC_ACQUIRE / BC_RELEASE）也要回**空读**，否则客户端永久阻塞。
+
+### 3.5 servicemanager 兼容细节（本机实测，勿照抄头文件）
+- `BR_SPAWN_LOOPER` 本机是 **0x720c**（NDK 头写的是 0x720d）；
+- PING（code `0x5f504e47`）回复 = `0x720c + BR_TRANSACTION_COMPLETE + BR_REPLY`；
+- 事务码：addService=**5**、getService=**4**、checkService=**2**、listServices=**6**、INTERFACE=0x5f4e5446；
+- getService/checkService 回复 = **52 字节布局 + 双偏移 `[20,0]`**（单偏移 `[20]` 会被读成 null）；
+- listServices 回复 = `[status][count][String16...]`；
+- 服务的 INTERFACE_TRANSACTION 由 broker 代答（服务端不用实现描述符查询）。
+
+### 3.6 进程健壮性
+- broker 必须 `signal(SIGPIPE, SIG_IGN)`，否则第一个客户端退出后回包会**直接杀死 broker**（第二个客户端必挂）；
+- 读失败要摘除连接（`drop_conn`），poll 循环要防越界。
+
+### 3.7 属性层必须独立成 .so
+`libprop_shim.so` 单独提供 `__system_property_get/find/read_callback/foreach`。
+**不要**混进 `libbinder_shim.so`：`service list` 启动时要读真实属性，被我们接管后拿不到真值会**直接卡死**（实测 rc=124）。
+
+---
+
+## 四、已知问题（按优先级）
+
+1. **fd 透传缺失**（P4 第一任务）
+   `dumpsys` 已把 `DUMP_TRANSACTION`（0x5F444D50）投到我们的服务，但服务无法回 fd，所以无输出。
+   需要：shim 用 `SCM_RIGHTS` 随帧带 fd → broker 保存并转发 → 接收端把 parcel 里 `BINDER_TYPE_FD` 的 fd 号改成真实 fd。
+
+2. **NDK 客户端事务不可用**
+   `AIBinder_prepareTransaction` 对本机任何 remote binder 恒 **-38**（直接调用 / `dlsym` / 真实系统服务 / root 与 shell 身份都一样），
+   而同一 binder 上 `AIBinder_ping` 返回 0；`AIBinder_transact` 必须配 prepare 产出的 parcel，手工 parcel 一律 **-22**。
+   → 我们自己的 AIDL 客户端改用自写 C（`client_aidl.c`）绕过；如需 libbinder 侧回归，走 C++ libbinder（需 AOSP 头）。
+
+3. **服务端 joinThreadPool abort**
+   `ABinderProcess_joinThreadPool()` 在 addService 成功后立刻报
+   `getAndExecuteCommand(fd=3) returned unexpected error -2147483648`。我们的自写服务端（`server*.c`）不受影响。
+   怀疑仍与某条 BR_* 语义或 looper 进入方式有关。
+
+---
+
+## 五、下一步计划（建议顺序 + 验收判据）
+
+### 任务 A：fd 透传（1–2 天）
+- shim：写帧时若 parcel 含 `BINDER_TYPE_FD`，把对应 fd 用 `SCM_RIGHTS` 附带；收帧时同样接收并改写 parcel 里的 fd 号；
+- broker：透传 fds（`recvmsg` 收、`sendmsg` 发），不解析内容；
+- **验收**：`server_aidl` 回 fd 后，`dumpsys activity` 打印出我们写进去的文本（`dumpsys-rc=0` 且 stdout 非空）。
+
+### 任务 B：P4 真实服务
+- 用一个真实 AOSP 服务二进制（不依赖硬件）接到 broker 上，或让我们的服务实现 `cmd` 需要的 AIDL 方法；
+- **验收**：真实客户端（`cmd`/`dumpsys`）拿到我们服务的结构化返回。
+
+### 任务 C：服务端 looper
+- 定位 `joinThreadPool` 的 INT_MIN abort（先从 libbinder 的 `talkWithDriver` 分支逐条对照）；
+- **验收**：`ndk_server` 能长期驻留并响应事务。
+
+### 任务 D：syscall 服务器雏形（P5 前置）
+- 参考逆向报告：光速用 ptrace 截 syscall、VMOS 用 linker 替换 + seccomp/SIGSYS；
+- 第一版只需覆盖 `open/read/write/ioctl/mmap/clone` 的最小集合；
+- **验收**：一个未修改的 AOSP 二进制（如 toybox 子命令）在我们的环境里跑通。
+
+### 任务 E：init/zygote/system_server（远期，按周计）
+- 前置：任务 A–D 全绿 + 属性区完整实现 + SELinux 标签伪造 + cgroup 委派；
+- **验收**：`system_server` 启动并注册 `activity` 等服务，`service list` 能看到系统服务。
+
+---
+
+## 六、复现与开发流程
+
+### 构建
+```
+cd dsh-linux-runtime/src/usbinder
+sh build.sh arm64          # 需要 NDK 28.2（路径见 build.sh）
+```
+产物：`broker-arm64`、`shim`(`libbinder_shim-arm64.so`)、`libprop_shim-arm64.so`、
+`server-arm64`、`server_aidl-arm64`、`client2-arm64`、`client_aidl-arm64` 等。
+
+### 部署
+```
+adb push *-arm64 /data/local/tmp/usbinder/   # 注意改成不带 -arm64 的目标名
+adb shell chmod 755 .../broker .../server* .../client*
+```
+
+### 回归
+```
+adb shell "su 2000 sh /data/local/tmp/usbinder/regression.sh"
+# 期望 ALL PASS；负对照（删 shim）必须 SOME FAILED 且 exit 1
+```
+
+### 调试开关
+- broker：`UB_TRACE_B=1`（逐条命令）、`UB_DUMP=1`（hex）、`UB_DUMP_STRUCT=1`（事务字段）、`UB_PASS=1`（透传真实内核，抓字节）
+- shim：`UB_TRACE=1`（写/读/回复字节）、`UB_PASS=1`（不接管，只观察）
+- 属性：`libprop_shim.so` 与 binder shim 分开加载
+
+---
+
+## 七、红线（别踩）
+
+1. 不要在手机上做 `rm -rf`，删除前先 `umount` 并确认没有挂载点（本项目曾因此把测试机卡死）。
+2. 不要把属性接管混进 binder shim（会让 `service` 卡死）。
+3. 判据不要写成宽匹配（`"found"` 会被 `"not found"` 假绿），必须用精确短语并做负对照。
+4. 改帧解析/指针/回包形态后，**先跑 regression.sh**，全绿再继续。
+5. 真机上的 `/data/local/tmp/usbinder` 只放二进制，不要往里塞日志与备份。
+
+---
+
+## 八、提交索引（本轮相关）
+
+`dsh-linux-runtime`
+- `f17ff6b` P1 完成（service list/check）
+- `63024f5` P2 属性层 + 回归脚本
+- `91e282e` SIGPIPE 修复 + AIDL 形态端到端
+- `8661486` AIDL 服务闭环（code 5 注册 + 事务进出）
+- `57acd3d` 回归判据收紧（假绿修复）
+- `61c8fb7` dlsym 对照（prepareTransaction -38）
+
+`dsh-android`
+- `92aeaf29` P1 验收原文
+- `d6ae88fa` P2 与负对照
+- `83c0c923` AIDL 闭环验收
+- `c4a8f59a` AI_CONTEXT 交接补记
+- `9ff83a4e` dumpsys 到达服务 + fd 透传为下一步
