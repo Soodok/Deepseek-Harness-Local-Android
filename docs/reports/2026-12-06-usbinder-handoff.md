@@ -27,7 +27,7 @@
 | P1 | servicemanager 兼容（getService/checkService/listServices/ping） | ✅ | 真实 `/system/bin/service list` / `check` |
 | P2 | 属性层（`__system_property_get/find/read_callback/foreach`） | ✅ | 真实 `/system/bin/getprop demo.prop` → `usbinder-ok` |
 | P3 | AIDL 服务闭环（code 5 注册 + 事务进出） | ✅ | AIDL 注册后被真实 `service check` 认出；事务回包 `aidl-server:hi` |
-| P4 | 真实客户端打到我们的服务（dumpsys） | 🟡 一半 | `dumpsys activity` 已投递 `DUMP_TRANSACTION`，但 fd 透传未实现，无输出 |
+| P4 | 真实客户端打到我们的服务（dumpsys） | 🟡 fd 透传已通 | `dumpsys activity` 带 shim 输出 `usbinder-dump-ok svc=activity`，rc=0（见下方 P4 小节）；`cmd` 结构化返回未做 |
 | P5 | init / zygote / system_server | ❌ 未开始 | 需要系统级 syscall 服务器，工程量最大 |
 
 ### 当前真机验收原文
@@ -61,6 +61,61 @@ adb shell "su 2000 sh /data/local/tmp/usbinder/regression.sh"
 最后一次结果：**9 项 ALL PASS**（client2 echo / client_aidl echo / service list / service check /
 service check missing / getprop demo.prop / getprop list / service check (aidl reg) / aidl server txn）。
 负对照：把 `libbinder_shim.so` 改名再跑必须转红（脚本 exit 1）。
+
+### P4 小节：dumpsys 输出原文（任务 A，2026-12-06 夜，提交 `764077a`）
+
+fd 透传实现后，真实 `dumpsys` 经 shim 得到的输出（原文，未删改）：
+
+```
+$ setsid ./broker &  ;  setsid env LD_PRELOAD=libbinder_shim.so ./server_aidl activity &
+$ LD_PRELOAD=/data/local/tmp/usbinder/libbinder_shim.so timeout 10 /system/bin/dumpsys activity; echo dumpsys-rc=$?
+usbinder-dump-ok svc=activity
+dumpsys-rc=0
+--- server log
+addService(name=activity) status=0
+txn code=DUMP fd=4
+```
+
+负对照（同一条 dumpsys，去掉 shim，走真实 servicemanager）：
+
+```
+$ timeout 15 /system/bin/dumpsys activity > out.txt; echo rc=$?
+rc=0
+out.txt: 75858 行
+---- TIME 2026/12/6 09:18:18 ----
+ACTIVITY MANAGER SETTINGS (dumpsys activity settings) activity_manager_constants:
+  max_cached_processes=1024
+  ...
+grep -c usbinder-dump-ok out.txt  -> 0
+```
+
+设备端回归（10 项，`su 2000 sh regression.sh` 原文）：
+
+```
+PASS client2 echo
+PASS client_aidl echo
+PASS service list
+PASS service check
+PASS service check missing
+PASS getprop demo.prop
+PASS getprop list
+PASS service check (aidl reg)
+PASS aidl server txn
+PASS dumpsys activity (fd passthrough)
+ALL PASS
+```
+
+回归负对照：`mv libbinder_shim.so libbinder_shim.so.neg` 后运行 → 7 项 FAIL（client2 / client_aidl / service list / service check / service check (aidl reg) / aidl server txn / dumpsys），3 项 PASS（check missing 与两个 getprop：属性层走独立的 libprop_shim，符合预期），`SOME FAILED`，脚本 rc=1；恢复后再次 ALL PASS。
+
+**关于 DUMP 的 fd 方向（纠正上一版计划）**：上一版写的是「服务建 pipe，把读端放进回复」，方向是反的。
+AOSP 的约定是 dumpsys 把**自己的输出端**以 `BINDER_TYPE_FD` 对象放进 DUMP 请求，服务写入这个 fd，
+写完关闭自己的副本，dumpsys 读到 EOF 即结束。本实现按此约定做（`server_aidl.c` 的 `DUMP_TXN` 分支）。
+
+**未验证项（诚实列出）**：
+- 回复方向（服务 → 客户端）携带 fd 的路径与请求方向共用同一套代码，但**没有真机用例**；
+- 单帧多 fd、超过 `UB_MAXFD`(16) 的情形未测；
+- 只测了 arm64；x86_64 未编、未测；
+- 第一次跑回归时，因 Git Bash 把 `/data/local/tmp` 转成 Windows 路径，新二进制**没有推上机**，那次 ALL PASS 跑的是旧二进制，已作废；推送后用 md5 校验（`6961a424…` / `7b0d3c70…`）再重跑。
 
 ---
 
@@ -99,6 +154,14 @@ service check missing / getprop demo.prop / getprop list / service check (aidl r
 - broker 必须 `signal(SIGPIPE, SIG_IGN)`，否则第一个客户端退出后回包会**直接杀死 broker**（第二个客户端必挂）；
 - 读失败要摘除连接（`drop_conn`），poll 循环要防越界。
 
+### 3.6b fd 与偏移表的实测事实（2026-12-06 核对 NDK 头）
+- `BINDER_TYPE_FD` = `B_PACK_CHARS('f','d','*',0x85)` = **`0x66642a85`**（上一版写的 0x73666426 是错的，别照抄）；
+- `binder_size_t` 为 u64：`offsets` 表的每一项是 **8 字节**，`offsets_size` 以字节计。真机回复 `[20,0]`（offsets_size=8）
+  即一项 u64 = 20，这也是它必须是 8 字节的原因；
+- flat_binder_object 为 24 字节：type(4) flags(4) handle/binder(8) cookie(8)，FD 对象的 fd 在 +8；
+- 随帧 fd 用 `SCM_RIGHTS` 挂在**帧头的第一次 sendmsg** 上，接收端必须用 `recvmsg` 读帧头；
+- 请求方向 BR/BC 命令流：`[cmd][tr][parcel][offsets]` 紧邻，解析时要跳过 offsets 段。
+
 ### 3.7 属性层必须独立成 .so
 `libprop_shim.so` 单独提供 `__system_property_get/find/read_callback/foreach`。
 **不要**混进 `libbinder_shim.so`：`service list` 启动时要读真实属性，被我们接管后拿不到真值会**直接卡死**（实测 rc=124）。
@@ -107,9 +170,8 @@ service check missing / getprop demo.prop / getprop list / service check (aidl r
 
 ## 四、已知问题（按优先级）
 
-1. **fd 透传缺失**（P4 第一任务）
-   `dumpsys` 已把 `DUMP_TRANSACTION`（0x5F444D50）投到我们的服务，但服务无法回 fd，所以无输出。
-   需要：shim 用 `SCM_RIGHTS` 随帧带 fd → broker 保存并转发 → 接收端把 parcel 里 `BINDER_TYPE_FD` 的 fd 号改成真实 fd。
+1. ~~fd 透传缺失~~ **已解决（2026-12-06，提交 `764077a`）**：shim 用 `SCM_RIGHTS` 随帧带 fd → broker 排队并转发 →
+   接收端 shim 把 `BINDER_TYPE_FD` 对象的 handle 换成真实 fd。`dumpsys activity` 已有输出，见 P4 小节。
 
 2. **NDK 客户端事务不可用**
    `AIBinder_prepareTransaction` 对本机任何 remote binder 恒 **-38**（直接调用 / `dlsym` / 真实系统服务 / root 与 shell 身份都一样），
@@ -125,10 +187,9 @@ service check missing / getprop demo.prop / getprop list / service check (aidl r
 
 ## 五、下一步计划（建议顺序 + 验收判据）
 
-### 任务 A：fd 透传（1–2 天）
-- shim：写帧时若 parcel 含 `BINDER_TYPE_FD`，把对应 fd 用 `SCM_RIGHTS` 附带；收帧时同样接收并改写 parcel 里的 fd 号；
-- broker：透传 fds（`recvmsg` 收、`sendmsg` 发），不解析内容；
-- **验收**：`server_aidl` 回 fd 后，`dumpsys activity` 打印出我们写进去的文本（`dumpsys-rc=0` 且 stdout 非空）。
+### 任务 A：fd 透传 —— ✅ 已完成（2026-12-06，提交 `764077a`）
+- 验收结果：带 shim 的 `dumpsys activity` 输出 `usbinder-dump-ok svc=activity`，rc=0；去掉 shim 输出真实 activity 内容，计数 0；回归 10 项 ALL PASS；去掉 shim 回归转红。原文见 P4 小节。
+- 与原计划的差异：DUMP 的 fd 方向是客户端 → 服务（dumpsys 的输出端），服务不建 pipe 回传（原描述有误）。
 
 ### 任务 B：P4 真实服务
 - 用一个真实 AOSP 服务二进制（不依赖硬件）接到 broker 上，或让我们的服务实现 `cmd` 需要的 AIDL 方法；
@@ -197,6 +258,10 @@ adb shell "su 2000 sh /data/local/tmp/usbinder/regression.sh"
 - `8661486` AIDL 服务闭环（code 5 注册 + 事务进出）
 - `57acd3d` 回归判据收紧（假绿修复）
 - `61c8fb7` dlsym 对照（prepareTransaction -38）
+
+`dsh-linux-runtime`（本轮）
+- `1682983` build.sh 退出码修正（ls 文件名）
+- `764077a` fd 透传（SCM_RIGHTS）+ DUMP 分支 + regression 第 10 项
 
 `dsh-android`
 - `92aeaf29` P1 验收原文

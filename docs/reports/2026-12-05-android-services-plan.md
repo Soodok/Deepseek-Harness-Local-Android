@@ -296,6 +296,14 @@ txn code=1598311760 tok= arg=      # 0x5F444D50 = DUMP_TRANSACTION
 下一步要让它有输出，需要实现 DUMP_TRANSACTION 的 **fd 传递**（reply 里塞 BINDER_TYPE_FD），
 broker 目前还不支持 fd 透传——这是 P4 的第一个具体任务。
 
+### 2026-12-06 夜：任务 A（fd 透传）完成
+- 方向纠正：DUMP 的 fd 由 dumpsys 放在**请求**里（客户端 → 服务），服务写入后关闭副本；上面"reply 里塞 fd"的描述有误。
+- 真机结果：`LD_PRELOAD=libbinder_shim.so dumpsys activity` → `usbinder-dump-ok svc=activity`，rc=0；服务端日志 `txn code=DUMP fd=4`。
+- 负对照：去掉 shim，dumpsys 输出 75858 行真实 activity 内容，计数 0。
+- 回归 10 项 ALL PASS；去掉 `libbinder_shim.so` 时 7 项 FAIL，脚本 rc=1。
+- 提交：dsh-linux-runtime `764077a`（实现 + 回归），`1682983`（build.sh 退出码修正）。
+- 详细原文与未验证项见交接文档 P4 小节。
+
 ## 夜间收尾状态（2026-12-06 00:4x）
 
 **已完成并验证**：P1（真实 `service list/check` 可见我们的服务）、P2（真实 `getprop` 读我们的属性）、
