@@ -55,8 +55,8 @@
   post({ type: "pageReady", url: location.href });
 
   // 原生 → 页面：返回键先问「页面自己有没有开着浮层」。
-  // 逻辑取自 DSHA 的 page.js（MIT）：只处理网页已展示的最上层，
-  // 普通历史回退交给原生；页面不做任何 DOM 删除（React 持有的节点不能硬拔）。
+  // 只处理网页已展示的最上层对话框/菜单；普通历史回退交给原生。
+  // 页面不做任何 DOM 删除 —— React 持有的节点不能硬拔。
   function visible(el) {
     return el && el.getClientRects().length && getComputedStyle(el).visibility !== "hidden";
   }
@@ -68,6 +68,7 @@
   }
 
   function pageBack() {
+    // 1) 页面自己开的对话框 / 菜单：送 Escape，让组件自己关。
     const layers = Array.from(document.querySelectorAll(
       '[role="dialog"], [aria-modal="true"], [role="menu"], [data-trigger-menu], dialog[open]'
     )).filter(visible);
@@ -77,11 +78,13 @@
       sendEscape(top.contains(focus) ? focus : top);
       return true;
     }
-    const frame = document.querySelector('[data-mobile-nav="frame"]');
-    if (visible(frame) && !frame.hasAttribute("data-sidebar-collapsed")) {
-      sendEscape();
-      return true;
-    }
+
+    // ★侧栏不在这里处理 —— 这里曾经有一条「窄屏展开时发合成 Ctrl+Alt+B」
+    //   的分支，实测是假的：探针报 expandedBefore=false、expandedAfter=false，
+    //   合成 keydown 没能折叠侧栏。它返回 true 只会把返回键吞掉、什么也不发生，
+    //   比不处理更糟。真机结论是：展开侧栏后按返回键，App 直接退出。
+    //   要修这一条得先弄清 DSH 快捷键为何不认合成事件（isTrusted 过滤？
+    //   还是 recorder 需要真实手势），那是独立的一轮工作。
     return false;
   }
 
