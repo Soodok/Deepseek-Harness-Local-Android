@@ -19,7 +19,9 @@ listServices=6；getService 回复 52 字节 + 双偏移 `[20,0]`；**`bwr.write
 仍未通：NDK `AIBinder_prepareTransaction` 在本机对 remote binder 恒 -38（直接/dlsym 都是，真实服务亦然），
 所以 AIDL 客户端回归改用自写 C 客户端；服务端 `ABinderProcess_joinThreadPool` 仍 abort。
 
-2026-12-06 夜补记：fd 透传已通（dsh-linux-runtime 提交 `764077a`）——带 shim 的真实 `dumpsys activity` 输出 `usbinder-dump-ok svc=activity`，回归 10 项 ALL PASS。原文与未验证项见 `docs/reports/2026-12-06-usbinder-handoff.md` 的 P4 小节。
+2026-12-06 夜补记：fd 透传已通（dsh-linux-runtime 提交 `764077a`）——带 shim 的真实 `dumpsys activity` 输出 `usbinder-dump-ok svc=activity`。
+同日再补：`ABinderProcess_joinThreadPool` 的 abort 已修（提交 `240bf53`，根因：shim 把 parcel 计入 read_consumed → `BAD COMMAND 0`）；真实 `service call` 拿到结构化 Parcel。回归 11 项 ALL PASS。
+原文与未验证项见 `docs/reports/2026-12-06-usbinder-handoff.md` 的 P4 小节与 P4 续。未做：`cmd` 客户端、syscall 服务器雏形（任务 D）。
 完整计划与证据见 `docs/reports/2026-12-05-android-services-plan.md`；
 **接手请先读 `docs/reports/2026-12-06-usbinder-handoff.md`**（实现要点、已知问题、P4/P5 任务与验收判据、调试开关、红线）。
 

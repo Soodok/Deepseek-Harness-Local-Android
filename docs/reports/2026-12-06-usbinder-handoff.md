@@ -27,7 +27,7 @@
 | P1 | servicemanager 兼容（getService/checkService/listServices/ping） | ✅ | 真实 `/system/bin/service list` / `check` |
 | P2 | 属性层（`__system_property_get/find/read_callback/foreach`） | ✅ | 真实 `/system/bin/getprop demo.prop` → `usbinder-ok` |
 | P3 | AIDL 服务闭环（code 5 注册 + 事务进出） | ✅ | AIDL 注册后被真实 `service check` 认出；事务回包 `aidl-server:hi` |
-| P4 | 真实客户端打到我们的服务（dumpsys） | 🟡 fd 透传已通 | `dumpsys activity` 带 shim 输出 `usbinder-dump-ok svc=activity`，rc=0（见下方 P4 小节）；`cmd` 结构化返回未做 |
+| P4 | 真实客户端打到我们的服务（dumpsys / service call） | 🟡 大部分通 | `dumpsys activity` 输出 `usbinder-dump-ok svc=activity`；`service call demo.aidl 2 …` 拿到真实 libbinder 解码的结构化 Parcel（见 P4 小节）；`cmd` 未测 |
 | P5 | init / zygote / system_server | ❌ 未开始 | 需要系统级 syscall 服务器，工程量最大 |
 
 ### 当前真机验收原文
@@ -111,7 +111,60 @@ ALL PASS
 AOSP 的约定是 dumpsys 把**自己的输出端**以 `BINDER_TYPE_FD` 对象放进 DUMP 请求，服务写入这个 fd，
 写完关闭自己的副本，dumpsys 读到 EOF 即结束。本实现按此约定做（`server_aidl.c` 的 `DUMP_TXN` 分支）。
 
+### P4 续：service call 结构化回复 + ndk_server 常驻（任务 B / C，提交 `240bf53`）
+
+真实 AOSP 客户端 `service call` 打到我们的 AIDL 服务（请求里的严格模式头 / SYST 头 / token / 参数全部由服务端解析）：
+
+```
+$ LD_PRELOAD=libbinder_shim.so /system/bin/service call demo.aidl 2 s16 android.os.IServiceManager s16 hi
+Result: Parcel(
+0x00000000: 00000000 00000026 00690061 006c0064 '....&...a.i.d.l.'
+0x00000010: 0073002d 00720065 00650076 003a0072 '-.s.e.r.v.e.r.:.'
+0x00000020: 006e0061 00720064 0069006f 002e0064 'a.n.d.r.o.i.d...'
+0x00000030: 0073006f 0049002e 00650053 00760072 'o.s...I.S.e.r.v.'
+0x00000040: 00630069 004d0065 006e0061 00670061 'i.c.e.M.a.n.a.g.'
+0x00000050: 00720065 00000000                   'e.r.....        '))
+```
+解码：status=0，String16 长度 0x26(38)，内容 `aidl-server:android.os.IServiceManager`。
+服务端日志：`txn code=2 tok=demo.aidl arg=android.os.IServiceManager`（真实请求参数被正确解析）。
+
+B（ndk_server）修复前后：
+
+```
+修复前（logcat 原文）：
+E IPCThreadState: *** BAD COMMAND 0 received from Binder driver
+F IPCThreadState: getAndExecuteCommand(fd=3) returned unexpected error -2147483648, aborting
+ndk_server-rc=134
+修复后：
+addService(demo.ndk) status=0
+ndk server ready pid=27338
+ndk_server-rc=124        （常驻，6 秒超时退出，无 abort）
+```
+
+设备端回归（11 项，`su 2000 sh regression.sh` 原文）：
+
+```
+PASS client2 echo
+PASS client_aidl echo
+PASS service list
+PASS service check
+PASS service check missing
+PASS getprop demo.prop
+PASS getprop list
+PASS service check (aidl reg)
+PASS aidl server txn
+PASS service call (structured reply)
+PASS dumpsys activity (fd passthrough)
+ALL PASS
+```
+负对照：去掉 `libbinder_shim.so` 后 FAIL（脚本 exit 1）。
+
+**关于 INTERFACE 回复（C 的排查记录）**：在修复前，`service call` 拿到 handle 后会发 INTERFACE 并报 "does not exist"。
+我试了四种 INTERFACE 回复形态（原样 / 带 status / 空 / 固定字符串），结果一样，因此**不是回复内容的问题**；
+真正原因是读缓冲里 parcel 字节被当成命令（同 B）。修后 `service call` 直接成功。
+
 **未验证项（诚实列出）**：
+- `cmd`（另一个真实客户端）未测；
 - 回复方向（服务 → 客户端）携带 fd 的路径与请求方向共用同一套代码，但**没有真机用例**；
 - 单帧多 fd、超过 `UB_MAXFD`(16) 的情形未测；
 - 只测了 arm64；x86_64 未编、未测；
@@ -146,6 +199,7 @@ AOSP 的约定是 dumpsys 把**自己的输出端**以 `BINDER_TYPE_FD` 对象�
 - `BR_SPAWN_LOOPER` 本机是 **0x720c**（NDK 头写的是 0x720d）；
 - PING（code `0x5f504e47`）回复 = `0x720c + BR_TRANSACTION_COMPLETE + BR_REPLY`；
 - 事务码：addService=**5**、getService=**4**、checkService=**2**、listServices=**6**、INTERFACE=0x5f4e5446；
+- **（2026-12-06 纠正）`0x720c` 是 `BR_NOOP`（`_IO('r',12)`），不是 `BR_SPAWN_LOOPER`；`BR_SPAWN_LOOPER` = `_IO('r',13)` = 0x720d。** 旧表写错了，pong 发的 0x720c 对 libbinder 来说是无害的 NOOP；
 - getService/checkService 回复 = **52 字节布局 + 双偏移 `[20,0]`**（单偏移 `[20]` 会被读成 null）；
 - listServices 回复 = `[status][count][String16...]`；
 - 服务的 INTERFACE_TRANSACTION 由 broker 代答（服务端不用实现描述符查询）。
@@ -161,6 +215,13 @@ AOSP 的约定是 dumpsys 把**自己的输出端**以 `BINDER_TYPE_FD` 对象�
 - flat_binder_object 为 24 字节：type(4) flags(4) handle/binder(8) cookie(8)，FD 对象的 fd 在 +8；
 - 随帧 fd 用 `SCM_RIGHTS` 挂在**帧头的第一次 sendmsg** 上，接收端必须用 `recvmsg` 读帧头；
 - 请求方向 BR/BC 命令流：`[cmd][tr][parcel][offsets]` 紧邻，解析时要跳过 offsets 段。
+
+### 3.6c read_consumed 只覆盖 [cmd][tr]（2026-12-06，修 ndk_server abort）
+- 真实内核里 parcel 与 offsets 在 mmap 区，**不在命令流里**；libbinder 只解析 `read_consumed` 之内的命令；
+- 我们的 broker 把 parcel 内联在读缓冲里。若 shim 报告整帧长度，libbinder 会把 parcel 字节当命令读（见 §四-3 的 BAD COMMAND 0）；
+- 所以 shim 对带数据的 BR_REPLY/BR_TRANSACTION 只报告 `4 + sizeof(tr)`，parcel 留在缓冲里，由 tr 里的指针访问；
+- **连带影响**：自写的原始客户端（`server.c`/`client2.c`/`client_aidl.c`/`server_aidl.c`）用 `read_consumed` 判界时必须改成按缓冲容量判界；
+  否则 addService 的回复会被判成失败（实测 `demo.echo` 注册失败、整条回归红）。
 
 ### 3.7 属性层必须独立成 .so
 `libprop_shim.so` 单独提供 `__system_property_get/find/read_callback/foreach`。
@@ -178,10 +239,11 @@ AOSP 的约定是 dumpsys 把**自己的输出端**以 `BINDER_TYPE_FD` 对象�
    而同一 binder 上 `AIBinder_ping` 返回 0；`AIBinder_transact` 必须配 prepare 产出的 parcel，手工 parcel 一律 **-22**。
    → 我们自己的 AIDL 客户端改用自写 C（`client_aidl.c`）绕过；如需 libbinder 侧回归，走 C++ libbinder（需 AOSP 头）。
 
-3. **服务端 joinThreadPool abort**
-   `ABinderProcess_joinThreadPool()` 在 addService 成功后立刻报
-   `getAndExecuteCommand(fd=3) returned unexpected error -2147483648`。我们的自写服务端（`server*.c`）不受影响。
-   怀疑仍与某条 BR_* 语义或 looper 进入方式有关。
+3. ~~服务端 joinThreadPool abort~~ **已解决（2026-12-06，提交 `240bf53`）**
+   根因：broker 把 parcel 内联在读缓冲里（紧跟 tr），shim 把整帧报成 `read_consumed`，libbinder 把 parcel 字节当成下一条命令读到 0，
+   logcat 原文 `*** BAD COMMAND 0 received from Binder driver` → `getAndExecuteCommand ... aborting`（SIGABRT，rc=134）。
+   修法见 §3.8。修后 `ndk_server` 常驻（6 秒超时退出，rc=124）。
+   注意：`-2147483648` 就是 libbinder 的 `UNKNOWN_ERROR`（INT_MIN），它只是结果码，真正的错误记在 logcat 里，不在 stdout。
 
 ---
 
@@ -191,13 +253,16 @@ AOSP 的约定是 dumpsys 把**自己的输出端**以 `BINDER_TYPE_FD` 对象�
 - 验收结果：带 shim 的 `dumpsys activity` 输出 `usbinder-dump-ok svc=activity`，rc=0；去掉 shim 输出真实 activity 内容，计数 0；回归 10 项 ALL PASS；去掉 shim 回归转红。原文见 P4 小节。
 - 与原计划的差异：DUMP 的 fd 方向是客户端 → 服务（dumpsys 的输出端），服务不建 pipe 回传（原描述有误）。
 
-### 任务 B：P4 真实服务
-- 用一个真实 AOSP 服务二进制（不依赖硬件）接到 broker 上，或让我们的服务实现 `cmd` 需要的 AIDL 方法；
-- **验收**：真实客户端（`cmd`/`dumpsys`）拿到我们服务的结构化返回。
+### 任务 B：服务端 looper（joinThreadPool 的 INT_MIN abort）—— ✅ 已修（2026-12-06，提交 `240bf53`）
+- 根因与修法见 §3.6c 与 §四-3；**验收**：`ndk_server` 常驻（rc=124，非 134）。
+- 未做：NDK 客户端的 `AIBinder_prepareTransaction` -38 仍未查（与本项无关，独立问题）。
 
-### 任务 C：服务端 looper
-- 定位 `joinThreadPool` 的 INT_MIN abort（先从 libbinder 的 `talkWithDriver` 分支逐条对照）；
-- **验收**：`ndk_server` 能长期驻留并响应事务。
+### 任务 C（原 B）：真实客户端拿到结构化返回 —— ✅ 部分完成
+- `service call demo.aidl 2 …`（真实 AOSP `service`，libbinder 解码）已拿到结构化 Parcel，见 P4 续；
+- 未做：`cmd` 客户端；需要真机再跑一次才能算完成。
+
+### 任务 D：syscall 服务器雏形（P5 前置）—— ❌ 未开始
+- 本轮没有做；参考逆向报告（光速 ptrace、VMOS linker+seccomp）。
 
 ### 任务 D：syscall 服务器雏形（P5 前置）
 - 参考逆向报告：光速用 ptrace 截 syscall、VMOS 用 linker 替换 + seccomp/SIGSYS；
@@ -262,6 +327,7 @@ adb shell "su 2000 sh /data/local/tmp/usbinder/regression.sh"
 `dsh-linux-runtime`（本轮）
 - `1682983` build.sh 退出码修正（ls 文件名）
 - `764077a` fd 透传（SCM_RIGHTS）+ DUMP 分支 + regression 第 10 项
+- `240bf53` read_consumed 只覆盖 [cmd][tr]（修 ndk_server abort）+ 严格模式头解析 + regression 第 11 项（service call）
 
 `dsh-android`
 - `92aeaf29` P1 验收原文

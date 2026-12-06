@@ -304,6 +304,15 @@ broker 目前还不支持 fd 透传——这是 P4 的第一个具体任务。
 - 提交：dsh-linux-runtime `764077a`（实现 + 回归），`1682983`（build.sh 退出码修正）。
 - 详细原文与未验证项见交接文档 P4 小节。
 
+### 2026-12-06 夜：任务 B（joinThreadPool abort）与任务 C（service call）
+- B 根因：shim 把带 parcel 的 BR_REPLY 整帧报告为 read_consumed，libbinder 把 parcel 字节当命令读到 0
+  → logcat `*** BAD COMMAND 0 received from Binder driver` → abort（rc=134）。修后 rc=124（常驻）。提交 `240bf53`。
+- 纠正：旧表里的 0x720c 其实是 BR_NOOP，BR_SPAWN_LOOPER 是 0x720d。
+- C：真实 `service call demo.aidl 2 …` 拿到 `Result: Parcel(00000000 00000026 …)` = `aidl-server:android.os.IServiceManager`；
+  请求里的严格模式头（0x80000000 / -1 / SYST）由服务端跳过后解析参数。
+  此前怀疑 INTERFACE 回复内容：四种形态结果相同，已排除。
+- 回归 11 项 ALL PASS；去掉 shim FAIL。未做：`cmd` 客户端；任务 D（syscall 服务器）未开始。
+
 ## 夜间收尾状态（2026-12-06 00:4x）
 
 **已完成并验证**：P1（真实 `service list/check` 可见我们的服务）、P2（真实 `getprop` 读我们的属性）、
