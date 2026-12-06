@@ -485,6 +485,23 @@ shim 路径的 `cmd` 在**冷启动后第一次**约 1/10 概率 rc=124、**空�
 已排除：反向回调投递（改成只投纯读线程 + 挂起队列后压测 15×2 全绿）、回归脚本进程竞态（cleanup 已等进程退出）。
 仍未排除：fd 透传在冷启动时的竞态（空输出意味着 cmd 没拿到 out fd 的内容）。
 回归里对该项做了**一次可见重试**（打印 `(cmd retried once)`），两次都失败仍判 FAIL。
-定位建议：在 broker 收到 shellCommand 时记录「帧内 FD 对象数 vs 随帧 SCM_RIGHTS 的 fd 数」，
+**2026-12-06 03:0x 补充证据（冷启循环 12×3 轮，命中 1/10）**：
+
+```
+iter 0 FAIL rc=124 out=[]
+--- srv.log:   addService(name=demo.aidl) status=0     ← 服务端从未收到该事务
+--- broker.log:
+broker ready at /data/local/tmp/usbinder.sock
+addService demo.aidl -> handle 1
+conn 2 closed
+conn 1 closed
+```
+
+即：**服务端从未收到 shellCommand**，broker 只看到两个连接被 accept 后又在超时被杀时关闭。
+所以问题不在 fd 透传/反向回调，而在**更早的建连或首帧阶段**（cmd 已连上 broker，但首帧没有走完）。
+定位建议：给 broker 的 accept/首帧加一条**低成本计数日志**（不打印字节，只记「conn N connected / first frame type/size」），
+在冷启循环里复现后即可判定是「shim 连上但没发首帧」还是「broker 收到了但没解析」。
+
+定位建议（旧）：在 broker 收到 shellCommand 时记录「帧内 FD 对象数 vs 随帧 SCM_RIGHTS 的 fd 数」，
 不一致即命中；或在 shim 接收侧记录 fd 改写前后的编号。
 
