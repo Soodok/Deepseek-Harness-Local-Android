@@ -210,6 +210,9 @@ async function loadPlugin(engineWithAgentModel, opts = {}) {
       ? (opts.agentLiteral || "var AgentModel = class { constructor(){} };\nexport { AgentModel };\n")
       : "// 0.2.1-rc.x: this engine has no model-selection class\nexport const x = 1;\n",
   );
+  fs.writeFileSync(path.join(agentLib, "..", "package.json"), JSON.stringify({
+    version: engineWithAgentModel || opts.loopContract ? "0.2.2-rc.3" : "0.2.1-rc.2",
+  }));
   // 造一个假 dsh-agent-loop 包：硬契约判据读的就是这里的断言文案
   const loopLib = path.join(engineRoot, "lib", "node_modules", "@deepseek-ai", "dsh-agent-loop", "lib");
   fs.mkdirSync(loopLib, { recursive: true });
@@ -236,6 +239,8 @@ async function loadPlugin(engineWithAgentModel, opts = {}) {
     "export function defineTool(o){ return o; }\n",
   );
   const dst = path.join(pluginDir, "fast-mode.mjs");
+  if (opts.flat) fs.renameSync(path.join(engineRoot, "lib", "node_modules"), path.join(engineRoot, "node_modules"));
+  if (opts.unknown) fs.renameSync(path.join(engineRoot, "lib"), path.join(engineRoot, "unavailable"));
   fs.copyFileSync(PLUGIN, dst);
   // DSH_HOME 指到临时目录，标记文件写这里
   const home = path.join(tmp, "home");
@@ -510,6 +515,22 @@ async function loadPlugin(engineWithAgentModel, opts = {}) {
           (hooks["agent/pre-step"] || []).length === 0,
         "hooks=" + Object.keys(hooks).filter((k) => !k.startsWith("__")).join(","));
 
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+for (const opts of [{ flat: true }, { unknown: true }, {}]) {
+  const { mod, home, tmp } = await loadPlugin(true, { ...opts, loopContract: true });
+  const { hooks, ctx } = makeCtx();
+  fs.writeFileSync(path.join(home, "fast-mode"), "1");
+  await mod.apply(ctx);
+  const { agent, state } = makeAgent(true, "extra_high");
+  const request = await runRequestHook(hooks, agent, state);
+  check("E1 prepared effort is immutable " + JSON.stringify(opts), !request.threw, String(request.threw));
+  await runPreStepHook(hooks, agent, state);
+  check("E2 modern API selected off " + JSON.stringify(opts), state.selectCalls.length === 1);
+  const decision = { kind: "enter", messages: [] };
+  const result = await hooks["agent/pre-step"][0]?.({ agent: {} }, () => decision);
+  check("E3 missing model leaves pre-step decision intact " + JSON.stringify(opts), result === decision);
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 

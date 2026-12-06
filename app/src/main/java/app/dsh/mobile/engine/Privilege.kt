@@ -692,6 +692,7 @@ object Privilege {
      * 只查**关键文件与目录本身**（够覆盖真实故障面：版本戳、插件、配置、guardian 元数据）。
      */
     private fun hasUnreadableEntries(ctx: Context, home: java.io.File): Boolean {
+        if (ProfileAccess.inspect(home) == ProfileAccess.State.DENIED) return true
         val probes = mutableListOf(home)
         val engine = java.io.File(home.parentFile, "engine")
         probes += java.io.File(engine, ".runtime-version")            // engine/.runtime-version
@@ -704,8 +705,8 @@ object Privilege {
         //   node_modules/.bin        —— Failed to remove .../node_modules/.bin
         //   node_modules 与 profiles/web 本身 —— 两个报错的直接宿主
         val webProfile = java.io.File(home, "profiles/web")
+        probes += java.io.File(home, "profiles")
         probes += webProfile
-        probes += java.io.File(webProfile, "package.json")
         probes += java.io.File(webProfile, "node_modules")
         probes += java.io.File(webProfile, "node_modules/.bin")
         // ★v1.8.x：storages/ 与它下面**所有** json 必须单独探。
@@ -730,7 +731,7 @@ object Privilege {
             if (!p.exists()) continue
             val ok = runCatching {
                 if (p.isDirectory) {
-                    p.listFiles() != null      // 目录：能否列出（无 x/r 位会返回 null）
+                    p.canExecute() && p.listFiles() != null
                 } else {
                     p.inputStream().use { it.read() }   // 文件：能否真正读
                     true
@@ -890,7 +891,7 @@ object Privilege {
                 append("find ").append(homeQ).append(' ')
                 append("-xdev ")
                 append(pruneExpr)
-                append("-exec chown ").append(uid).append(':').append(uid)
+                append("-exec chown -h ").append(uid).append(':').append(uid)
                 append(" {} + 2>/dev/null; ")
                 append("chmod -R u+rwX ").append(engineQ).append(" 2>/dev/null; ")
                 // ── v1.4.45（issue #74）：按**当前引擎 uid**清理 pnpm 自管理状态 ──
@@ -933,12 +934,6 @@ object Privilege {
                     .append(" 2>/dev/null); ")
                 append("[ -n \"\$CTX\" ] && chcon -R \"\$CTX\" ")
                     .append(homeQ).append(' ').append(engineQ).append(" 2>/dev/null; ")
-                // 自检（#74 第 4 步）：以 app uid 真实读一次被 root 写过的关键文件，
-                // READ-OK / READ-DENIED 写进日志，远程排障时一眼定位是哪层挡路。
-                append("S=\$(su ").append(uid).append(" -c cat ")
-                    .append(shellQuote(home.absolutePath + "/profiles/web/package.json"))
-                    .append(" 2>/dev/null | head -c 1); ")
-                append("case \"\$S\" in ?*) echo ISLAND-SELFTEST-READ-OK ;; *) echo ISLAND-SELFTEST-READ-DENIED ;; esac; ")
                 // 审计（#74 第 5 步）：清单外 root 残留计数（非 root 引擎时才有意义）。
                 // 排除 pnpm 自管理状态（锁树 + metadata），其余 root 属主都算残留。
                 if (euid != 0) {
@@ -952,6 +947,14 @@ object Privilege {
                 append("echo ok")
             }
             val out = runPrivileged(ctx, cmd)
+            if (ProfileAccess.inspect(home) == ProfileAccess.State.DENIED) ProfileAccess.repairOwnerModes(home)
+            val state = ProfileAccess.inspect(home)
+            Log.i(TAG, when (state) {
+                ProfileAccess.State.READABLE -> "ISLAND-SELFTEST-READ-OK"
+                ProfileAccess.State.MISSING -> "ISLAND-SELFTEST-NO-PROFILE"
+                else -> "ISLAND-SELFTEST-READ-DENIED"
+            })
+            if (state == ProfileAccess.State.DENIED || hasUnreadableEntries(ctx, home)) return false
             if (out == null) {
                 // 无特权通道：只要「自己修」动过手就仍有救（属主类问题才必须特权）
                 Log.w(TAG, "fixHomeOwnership: no privileged channel; self-repair only (touched=$selfFixed)")
@@ -1015,6 +1018,7 @@ object Privilege {
      */
     private fun repairOwnedTree(root: java.io.File, depth: Int = 0): Int {
         if (depth > 12) return 0            // 防符号链接成环 / 异常深树
+        if (java.nio.file.Files.isSymbolicLink(root.toPath())) return 0
         if (!root.exists()) return 0
         var touched = 0
         val isDir = root.isDirectory

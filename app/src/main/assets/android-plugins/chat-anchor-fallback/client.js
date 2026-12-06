@@ -37,7 +37,7 @@
  * 视口内、贴着 trigger 的坐标，写进**内联 !important**（内联 !important 在
  * 层叠里高于任何作者样式表的 !important，因此也能压过 mobile-layout 插件
  * 给「统计胶囊详情」写的固定定位规则 —— 那套规则按文本关键词匹配，
- * 会把每轮用量面板一起命中）。新内核上这个插件什么都不做。
+ * 会把每轮用量面板一起命中）。现代窄屏用视口固定的统计面板，避免 CSS 锚点跟随消息滚走。
  *
  * ## 判据
  *
@@ -256,10 +256,21 @@ window.__ModuleLoader__.load({
      */
     function apply(ctx) {
       if (supportsAnchor()) {
-        // 新内核：上游那套 CSS 锚点定位本来就是对的，一个字都不改。
-        if (typeof console !== "undefined") {
-          console.info("[android-anchor-fallback] CSS anchor positioning available; fallback idle");
-        }
+        // Both upstream stat seats portal to body and set the same anchor-name prefix.
+        var style = document.createElement("style");
+        var seat = 'body > [role="dialog"]:not([aria-modal="true"])[style*="--dsh-stat-"]';
+        var rules = '{--stat-top:clamp(12px,max(var(--dsh-frame-overlay-top,12px),' +
+          'calc(var(--dshm-stats-top,0px) + var(--dshm-stats-height,0px) + 8px)),45dvh);' +
+          'position:fixed!important;position-anchor:auto!important;position-try-fallbacks:none!important;' +
+          'inset:var(--stat-top) 12px auto!important;margin:0 auto!important;' +
+          'width:min(440px,calc(100vw - 24px))!important;max-height:calc(100dvh - var(--stat-top) - 12px)!important;' +
+          'overflow-y:auto!important;z-index:' + Z_INDEX + '!important}';
+        style.textContent = '@media(max-width:767px){html ' + seat + rules + '}' +
+          'html[data-dshm-mode="mobile"] ' + seat + rules;
+        document.head.appendChild(style);
+        if (ctx && typeof ctx.effect === "function") ctx.effect(function () {
+          return function () { style.remove(); };
+        });
         return;
       }
       if (typeof console !== "undefined") {

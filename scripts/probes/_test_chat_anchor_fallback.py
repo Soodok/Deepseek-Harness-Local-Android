@@ -95,8 +95,7 @@ check("支持的探测失败时按「不支持」处理（宁可兜底也不要�
       "catch (e)" in client and "return false;" in client)
 check("apply 里先判能力再装兜底（新内核必须走空分支）",
       re.search(r"function apply\(ctx\) \{\s*if \(supportsAnchor\(\)\)", client) is not None)
-check("新内核什么都不做（提前 return，不订阅 DOM）",
-      "fallback idle" in client)
+check("现代内核的移动规则限定统计锚点", '--dsh-stat-' in client and '@media(max-width:' in client)
 check("老内核才 install（有安装调用）", "install()" in client)
 
 print("\n=== C. 保守性：不动别人的浮层 ===")

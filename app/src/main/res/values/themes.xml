@@ -133,9 +133,9 @@
     </style>
 
     <style name="Animation.Dsh.NativeChat" parent="@android:style/Animation.Activity">
-        <item name="android:activityOpenEnterAnimation">@anim/dsh_fade_in</item>
+        <item name="android:activityOpenEnterAnimation">@anim/dsh_hold</item>
         <item name="android:activityOpenExitAnimation">@anim/dsh_hold</item>
         <item name="android:activityCloseEnterAnimation">@anim/dsh_hold</item>
-        <item name="android:activityCloseExitAnimation">@anim/dsh_fade_out</item>
+        <item name="android:activityCloseExitAnimation">@anim/dsh_hold</item>
     </style>
 </resources>

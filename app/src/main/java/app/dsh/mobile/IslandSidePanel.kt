@@ -158,7 +158,7 @@ class IslandSidePanel(private val act: Activity, private val dock: IslandDock) {
         })
         // ⑥ 设置
         root.addView(actionRow(ic = R.drawable.ic_settings, label = act.getString(R.string.settings_title)) {
-            act.startActivity(NativeChatActivity.settingsIntent(act, "home"))
+            act.startActivity(Intent(act, SettingsActivity::class.java))
         })
 
         val scroll = ScrollView(act).apply {

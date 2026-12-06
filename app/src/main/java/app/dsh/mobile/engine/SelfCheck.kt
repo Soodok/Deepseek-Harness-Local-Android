@@ -361,12 +361,21 @@ object SelfCheck {
     // ── 6. profile 配置 ────────────────────────────────────────────────────
 
     private fun checkProfile(ctx: Context): List<Item> {
-        val pj = File(EngineConfig.dshHome(ctx), "profiles/web/package.json")
-        if (!pj.isFile) {
+        val home = EngineConfig.dshHome(ctx)
+        val pj = File(home, "profiles/web/package.json")
+        val access = ProfileAccess.inspect(home)
+        if (access == ProfileAccess.State.MISSING) {
             return listOf(Item("profile", "Plugin profile", Item.Status.WARN, "not created yet"))
         }
+        if (access == ProfileAccess.State.DENIED) {
+            Privilege.fixHomeOwnership(ctx)
+            if (ProfileAccess.inspect(home) != ProfileAccess.State.READABLE) {
+                return listOf(Item("profile", "Plugin profile", Item.Status.FAIL,
+                    "cannot open $pj as the app user after permission repair"))
+            }
+        }
         return runCatching {
-            var obj = org.json.JSONObject(pj.readText())
+            val obj = org.json.JSONObject(pj.readText())
             val bundles = obj.optJSONObject("dsh")?.optJSONObject("profile")
                 ?.optJSONArray("bundles") ?: org.json.JSONArray()
             val names = (0 until bundles.length()).mapNotNull {
@@ -385,7 +394,8 @@ object SelfCheck {
             }
             listOf(
                 if (missing.isEmpty()) {
-                    Item("profile", "Plugin profile", Item.Status.OK, "${names.size} bundle(s)")
+                    val status = if (access == ProfileAccess.State.DENIED) Item.Status.FIXED else Item.Status.OK
+                    Item("profile", "Plugin profile", status, "${names.size} bundle(s)")
                 } else {
                     Item(
                         "profile", "Plugin profile", Item.Status.WARN,
@@ -393,32 +403,8 @@ object SelfCheck {
                     )
                 }
             )
-        }.getOrElse { first ->
-            // v1.4.26（issue #57）：Root 模式残留 uid 0 属主的 profile 文件在
-            // 自检里表现为 EACCES，而 fixHomeOwnership 只在引擎启动流程调用——
-            // 用户在设置页跑自检时永远报 FAIL。遇到读取失败先尝试特权修复
-            // 再重读一次；仍失败才如实报错（此时消息已包含真实原因）。
-            val retried = runCatching {
-                if (first.message?.contains("EACCES") == true ||
-                    first.message?.contains("Permission denied") == true
-                ) {
-                    Privilege.fixHomeOwnership(ctx)
-                    val obj = org.json.JSONObject(pj.readText())
-                    val bundles = obj.optJSONObject("dsh")?.optJSONObject("profile")
-                        ?.optJSONArray("bundles") ?: org.json.JSONArray()
-                    val names = (0 until bundles.length()).mapNotNull {
-                        bundles.optString(it).takeIf(String::isNotBlank)
-                    }
-                    Item("profile", "Plugin profile", Item.Status.OK,
-                        "${names.size} bundle(s) — ownership repaired")
-                } else null
-            }.getOrNull()
-            listOf(
-                retried ?: Item(
-                    "profile", "Plugin profile", Item.Status.FAIL,
-                    "unparseable: ${first.message}",
-                )
-            )
+        }.getOrElse {
+            listOf(Item("profile", "Plugin profile", Item.Status.FAIL, "${pj.name}: ${it.message}"))
         }
     }
 

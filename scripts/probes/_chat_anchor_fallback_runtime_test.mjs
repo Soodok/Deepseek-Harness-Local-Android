@@ -136,6 +136,8 @@ function makeEnv({ anchorSupported, viewport = { width: 412, height: 915 } }) {
     }
   };
   globalThis.document = {
+    createElement() { return { remove() {} }; },
+    head: { appendChild(node) { env.style = node; } },
     body,
     documentElement: { clientWidth: viewport.width, clientHeight: viewport.height },
     querySelectorAll(sel) {
@@ -202,8 +204,8 @@ function makeTrigger(box) {
   const applied = mod.apply({ effect() {} });
   check("A1 新内核：不订阅任何 DOM 变更", env.observers.length === 0,
         "observers=" + env.observers.length);
-  check("A2 新内核：不写任何内联样式（上游自己摆得对）",
-        globalThis.document.body.children.length === 0);
+  check("A2 现代窄屏：只给统计浮层注册视口样式",
+        env.style?.textContent.includes('--dsh-stat-') && globalThis.document.body.children.length === 0);
   check("A3 新内核：apply 不抛错", applied === undefined || applied === null,
         String(applied));
 }

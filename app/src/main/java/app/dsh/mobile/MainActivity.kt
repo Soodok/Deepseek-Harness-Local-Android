@@ -280,7 +280,7 @@ class MainActivity : ThemedActivity() {
         findViewById<View>(R.id.btnNativeChat).setOnClickListener { requestNativeChat() }
         // 齿轮按钮：跳转独立设置页
         findViewById<View>(R.id.btnMore).setOnClickListener {
-            startActivity(NativeChatActivity.settingsIntent(this, "home"))
+            startActivity(Intent(this, SettingsActivity::class.java))
         }
         setupIslandDock()
         // 保持 false。岛的层次现在只由 alpha 分档表达（见 islandIdleAlphaFor）——
@@ -476,7 +476,9 @@ runCatching { (application as DshApp).supervisor.webUrl() }
     }
 
     private fun requestNativeChat() {
-        coldEntryCoordinator.request()
+        if (coldEntryCoordinator.request() == EntryDecision.Accepted) {
+            window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        }
     }
 
     /** PixelCopy and PNG encoding retain one exclusive lease until writer close, then UI continuation. */
@@ -1478,7 +1480,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                 }
                 override fun onMenu() { showBottomMenu() }
                 override fun onSettings() {
-                    startActivity(NativeChatActivity.settingsIntent(this@MainActivity, "home"))
+                    startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
                 }
                 override fun onExpand() { bottomToolbarCollapsed = false; renderBottomToolbar() }
                 override fun onCollapse() { bottomToolbarCollapsed = true; renderBottomToolbar() }

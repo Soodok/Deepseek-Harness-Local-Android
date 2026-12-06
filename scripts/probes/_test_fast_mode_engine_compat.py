@@ -148,8 +148,7 @@ if m_hook:
           "用户手动调回 high 会撞同一个 400，必须让他在日志里看到原因")
     check("B10 select 失败不抛出（一次写失败不该让整轮崩）",
           "model.select failed" in body)
-    check("B11 缺 agent.model 时退回 legacyHook",
-          "legacyHook(payload, next)" in body)
+    check("B11 pre-step 不得执行 request 钩子", "legacyHook" not in body)
     check("B12 结尾 return next()（瀑布必须往下走）",
           re.search(r"return\s+next\(\)\s*;?\s*$", body.strip()) is not None)
 else:
@@ -174,7 +173,7 @@ check("D3 仍有 30 分钟 TTL 安全阀", "TTL_MS" in code)
 check("D4 仍有 1.5 秒状态缓存", "CACHE_MS" in code)
 check("D5 标记文件仍是 fast-mode（与 gates/fast 同源）",
       re.search(r'MARKER_NAME\s*=\s*"fast-mode"', code) is not None)
-check("D6 有 createRequire 导入（探测用）", "createRequire" in code)
+check("D6 探测两种安装布局", '["lib/node_modules", "node_modules"]' in code)
 
 # 语法自检：用 node 解析（不执行）。插件是 ESM，--input-type=module 只做解析检查。
 node_ok = True

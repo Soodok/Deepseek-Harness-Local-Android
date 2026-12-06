@@ -35,7 +35,7 @@ class NativeChatColdEntryTest {
             } else assertTrue(f.ports.events.isEmpty())
         }
         val source = executable(main())
-        assertTrue("production entry must delegate, never bypass coordinator", source.contains("funrequestNativeChat(){coldEntryCoordinator.request()}"))
+        assertTrue("production entry must delegate, never bypass coordinator", source.contains("funrequestNativeChat(){if(coldEntryCoordinator.request()==EntryDecision.Accepted){window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)}}"))
         assertTrue(source.contains("PixelCopy.request("))
         assertTrue(source.contains("NativeChatActivity.EXTRA_SESSION_ID"))
         assertTrue(source.contains("NativeChatActivity.EXTRA_BACKDROP"))

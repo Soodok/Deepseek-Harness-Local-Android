@@ -100,16 +100,17 @@ class NativeChatLaunchTest {
     }
 
     @Test
-    fun `the page cross-fades instead of sliding sideways`() {
+    fun `the page keeps the host frame still while Flutter fades the handoff image`() {
         val style = style(themes, "Theme.Dsh.NativeChat")
         assertEquals("@style/Animation.Dsh.NativeChat", item(style, "android:windowAnimationStyle"))
 
         val animation = style(themes, "Animation.Dsh.NativeChat")
-        assertEquals("@anim/dsh_fade_in", item(animation, "android:activityOpenEnterAnimation"))
-        assertEquals("@anim/dsh_fade_out", item(animation, "android:activityCloseExitAnimation"))
-        // 被覆盖方必须原地不动。两边都淡会在交界处露出窗口栈底下的黑色 ——
-        // beta.53 第一版就是这个结果：亮度掉到 16.6 并持续 2.3 秒。
+        // NativeChatActivity already owns a captured Web frame and Flutter
+        // fades that frame out after the first real layout. Android must not
+        // add another alpha transition on top of it.
+        assertEquals("@anim/dsh_hold", item(animation, "android:activityOpenEnterAnimation"))
         assertEquals("@anim/dsh_hold", item(animation, "android:activityOpenExitAnimation"))
         assertEquals("@anim/dsh_hold", item(animation, "android:activityCloseEnterAnimation"))
+        assertEquals("@anim/dsh_hold", item(animation, "android:activityCloseExitAnimation"))
     }
 }

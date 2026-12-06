@@ -135,12 +135,8 @@ chk(re.search(r"roots\[1\]", body) is None,
 chk(re.search(r"roots\[\s*1\s*\]", body) is None, "A1c 换个写法（roots[ 1 ]）也不许")
 chk("roots.last()" not in body,
     "A1d 不用 roots.last()（长度不定时同样会抛）")
-# 明确：允许 roots[0]，但必须先判空
-chk("roots.isEmpty()" in body or "roots.size" in body or "roots.isNotEmpty()" in body,
-    "A2  函数开头判空了（roots[0] 之前必须有空集判据）")
-chk(re.search(r"if \(roots\.isEmpty\(\)\) return", body) is not None,
-    "A2b 空集直接返回（不是靠后面的 for 循环隐式跳过）")
-chk(len(re.findall(r"roots\[0\]", body)) >= 1, "A2c roots[0] 只作 home 使用")
+chk("home: java.io.File" in body and "roots[" not in body,
+    "A2  单一 home 参数，不访问不定长 roots 下标")
 
 print()
 print("[B] engine 路径必须从 home.parentFile 推导")
@@ -185,14 +181,13 @@ i_fn = nc.find("fun dshHomeNeedsOwnershipFix")
 chk(i_fn >= 0, "D3  dshHomeNeedsOwnershipFix 存在")
 if i_fn >= 0:
     fb = nc[i_fn:i_fn + 2000]
-    chk("hasUnreadableEntries(ctx, listOf(home))" in fb,
-        "D3b 调用点签名仍是 listOf(home)（改动只发生在函数体内，调用方无需变）")
+    chk("hasUnreadableEntries(ctx, home)" in fb, "D3b 维护检查传入当前 home")
 
 print()
 print("[E] 回归记录：这条缺陷曾在真机上被误判为「检查通过」")
 
-chk("IndexOutOfBoundsException" in src,
-    "E2  代码里写明了这个异常名（后人一眼能认出症状来源）")
+chk("ProfileAccess.inspect(home)" in body and "ProfileAccess.State.DENIED" in body,
+    "E2  profile EACCES 不能按文件缺失跳过")
 chk("恒返回 false" in src or "getOrDefault(false)" in src,
     "E2b 注释里点明「被外层 getOrDefault(false) 吞掉」这条机制")
 

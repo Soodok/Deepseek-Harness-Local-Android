@@ -11,14 +11,22 @@ const read = (file) => readFile(
 );
 const contains = (source, expression) => expression.test(source);
 
-test('WebUI settings buttons open the Flutter settings destinations', async () => {
+test('WebUI settings buttons open the legacy Android settings page', async () => {
   const [main, island] = await Promise.all([
     read('MainActivity.kt'),
     read('IslandSidePanel.kt'),
   ]);
-  assert.match(main, /R\.id\.btnMore\)\.setOnClickListener \{\s*startActivity\(NativeChatActivity\.settingsIntent\(this, "home"\)\)/);
-  assert.match(main, /override fun onSettings\(\) \{\s*startActivity\(NativeChatActivity\.settingsIntent\(this@MainActivity, "home"\)\)/);
-  assert.match(island, /label = act\.getString\(R\.string\.settings_title\)\) \{\s*act\.startActivity\(NativeChatActivity\.settingsIntent\(act, "home"\)\)/);
+  assert.match(main, /R\.id\.btnMore\)\.setOnClickListener \{\s*startActivity\(Intent\(this, SettingsActivity::class\.java\)\)/);
+  assert.match(main, /override fun onSettings\(\) \{\s*startActivity\(Intent\(this@MainActivity, SettingsActivity::class\.java\)\)/);
+  assert.match(island, /label = act\.getString\(R\.string\.settings_title\)\) \{\s*act\.startActivity\(Intent\(act, SettingsActivity::class\.java\)\)/);
+});
+
+test('native chat entry gives accepted switches a light haptic tick', async () => {
+  const main = await read('MainActivity.kt');
+  assert.match(
+    main,
+    /if \(coldEntryCoordinator\.request\(\) == EntryDecision\.Accepted\) \{\s*window\.decorView\.performHapticFeedback\(android\.view\.HapticFeedbackConstants\.CLOCK_TICK\)\s*\}/,
+  );
 });
 
 test('runtime mode opens the Flutter container page for downloads', async () => {

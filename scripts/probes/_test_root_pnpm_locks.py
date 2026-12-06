@@ -106,7 +106,7 @@ check("#74: 自检与审计有独立日志标记",
       "ISLAND-SELFTEST-READ-OK" in src and "ISLAND-ROOT-LEFTOVER" in src,
       "远程排障时 grep 一眼定位是属主还是 SELinux 挡路")
 check("#74: 自检真实读 root 写过的关键文件",
-      (chr(92) + "$(su ") in src and "profiles/web/package.json" in src,
+      "ProfileAccess.inspect(home)" in src and "ISLAND-SELFTEST-READ-DENIED" in src,
       "「实际 open」才算数（与 hasUnreadableEntries 同一哲学）")
 
 print("\n" + "-" * 44)

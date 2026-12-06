@@ -27,7 +27,6 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { createRequire } from "node:module";
 import { pathToFileURL, fileURLToPath } from "node:url";
 
 const name = "android-fast-mode";
@@ -315,7 +314,7 @@ async function apply(ctx) {
     const agent = payload && payload.agent;
     const model = agent && agent.model;
     if (!model || typeof model.current !== "function" || typeof model.select !== "function") {
-      return legacyHook(payload, next);
+      return next();
     }
     if (isFast()) {
       const cur = model.current();
@@ -377,32 +376,31 @@ async function apply(ctx) {
     "use agent.model.select() before step preparation",
   ];
 
-  const readEngineFile = (rel) => {
+  const readEngineFile = (dir, rel) => {
     try {
-      const f = path.join(ENGINE_ROOT, rel);
-      if (!fs.existsSync(f)) return "";
-      return fs.readFileSync(f, "utf8");
+      return fs.readFileSync(path.join(ENGINE_ROOT, dir, "@deepseek-ai", rel), "utf8");
     } catch { return ""; }
   };
 
   // agent-loop 里存在「在 agent/request 改 effort 就 throw」的硬契约吗？
-  const hasHardContract = () => {
-    const loop = readEngineFile("lib/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js");
-    if (loop === "") return false;
-    return HARD_CONTRACT_MARKERS.some((m) => loop.includes(m));
-  };
-
-  // 有没有 agent.model（select 正解所需的 API）。
-  const hasAgentModel = () => {
-    const agent = readEngineFile("lib/node_modules/@deepseek-ai/dsh-agent/lib/index.js");
-    if (agent === "") return false;
-    return agent.includes("AgentModel");
-  };
-
-  const CONTRACT = hasHardContract();
-  // 有 agent.model 或有硬契约，都必须走 pre-step：契约在时退回 agent/request
-  // 只会整轮失败，宁可不改 effort 也不能挂错钩子。
-  const usePreStep = hasAgentModel() || CONTRACT;
+  // Unknown, mixed or unreadable installations must not modify a prepared request.
+  let legacy = false;
+  for (const dir of ["lib/node_modules", "node_modules"]) {
+    const manifest = readEngineFile(dir, "dsh-agent/package.json");
+    const agent = readEngineFile(dir, "dsh-agent/lib/index.js");
+    const loop = readEngineFile(dir, "dsh-agent-loop/lib/index.js");
+    if (!manifest && !agent && !loop) continue;
+    let version;
+    try { version = JSON.parse(manifest).version; } catch { /* unknown */ }
+    const hasAgentModel = agent.includes("AgentModel");
+    if (!/^0\.2\.1-rc\.\d+$/.test(version) || !agent || !loop || hasAgentModel ||
+        HARD_CONTRACT_MARKERS.some((m) => loop.includes(m))) {
+      legacy = false;
+      break;
+    }
+    legacy = true;
+  }
+  const usePreStep = !legacy;
 
   if (usePreStep) {
     ctx.on("agent/pre-step", fastSelectHook);

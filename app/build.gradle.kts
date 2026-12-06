@@ -409,14 +409,21 @@ android {
         // v1.6.0-beta.174 (2026-11-28 21:34 +08:00): Refine continuous corners and floating sheet insets.
         // v1.6.0-beta.176 (2026-11-28 21:41 +08:00): Local x86_64 validation of floating chrome.
         // v1.6.0-beta.180 (2026-12-01): Fix the native permission catalog refresh race.
-        versionCode = 555
+        // v1.6.0-beta.182 (2026-12-04): Remove duplicate native handoff fading and compact the chat chrome.
+        // v1.6.0-beta.184 (2026-12-05): Repair profile access, fast-mode routing and mobile statistics panels.
+        // v1.6.0-beta.186 (2026-12-05 10:33 +08:00): Refine native welcome controls and avoid reusing archived blanks.
+        // v1.6.0-beta.187 (2026-12-05 10:52 +08:00): Group the native welcome greeting and modes.
+        // v1.6.0-beta.188 (2026-12-05 16:11 +08:00): Align welcome workspace control and reset archive navigation.
+        // v1.6.0-beta.189 (2026-12-05 16:41 +08:00): Preserve the DeepSeek mark's aspect ratio.
+        // v1.6.0-beta.190 (2026-12-05 17:49 +08:00): Shorten only the welcome mark's vertical profile.
+        versionCode = 565
         // v1.5.0 起进入 1.5 系列：设备能力（蓝牙报文/WiFi 底层/定时提醒）+ AI 开关 UI。
         // versionName 允许带后缀（Android 不校验格式）。v1.5.0 起 CI 支持两种 tag 形态
         // （见 android-build.yml:68-86）：v1.5.0（正式版，prerelease: false）与
         // v1.5.0-beta.2（试发行，prerelease: true），但 tag 必须与 versionName 完全拼得上
         // （publish-release 的 `test "$GITHUB_REF_NAME" = "v$V"`），所以打 tag 前先确认这里。
         // 2026-11-16 17:40: conversation body excludes internal context; readable turn failures.
-        versionName = "1.6.0-beta.180"
+        versionName = "1.6.0-beta.190"
 
         ndk {
             abiFilters += listOf(targetAbi)

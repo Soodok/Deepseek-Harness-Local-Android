@@ -447,6 +447,15 @@ class NativeChatActivity : FlutterActivity() {
                             result.success(committed && prefs.getBoolean("sessionSidebarOpen", !open) == open)
                         }
                     }
+                    "readCachedAccountProfile", "writeCachedAccountProfile" -> {
+                        val writing = call.method == "writeCachedAccountProfile"
+                        val arguments = call.arguments
+                        draftIo.execute {
+                            val value = runCatching { cachedAccountProfile(writing, arguments) }
+                                .getOrElse { if (writing) false else null }
+                            handler.post { result.success(value) }
+                        }
+                    }
                     "readLocale" -> result.success(LocaleHelper.get(this@NativeChatActivity))
                     "writeLocale" -> {
                         val language = call.argument<String>("language")
@@ -733,6 +742,29 @@ class NativeChatActivity : FlutterActivity() {
             startActivity(Intent.createChooser(intent, "分享对话内容"))
             true
         }.getOrDefault(false)
+    }
+
+    private fun cachedAccountProfile(writing: Boolean, arguments: Any?): Any? {
+        val prefs = getSharedPreferences("native_chat_account", MODE_PRIVATE)
+        val limits = mapOf("id" to 256, "displayName" to 256, "email" to 512, "avatarUrl" to 2048)
+        if (!writing) {
+            if (!prefs.contains("id") || !prefs.contains("displayName")) return null
+            return limits.keys.associateWith { prefs.getString(it, "") }
+        }
+        if (arguments == null) {
+            return prefs.edit().clear().commit() && prefs.all.isEmpty()
+        }
+        val profile = arguments as? Map<*, *> ?: return false
+        val values = limits.mapValues { (key, maxLength) ->
+            val value = profile[key] as? String ?: return false
+            if (value.length > maxLength) return false
+            value
+        }
+        if (values.getValue("id").isBlank() || values.getValue("displayName").isBlank()) return false
+        if (values.all { (key, value) -> prefs.getString(key, null) == value }) return true
+        val editor = prefs.edit()
+        values.forEach { (key, value) -> editor.putString(key, value) }
+        return editor.commit() && values.all { (key, value) -> prefs.getString(key, null) == value }
     }
 
     private fun editWorkspaceFile(call: io.flutter.plugin.common.MethodCall, result: MethodChannel.Result) {
