@@ -25,7 +25,7 @@
 | P0.5 | 独立测试 App（lab-usbinder） | 普通应用 UID 下界面打出 `reply=echo:hello-from-app` | **完成**（0dda3243） |
 | P1 | 真实 libbinder 客户端接入（`/system/bin/service`） | `service list` 能列出我们注册的服务 | **完成**（2026-12-05 23:0x） |
 | P2 | servicemanager 完整 AIDL（getService/listServices/INTERFACE/death 通知） | `service check <name>` 成功 | 未开始 |
-| P3 | 属性服务（`/dev/__properties__` + `__system_property_get`） | `getprop` 读到我们伪造的属性 | 未开始 |
+| P3 | 属性服务 + AIDL 服务闭环 | `getprop` 读到我们的属性；AIDL 注册后被真实 `service check` 认出、AIDL 事务能回包 | **完成**（2026-12-06 00:5x） |
 | P4 | sensor/audio 之类的原生服务 | 服务进程能注册并被客户端发现 | 未开始 |
 | P5 | init/zygote/system_server（需要系统级 syscall 服务器） | `system_server` 起来并注册 activity 等服务 | 远期（VMOS 级工程量） |
 
@@ -258,6 +258,27 @@ status 头（很可能需要 `[int32 status]` 而非空 data）。
 - App 进程不能写 `/data/local/tmp`，套接字必须用 `USBINDER_SOCK` 指到 filesDir；
 - 桥只跑在 arm64 真机上（模拟器 x86_64 需要另编一份）。
 
+
+## AIDL 服务闭环验收（2026-12-06 00:5x）
+
+```
+$ ./server_aidl demo.aidl          # 用 AIDL 的 code=5 注册
+addService(name=demo.aidl) status=0
+
+$ /system/bin/service list
+Found 1 services:
+0	demo.aidl: []
+
+$ /system/bin/service check demo.aidl
+Service demo.aidl: found
+
+$ ./client_aidl demo.aidl hi        # 走 broker 到服务端，AIDL 编码
+status=0 reply=aidl-server:hi
+--- server
+txn code=2 tok=demo.aidl arg=hi
+```
+
+设备端回归现在 9 项（新增 `service check (aidl reg)` 与 `aidl server txn`），全部 PASS。
 
 ## 夜间收尾状态（2026-12-06 00:4x）
 
