@@ -79,13 +79,58 @@
       return true;
     }
 
-    // ★侧栏不在这里处理 —— 这里曾经有一条「窄屏展开时发合成 Ctrl+Alt+B」
-    //   的分支，实测是假的：探针报 expandedBefore=false、expandedAfter=false，
-    //   合成 keydown 没能折叠侧栏。它返回 true 只会把返回键吞掉、什么也不发生，
-    //   比不处理更糟。真机结论是：展开侧栏后按返回键，App 直接退出。
-    //   要修这一条得先弄清 DSH 快捷键为何不认合成事件（isTrusted 过滤？
-    //   还是 recorder 需要真实手势），那是独立的一轮工作。
     return false;
+  }
+
+  // 找出按钮所属的「左侧栏列」：贴左边（left≈0）、占满高度、但不是整屏宽。
+  // 收起的图标栏约 125px，展开约 600px 或更宽；会话页可能整个没有侧栏。
+  // 只凭「[data-sidebar-collapsed] 属性不在」会误判 —— 那个属性只在
+  // 侧栏存在时才被写入。
+  function sidebarColumnFor(btn) {
+    let node = btn.parentElement;
+    for (let i = 0; i < 10 && node; i++) {
+      const r = node.getBoundingClientRect();
+      if (r.left <= 8 && r.height >= 400 && r.width > 0 && r.width < window.innerWidth - 100) return r;
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  // 折叠按钮只认「长在左侧栏列里」的那一个：header 里也有一个同名按钮，
+  // 它挂在主区、属于整屏宽，不能拿来当作「侧栏正展开」的证据。
+  function findSidebarToggle() {
+    const cands = [];
+    const byShortcut = Array.from(document.querySelectorAll("button[aria-keyshortcuts]")).filter(btn => {
+      const v = (btn.getAttribute("aria-keyshortcuts") || "").toLowerCase();
+      return v.indexOf("b") >= 0 && v.indexOf("alt") >= 0 &&
+        (v.indexOf("ctrl") >= 0 || v.indexOf("control") >= 0 || v.indexOf("primary") >= 0);
+    }).filter(visible);
+    cands.push.apply(cands, byShortcut);
+    cands.push.apply(cands, Array.from(document.querySelectorAll("button"))
+      .filter(btn => /toggle/i.test(btn.className || "") && visible(btn)));
+    for (const btn of cands) {
+      const col = sidebarColumnFor(btn);
+      if (col) return { btn: btn, col: col };
+    }
+    return null;
+  }
+
+  // 2) 窄屏下展开的侧栏：点 DSH 自己的折叠按钮，而不是合成快捷键。
+  //    合成 KeyboardEvent 实测无效（DSH 的快捷键捕获层不认它）；
+  //    但那个按钮的 onClick 就是 toggleSidebar() 本身 —— 触发 click
+  //    与用户真按走的是同一条 React 路径。点击后必须**回读状态**再答复，
+  //    没有真的收起就如实回 false，让原生继续回退历史，绝不吞掉返回键。
+  function collapseSidebar(done) {
+    const found = findSidebarToggle();
+    if (!found) { done(false); return; }              // 这个页面没有侧栏
+    if (found.col.width < 150) { done(false); return; }  // 侧栏本来就收着
+    try { found.btn.click(); } catch (e) { done(false); return; }
+    // getBoundingClientRect 返回的是快照，必须重新量一次：
+    // 真的收起（退回图标栏）才算处理，否则如实回 false。
+    setTimeout(() => {
+      const now = findSidebarToggle();
+      done(now !== null && now.col.width < 150);
+    }, 250);
   }
 
   window.addEventListener("message", event => {
@@ -94,9 +139,13 @@
     if (!data || data.__dshBridge !== "dsh-bridge-page" || !data.fromNative) return;
     const message = data.fromNative;
     if (message.type !== "back") return;
-    let handled = false;
-    try { handled = pageBack(); } catch (e) { handled = false; }
-    // 必须答复：原生在等这个结果才决定回退历史还是停住。
-    post({ type: "back", id: message.id, handled: handled });
+    const reply = handled => post({ type: "back", id: message.id, handled: handled });
+
+    let dialogHandled = false;
+    try { dialogHandled = pageBack(); } catch (e) { dialogHandled = false; }
+    if (dialogHandled) { reply(true); return; }
+    // 窄屏（手机/竖屏平板）：展开的侧栏先收起。
+    if (window.innerWidth < 1024) collapseSidebar(reply);
+    else reply(false);
   });
 })();
