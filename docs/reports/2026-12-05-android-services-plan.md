@@ -280,6 +280,22 @@ txn code=2 tok=demo.aidl arg=hi
 
 设备端回归现在 9 项（新增 `service check (aidl reg)` 与 `aidl server txn`），全部 PASS。
 
+## P4 预演：真实 dumpsys 打到了我们的服务（2026-12-06 00:5x）
+
+把服务注册成 `activity` 后运行真实客户端：
+
+```
+$ dumpsys activity          # 带 shim
+dumpsys-rc=0（无输出，符合预期：我们没有回 fd）
+--- server saw
+addService(name=activity) status=0
+txn code=1598311760 tok= arg=      # 0x5F444D50 = DUMP_TRANSACTION
+```
+
+意义：**真实系统客户端已经能把事务投递到我们的用户态服务**（不只是我们自己的客户端）。
+下一步要让它有输出，需要实现 DUMP_TRANSACTION 的 **fd 传递**（reply 里塞 BINDER_TYPE_FD），
+broker 目前还不支持 fd 透传——这是 P4 的第一个具体任务。
+
 ## 夜间收尾状态（2026-12-06 00:4x）
 
 **已完成并验证**：P1（真实 `service list/check` 可见我们的服务）、P2（真实 `getprop` 读我们的属性）、
