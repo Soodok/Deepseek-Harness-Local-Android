@@ -1,5 +1,26 @@
 # DSH Android · 交接文档
 
+## 2026-12-06 用户态 binder / servicemanager 兼容层（P1–P3 已完成）
+
+在无 root 的普通 App 进程里实现了 servicemanager 兼容层，并用**设备自带 AOSP 工具**验收：
+
+- `/system/bin/service list` → `Found 1 services: 0 demo.echo: []`（我们注册的服务）
+- `/system/bin/service check demo.echo` → `found`；`no.such.svc` → `not found`
+- `/system/bin/getprop demo.prop` → `usbinder-ok`（属性层由独立 `libprop_shim.so` 接管）
+- AIDL 闭环：`server_aidl demo.aidl` 用 code 5 注册 → 真实 `service check` 认出 →
+  `client_aidl demo.aidl hi` → `status=0 reply=aidl-server:hi`
+
+实现位置：`dsh-linux-runtime/src/usbinder/`（broker.c 路由 + shim.c 拦截 + server*.c/client*.c 夹具 +
+`regression.sh` 设备端回归，9 项 ALL PASS，含负对照）。
+
+实测常量（不要照抄头文件）：`BR_SPAWN_LOOPER`=0x720c；addService=5、getService=4、checkService=2、
+listServices=6；getService 回复 52 字节 + 双偏移 `[20,0]`；**`bwr.write_consumed` 必须上报**。
+
+仍未通：NDK `AIBinder_prepareTransaction` 在本机对 remote binder 恒 -38（直接/dlsym 都是，真实服务亦然），
+所以 AIDL 客户端回归改用自写 C 客户端；服务端 `ABinderProcess_joinThreadPool` 仍 abort。
+完整计划与证据见 `docs/reports/2026-12-05-android-services-plan.md`。
+
+
 ## 2026-12-05 自带网页内核（Gecko）：宿主已跑通，桥未接
 
 **决策依据**（详见 docs/reports/2026-12-04-builtin-browser-feasibility.md）：
