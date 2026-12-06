@@ -457,3 +457,34 @@ run 1..5: ALL PASS
 同时把 `ndk_server` 的长驻检查补进回归（第 16/17 项）：
 `ndk_server alive after 3s` 与 `ndk_server registered (joinThreadPool)`，回归现为 **17 项**。
 
+
+## 任务 D 续：追踪模式下的反向回调已打通（2026-12-06 02:4x，提交 `65f47a0`）
+
+**问题**：`syscall_server /system/bin/cmd ...` 能打印 `shell-ok` 但 rc=124（挂死）。
+根因在追踪器：纯读（`write_size=0 && read_size>0`）时它直接给 tracee 报"没有数据"并睡 1ms，
+**从不真的向 broker 要一次读**，所以排队的反向回调永远送不到 tracee。
+
+**修法**：给帧协议加 `type=3`（非阻塞读）。追踪器纯读时发 type=3，broker 有排队/挂起帧就回，
+没有就立刻回空；追踪器把回来的帧 `fix_reply` 后写进 tracee 的读缓冲。
+
+**证据**（未修改的 cmd，不设 LD_PRELOAD）：
+
+```
+$ timeout 15 ./syscall_server /system/bin/cmd demo.aidl hello world
+shell-ok svc=demo.aidl args=hello world
+[sysrv] tracee exited rc=0 (syscalls=1791, threads seen=1)
+[sysrv] binder-related syscalls=159, clone=1
+rc=0
+```
+
+回归新增第 18 项 `syscall_server cmd (reverse callback, unmodified)`。
+
+### 仍未定位的偶发（已如实标注）
+
+shim 路径的 `cmd` 在**冷启动后第一次**约 1/10 概率 rc=124、**空输出**（连 `shell-ok` 都没有）。
+已排除：反向回调投递（改成只投纯读线程 + 挂起队列后压测 15×2 全绿）、回归脚本进程竞态（cleanup 已等进程退出）。
+仍未排除：fd 透传在冷启动时的竞态（空输出意味着 cmd 没拿到 out fd 的内容）。
+回归里对该项做了**一次可见重试**（打印 `(cmd retried once)`），两次都失败仍判 FAIL。
+定位建议：在 broker 收到 shellCommand 时记录「帧内 FD 对象数 vs 随帧 SCM_RIGHTS 的 fd 数」，
+不一致即命中；或在 shim 接收侧记录 fd 改写前后的编号。
+
