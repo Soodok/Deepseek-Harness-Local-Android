@@ -140,7 +140,23 @@ servicemanager，**未修改的 AOSP 客户端**（service）能查到它。
    `[status=0][type=0x73682a85][flags=0x13][handle][pad][cookie][0x0c]` + offsets(u64)=[4]，
    而 Android 16 是 52 字节。修法：加 `UB_GETSVC_LAYOUT=14` 分支，逐字节照抄实测回复。
 
-### 仍未通：`service list`（Android 14）
+### 已修通：`service list`（Android 14，2026-12-07 07:2x）
+
+根因：listServices 的请求 parcel **只有接口描述符（1 个 String16）**，而 getService 是「描述符 + 服务名（2 个）」。
+我最初用「parcel 里有没有可打印 String16」来区分，描述符本身就可打印 → listServices 被误路由到 getService，
+回了 null binder，客户端于是认为 0 个服务。
+
+修法：数 String16 的数量，`code∈{4,6} 且数量≤1` → listServices。
+
+真机原文（模拟器 x86_64 / Android 14）：
+
+```
+$ LD_PRELOAD=./libbinder_shim.so /system/bin/service list
+Found 1 services:
+0	drm.drmManager: [drm.drmManager]
+```
+
+### 旧记录：`service list`（Android 14）
 
 `service list` 打出 `Found 0 services:`，broker 日志里**没有对应的 listServices 事务**
 （客户端 getService 拿到 servicemanager 后只做了 ACQUIRE/RELEASE 就退出）。
