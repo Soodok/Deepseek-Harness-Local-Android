@@ -46,6 +46,7 @@ public class AmsHook {
                 Object thread = a[0];
                 System.out.println("ATTACH impl=" + thread.getClass().getName());
                 dumpCallbacks(thread);
+                tryBind(thread);
             }
             Class<?> rt = m.getReturnType();
             if (!rt.isPrimitive()) return null;
@@ -58,6 +59,96 @@ public class AmsHook {
             if (rt == float.class) return Float.valueOf(0f);
             if (rt == double.class) return Double.valueOf(0d);
             return null;
+        }
+
+        static Object defVal(Class<?> c) {
+            if (c == boolean.class) return Boolean.FALSE;
+            if (c == int.class) return Integer.valueOf(0);
+            if (c == long.class) return Long.valueOf(0L);
+            if (c == short.class) return Short.valueOf((short) 0);
+            if (c == byte.class) return Byte.valueOf((byte) 0);
+            if (c == char.class) return Character.valueOf(' ');
+            if (c == float.class) return Float.valueOf(0f);
+            if (c == double.class) return Double.valueOf(0d);
+            return null;
+        }
+
+        void tryBind(Object thread) {
+            try {
+                Method bind = null;
+                for (Method mm : thread.getClass().getMethods())
+                    if (mm.getName().equals("bindApplication")) { bind = mm; break; }
+                if (bind == null) { System.out.println("BIND_MISSING"); return; }
+                Class<?>[] pt = bind.getParameterTypes();
+                Object[] argv = new Object[pt.length];
+                for (int i = 0; i < pt.length; i++) {
+                    argv[i] = defVal(pt[i]);
+                    String n = pt[i].getName();
+                    if (n.equals("java.lang.String")) {
+                        argv[i] = (i == 0) ? "harness" : "";
+                    } else if (n.equals("android.content.pm.ApplicationInfo")) {
+                        Class<?> aiC = Class.forName("android.content.pm.ApplicationInfo");
+                        Object ai = aiC.getConstructor().newInstance();
+                        String pkg = System.getenv("HAPP_PKG") != null ? System.getenv("HAPP_PKG") : "com.android.dreams.basic";
+                        aiC.getField("packageName").set(ai, pkg);
+                        aiC.getField("processName").set(ai, pkg);
+                        String dir = System.getenv("HAPP_APK") != null ? System.getenv("HAPP_APK") : "/system/app/BasicDreams/BasicDreams.apk";
+                        aiC.getField("sourceDir").set(ai, dir);
+                        aiC.getField("publicSourceDir").set(ai, dir);
+                        aiC.getField("dataDir").set(ai, "/data/local/tmp");
+                        aiC.getField("uid").setInt(ai, 2000);
+                        aiC.getField("targetSdkVersion").setInt(ai, 30);
+                        for (String fn : new String[]{"disabledCompatChanges", "splitNames", "sharedLibraryFiles"}) {
+                            try { aiC.getField(fn).set(ai, fn.equals("splitNames") ? new String[0] : (fn.equals("sharedLibraryFiles") ? new String[0] : new long[0])); }
+                            catch (Throwable ig) { }
+                        }
+                        argv[i] = ai;
+                    } else if (n.equals("android.content.res.Configuration")) {
+                        Class<?> cfg = Class.forName("android.content.res.Configuration");
+                        Object sysCfg = android.content.res.Resources.getSystem().getConfiguration();
+                        argv[i] = cfg.getConstructor(cfg).newInstance(sysCfg);
+                    } else if (n.equals("java.util.Map")) {
+                        argv[i] = new java.util.HashMap<String, Object>();
+                    } else if (n.equals("android.os.Bundle")) {
+                        argv[i] = android.os.Bundle.EMPTY;
+                    } else if (n.endsWith("CompatibilityInfo")) {
+                        Class<?> cc = Class.forName("android.content.res.CompatibilityInfo");
+                        argv[i] = cc.getField("DEFAULT_COMPATIBILITY_INFO").get(null);
+                    } else if (n.endsWith("ProviderInfoList")) {
+                        Class<?> pl = Class.forName("android.content.pm.ProviderInfoList");
+                        Method of = pl.getMethod("fromList", java.util.List.class);
+                        argv[i] = of.invoke(null, new java.util.ArrayList<Object>());
+                    } else if (pt[i] == long[].class || n.equals("[J")) {
+                        argv[i] = new long[0];
+                    }
+                }
+                System.out.println("BIND invoke start (" + pt.length + " args)");
+                bind.invoke(thread, argv);
+                System.out.println("BIND returned OK");
+                new Thread(new Runnable() {
+                    public void run() {
+                        try {
+                            Thread.sleep(4000);
+                            Class<?> at = Class.forName("android.app.ActivityThread");
+                            Object cur = at.getMethod("currentActivityThread").invoke(null);
+                            Field f = at.getDeclaredField("mInitialApplication");
+                            f.setAccessible(true);
+                            Object app = f.get(cur);
+                            System.out.println("APP_STATE initialApplication=" + app
+                                    + (app != null ? " class=" + app.getClass().getName() : ""));
+                        } catch (Throwable t) {
+                            System.out.println("APP_STATE_ERR " + t);
+                        }
+                    }
+                }).start();
+            } catch (Throwable t) {
+                Throwable c = (t instanceof InvocationTargetException) ? ((InvocationTargetException) t).getTargetException() : t;
+                System.out.println("BIND ERR " + c);
+                StackTraceElement[] st = c.getStackTrace();
+                for (int i = 0; i < st.length && i < 12; i++) System.out.println("  at " + st[i]);
+                Throwable cause = c.getCause();
+                if (cause != null) { System.out.println("BIND CAUSE " + cause); }
+            }
         }
 
         void dumpCallbacks(Object thread) {
