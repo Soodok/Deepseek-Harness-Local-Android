@@ -24,6 +24,18 @@ public class AmsHook {
 
     public static void main(String[] args) throws Exception {
         installProxy();
+        // ★自采样：外部 shell 拿不到 app_process 的 pid（不同 Android 版本进程名/可见性都不同），
+        //   所以压测采样放在进程内部：每 60 秒打一行 RSS。
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    for (int i = 0; i < 40; i++) {
+                        Thread.sleep(60000);
+                        System.out.println("PERF soak min=" + (i + 1) + " rss=" + rssKb() + "KB t=" + msSinceT0() + "ms");
+                    }
+                } catch (Throwable t) { }
+            }
+        }).start();
         System.out.println("MAIN calling ActivityThread.main");
         Class<?> at = Class.forName("android.app.ActivityThread");
         Method m = at.getMethod("main", String[].class);
