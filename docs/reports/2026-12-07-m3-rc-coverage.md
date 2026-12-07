@@ -66,3 +66,14 @@
 剩余未支持的大头：`task_profiles`(41)、`capabilities`(38)、`onrestart`(26)、`ioprio`(14)、`exec`(11)、`exec_background`(9)、`rlimit`(6)、`reboot_on_failure`(6)、`shutdown`(5)、`restorecon_recursive`(5)、`priority`(5)、`exec_start`(5) —— 合计 171 次（10%）。
 
 其中 `onrestart`、`shutdown`、`reboot_on_failure` 属于「事件语义」，`capabilities/ioprio/rlimit/priority/task_profiles` 属于「内核接口」，`exec/exec_background/exec_start` 属于「命令执行」。下一批优先 `exec*`（成本低）。
+
+## R99 之后复测（R100）
+
+新增：`exec` / `exec_background` / `exec_start`。
+
+- **按指令种类**：19 / 30 ≈ 63%
+- **按出现次数**：1473 / 1651 ≈ **89.2%**
+
+剩余 178 次（10.8%）全是内核接口类（capabilities/ioprio/rlimit/priority/task_profiles = 104）与事件语义类（onrestart/shutdown/reboot_on_failure = 37）。
+
+顺带修了失败判据：oneshot 服务本来就是短命命令，只有 rc≠0 才算失败（此前 `toybox id` 114ms 退出会被误标 FAILED）。
