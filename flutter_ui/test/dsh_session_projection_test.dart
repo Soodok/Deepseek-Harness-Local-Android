@@ -800,7 +800,7 @@ void main() {
         });
     List<String> retryRows() => [
       for (final m in state.messages)
-        if (m.text.startsWith('模型请求失败')) m.text,
+        if (m.role == ChatRole.system && m.text.startsWith('模型请求')) m.text,
     ];
 
     test('back-to-back retries read as one line with the latest count', () {
@@ -824,7 +824,8 @@ void main() {
       );
       final rows = retryRows();
       expect(rows, hasLength(1));
-      expect(rows.single, contains('3/5'));
+      // The answer came after it: the row says the retries worked, in the past.
+      expect(rows.single, '模型请求失败，重试 3 次后恢复');
       expect(state.messages.map((m) => m.text).last, '答');
     });
 
@@ -842,8 +843,79 @@ void main() {
       );
       final rows = retryRows();
       expect(rows, hasLength(2));
-      expect(rows.first, contains('1/5'));
-      expect(rows.last, contains('2/5'));
+      expect(rows.first, '模型请求失败，重试 1 次后恢复');
+      // Still the newest thing in a running turn: it is retrying right now.
+      expect(rows.last, startsWith('模型请求失败，正在重试（第 2/5 次）'));
+    });
+
+    test('retries that end in the failure leave the cause to its card', () {
+      apply(
+        projection.accept(
+          snapshot(7, [
+            record(0, 'turn/start', {'turn': 1}),
+            user(1, '问'),
+            failedAttempt(2),
+            retry(3, 1),
+            failedAttempt(4),
+            retry(5, 2),
+            failedAttempt(6),
+            record(7, 'turn/end', {
+              'turn': 1,
+              'reason': {
+                'kind': 'error',
+                'error': {'message': 'busy', 'code': 'SERVER'},
+              },
+            }),
+          ]),
+        ),
+      );
+      expect(retryRows(), ['模型请求重试 2 次后仍失败']);
+      final notices = state.messages.where((m) => m.role == ChatRole.notice);
+      expect(notices.single.notice!.kind, TurnNoticeKind.failed);
+      // The cause is said once, on the card.
+      expect(
+        state.messages.where((m) => m.text.contains('busy')),
+        hasLength(1),
+      );
+    });
+
+    test('a provider reply in JSON is read, not repeated raw', () {
+      const raw =
+          '503: {"message":"QA temporary failure","type":"server_error"}';
+      apply(
+        projection.accept(
+          snapshot(3, [
+            record(0, 'turn/start', {'turn': 1}),
+            user(1, '问'),
+            record(2, 'llm/retry', {
+              'retryId': 'r1',
+              'turn': 1,
+              'step': 1,
+              'retry': 1,
+              'maxRetries': 5,
+              'delayMs': 10,
+              'failure': {'message': raw, 'code': 'SERVER'},
+            }),
+            record(3, 'turn/end', {
+              'turn': 1,
+              'reason': {
+                'kind': 'error',
+                'error': {'message': raw, 'code': 'SERVER'},
+              },
+            }),
+          ]),
+        ),
+      );
+      final card = state.messages.singleWhere(
+        (m) => m.role == ChatRole.notice,
+      );
+      expect(card.text, '服务端返回 503：QA temporary failure（SERVER）');
+      // The raw reply stays available in the details.
+      expect(card.notice!.detail, contains('server_error'));
+      expect(
+        state.messages.where((m) => m.text.contains('{')),
+        isEmpty,
+      );
     });
   });
 

@@ -394,6 +394,9 @@ class DshSessionProjection {
     final messages = <ChatMessage>[];
     // The newest retry row, while nothing has been added after it.
     ChatMessage? lastRetry;
+    // Every retry row with its latest attempt; worded once the build knows
+    // what followed it.
+    final retries = <String, _Retry>{};
     final answerByTurn = <int, int>{};
     final tools = <String, ToolRun>{};
     final callData = <String, Map<String, Object?>>{};
@@ -507,22 +510,25 @@ class DshSessionProjection {
           // own row; hiding it made a retrying turn look finished or stuck.
           // Back-to-back retries with nothing in between update one row to
           // the latest attempt instead of stacking a paragraph per retry.
-          final retry = _retryText(data);
+          final retry = _Retry.read(data);
           if (retry != null) {
             if (lastRetry != null &&
                 messages.isNotEmpty &&
                 identical(messages.last, lastRetry)) {
-              messages.last = lastRetry = lastRetry.copyWith(text: retry);
+              messages.last = lastRetry = lastRetry.copyWith(
+                text: retry.live,
+              );
             } else {
               messages.add(
                 lastRetry = ChatMessage(
                   id: id,
                   role: ChatRole.system,
-                  text: retry,
+                  text: retry.live,
                   seq: seq,
                 ),
               );
             }
+            retries[lastRetry.id] = retry;
           }
         case 'assistant/attempt':
           final stream = data['stream'];
@@ -644,6 +650,26 @@ class DshSessionProjection {
         content: ToolContent(title: '子智能体', agents: _agents),
       );
     running = running && !_idle;
+    // A retry row reads by what came after it: still retrying while it is the
+    // newest row of a running turn, otherwise recovered, failed or stopped.
+    // A failure card right after it already names the cause, so it is not
+    // repeated on the retry row.
+    for (final MapEntry(key: retryId, value: retry) in retries.entries) {
+      final at = messages.indexWhere((m) => m.id == retryId);
+      if (at < 0) continue;
+      final next = at + 1 < messages.length ? messages[at + 1] : null;
+      final text = next == null
+          ? (running ? retry.live : retry.settled)
+          : next.role == ChatRole.assistant
+          ? '模型请求失败，重试 ' + retry.attempt.toString() + ' 次后恢复'
+          : next.role == ChatRole.notice &&
+                next.notice?.kind == TurnNoticeKind.failed
+          ? '模型请求重试 ' + retry.attempt.toString() + ' 次后仍失败'
+          : retry.settled;
+      if (text != messages[at].text) {
+        messages[at] = messages[at].copyWith(text: text);
+      }
+    }
     if (messages.isEmpty && (tools.isNotEmpty || running)) {
       messages.add(
         ChatMessage(
@@ -902,8 +928,36 @@ String _failureText(Map<String, Object?> failure) {
     case 'UNKNOWN_MODEL':
       return '模型不可用：' + (message ?? '请重新选择模型后重试。');
   }
-  if (code == null) return message ?? jsonEncode(failure);
-  return message == null ? code : message + '（' + code + '）';
+  final readable = message == null ? null : _providerMessage(message);
+  if (code == null) return readable ?? jsonEncode(failure);
+  return readable == null ? code : readable + '（' + code + '）';
+}
+
+final _statusWithJson = RegExp(r'^(\d{3})\s*:?\s*(\{[\s\S]*\})\s*$');
+
+/// A provider reply of the form `503: {"message": ...}` as words: the status
+/// and the message inside. Anything else is returned unchanged; the raw reply
+/// stays in the failure details.
+String _providerMessage(String message) {
+  final match = _statusWithJson.firstMatch(message.trim());
+  if (match == null) return message;
+  final Object? body;
+  try {
+    body = jsonDecode(match.group(2)!);
+  } on FormatException {
+    return message;
+  }
+  if (body is! Map) return message;
+  final error = body['error'];
+  final inner = body['message'] is String
+      ? body['message'] as String
+      : error is Map && error['message'] is String
+      ? error['message'] as String
+      : error is String
+      ? error
+      : null;
+  if (inner == null || inner.trim().isEmpty) return message;
+  return '服务端返回 ' + match.group(1)! + '：' + inner.trim();
 }
 
 /// Terminal turn endings as structured cards, mirroring the DSH rules: a
@@ -975,18 +1029,37 @@ TurnNotice? _turnEndNotice(
   }
 }
 
-/// The user-facing line for a scheduled model retry. The attempt number and
+/// A scheduled model retry as the engine recorded it. The attempt number and
 /// budget come from the record; the cause is named with the same wording the
 /// failure card uses, so a retry never repeats a raw provider payload.
-String? _retryText(Map<String, Object?> data) {
-  final attempt = data['retry'], budget = data['maxRetries'];
-  if (attempt is! int || attempt < 1) return null;
-  final failure = _object(data['failure']);
-  final cause = failure == null ? null : _failureText(failure);
-  final count = budget is int && budget > 0
-      ? '（第 ' + attempt.toString() + '/' + budget.toString() + ' 次）'
-      : '（第 ' + attempt.toString() + ' 次）';
-  return '模型请求失败，正在重试' + count + (cause == null ? '' : '：' + cause);
+class _Retry {
+  const _Retry(this.attempt, this.budget, this.cause);
+
+  static _Retry? read(Map<String, Object?> data) {
+    final attempt = data['retry'], budget = data['maxRetries'];
+    if (attempt is! int || attempt < 1) return null;
+    final failure = _object(data['failure']);
+    return _Retry(
+      attempt,
+      budget is int && budget > 0 ? budget : null,
+      failure == null ? null : _failureText(failure),
+    );
+  }
+
+  final int attempt;
+  final int? budget;
+  final String? cause;
+
+  /// While the retry is under way.
+  String get live =>
+      '模型请求失败，正在重试' +
+      (budget == null
+          ? '（第 ' + attempt.toString() + ' 次）'
+          : '（第 ' + attempt.toString() + '/' + budget.toString() + ' 次）') +
+      (cause == null ? '' : '：' + cause!);
+
+  /// Once the turn moved on without saying how the retries ended.
+  String get settled => '模型请求失败，已重试 ' + attempt.toString() + ' 次';
 }
 
 Map<String, Object?> _event(Object? raw) {
