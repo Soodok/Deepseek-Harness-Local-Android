@@ -30,7 +30,8 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   BlobStore, DEFAULT_LIMITS, captureBaseline, detectConflicts, diffTurn,
-  planRewind, readManifests, referencedBlobs, restoreFile, rewindForkFirst, writeManifest,
+  forkBoundaryFor, planRewind, readManifests, referencedBlobs, restoreFile, rewindForkFirst,
+  writeManifest,
 } from "./core.js";
 
 /** Cordis 插件名。 */
@@ -411,7 +412,8 @@ export async function apply(ctx) {
     })();
     if (turnOfTarget === undefined) return rejected("target-not-in-turn");
 
-    const boundary = target.seq - 1;
+    // 切在目标回合开始之前，子会话不继承半开的回合（见 forkBoundaryFor）。
+    const boundary = forkBoundaryFor(events, target.seq);
     if (boundary < 0) return rejected("no-prefix");
 
     // 冲突预检放在 fork 之前：它只读磁盘，不产生任何改动，先拦下来可以省掉

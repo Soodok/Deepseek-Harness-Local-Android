@@ -10,6 +10,7 @@ import path from "node:path";
 import {
   BlobStore, captureBaseline, detectConflicts, diffTurn, planRewind,
   readManifests, restoreFile, rewindForkFirst, scanTree, writeManifest, sha256, looksBinary,
+  forkBoundaryFor,
 } from "../../../app/src/main/assets/android-plugins/turn-rewind/core.js";
 
 /** 建一个临时工作区。 */
@@ -263,4 +264,59 @@ test("只撤回文本时不碰任何文件", async () => {
   assert.equal(outcome.ok, true);
   assert.equal(outcome.files.applied, false);
   assert.equal(restored, 0);
+});
+
+/**
+ * 按 DSH 实际写日志的顺序造事件：回合之间是 inbox 并入 → turn/start →
+ * step/start → 系统消息 → 运行时注入的 user/message → 人类输入。
+ * 顺序取自真实会话日志，seq 与下标一一对应。
+ */
+function turnLog() {
+  const events = [];
+  const add = (type, extra = {}) => events.push({ seq: events.length, type, ...extra });
+  const say = (kind) => add("user/message", { surfaceOp: "append", data: { source: { kind } } });
+  add("permission/preset");
+  add("sandbox/mode");
+  add("approval/policy");            // 2：第一回合的干净前缀到此为止
+  add("agent/inbox/spliced");        // 3
+  add("turn/start", { data: { turn: 1 } });
+  add("agent/inbox/spliced");
+  add("step/start");
+  add("system/message", { surfaceOp: "append" });
+  say("plugin:memory");
+  say("user");                       // 9：第一回合的人类输入
+  say("runtime-context");
+  add("step/end");
+  add("turn/end", { data: { reason: { kind: "completed" } } });
+  add("session/title");              // 13：第二回合的干净前缀到此为止
+  add("agent/inbox/spliced");
+  add("turn/start", { data: { turn: 2 } });
+  add("step/start");
+  say("plugin:memory");
+  say("user");                       // 18：第二回合的人类输入
+  add("step/end");
+  add("step/start");
+  say("user");                       // 21：运行中插话（同一回合的第二条人类输入）
+  add("step/end");
+  add("turn/end", { data: { reason: { kind: "completed" } } });
+  return events;
+}
+
+test("撤回一个回合的开场输入：分界落在该回合（及其 inbox 并入）之前，子会话不留半开回合", () => {
+  const events = turnLog();
+  assert.equal(forkBoundaryFor(events, 9), 2);
+  assert.equal(forkBoundaryFor(events, 18), 13);
+});
+
+test("撤回运行中插话：插话本就在回合中间，分界保持在它之前", () => {
+  assert.equal(forkBoundaryFor(turnLog(), 21), 20);
+});
+
+test("回合前没有可保留的前缀时退回原来的切法，不产生负分界", () => {
+  const events = [
+    { seq: 0, type: "turn/start", data: { turn: 1 } },
+    { seq: 1, type: "step/start" },
+    { seq: 2, type: "user/message", surfaceOp: "append", data: { source: { kind: "user" } } },
+  ];
+  assert.equal(forkBoundaryFor(events, 2), 1);
 });

@@ -393,6 +393,57 @@ export async function readManifests(sessionDir) {
 }
 
 /**
+ * 撤回某条人类输入时，子会话应继承到哪个事件（含）。
+ *
+ * DSH 写日志的顺序是：inbox 并入 → `turn/start` → `step/start` → 系统消息 →
+ * 运行时注入的 user/message → 人类输入。若只切在"人类输入的前一条"，子会话
+ * 会继承一个已开始却没有结束的回合，fork 便按 `forked` 原因替它补上
+ * `step/end` / `turn/end`，界面随之出现"回合已分叉"，回合号也平白多出一轮。
+ *
+ * 因此当目标是所在回合的开场输入时，分界退到这个回合开始之前，并与 DSH 自己
+ * 选默认分界的规则（session-controller 的 latestCompletedPrefixBoundary）一致：
+ * 上一回合结束后的独立事件保留，遇到 `turn/start`、追加式 user/message 或
+ * `agent/inbox/spliced` 即停 —— 已并入收件箱却未执行的输入不能带进子会话。
+ * 运行中插话本就位于回合中间，仍切在它之前；回合前没有可保留的前缀时也退回
+ * 原切法，不产生负分界。
+ *
+ * @param {Array<object>} events - 会话完整事件（seq 与下标一一对应）。
+ * @param {number} targetSeq - 被撤回的人类输入 seq。
+ * @returns {number} 继承到的事件 seq（含）。
+ */
+export function forkBoundaryFor(events, targetSeq) {
+  const fallback = targetSeq - 1;
+  let turnStart = -1;
+  for (const event of events) {
+    if (event.seq >= targetSeq) break;
+    if (event.type === "turn/start") turnStart = event.seq;
+  }
+  if (turnStart < 0) return fallback;
+  for (const event of events) {
+    if (event.seq <= turnStart) continue;
+    if (event.seq >= targetSeq) break;
+    if (event.type === "user/message" && event.data?.source?.kind === "user") return fallback;
+  }
+  let from = 0;
+  for (const event of events) {
+    if (event.seq >= turnStart) break;
+    if (event.type === "turn/end") from = event.seq + 1;
+  }
+  let boundary = from - 1;
+  for (const event of events) {
+    if (event.seq < from) continue;
+    if (
+      event.seq >= turnStart ||
+      event.type === "turn/start" ||
+      event.type === "agent/inbox/spliced" ||
+      (event.type === "user/message" && event.surfaceOp === "append")
+    ) break;
+    boundary = event.seq;
+  }
+  return boundary >= 0 ? boundary : fallback;
+}
+
+/**
  * 计算"撤回第 targetTurn 轮及之后"的还原计划。
  * @param {Array<object>} manifests - 该会话全部 manifest。
  * @param {number} targetTurn - 目标回合号（含）。
