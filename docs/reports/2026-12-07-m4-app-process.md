@@ -27,13 +27,15 @@ os.arch=x86_64
 
 **关键坑 2：`app_process --help` 会同时打印 usage 和一条 error**（`no class name or --zygote supplied`），两者都属正常。
 
-## 二、失败：ART 与 binder shim 不兼容（两条不同的失败路径）
+## 二、ART 与 binder shim 的真实关系（三条路径，已复测更正）
 
 | 条件 | 现象 | 原因 |
 |---|---|---|
-| shim + 路径重写（旧默认） | 立刻 abort | /apex、/system 被重写到 guest 树里不存在 ART 库的路径 |
+| shim + 路径重写（旧默认） | 立刻 abort | /apex、/system 被重写到 guest 树里不含 ART 库的路径 |
 | shim（无重写）+ broker 未起 | abort，报 `Binder driver '/dev/binder' could not be opened … Connection refused` | ART 启动即初始化 ProcessState，shim 转发失败后退回真实路径 |
-| shim（无重写）+ broker 在线 | **挂住不返回**（>300s） | ART 的 binder 时序在我们的 user-space broker 上没有对应实现，阻塞等待 |
+| shim（无重写）+ broker 在线 | **程序跑通**（打印三行）但进程**不退出**，25s 后被 timeout 杀掉（rc=124） | main 返回后 ART 收尾时阻塞在 binder 侧（broker 未完成它的某个事务/线程回收） |
+
+**这条更正很重要**：早先记的「挂住不返回」是错的——实际是「程序已经跑完、输出已经打出来，只是进程不肯退」。对 zygote 影响不大（zygote 本来就不退），但对我们自己的 Hello 类进程是个真缺陷。
 
 据此本轮做了一个设计修改：**路径重写改为显式开关 `UB_PATHMAP=1`**。理由是「guest 文件视图」本身是可选能力，而 ART/zygote 这类进程必须看到真实的系统库；默认开启会让任何带 shim 的进程都可能崩在库加载上。
 
