@@ -514,3 +514,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/m2_demo.sh
 !/scripts/probes/m2_ns_run.sh
 !/scripts/probes/m7_demo.sh
+!/scripts/probes/full_chain.sh
