@@ -1199,8 +1199,7 @@ class _ProjectedToolFields extends StatelessWidget {
     final detail = tool.detail;
     if (detail.isNotEmpty &&
         !fields.any((field) => field.label == '结果' || field.label == '错误') &&
-        detail != command?.stdout &&
-        detail != command?.stderr) {
+        !(command != null && _shownInConsole(detail, command!))) {
       fields.add((label: '结果', text: detail));
     }
     return Column(
@@ -1252,9 +1251,7 @@ List<_ProjectedField> _projectedFields(
         : source.length;
     var text = source.substring(match.end, end);
     if (command != null) {
-      if (label == '结果' && (text == command.stdout || text == command.stderr)) {
-        continue;
-      }
+      if (label == '结果' && _shownInConsole(text, command)) continue;
       if (label == '参数' || label == '元数据') {
         text = _withoutRepeatedCommandFields(text, label, command);
       }
@@ -1262,6 +1259,16 @@ List<_ProjectedField> _projectedFields(
     if (text.isNotEmpty) fields.add((label: label, text: text));
   }
   return fields;
+}
+
+/// Whether a result text is what the console already shows: the output
+/// itself, or the rendered DSH text the console's fields were read from.
+bool _shownInConsole(String text, CommandResult command) {
+  if (text == command.stdout || text == command.stderr) return true;
+  final read = CommandResult.fromDsh(command: '', text: text);
+  return read.stdout == command.stdout &&
+      read.stderr == command.stderr &&
+      read.exitCode == command.exitCode;
 }
 
 String _withoutRepeatedCommandFields(
@@ -1288,6 +1295,7 @@ String _withoutRepeatedCommandFields(
           'stdout': command.stdout,
           'stderr': command.stderr,
           'exitCode': command.exitCode,
+          if (command.cwd.isNotEmpty) 'cwd': command.cwd,
         };
   final arguments = Map.of(decoded)
     ..removeWhere(

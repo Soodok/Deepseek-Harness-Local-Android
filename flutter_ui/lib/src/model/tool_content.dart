@@ -75,6 +75,70 @@ class CommandResult {
   });
   final String command, cwd, stdout, stderr;
   final int? exitCode;
+
+  /// A shell call as DSH records it. Typed `meta` fields win; otherwise the
+  /// output is read back from the rendered result [text] the way the DSH
+  /// shell package does (`parseExitStatus`): stdout, an optional `[stderr]`
+  /// section, then status markers, one per line. No exit marker means a
+  /// clean exit, except for a command moved to the background (no exit code
+  /// yet) or a killed one, which keeps its signal line and has none. [failed]
+  /// marks an infrastructure failure, whose text is not command output.
+  factory CommandResult.fromDsh({
+    required String command,
+    String cwd = '',
+    Map<String, Object?>? meta,
+    String text = '',
+    bool failed = false,
+  }) {
+    final typedOut = meta?['stdout'];
+    final typedErr = meta?['stderr'];
+    final typedExit = meta?['exitCode'];
+    final metaCwd = meta?['cwd'];
+    final where = cwd.isNotEmpty ? cwd : (metaCwd is String ? metaCwd : '');
+    if (typedOut is String ||
+        typedErr is String ||
+        typedExit is int ||
+        failed ||
+        text.isEmpty) {
+      return CommandResult(
+        command: command,
+        cwd: where,
+        stdout: typedOut is String ? typedOut : '',
+        stderr: typedErr is String ? typedErr : '',
+        exitCode: typedExit is int ? typedExit : null,
+      );
+    }
+    var body = text;
+    int? exitCode = 0;
+    final exit = RegExp(r'\n\[exit code: (\d+)\]$').firstMatch(body);
+    if (RegExp(r'\n\[killed by signal: [^\]\n]+\]$').hasMatch(body)) {
+      exitCode = null;
+    } else if (exit != null) {
+      exitCode = int.parse(exit.group(1)!);
+      body = body.substring(0, exit.start);
+    } else if (body.contains('[still running after ')) {
+      exitCode = null;
+    }
+    var stdout = body, stderr = '';
+    if (body.startsWith('[stderr]\n')) {
+      stdout = '';
+      stderr = body.substring('[stderr]\n'.length);
+    } else {
+      final at = body.indexOf('\n[stderr]\n');
+      if (at >= 0) {
+        stdout = body.substring(0, at);
+        stderr = body.substring(at + '\n[stderr]\n'.length);
+      }
+    }
+    if (stdout == '(no output)') stdout = '';
+    return CommandResult(
+      command: command,
+      cwd: where,
+      stdout: stdout,
+      stderr: stderr,
+      exitCode: exitCode,
+    );
+  }
 }
 
 class CodeEdit {

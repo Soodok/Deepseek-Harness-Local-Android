@@ -290,6 +290,93 @@ void main() {
     },
   );
 
+  group('a shell result read back from its rendered text', () {
+    // Replays keep only the text the model saw: stdout, an optional
+    // "[stderr]" section, then status markers (dsh-shell parseExitStatus).
+    CommandResult run(
+      String text, {
+      Map<String, Object?>? meta,
+      bool error = false,
+    }) {
+      apply(
+        projection.accept(
+          snapshot(4, [
+            user(2, 'go'),
+            assistant(3, 'run'),
+            record(4, 'tool/call', {
+              'turn': 1,
+              'step': 1,
+              'callId': 'c',
+              'name': 'bash',
+              'arguments': r'{"command":"make","description":"build"}',
+            }),
+          ]),
+        ),
+      );
+      apply(
+        projection.accept(
+          record(5, 'tool/result', {
+            'turn': 1,
+            'step': 1,
+            'message': {
+              'source': {'kind': 'tool', 'callId': 'c'},
+              'content': [
+                {'type': 'text', 'text': text},
+              ],
+              if (error) 'isError': true,
+            },
+            'meta': ?meta,
+          }),
+        ),
+      );
+      return state.tools.single.content!.command!;
+    }
+
+    test('splits output, error output and the exit code', () {
+      final c = run(
+        'built ok\n[stderr]\nwarning: x\n[exit code: 2]',
+        meta: {'cwd': '/w'},
+      );
+      expect(c.stdout, 'built ok');
+      expect(c.stderr, 'warning: x');
+      expect(c.exitCode, 2);
+      expect(c.cwd, '/w');
+    });
+
+    test('no marker is a clean exit and "(no output)" is no output', () {
+      final c = run('(no output)');
+      expect(c.stdout, isEmpty);
+      expect(c.exitCode, 0);
+    });
+
+    test('other markers stay in the text and keep their exit code', () {
+      final c = run('rejected.\n[timed out after 20000ms]\n[exit code: 1]');
+      expect(c.stdout, 'rejected.\n[timed out after 20000ms]');
+      expect(c.exitCode, 1);
+    });
+
+    test('a command moved to the background has no exit code yet', () {
+      final c = run(
+        'partial\n[still running after 30000ms; moved to background job j1]\n'
+        'The command keeps running in the background.',
+      );
+      expect(c.exitCode, isNull);
+      expect(c.stdout, startsWith('partial'));
+    });
+
+    test('a killed command keeps its signal line and has no exit code', () {
+      final c = run('out\n[killed by signal: SIGTERM]');
+      expect(c.exitCode, isNull);
+      expect(c.stdout, 'out\n[killed by signal: SIGTERM]');
+    });
+
+    test('an infrastructure failure is not read as command output', () {
+      final c = run('spawn failed', error: true);
+      expect(c.stdout, isEmpty);
+      expect(c.exitCode, isNull);
+    });
+  });
+
   test('durable duplicates consume no client sequence and gaps fail until rebaseline', () {
     apply(projection.accept(snapshot(2, [user(2, 'before')])));
     final count = seen.length;

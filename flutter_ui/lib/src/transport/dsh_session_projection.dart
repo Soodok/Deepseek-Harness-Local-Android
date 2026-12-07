@@ -1240,15 +1240,15 @@ ToolContent _toolContent(
   final commandText = _string(arguments?['command']);
   final command = commandText == null
       ? null
-      : CommandResult(
+      : CommandResult.fromDsh(
           command: commandText,
           cwd:
               _string(arguments?['workdir']) ??
               _string(arguments?['cwd']) ??
               '',
-          stdout: meta?['stdout'] is String ? meta!['stdout'] as String : '',
-          stderr: meta?['stderr'] is String ? meta!['stderr'] as String : '',
-          exitCode: meta?['exitCode'] is int ? meta!['exitCode'] as int : null,
+          meta: meta,
+          text: text,
+          failed: result?['error'] != null || message?['isError'] == true,
         );
   final edits = <CodeEdit>[];
   final path = _string(arguments?['file_path']) ?? _string(arguments?['path']);

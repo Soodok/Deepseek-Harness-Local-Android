@@ -122,6 +122,61 @@ void main() {
       );
     });
 
+    testWidgets('a replayed DSH result is shown once, inside the panel', (
+      tester,
+    ) async {
+      // What the projection builds from a real bash call: the rendered text
+      // is both the tool detail and the 结果 field, and meta holds the cwd.
+      const text = 'rejected: not approved.\n[exit code: 1]';
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DshTheme.light(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ToolProcessCard(
+                compact: true,
+                tool: ToolRun(
+                  id: 't',
+                  name: 'bash',
+                  status: ToolStatus.complete,
+                  detail: text,
+                  content: ToolContent(
+                    title: 'bash',
+                    reasoning:
+                        '参数\n{"command":"ask","description":"Request a decision"}'
+                        '\n\n结果\n' +
+                        text +
+                        '\n\n元数据\n{"cwd":"/w"}',
+                    command: CommandResult.fromDsh(
+                      command: 'ask',
+                      meta: const {'cwd': '/w'},
+                      text: text,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await _tap(tester, 'process-command-t');
+      final console = _key('command-console-t');
+      expect(
+        find.descendant(
+          of: console,
+          matching: find.text('rejected: not approved.'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('退出码 1'), findsOneWidget);
+      expect(find.text('结果'), findsNothing);
+      expect(find.text('元数据'), findsNothing);
+      expect(find.textContaining('[exit code: 1]'), findsNothing);
+      // The description is not shown anywhere else, so it stays.
+      expect(find.text('参数'), findsOneWidget);
+      expect(find.textContaining('Request a decision'), findsOneWidget);
+    });
+
     testWidgets('a clean exit is marked good and an empty run has no rule', (
       tester,
     ) async {
