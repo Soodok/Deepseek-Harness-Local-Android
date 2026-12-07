@@ -6,6 +6,7 @@ import 'package:mime/mime.dart';
 import '../model/chat_model.dart';
 import '../model/composer_model.dart';
 import '../model/engine_session.dart';
+import '../model/session_tools.dart';
 import '../model/subagent_model.dart';
 import 'dsh_rpc_connection.dart';
 import 'dsh_session_projection.dart';
@@ -19,6 +20,8 @@ class NativeSessionTransport
     implements
         DshTransport,
         ApprovalRejectionTransport,
+        BackgroundJobTransport,
+        ContextCompactionTransport,
         SubagentTransport,
         ComposerTransport,
         ComposerCapabilities,
@@ -1254,6 +1257,76 @@ class NativeSessionTransport
   void _cancelAssistantFlush() {
     _assistantFlush?.cancel();
     _assistantFlush = null;
+  }
+
+  /// Runs the engine's `/compact` command. The engine itself refuses while
+  /// the agent is not idle; that answer is reported, not pre-empted here.
+  @override
+  Future<CompactionResult> compactContext() async {
+    await connect();
+    final generation = _generation;
+    final execution = _map(
+      await rpc.call('commands/execute', {
+        'agentId': sessionId,
+        'line': '/compact',
+        'submittedAttachments': <Object?>[],
+      }),
+    );
+    _check(generation);
+    final result = _map(execution?['result']);
+    if (execution == null ||
+        _text(execution['commandId']) == null ||
+        result == null)
+      throw _unsupported('The host has no usable /compact command');
+    return describeCompaction(
+      success: result['kind'] == 'success',
+      text: _text(result['text']),
+    );
+  }
+
+  @override
+  Stream<List<BackgroundJob>> watchJobs() => rpc
+      .follow('job/list', {
+        'request': {'sessionId': sessionId},
+      })
+      .where((frame) => frame['type'] == 'rows')
+      .map((frame) {
+        final rows = frame['jobs'];
+        if (rows is! List) throw _invalid;
+        return [for (final row in rows) ?BackgroundJob.fromWire(row)];
+      });
+
+  @override
+  Stream<String> followJobOutput(String jobId, {int from = 0}) => rpc
+      .follow('job/follow', {
+        'request': {'sessionId': sessionId, 'jobId': jobId, 'from': from},
+      })
+      .where((frame) => frame['type'] == 'output')
+      .map((frame) {
+        final chunks = frame['chunks'];
+        if (chunks is! List) throw _invalid;
+        final text = StringBuffer();
+        for (final chunk in chunks) {
+          if (chunk is Map && chunk['text'] is String) text.write(chunk['text']);
+        }
+        return text.toString();
+      });
+
+  @override
+  Future<JobStopOutcome> stopJob(String jobId) async {
+    await connect();
+    final generation = _generation;
+    final answer = _map(
+      await rpc.call('job/kill', {
+        'request': {'sessionId': sessionId, 'jobId': jobId},
+      }),
+    );
+    _check(generation);
+    return switch (answer?['outcome']) {
+      'requested' => JobStopOutcome.requested,
+      'already-finished' => JobStopOutcome.alreadyFinished,
+      _ => throw _invalid,
+    };
   }
 
   void _checkOpen() {

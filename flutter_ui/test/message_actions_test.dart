@@ -70,9 +70,9 @@ class _Harness {
     actions = MessageActions(
       backend: this.backend,
       draft: this.draft,
-      onOpenFork: (sessionId, prompt) async {
-        opened.add((sessionId: sessionId, prompt: prompt));
-        return true;
+      onOpenFork: (sessionId, prompt, {String draft = ''}) async {
+        opened.add((sessionId: sessionId, prompt: prompt, draft: draft));
+        return openSucceeds;
       },
       onNotice: (text, {bool isError = false}) =>
           onNotice?.call((isError ? '!' : '') + text),
@@ -82,7 +82,10 @@ class _Harness {
   final StaticConversationActions backend;
   final ComposerDraft draft;
   final void Function(String text)? onNotice;
-  final opened = <({String sessionId, String prompt})>[];
+  final opened = <({String sessionId, String prompt, String draft})>[];
+
+  /// Whether the shell manages to switch to the fork.
+  bool openSucceeds = true;
   late final MessageActions actions;
 }
 
@@ -196,7 +199,7 @@ void main() {
             controller: controller,
             actions: backend,
             draft: draft,
-            onOpenForkSession: (id, prompt) async {
+            onOpenForkSession: (id, prompt, {String draft = ''}) async {
               opened.add((id, prompt));
               return true;
             },
@@ -498,7 +501,7 @@ void main() {
     },
   );
 
-  testWidgets('a successful retract refills the composer and opens the fork', (
+  testWidgets('a successful retract opens the fork with the text in its draft', (
     tester,
   ) async {
     final harness = _Harness(
@@ -512,9 +515,12 @@ void main() {
       includeFiles: false,
       replaceDraft: true,
     );
-    expect(harness.draft.text, '要把这句送回去');
+    // Drafts are per Session: the text belongs to the fork, which is where
+    // the person continues, not to the Session being left.
     expect(harness.opened.single.sessionId, 'fork-1');
     expect(harness.opened.single.prompt, isEmpty);
+    expect(harness.opened.single.draft, '要把这句送回去');
+    expect(harness.draft.text, isEmpty);
     expect(harness.backend.rewinds.single.seq, 2);
     expect(harness.backend.rewinds.single.includeFiles, isFalse);
   });
@@ -534,8 +540,27 @@ void main() {
       includeFiles: false,
       replaceDraft: false,
     );
-    expect(harness.draft.text.startsWith('我先写了一半'), isTrue);
-    expect(harness.draft.text.contains('撤回的这句'), isTrue);
+    expect(harness.opened.single.draft, '我先写了一半\n\n撤回的这句');
+    expect(harness.draft.text, '我先写了一半');
+  });
+
+  testWidgets('when the fork cannot be opened the text stays here', (
+    tester,
+  ) async {
+    final harness = _Harness(
+      backend: StaticConversationActions(
+        changes: [_turn(0, 1, 0)],
+        rewindResult: _rewound,
+      ),
+      draft: '我先写了一半',
+    )..openSucceeds = false;
+    await harness.actions.retract(
+      _user('u1', '撤回的这句', seq: 2),
+      includeFiles: false,
+      replaceDraft: false,
+    );
+    expect(harness.opened.single.sessionId, 'fork-1');
+    expect(harness.draft.text, '我先写了一半\n\n撤回的这句');
   });
 
   testWidgets('cancelling an edit returns the earlier draft untouched', (
@@ -966,7 +991,7 @@ void main() {
         home: ChatShell(
           controller: controller,
           actions: StaticConversationActions(),
-          onOpenForkSession: (id, prompt) async => true,
+          onOpenForkSession: (id, prompt, {String draft = ''}) async => true,
         ),
       ),
     );

@@ -59,6 +59,25 @@ class EngineSessionService {
     return List<String>.of(ids.cast<String>());
   }
 
+  /// Pins or unpins one session (engine `workspace/pinSession` /
+  /// `unpinSession`). Answers the engine's whole pin set, most recently
+  /// pinned first, and refuses an answer that does not reflect the change.
+  Future<List<String>> setSessionPinned(String id, bool pinned) async {
+    final value = await rpc.call(
+      pinned ? 'workspace/pinSession' : 'workspace/unpinSession',
+      {
+        'request': {'sessionId': id},
+      },
+    );
+    final ids = value is Map ? value['pinnedSessionIds'] : null;
+    if (ids is! List ||
+        ids.any((item) => item is! String || item.isEmpty) ||
+        ids.contains(id) != pinned) {
+      throw const FormatException('引擎未确认会话的置顶状态');
+    }
+    return List<String>.of(ids.cast<String>());
+  }
+
   Future<EngineWorkspace> registerWorkspace(String path) async {
     final value = await rpc.call('workspace/create', {
       'request': {'path': path},
@@ -288,6 +307,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
   bool _workspaceOnline = false;
   bool _archivePending = false;
   int _archiveRevision = 0;
+  int _pinRevision = 0;
   late final NativeWorkspacePolicy _workspacePolicy;
   bool _savingWorkspaceDefault = false;
   bool _awaitingExplicitCreate = false;
@@ -542,6 +562,10 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
               frame['type'] == 'baseline' ||
               frame['type'] == 'replace')
             _archiveRevision++;
+          if (frame['type'] == 'pinned' ||
+              frame['type'] == 'baseline' ||
+              frame['type'] == 'replace')
+            _pinRevision++;
           needsBaseline = false;
           final known = _sessions.map((row) => row.id).toSet();
           final unknownMembers = _workspaces.workspaces
@@ -615,6 +639,39 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
           : '取消归档失败，请重试。';
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (_currentCatalog(rpc)) setState(() => _archivePending = false);
+    }
+  }
+
+  /// Shares the archive's pending flag: one session action at a time, and the
+  /// row menu is disabled while either runs.
+  Future<void> _setSessionPinned(EngineSession row, bool pinned) async {
+    final rpc = widget.rpc;
+    if (rpc == null ||
+        !_currentCatalog(rpc) ||
+        !_workspaceOnline ||
+        _archivePending ||
+        _workspaces.pinned.contains(row.id) == pinned) {
+      return;
+    }
+    final revision = _pinRevision;
+    setState(() => _archivePending = true);
+    try {
+      final ids = await EngineSessionService(rpc).setSessionPinned(
+        row.id,
+        pinned,
+      );
+      if (!_currentCatalog(rpc)) return;
+      // A newer pin set from the follow wins over this reply.
+      if (revision == _pinRevision) {
+        _workspaces.accept({'type': 'pinned', 'pinnedSessionIds': ids});
+      }
+    } on Object {
+      if (!mounted || !_currentCatalog(rpc)) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(pinned ? '置顶失败，请重试。' : '取消置顶失败，请重试。')),
+      );
     } finally {
       if (_currentCatalog(rpc)) setState(() => _archivePending = false);
     }
@@ -1077,7 +1134,12 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
   ///
   /// The forked Session is a real Session on the Host, so it is opened the same
   /// way a drawer row is — through the catalogue identity, never by guesswork.
-  Future<bool> _openFork(String sessionId, String prompt) async {
+  /// [draft] is text the person should find in the fork's composer, unsent.
+  Future<bool> _openFork(
+    String sessionId,
+    String prompt, {
+    String draft = '',
+  }) async {
     if (!mounted || !widget.current()) return false;
     var row = _sessions.where((item) => item.id == sessionId).firstOrNull;
     row ??= EngineSession(
@@ -1085,9 +1147,13 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       updatedAt: DateTime.now().millisecondsSinceEpoch,
       blank: prompt.isEmpty,
     );
-    final draft = await _drafts.open(sessionId);
+    final composer = await _drafts.open(sessionId);
     if (!mounted || !widget.current()) return false;
-    if (prompt.trim().isNotEmpty) draft.replace(prompt);
+    if (prompt.trim().isNotEmpty) {
+      composer.replace(prompt);
+    } else if (draft.trim().isNotEmpty) {
+      composer.replace(draft);
+    }
     await _open(row);
     if (!mounted || !widget.current() || _currentSessionId != sessionId)
       return false;
@@ -1104,7 +1170,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
     }
     if (!mounted || !identical(_controller, controller)) return false;
     final accepted = await controller.sendPrompt(prompt);
-    if (accepted && draft.text == prompt) draft.clear();
+    if (accepted && composer.text == prompt) composer.clear();
     return accepted;
   }
 
@@ -1230,6 +1296,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
         online: _workspaceOnline,
         error: _workspaceError,
         onSetArchived: _setSessionArchived,
+        onSetPinned: _setSessionPinned,
         archivePending: _archivePending,
         onCreate: _workspaceBusy
             ? null

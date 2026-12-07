@@ -1,6 +1,7 @@
 import 'package:dsh_native_chat/src/model/chat_model.dart';
 import 'package:dsh_native_chat/src/model/subagent_model.dart';
 import 'package:dsh_native_chat/src/model/tool_content.dart';
+import 'package:dsh_native_chat/src/model/turn_notice.dart';
 import 'package:dsh_native_chat/src/state/chat_reducer.dart';
 import 'package:dsh_native_chat/src/state/chat_state.dart';
 import 'package:dsh_native_chat/src/transport/dsh_rpc_connection.dart';
@@ -677,6 +678,62 @@ void main() {
     expect(state.messages.single.text, 'summary');
     expect(state.messages.single.role, ChatRole.system);
     expect(state.needsResync, isFalse);
+  });
+
+  group('a forked ending', () {
+    // A rewind child inherits its parent up to the cut. When the cut fell just
+    // after a turn had opened, the engine closes that empty turn with the
+    // forked reason: nothing happened in it, so it is the seam of the rewind,
+    // not news for the reader.
+    Map<String, Object?> forkedEnd(int seq, int turn) => record(seq, 'turn/end', {
+      'turn': turn,
+      'reason': {'kind': 'forked'},
+    });
+    Map<String, Object?> injected(int seq) => record(seq, 'user/message', {
+      'id': 'm$seq',
+      'source': {'kind': 'plugin:memory'},
+      'content': [
+        {'type': 'text', 'text': 'memory notes'},
+      ],
+    });
+
+    test('an empty turn closed at the fork point leaves no card', () {
+      apply(
+        projection.accept(
+          snapshot(7, [
+            record(0, 'turn/start', {'turn': 1}),
+            user(1, '第一轮'),
+            assistant(2, '第一轮回答'),
+            record(3, 'turn/end', {
+              'turn': 1,
+              'reason': {'kind': 'completed'},
+            }),
+            record(4, 'turn/start', {'turn': 2}),
+            injected(5),
+            forkedEnd(6, 2),
+            record(7, 'session/end-seed', {'inherited': true}),
+          ]),
+        ),
+      );
+      expect(state.messages.where((m) => m.role == ChatRole.notice), isEmpty);
+      expect(state.messages.map((m) => m.text), ['第一轮', '第一轮回答']);
+    });
+
+    test('a turn cut after it said something still says it was forked', () {
+      apply(
+        projection.accept(
+          snapshot(4, [
+            record(0, 'turn/start', {'turn': 1}),
+            user(1, '做一半'),
+            assistant(2, '正在处理'),
+            forkedEnd(3, 1),
+            record(4, 'session/end-seed', {'inherited': true}),
+          ]),
+        ),
+      );
+      final notices = state.messages.where((m) => m.role == ChatRole.notice);
+      expect(notices.single.notice!.kind, TurnNoticeKind.forked);
+    });
   });
 
   test('only completed turn/end reports complete; failure and cancellation remain explicit', () {

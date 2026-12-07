@@ -401,6 +401,9 @@ class DshSessionProjection {
     // steering: it joins that turn instead of opening the next exchange.
     var openTurn = false;
     var step = 0;
+    // Where the open turn's rows begin, to tell an empty turn from one that
+    // said something.
+    var turnRowsFrom = 0;
     for (final event in surface.values) {
       final type = event['type'];
       final data = _object(event['data']);
@@ -437,6 +440,7 @@ class DshSessionProjection {
           answerByTurn.remove(data['turn']);
           openTurn = true;
           step = 0;
+          turnRowsFrom = messages.length;
         case 'step/start':
           if (data['step'] case final int value) step = value;
         case 'assistant/message':
@@ -479,7 +483,13 @@ class DshSessionProjection {
           if (index != null && reason?['kind'] == 'completed') {
             messages[index] = messages[index].copyWith(isFinalAnswer: true);
           }
-          final notice = _turnEndNotice(reason, data);
+          // A rewind child whose cut fell just after a turn opened inherits
+          // that empty turn, closed by the engine with the forked reason. It
+          // is the seam of the rewind, not news: only a turn that already
+          // showed something says it was forked.
+          final seam =
+              reason?['kind'] == 'forked' && messages.length == turnRowsFrom;
+          final notice = seam ? null : _turnEndNotice(reason, data);
           if (notice != null)
             messages.add(
               ChatMessage(

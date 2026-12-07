@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bridge/host_bridge.dart';
 import '../model/settings_model.dart';
+import '../model/tool_content.dart';
+import 'header_card_panels.dart' show planCardLabel;
 
 enum HeaderCardKind {
   search,
@@ -18,6 +20,11 @@ enum HeaderCardKind {
   page,
   prompt,
   subagents,
+  plan,
+  compact,
+  jobs,
+  style,
+  theme,
 }
 
 /// A text the person saved to drop into the composer from the header.
@@ -151,7 +158,15 @@ const _fixedKinds = {
   'web': HeaderCardKind.web,
   'model': HeaderCardKind.model,
   'permission': HeaderCardKind.permission,
+  'compact': HeaderCardKind.compact,
+  'jobs': HeaderCardKind.jobs,
+  'style': HeaderCardKind.style,
+  'theme': HeaderCardKind.theme,
 };
+
+/// Cards the deck adds by itself when there is something to show, in the
+/// order they claim the front: a plan the AI just wrote comes first.
+const headerLiveCardIds = ['plan', 'subagents'];
 
 SettingsDestination? _destination(String id) =>
     SettingsDestination.values.where((d) => 'page:${d.name}' == id).firstOrNull;
@@ -191,6 +206,11 @@ class HeaderCard {
     HeaderCardKind.page => '设置页',
     HeaderCardKind.prompt => '提示词',
     HeaderCardKind.subagents => '子代理',
+    HeaderCardKind.plan => '计划',
+    HeaderCardKind.compact => '上下文',
+    HeaderCardKind.jobs => '后台命令',
+    HeaderCardKind.style => '外观',
+    HeaderCardKind.theme => '深浅色',
   };
 
   @override
@@ -226,12 +246,16 @@ IconData _pageIcon(SettingsDestination destination) => switch (destination) {
 };
 
 /// Every card the person can place on this surface. A card whose action the
-/// surface cannot perform (no new-chat or web callback) is not offered.
+/// surface cannot perform (no new-chat or web callback, a session that cannot
+/// compact or list its jobs) is not offered.
 List<HeaderCard> headerCardCatalog({
   required HostInfo host,
   required List<HeaderPrompt> prompts,
   required bool canStartNew,
   required bool canOpenWeb,
+  bool canCompact = false,
+  bool canWatchJobs = false,
+  Brightness brightness = Brightness.light,
 }) => [
   const HeaderCard(
     id: 'search',
@@ -285,6 +309,35 @@ List<HeaderCard> headerCardCatalog({
     label: '权限',
     icon: Icons.verified_user_outlined,
   ),
+  if (canCompact)
+    const HeaderCard(
+      id: 'compact',
+      kind: HeaderCardKind.compact,
+      label: '压缩上下文',
+      icon: Icons.compress_rounded,
+    ),
+  if (canWatchJobs)
+    const HeaderCard(
+      id: 'jobs',
+      kind: HeaderCardKind.jobs,
+      label: '后台命令',
+      icon: Icons.terminal_rounded,
+    ),
+  const HeaderCard(
+    id: 'style',
+    kind: HeaderCardKind.style,
+    label: '外观',
+    icon: Icons.palette_outlined,
+  ),
+  // The face says what a tap does, so it names the other mode.
+  HeaderCard(
+    id: 'theme',
+    kind: HeaderCardKind.theme,
+    label: brightness == Brightness.dark ? '切换浅色' : '切换深色',
+    icon: brightness == Brightness.dark
+        ? Icons.light_mode_outlined
+        : Icons.dark_mode_outlined,
+  ),
   for (final destination in SettingsDestination.values)
     HeaderCard(
       id: 'page:${destination.name}',
@@ -304,13 +357,18 @@ List<HeaderCard> headerCardCatalog({
 ];
 
 /// The deck for this surface: the saved layout's cards that can be shown
-/// here, in order, then the subagent card once a child has been observed.
+/// here, in order, then the plan card while the AI has a plan and the
+/// subagent card once a child has been observed.
 List<HeaderCard> buildHeaderCards({
   required HeaderLayout layout,
   required HostInfo host,
   required bool canStartNew,
   required bool canOpenWeb,
   required int subagents,
+  List<PlanStep> plan = const [],
+  bool canCompact = false,
+  bool canWatchJobs = false,
+  Brightness brightness = Brightness.light,
 }) {
   final catalog = {
     for (final card in headerCardCatalog(
@@ -318,6 +376,9 @@ List<HeaderCard> buildHeaderCards({
       prompts: layout.prompts,
       canStartNew: canStartNew,
       canOpenWeb: canOpenWeb,
+      canCompact: canCompact,
+      canWatchJobs: canWatchJobs,
+      brightness: brightness,
     ))
       card.id: card,
   };
@@ -327,6 +388,13 @@ List<HeaderCard> buildHeaderCards({
   final cards = pick(layout.ids);
   return [
     ...cards.isEmpty ? pick(HeaderLayout.defaultIds) : cards,
+    if (plan.isNotEmpty)
+      HeaderCard(
+        id: 'plan',
+        kind: HeaderCardKind.plan,
+        label: planCardLabel(plan),
+        icon: Icons.checklist_rounded,
+      ),
     if (subagents > 0)
       HeaderCard(
         id: 'subagents',

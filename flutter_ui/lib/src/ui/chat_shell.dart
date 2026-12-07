@@ -10,6 +10,7 @@ import '../model/chat_model.dart';
 import '../model/engine_agent_preset.dart';
 import '../model/engine_workspace.dart';
 import '../model/engine_session.dart';
+import '../model/session_tools.dart';
 import '../model/settings_model.dart';
 import '../bridge/host_bridge.dart';
 import 'conversation_search.dart';
@@ -17,6 +18,7 @@ import 'floating_conversation_layout.dart';
 import 'chat_strings.dart';
 import 'launch_fade.dart';
 import 'glass_panel.dart';
+import 'header_card_panels.dart';
 import 'header_cards.dart';
 import 'header_deck.dart';
 import 'header_popups.dart';
@@ -121,7 +123,7 @@ class ChatShell extends StatefulWidget {
 
   /// Opens the Session a rewind produced and, when not empty, sends [prompt]
   /// there once it can accept one.
-  final Future<bool> Function(String sessionId, String prompt)?
+  final Future<bool> Function(String sessionId, String prompt, {String draft})?
   onOpenForkSession;
 
   /// Title of the open Session, as the Host reports it.
@@ -194,6 +196,13 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
       actions?.isEditing ?? false,
       actions?.editingText,
       actions?.editing?.messageId,
+      // The header deck's own cards: a plan or subagent can arrive, or a plan
+      // step finish, while nothing else in the chrome changes.
+      collectSubagents(widget.controller).length,
+      switch (currentPlan(widget.controller)) {
+        final steps when steps.isNotEmpty => planCardLabel(steps),
+        _ => null,
+      },
     );
   }
 
@@ -466,13 +475,17 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
     unawaited(actions.refresh());
   }
 
-  Future<bool> _openFork(String sessionId, String prompt) async {
+  Future<bool> _openFork(
+    String sessionId,
+    String prompt, {
+    String draft = '',
+  }) async {
     final handler = widget.onOpenForkSession;
     if (handler == null) {
       _notice('这个入口还不能切换到新会话，请到本机引擎的会话列表打开', isError: true);
       return false;
     }
-    return handler(sessionId, prompt);
+    return handler(sessionId, prompt, draft: draft);
   }
 
   void _notice(String text, {bool isError = false}) {
@@ -980,6 +993,9 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
         prompts: prompts,
         canStartNew: widget.onNewSession != null,
         canOpenWeb: widget.onOpenWebFallback != null,
+        canCompact: widget.controller.transport is ContextCompactionTransport,
+        canWatchJobs: widget.controller.transport is BackgroundJobTransport,
+        brightness: Theme.of(context).brightness,
       );
 
   List<HeaderCard> _headerCards() => buildHeaderCards(
@@ -988,6 +1004,10 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
     canStartNew: widget.onNewSession != null,
     canOpenWeb: widget.onOpenWebFallback != null,
     subagents: collectSubagents(widget.controller).length,
+    plan: currentPlan(widget.controller),
+    canCompact: widget.controller.transport is ContextCompactionTransport,
+    canWatchJobs: widget.controller.transport is BackgroundJobTransport,
+    brightness: Theme.of(context).brightness,
   );
 
   void _editHeaderCards() => unawaited(
@@ -1002,7 +1022,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
   /// Every card leads to an existing entry; a prompt card only fills the
   /// composer. The session list is opened by the bar itself, which owns the
   /// drawer (see _TopBar).
-  void _activateHeaderCard(HeaderCard card) {
+  void _activateHeaderCard(HeaderCard card, Rect anchor) {
     final controller = widget.controller;
     switch (card.kind) {
       case HeaderCardKind.search:
@@ -1032,6 +1052,41 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
       case HeaderCardKind.prompt:
         _draft.append(card.prompt!.text);
         _notice('提示词已填入输入框，不会自动发送');
+      case HeaderCardKind.plan:
+        unawaited(
+          showPlanPanel(context, anchor: anchor, controller: controller),
+        );
+      case HeaderCardKind.compact:
+        if (controller.transport case final ContextCompactionTransport t) {
+          unawaited(
+            showCompactPanel(
+              context,
+              anchor: anchor,
+              controller: controller,
+              transport: t,
+            ),
+          );
+        }
+      case HeaderCardKind.jobs:
+        if (controller.transport case final BackgroundJobTransport t) {
+          unawaited(showJobsPanel(context, anchor: anchor, transport: t));
+        }
+      case HeaderCardKind.style:
+        unawaited(showStylePanel(context, anchor: anchor));
+      case HeaderCardKind.theme:
+        // Flips what is on screen now; following the system is left to the
+        // appearance panel and settings.
+        final appearance = DshAppearance.maybeOf(context);
+        if (appearance == null) {
+          _notice('当前环境不支持切换深浅色', isError: true);
+          break;
+        }
+        InteractionHaptics.optionChosen();
+        appearance.onChanged(
+          Theme.of(context).brightness == Brightness.dark
+              ? ThemeMode.light
+              : ThemeMode.dark,
+        );
       case HeaderCardKind.sessions:
         // Handled by _TopBar.
         break;
@@ -1371,8 +1426,9 @@ class _TopBar extends StatelessWidget {
   final bool symbols;
   final ValueChanged<bool> onSymbolsChanged;
 
-  /// Opens a card (all but the session list, which the bar opens itself).
-  final ValueChanged<HeaderCard> onCard;
+  /// Opens a card (all but the session list, which the bar opens itself);
+  /// [anchor] is the bar's glass, for panels that drop down beneath it.
+  final void Function(HeaderCard card, Rect anchor) onCard;
   final VoidCallback onEditCards;
 
   @override
@@ -1382,8 +1438,8 @@ class _TopBar extends StatelessWidget {
     final fixture = controller.transport.isFixture;
     final actionColor = palette.inkSoft;
     // The session-list card does exactly what the menu button does.
-    void activate(HeaderCard card) {
-      if (card.kind != HeaderCardKind.sessions) return onCard(card);
+    void activate(HeaderCard card, Rect anchor) {
+      if (card.kind != HeaderCardKind.sessions) return onCard(card, anchor);
       if (onToggleSidebar case final toggle?) return toggle();
       Scaffold.of(context).openDrawer();
     }
@@ -1458,7 +1514,7 @@ class _TopBar extends StatelessWidget {
                         cards: cards,
                         symbols: symbols,
                         onSymbolsChanged: onSymbolsChanged,
-                        onActivate: activate,
+                        onActivate: (card) => activate(card, anchor()),
                       ),
                       IconButton(
                         key: const ValueKey('header-more'),
@@ -1473,7 +1529,7 @@ class _TopBar extends StatelessWidget {
                           if (picked == headerEditChoice) return onEditCards();
                           if (cards.where((c) => c.id == picked).firstOrNull
                               case final card?) {
-                            activate(card);
+                            activate(card, anchor());
                           }
                         },
                         icon: Icon(

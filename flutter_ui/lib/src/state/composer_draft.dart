@@ -43,11 +43,19 @@ class ComposerDraft extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// [existing] with [text] added as its own paragraph.
+  static String joined(String existing, String text) {
+    final body = text.trim();
+    if (body.isEmpty) return existing;
+    return existing.trim().isEmpty
+        ? body
+        : existing.trimRight() + '\n\n' + body;
+  }
+
   /// Append text as its own paragraph.
   void append(String text) {
-    final body = text.trim();
-    if (body.isEmpty) return;
-    replace(_text.trim().isEmpty ? body : _text.trimRight() + '\n\n' + body);
+    if (text.trim().isEmpty) return;
+    replace(joined(_text, text));
   }
 
   void clear() => replace('');

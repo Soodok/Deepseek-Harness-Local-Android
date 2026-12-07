@@ -12,8 +12,9 @@ import 'header_cards.dart';
 /// The stacked cards beside the title. Swipe vertically to change the front
 /// card, tap to open it, long press to fold the deck into symbols; in symbol
 /// mode swipe sideways to move the row and long press a symbol to unfold it.
-/// The deck never changes cards on its own, except that a newly observed
-/// subagent card is put in front once.
+/// The deck never changes cards on its own, except that a card it adds by
+/// itself (a plan the AI wrote, a newly observed subagent) is put in front
+/// once; a plan goes before subagents.
 class HeaderDeck extends StatefulWidget {
   const HeaderDeck({
     super.key,
@@ -35,11 +36,15 @@ class HeaderDeck extends StatefulWidget {
 }
 
 class _HeaderDeckState extends State<HeaderDeck> {
-  late List<String> _order = [for (final c in widget.cards) c.id];
+  // A plan present when the deck opens is the most current thing to show.
+  late List<String> _order = [
+    for (final c in widget.cards)
+      if (c.id == 'plan') c.id,
+    for (final c in widget.cards)
+      if (c.id != 'plan') c.id,
+  ];
   double _drag = 0;
   bool _shifted = false;
-
-  static const _subagents = 'subagents';
 
   @override
   void didUpdateWidget(covariant HeaderDeck oldWidget) {
@@ -49,11 +54,11 @@ class _HeaderDeckState extends State<HeaderDeck> {
     if (listEquals(ids, oldIds)) return;
     List<String> placed(List<String> list) => [
       for (final id in list)
-        if (id != _subagents) id,
+        if (!headerLiveCardIds.contains(id)) id,
     ];
     var next = <String>[];
     if (listEquals(placed(ids), placed(oldIds))) {
-      // Only the subagent card came or went: keep the person's rotation.
+      // Only a live card came or went: keep the person's rotation.
       next = [
         for (final id in _order)
           if (ids.contains(id)) id,
@@ -65,12 +70,13 @@ class _HeaderDeckState extends State<HeaderDeck> {
       final front = _order.firstOrNull;
       final at = front == null ? -1 : next.indexOf(front);
       if (at > 0) next = [...next.sublist(at), ...next.sublist(0, at)];
-      if (ids.contains(_subagents) && oldIds.contains(_subagents)) {
-        next.add(_subagents);
+      for (final id in headerLiveCardIds) {
+        if (ids.contains(id) && oldIds.contains(id)) next.add(id);
       }
     }
-    if (ids.contains(_subagents) && !oldIds.contains(_subagents)) {
-      next.insert(0, _subagents);
+    // Inserted lowest priority first, so the highest ends up in front.
+    for (final id in headerLiveCardIds.reversed) {
+      if (ids.contains(id) && !oldIds.contains(id)) next.insert(0, id);
     }
     _order = next;
   }

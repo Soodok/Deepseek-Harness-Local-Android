@@ -27,7 +27,8 @@ class MessageActions extends ChangeNotifier {
   final ComposerDraft draft;
 
   /// Open the Session a rewind produced, optionally sending [prompt] at once.
-  final Future<bool> Function(String sessionId, String prompt) onOpenFork;
+  final Future<bool> Function(String sessionId, String prompt, {String draft})
+  onOpenFork;
 
   /// Show one line to the person (snackbar or inline notice).
   final void Function(String text, {bool isError}) onNotice;
@@ -183,13 +184,25 @@ class MessageActions extends ChangeNotifier {
         _say('撤回没有被接受，请重试', isError: true);
         return;
       }
-      _applyDraft(message.text, replace: replaceDraft);
       _say(
         outcome.filesApplied
             ? '已撤回，并回滚 ' + outcome.restored.length.toString() + ' 个文件'
             : '已撤回对话文本',
       );
-      await onOpenFork(outcome.childSessionId!, '');
+      // Drafts are kept per Session and the retraction continues in the fork,
+      // so the text goes to the fork's composer, not to the one being left.
+      final carried = replaceDraft
+          ? message.text
+          : ComposerDraft.joined(draft.text, message.text);
+      final opened = await onOpenFork(
+        outcome.childSessionId!,
+        '',
+        draft: carried,
+      );
+      // Still here: keep the text where the person can see it.
+      if (!opened && !_disposed) {
+        _applyDraft(message.text, replace: replaceDraft);
+      }
     } on Object catch (error) {
       _say('撤回失败：' + readableFailure(error), isError: true);
     } finally {

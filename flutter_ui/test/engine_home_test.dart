@@ -15,7 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'dsh_session_projection_test.dart' show record, snapshot;
+import 'dsh_session_projection_test.dart' show record, snapshot, user;
 import 'settings_controller_test.dart' show FakeService;
 
 class _Rpc extends DshRpcConnection {
@@ -27,6 +27,7 @@ class _Rpc extends DshRpcConnection {
   Future<Object?>? promptReceipt;
   Object? workspaceRegistration;
   Set<String> archivedSessions = {};
+  List<String> pinnedSessions = [];
   List<Map<String, Object?>>? workspaceItems;
   StreamController<Map<String, Object?>>? workspaceStream;
   StreamController<Map<String, Object?>>? sessionStream;
@@ -38,6 +39,8 @@ class _Rpc extends DshRpcConnection {
   bool failCatalog = false;
   bool holdWorkspaceBaseline = false;
   Map<String, Object?> sessionValues = {};
+  Map<String, List<Map<String, Object?>>> sessionRecords = {};
+  String rewindChild = 'child';
 
   void emitWorkspaceBaseline() => workspaceStream!.add({
     'type': 'baseline',
@@ -72,6 +75,22 @@ class _Rpc extends DshRpcConnection {
           'ok': true,
           'value': {'turns': []},
         };
+      case 'turnRewind/rewind':
+        return {
+          'ok': true,
+          'value': {
+            'status': 'rewound',
+            'sessionId': (args['request'] as Map)['sessionId'],
+            'childSessionId': rewindChild,
+            'turn': 1,
+            'files': {
+              'applied': false,
+              'restored': [],
+              'skipped': [],
+              'conflicts': [],
+            },
+          },
+        };
       case 'agentPresets/list':
         return {'presets': presets};
       case 'agentPresets/select':
@@ -94,6 +113,19 @@ class _Rpc extends DshRpcConnection {
         final ids = archivedSessions.toList();
         workspaceStream!.add({'type': 'archived', 'archivedSessionIds': ids});
         return {'archivedSessionIds': ids};
+      case 'workspace/pinSession':
+      case 'workspace/unpinSession':
+        final id = (args['request'] as Map)['sessionId'] as String;
+        pinnedSessions = [
+          if (endpoint == 'workspace/pinSession') id,
+          for (final other in pinnedSessions)
+            if (other != id) other,
+        ];
+        workspaceStream!.add({
+          'type': 'pinned',
+          'pinnedSessionIds': pinnedSessions,
+        });
+        return {'pinnedSessionIds': pinnedSessions};
       case 'session/create':
         if (failCreation) {
           throw const DshRpcException(
@@ -144,9 +176,11 @@ class _Rpc extends DshRpcConnection {
       });
     } else {
       sessionStream = stream;
-      final frame = snapshot(-1, [], values: sessionValues);
       final request = args['request'] as Map;
-      (frame['header'] as Map)['id'] = (request['address'] as Map)['sessionId'];
+      final id = (request['address'] as Map)['sessionId'] as String;
+      final records = sessionRecords[id] ?? const <Map<String, Object?>>[];
+      final frame = snapshot(records.length - 1, records, values: sessionValues);
+      (frame['header'] as Map)['id'] = id;
       stream.add(frame);
     }
     return stream.stream;
@@ -1719,6 +1753,70 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('pinning a session lifts it above its group and back', (
+    tester,
+  ) async {
+    _workspacePhone(tester);
+    final catalog = _Rpc()
+      ..workspaceItems = [
+        _workspace('alpha', 'Alpha', ['one', 'two']),
+      ]
+      ..catalog = Future.value({
+        'items': [
+          _row('one', title: 'First chat'),
+          _row('two', title: 'Second chat'),
+        ],
+      });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: EngineHome(host: _host('pin'), createRpc: (_) => catalog),
+      ),
+    );
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('session-menu')));
+    await _settle(tester);
+    const second = ValueKey('session-row-two');
+    expect(find.byKey(const ValueKey('session-section-pinned')), findsNothing);
+    // A long press opens the same menu as the … button.
+    await tester.longPress(find.byKey(second));
+    await _settle(tester);
+    await tester.tap(find.text('置顶会话'));
+    await _settle(tester);
+    expect(catalog.pinnedSessions, ['two']);
+    final pinned = find.byKey(const ValueKey('session-section-pinned'));
+    expect(pinned, findsOneWidget);
+    double y(Finder f) => tester.getTopLeft(f).dy;
+    expect(y(pinned), lessThan(y(find.byKey(second))));
+    expect(y(find.byKey(second)), lessThan(y(find.text('Alpha'))));
+    expect(find.byKey(const ValueKey('session-pinned-two')), findsOneWidget);
+    // Listed once: no second copy under its workspace.
+    expect(find.byKey(second), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('session-archive-menu-two')));
+    await _settle(tester);
+    await tester.tap(find.text('取消置顶'));
+    await _settle(tester);
+    expect(catalog.pinnedSessions, isEmpty);
+    expect(pinned, findsNothing);
+    expect(y(find.text('Alpha')), lessThan(y(find.byKey(second))));
+    final pins = catalog.calls.where(
+      (call) => call.endpoint.contains('inSession'),
+    );
+    expect(pins.map((call) => call.endpoint), [
+      'workspace/pinSession',
+      'workspace/unpinSession',
+    ]);
+    expect(pins.map((call) => call.args), [
+      {
+        'request': {'sessionId': 'two'},
+      },
+      {
+        'request': {'sessionId': 'two'},
+      },
+    ]);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'archive and restore only the selected session without moving its group',
     (tester) async {
@@ -2167,6 +2265,66 @@ void main() {
     expect(
       chat.calls.where((c) => c.endpoint == 'agentPresets/select'),
       hasLength(1),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a retracted message comes back in the forked session composer', (
+    tester,
+  ) async {
+    // Drafts belong to their Session. The retracted words must land in the
+    // composer of the Session the rewind opened, not in the one left behind.
+    const channel = MethodChannel('app.dsh.mobile/native_chat');
+    final writes = <Map<Object?, Object?>>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'readSessionDraft') return '';
+      if (call.method == 'writeSessionDraft') {
+        writes.add(call.arguments as Map<Object?, Object?>);
+      }
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final peer = _Rpc()
+      ..catalog = Future.value({
+        'items': [_row('origin', title: 'Origin')],
+      })
+      ..sessionRecords['origin'] = [
+        record(0, 'turn/start', {'turn': 1}),
+        user(1, '撤回这一句'),
+        record(2, 'turn/end', {
+          'turn': 1,
+          'reason': {'kind': 'completed'},
+        }),
+      ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: EngineHome(host: _host('retract'), createRpc: (_) => peer),
+      ),
+    );
+    await _settle(tester);
+    expect(_transport(tester).sessionId, 'origin');
+    final retract = find.byKey(const ValueKey('message-retract-origin:event:1'));
+    await tester.ensureVisible(retract);
+    await tester.tap(retract);
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('retract-confirm')));
+    await _settle(tester);
+
+    expect(_transport(tester).sessionId, 'child');
+    final field = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byKey(const ValueKey('composer-input')),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(field.controller.text, '撤回这一句');
+    expect(writes, contains(equals({'id': 'child', 'text': '撤回这一句'})));
+    expect(
+      writes.where((w) => w['id'] == 'origin' && w['text'] == '撤回这一句'),
+      isEmpty,
+      reason: 'the Session left behind keeps its own draft',
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });

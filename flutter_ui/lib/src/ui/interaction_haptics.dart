@@ -34,8 +34,9 @@ class InteractionHaptics {
   /// rebuilds never reach here.
   static void effortStepped() => HapticFeedback.selectionClick().ignore();
 
-  /// One selection tick when a model is picked. Opening or closing a provider
-  /// group is only browsing and stays silent.
+  /// One selection tick for a choice that takes effect at once: picking a
+  /// model, or flipping light and dark from the header card. Opening or
+  /// closing a provider group is only browsing and stays silent.
   static void optionChosen() => HapticFeedback.selectionClick().ignore();
 
   /// One firmer tick when a long press on send really opened the choice
