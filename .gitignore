@@ -513,3 +513,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/data/client-modules-diag-harness-tail.js
 !/scripts/probes/m2_demo.sh
 !/scripts/probes/m2_ns_run.sh
+!/scripts/probes/m7_demo.sh
