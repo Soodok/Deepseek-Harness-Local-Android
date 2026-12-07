@@ -40,3 +40,31 @@ broker 本身正常（`broker ready at /data/local/tmp/usbinder/usbinder.sock`�
    误杀会导致整机无 zygote（`pgrep -x zygote64` 为空）。实验脚本里应改成按 pid 精确杀。
 3. 模拟器跑完这类实验后**必须重启**恢复：本次 `adb reboot` 后 zygote/system_server 回到单实例
    （zygote64=374、system_server=566），系统正常。
+
+## 五、补充：一个把人带偏的环境陷阱（本轮回溯）
+
+`adb root` **不会跨重启保持**。模拟器重启后 adb shell 回到 `uid=2000(shell)`，于是出现一串看起来像真 bug 的现象：
+
+| 现象 | 真实原因 |
+|---|---|
+| `touch /dev/socket/testdsh: Permission denied` | 不是 root，不能写 /dev/socket |
+| miniinit 里 `socket zygote_secondary -> fd=-1` | bind 失败，同上 |
+| `Error changing dalvik-cache ownership : Permission denied` | 同上 |
+| shim 回落时 `Opening '/dev/binder' failed: Permission denied` | 同上（部分） |
+
+判断方法：动手前先 `adb shell id -u`，不是 0 就 `adb root` 再测。
+
+## 六、模拟器一度进入 system_server 崩溃循环
+
+实验后出现：
+
+```
+E Zygote: Zygote failed to write to system_server FD: Connection refused
+I Zygote: Exit zygote because system server (pid 6446) has terminated
+D Zygote: Forked child process …  → 0.5s 后又 exited due to signal 9
+```
+
+处理：`pkill -9 -x miniinit; pkill -9 -x broker`、删掉我们建的 zygote_secondary socket、`adb reboot`。
+重启后确认健康：`zygote64 355` / `system_server 544`，load 从 12.75 回落到 3.37。
+
+**结论**：这类实验必须「一次一启动、跑完立刻清理」，不要把我们的 zygote 留在设备上过夜。
