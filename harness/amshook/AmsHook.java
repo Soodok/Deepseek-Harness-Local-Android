@@ -7,6 +7,20 @@ import java.lang.reflect.*;
  */
 public class AmsHook {
     static Object amSingleton;
+    static long T0 = System.nanoTime();
+
+    static long msSinceT0() { return (System.nanoTime() - T0) / 1000000L; }
+
+    static long rssKb() {
+        try {
+            java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader("/proc/self/statm"));
+            String line = br.readLine();
+            br.close();
+            String[] parts = line.trim().split("\\s+");
+            return Long.parseLong(parts[1]) * 4L;   // 页 -> KB（4KB 页）
+        } catch (Throwable t) { return -1; }
+    }
+
 
     public static void main(String[] args) throws Exception {
         installProxy();
@@ -44,6 +58,7 @@ public class AmsHook {
             System.out.println("AMS_CALL " + m.getName() + " nargs=" + (a == null ? 0 : a.length));
             if (m.getName().equals("attachApplication") && a != null && a.length >= 1 && a[0] != null) {
                 Object thread = a[0];
+                System.out.println("PERF attach t=" + msSinceT0() + "ms rss=" + rssKb() + "KB");
                 System.out.println("ATTACH impl=" + thread.getClass().getName());
                 dumpCallbacks(thread);
                 tryBind(thread);
@@ -131,11 +146,21 @@ public class AmsHook {
                 injectLoadedApk(argv, pt);
                 System.out.println("BIND invoke start (" + pt.length + " args)");
                 bind.invoke(thread, argv);
-                System.out.println("BIND returned OK");
+                System.out.println("BIND returned OK t=" + msSinceT0() + "ms rss=" + rssKb() + "KB");
                 new Thread(new Runnable() {
                     public void run() {
                         try {
-                            Thread.sleep(4000);
+                            long tApp = -1;
+                            for (int k = 0; k < 1000; k++) {
+                                Class<?> atq = Class.forName("android.app.ActivityThread");
+                                Object cq = atq.getMethod("currentActivityThread").invoke(null);
+                                java.lang.reflect.Field fq = atq.getDeclaredField("mInitialApplication");
+                                fq.setAccessible(true);
+                                if (fq.get(cq) != null) { tApp = msSinceT0(); break; }
+                                Thread.sleep(5);
+                            }
+                            System.out.println("PERF app_ready t=" + tApp + "ms rss=" + rssKb() + "KB");
+                            Thread.sleep(300);
                             Class<?> at = Class.forName("android.app.ActivityThread");
                             Object cur = at.getMethod("currentActivityThread").invoke(null);
                             Field f = at.getDeclaredField("mInitialApplication");
