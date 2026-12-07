@@ -55,3 +55,14 @@
 1. 服务生命周期相关的指令（service/class/user/group/disabled/oneshot/socket/start/stop）已经覆盖，这是 M3 的主干，已经能用。
 2. 缺的都是「动作类」指令。补 `chmod/chown/mkdir/write/copy/setprop` 能再把出现次数覆盖拉到 ~80%（+715 次）。
 3. `capabilities/ioprio/task_profiles/rlimit` 涉及内核接口，留到后面；`interface/file` 是 HIDL/AIDL 声明，与 init 执行无关，本就不该实现。
+
+## R97 之后复测（R98）
+
+新增实现的动作指令：`mkdir` / `chmod` / `chown` / `write` / `copy` / `setprop`（on 段里执行）。
+
+- **按指令种类**：16 / 30 ≈ 53%
+- **按出现次数**：1448 / 1651 ≈ **88%**（新增覆盖 chmod 454 + mkdir 129 + write 72 + setprop 60 + chown 40 + copy 8 = 763 次）
+
+剩余未支持的大头：`task_profiles`(41)、`capabilities`(38)、`onrestart`(26)、`ioprio`(14)、`exec`(11)、`exec_background`(9)、`rlimit`(6)、`reboot_on_failure`(6)、`shutdown`(5)、`restorecon_recursive`(5)、`priority`(5)、`exec_start`(5) —— 合计 171 次（10%）。
+
+其中 `onrestart`、`shutdown`、`reboot_on_failure` 属于「事件语义」，`capabilities/ioprio/rlimit/priority/task_profiles` 属于「内核接口」，`exec/exec_background/exec_start` 属于「命令执行」。下一批优先 `exec*`（成本低）。
