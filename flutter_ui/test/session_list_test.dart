@@ -202,6 +202,43 @@ void main() {
       expect(find.byKey(const ValueKey('sessions-search-clear')), findsNothing);
     });
 
+    testWidgets('rows with the same name show the time of day', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DshTheme.light(),
+          home: Scaffold(
+            body: SessionDrawer(
+              sessions: [
+                EngineSession(
+                  id: 'x',
+                  title: 'QA 审批',
+                  updatedAt: _at(DateTime(2026, 11, 23, 14, 31)),
+                ),
+                EngineSession(
+                  id: 'y',
+                  title: 'QA 审批',
+                  updatedAt: _at(DateTime(2026, 11, 23, 14, 30)),
+                ),
+                EngineSession(
+                  id: 'z',
+                  title: '别的',
+                  updatedAt: _at(DateTime(2026, 11, 23, 9)),
+                ),
+              ],
+              now: () => _now,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      String time(String id) =>
+          tester.widget<Text>(find.byKey(ValueKey('session-time-$id'))).data!;
+      expect(time('x'), '11月23日 14:31');
+      expect(time('y'), '11月23日 14:30');
+      // A name that is unique keeps the short label.
+      expect(time('z'), '11月23日');
+    });
+
     testWidgets('without host actions a row has no menu', (tester) async {
       await pump(tester);
       expect(

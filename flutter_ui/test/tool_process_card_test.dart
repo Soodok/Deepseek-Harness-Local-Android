@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -172,9 +173,45 @@ void main() {
       expect(find.text('结果'), findsNothing);
       expect(find.text('元数据'), findsNothing);
       expect(find.textContaining('[exit code: 1]'), findsNothing);
-      // The description is not shown anywhere else, so it stays.
+      // The description is not shown anywhere else, so it stays, as words
+      // rather than as the JSON it came in.
+      expect(find.text('说明'), findsOneWidget);
+      expect(find.text('Request a decision'), findsOneWidget);
+      expect(find.text('参数'), findsNothing);
+      expect(find.textContaining('"description"'), findsNothing);
+    });
+
+    testWidgets('arguments other than the description stay as 参数', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DshTheme.light(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ToolProcessCard(
+                compact: true,
+                tool: ToolRun(
+                  id: 't',
+                  name: 'bash',
+                  status: ToolStatus.complete,
+                  content: ToolContent(
+                    title: 'bash',
+                    reasoning:
+                        '参数\n{"command":"make","description":"Build it",'
+                        '"timeout":600}',
+                    command: const CommandResult(command: 'make', exitCode: 0),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await _tap(tester, 'process-command-t');
+      expect(find.text('Build it'), findsOneWidget);
       expect(find.text('参数'), findsOneWidget);
-      expect(find.textContaining('Request a decision'), findsOneWidget);
+      expect(find.text('{"timeout":600}'), findsOneWidget);
     });
 
     testWidgets('a clean exit is marked good and an empty run has no rule', (
@@ -201,6 +238,135 @@ void main() {
         findsNothing,
       );
       expect(_key('process-output-t-stdout'), findsNothing);
+    });
+
+    testWidgets('a long working directory keeps its last folders', (
+      tester,
+    ) async {
+      const cwd =
+          '/data/user/0/app.dsh.mobile/files/dsh-home/workspaces/'
+          'qa-b08b-03d3f1f7e8';
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpCommand(
+        tester,
+        const CommandResult(command: 'ls', cwd: cwd, exitCode: 0),
+      );
+      final shown = tester
+          .widget<Text>(_key('process-output-t-cwd'))
+          .data!;
+      // The workspace name is the part worth reading; the head gives way.
+      expect(shown, startsWith('…'));
+      expect(shown, endsWith('/qa-b08b-03d3f1f7e8'));
+      expect(shown.length, lessThan(cwd.length));
+      expect(
+        tester.getSize(_key('process-output-t-cwd')).height,
+        lessThan(20),
+      );
+      // The whole path stays available to screen readers.
+      expect(find.bySemanticsLabel(cwd), findsOneWidget);
+
+      // A short path is left as it is.
+      await tester.pumpWidget(const SizedBox());
+      await pumpCommand(
+        tester,
+        const CommandResult(command: 'ls', cwd: '/w', exitCode: 0),
+      );
+      expect(tester.widget<Text>(_key('process-output-t-cwd')).data, '/w');
+    });
+
+    testWidgets('the shortened directory is measured as it is drawn', (
+      tester,
+    ) async {
+      // The line inherits the surrounding text style; measuring without it
+      // let the kept tail run past the edge on a device.
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DshTheme.light(),
+          home: Scaffold(
+            body: DefaultTextStyle.merge(
+              style: const TextStyle(letterSpacing: 3),
+              child: SingleChildScrollView(
+                child: ToolProcessCard(
+                  compact: true,
+                  tool: _run(
+                    id: 't',
+                    command: const CommandResult(
+                      command: 'ls',
+                      cwd: '/data/user/0/app.dsh.mobile/files/dsh-home/'
+                          'dsh-qa-beta98-bravo',
+                      exitCode: 0,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await _tap(tester, 'process-command-t');
+      final line = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: _key('process-output-t-cwd'),
+          matching: find.byType(RichText),
+        ).last,
+      );
+      expect(
+        line.getMaxIntrinsicWidth(double.infinity),
+        lessThanOrEqualTo(line.size.width + 0.5),
+      );
+      expect(
+        tester.widget<Text>(_key('process-output-t-cwd')).data,
+        endsWith('/dsh-qa-beta98-bravo'),
+      );
+    });
+
+    testWidgets('the exit code replaces the done tick, not a failure mark', (
+      tester,
+    ) async {
+      Finder mark(IconData icon) => find.descendant(
+        of: _key('process-command-t'),
+        matching: find.byIcon(icon),
+      );
+      Future<void> pump(ToolStatus status, int? exitCode) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DshTheme.light(),
+            home: Scaffold(
+              body: ToolProcessCard(
+                compact: true,
+                tool: _run(
+                  id: 't',
+                  status: status,
+                  command: CommandResult(command: 'x', exitCode: exitCode),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 240));
+      }
+
+      // A finished call whose command exited 1 must not also say "done".
+      await pump(ToolStatus.complete, 1);
+      expect(find.text('退出码 1'), findsOneWidget);
+      expect(mark(Icons.check_rounded), findsNothing);
+      // The time the tick carried moves to the badge.
+      expect(find.byTooltip('已完成 · 2.4 秒'), findsOneWidget);
+
+      await pump(ToolStatus.complete, null);
+      expect(mark(Icons.check_rounded), findsOneWidget);
+
+      await pump(ToolStatus.failed, 1);
+      expect(mark(Icons.close_rounded), findsOneWidget);
+      expect(find.text('退出码 1'), findsOneWidget);
+
+      await pump(ToolStatus.cancelled, 130);
+      expect(mark(Icons.stop_rounded), findsOneWidget);
     });
   });
 
@@ -324,15 +490,17 @@ void main() {
       );
       await _tap(tester, 'process-command-generated-detail');
 
-      expect(find.text('参数'), findsOneWidget);
+      // Only the description is left of the arguments; it reads as 说明.
+      expect(find.text('说明'), findsOneWidget);
+      expect(find.text('参数'), findsNothing);
       expect(find.text('结果'), findsOneWidget);
       expect(find.text('/work'), findsOneWidget);
       expect(find.text('stdout text'), findsOneWidget);
       expect(find.text('Additional result text'), findsOneWidget);
       expect(find.text('暂无输出'), findsNothing);
-      expect(find.text('{"description":"preview"}'), findsOneWidget);
+      expect(find.text('preview'), findsOneWidget);
       expect(
-        tester.getTopLeft(find.text('参数')).dx,
+        tester.getTopLeft(find.text('说明')).dx,
         tester.getTopLeft(_key('process-command-generated-detail')).dx,
       );
       expect(tester.takeException(), isNull);

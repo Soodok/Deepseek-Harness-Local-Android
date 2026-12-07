@@ -395,7 +395,11 @@ void main() {
         find.descendant(
           of: card,
           matching: find.byWidgetPredicate(
-            (widget) => widget is Icon && widget.semanticLabel == '已完成',
+            // A finished command announces 已完成 with its exit code, shown
+            // in place of the tick.
+            (widget) =>
+                widget is Semantics &&
+                (widget.properties.label ?? '').startsWith('已完成，退出码 '),
           ),
         ),
         findsOneWidget,

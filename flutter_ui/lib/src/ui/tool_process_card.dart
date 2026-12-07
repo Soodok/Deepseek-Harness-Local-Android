@@ -90,27 +90,46 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
     final generatedCommandDetail = command != null && generatedDetail;
     final compactStandaloneDetail =
         widget.compact && command == null && edits.isEmpty;
-    final compactStatus = widget.compact
-        ? Tooltip(
-            message:
-                statusLabel +
-                (tool.elapsedMs == null
-                    ? ''
-                    : ' · ' +
-                          (tool.elapsedMs!.clamp(0, 1 << 53) / 1000)
-                              .toStringAsFixed(1) +
-                          ' 秒'),
+    final statusTip =
+        statusLabel +
+        (tool.elapsedMs == null
+            ? ''
+            : ' · ' +
+                  (tool.elapsedMs!.clamp(0, 1 << 53) / 1000).toStringAsFixed(
+                    1,
+                  ) +
+                  ' 秒');
+    // Once a command has exited, its code is the result: a green tick beside
+    // a red code would contradict it, so a finished command shows the code in
+    // the tick's place. A failed or cancelled call keeps its own mark.
+    final exitInMark =
+        widget.compact &&
+        tool.status == ToolStatus.complete &&
+        command?.exitCode != null;
+    Widget? statusMark({bool showExit = false}) => !widget.compact
+        ? null
+        : Tooltip(
+            message: statusTip,
             // The mark cross-fades when the step finishes instead of popping.
             child: AnimatedSwitcher(
               duration: MediaQuery.disableAnimationsOf(context)
                   ? Duration.zero
                   : const Duration(milliseconds: 200),
               child: KeyedSubtree(
-                key: ValueKey(tool.status),
+                key: ValueKey((tool.status, showExit)),
                 child: running
                     ? Semantics(
                         label: statusLabel,
                         child: _RunningMark(color: statusColor),
+                      )
+                    : showExit
+                    ? Semantics(
+                        label:
+                            statusLabel +
+                            '，退出码 ' +
+                            command!.exitCode.toString(),
+                        excludeSemantics: true,
+                        child: _ExitCodeBadge(code: command.exitCode!),
                       )
                     : Icon(
                         switch (tool.status) {
@@ -125,8 +144,8 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
                       ),
               ),
             ),
-          )
-        : null;
+          );
+    final compactStatus = statusMark();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -290,8 +309,8 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ?compactStatus,
-                if (command.exitCode != null) ...[
+                ?statusMark(showExit: exitInMark),
+                if (command.exitCode != null && !exitInMark) ...[
                   if (compactStatus != null) const SizedBox(width: 6),
                   _ExitCodeBadge(code: command.exitCode!),
                 ] else if (!widget.compact && running)
@@ -1255,6 +1274,14 @@ List<_ProjectedField> _projectedFields(
       if (label == '参数' || label == '元数据') {
         text = _withoutRepeatedCommandFields(text, label, command);
       }
+      if (label == '参数') {
+        // The model's note on what the command is for reads as words.
+        final (description, rest) = _takeDescription(text);
+        if (description.isNotEmpty) {
+          fields.add((label: '说明', text: description));
+        }
+        text = rest;
+      }
     }
     if (text.isNotEmpty) fields.add((label: label, text: text));
   }
@@ -1269,6 +1296,23 @@ bool _shownInConsole(String text, CommandResult command) {
   return read.stdout == command.stdout &&
       read.stderr == command.stderr &&
       read.exitCode == command.exitCode;
+}
+
+/// Splits a text `description` out of JSON arguments: the description and the
+/// arguments left without it (empty when nothing is left). Anything that is
+/// not a JSON object with a text description comes back unchanged.
+(String, String) _takeDescription(String text) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(text);
+  } on FormatException {
+    return ('', text);
+  }
+  if (decoded is! Map<String, dynamic>) return ('', text);
+  final description = decoded['description'];
+  if (description is! String || description.trim().isEmpty) return ('', text);
+  final rest = Map.of(decoded)..remove('description');
+  return (description.trim(), rest.isEmpty ? '' : jsonEncode(rest));
 }
 
 String _withoutRepeatedCommandFields(
@@ -1457,11 +1501,9 @@ class _CommandConsole extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Expanded(
-                      child: Text(
+                      child: _TailText(
                         command.cwd,
-                        key: ValueKey('process-output-' + tool.id + '-cwd'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        textKey: ValueKey('process-output-' + tool.id + '-cwd'),
                         style: mono.copyWith(color: palette.inkFaint),
                       ),
                     ),
@@ -1550,6 +1592,70 @@ class _CommandConsole extends StatelessWidget {
       ),
     );
   }
+}
+
+/// One line that gives way at the start: a path keeps its last folders, which
+/// name the workspace, and drops the head behind "…". Screen readers get the
+/// whole text.
+class _TailText extends StatelessWidget {
+  const _TailText(this.text, {required this.textKey, required this.style});
+
+  final String text;
+  final Key textKey;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final scaler = MediaQuery.textScalerOf(context);
+      final direction = Directionality.of(context);
+      // Measure with what the line is drawn with: the inherited text style
+      // and the system bold setting, not [style] alone.
+      var drawn = DefaultTextStyle.of(context).style.merge(style);
+      if (MediaQuery.boldTextOf(context)) {
+        drawn = drawn.merge(const TextStyle(fontWeight: FontWeight.bold));
+      }
+      bool fits(String value) {
+        final painter = TextPainter(
+          text: TextSpan(text: value, style: drawn),
+          textDirection: direction,
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout();
+        final width = painter.width;
+        painter.dispose();
+        return width <= constraints.maxWidth;
+      }
+
+      var shown = text;
+      if (constraints.hasBoundedWidth && !fits(text)) {
+        // The longest tail that still fits after the ellipsis.
+        var low = 0;
+        var high = text.length;
+        while (low < high) {
+          final keep = (low + high + 1) ~/ 2;
+          if (fits('…' + text.substring(text.length - keep))) {
+            low = keep;
+          } else {
+            high = keep - 1;
+          }
+        }
+        shown = '…' + text.substring(text.length - low);
+      }
+      return Semantics(
+        label: text,
+        excludeSemantics: true,
+        child: Text(
+          shown,
+          key: textKey,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.clip,
+          style: style,
+        ),
+      );
+    },
+  );
 }
 
 /// The exit code as a small tinted mark: green for 0, red otherwise.

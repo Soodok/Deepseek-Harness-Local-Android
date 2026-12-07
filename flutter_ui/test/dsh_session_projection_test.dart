@@ -767,6 +767,86 @@ void main() {
     expect(state.needsResync, isFalse);
   });
 
+  group('model retries', () {
+    Map<String, Object?> failedAttempt(int seq) =>
+        record(seq, 'assistant/attempt', {
+          'turn': 1,
+          'step': 1,
+          'stream': [
+            {
+              'type': 'chunk',
+              'time': 1,
+              'chunk': {
+                'type': 'finish',
+                'reason': {
+                  'kind': 'error',
+                  'failure': {'message': 'busy', 'code': 'SERVER'},
+                },
+              },
+            },
+          ],
+        });
+    Map<String, Object?> retry(int seq, int attempt) =>
+        record(seq, 'llm/retry', {
+          'retryId': 'r$attempt',
+          'turn': 1,
+          'step': 1,
+          'provider': 'p',
+          'mode': 'normal',
+          'retry': attempt,
+          'maxRetries': 5,
+          'delayMs': 10,
+          'failure': {'message': 'busy', 'code': 'SERVER'},
+        });
+    List<String> retryRows() => [
+      for (final m in state.messages)
+        if (m.text.startsWith('模型请求失败')) m.text,
+    ];
+
+    test('back-to-back retries read as one line with the latest count', () {
+      apply(
+        projection.accept(
+          snapshot(11, [
+            record(0, 'turn/start', {'turn': 1}),
+            user(1, '问'),
+            failedAttempt(2),
+            retry(3, 1),
+            record(4, 'llm/retry-started', {'retryId': 'r1'}),
+            failedAttempt(5),
+            retry(6, 2),
+            record(7, 'llm/retry-started', {'retryId': 'r2'}),
+            failedAttempt(8),
+            retry(9, 3),
+            record(10, 'llm/retry-started', {'retryId': 'r3'}),
+            assistant(11, '答'),
+          ]),
+        ),
+      );
+      final rows = retryRows();
+      expect(rows, hasLength(1));
+      expect(rows.single, contains('3/5'));
+      expect(state.messages.map((m) => m.text).last, '答');
+    });
+
+    test('a retry after the model said something starts a new line', () {
+      apply(
+        projection.accept(
+          snapshot(4, [
+            record(0, 'turn/start', {'turn': 1}),
+            user(1, '问'),
+            retry(2, 1),
+            assistant(3, '先说一句'),
+            retry(4, 2),
+          ]),
+        ),
+      );
+      final rows = retryRows();
+      expect(rows, hasLength(2));
+      expect(rows.first, contains('1/5'));
+      expect(rows.last, contains('2/5'));
+    });
+  });
+
   group('a forked ending', () {
     // A rewind child inherits its parent up to the cut. When the cut fell just
     // after a turn had opened, the engine closes that empty turn with the

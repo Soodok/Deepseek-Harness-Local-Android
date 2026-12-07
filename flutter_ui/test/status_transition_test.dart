@@ -151,6 +151,8 @@ void main() {
       );
 
   for (final bare in [false, true]) {
+    // A command that exited shows its exit code where the tick would be.
+    final done = bare ? find.byIcon(Icons.check_rounded) : find.text('退出码 0');
     testWidgets(
       'a finishing tool row cross-fades its status icon (bare: $bare)',
       (tester) async {
@@ -160,10 +162,10 @@ void main() {
         await tester.pumpWidget(card(ToolStatus.complete, bare: bare));
         await tester.pump(const Duration(milliseconds: 60));
         expect(find.byType(CircularProgressIndicator), findsOneWidget);
-        expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+        expect(done, findsOneWidget);
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.byType(CircularProgressIndicator), findsNothing);
-        expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+        expect(done, findsOneWidget);
       },
     );
 
@@ -179,7 +181,7 @@ void main() {
         );
         await tester.pump();
         expect(find.byType(CircularProgressIndicator), findsNothing);
-        expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+        expect(done, findsOneWidget);
       },
     );
   }

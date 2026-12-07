@@ -283,11 +283,16 @@ class SessionRow extends StatefulWidget {
     required this.onOpen,
     required this.actions,
     required this.onAction,
+    this.withClock = false,
   });
 
   final EngineSession session;
   final String name;
   final bool current, pinned, archived;
+
+  /// Whether another visible row has the same name: the time then gives the
+  /// time of day, the one thing left to tell them apart.
+  final bool withClock;
   final DateTime now;
   final VoidCallback? onOpen;
 
@@ -308,7 +313,11 @@ class _SessionRowState extends State<SessionRow> {
     final row = widget.session;
     final current = widget.current;
     final calm = MediaQuery.disableAnimationsOf(context);
-    final time = sessionTimeLabel(row.updatedAt, widget.now);
+    final time = sessionTimeLabel(
+      row.updatedAt,
+      widget.now,
+      withClock: widget.withClock,
+    );
     final faint = TextStyle(color: palette.inkFaint, fontSize: 11.5);
     // The … stays in place while an action runs elsewhere, only disabled.
     final hasMenu = widget.actions.isNotEmpty;
@@ -626,6 +635,11 @@ class _SessionListState extends State<SessionList> {
       now: now,
     );
     final rows = entries.whereType<SessionRowEntry>().length;
+    final seen = <String>{}, repeated = <String>{};
+    for (final entry in entries.whereType<SessionRowEntry>()) {
+      final name = _name(entry.session);
+      if (!seen.add(name)) repeated.add(name);
+    }
     final create = widget.online ? widget.onCreate : null;
     return ListView.builder(
       key: const ValueKey('session-rows'),
@@ -678,6 +692,7 @@ class _SessionListState extends State<SessionList> {
               child: SessionRow(
                 session: row,
                 name: _name(row),
+                withClock: repeated.contains(_name(row)),
                 current: row.id == widget.currentSessionId,
                 pinned: pinned,
                 archived: isArchived,

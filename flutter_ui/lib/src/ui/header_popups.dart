@@ -206,7 +206,8 @@ Future<String?> showHeaderCardList(
                   key: ValueKey('header-row-${card.id}'),
                   icon: card.icon,
                   title: card.title,
-                  trailing: card.label,
+                  // A label that only repeats the kind adds nothing.
+                  trailing: card.label == card.title ? '' : card.label,
                   onTap: () => Navigator.of(context).pop(card.id),
                 ),
             Divider(height: 9, color: palette.line),
@@ -335,12 +336,26 @@ class _HeaderEditorState extends State<_HeaderEditor> {
             const SizedBox(width: 8),
             Icon(card.icon, size: 19, color: palette.inkSoft),
             const SizedBox(width: 12),
+            // Named as in the card list: the kind, then the card's own text.
             Expanded(
-              child: Text(
-                card.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 14.5, color: palette.ink),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    card.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14.5, color: palette.ink),
+                  ),
+                  if (card.label.isNotEmpty && card.label != card.title)
+                    Text(
+                      card.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: palette.inkFaint),
+                    ),
+                ],
               ),
             ),
             ...actions,

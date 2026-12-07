@@ -392,6 +392,8 @@ class DshSessionProjection {
       surface[entry.key] = event;
     }
     final messages = <ChatMessage>[];
+    // The newest retry row, while nothing has been added after it.
+    ChatMessage? lastRetry;
     final answerByTurn = <int, int>{};
     final tools = <String, ToolRun>{};
     final callData = <String, Map<String, Object?>>{};
@@ -503,11 +505,25 @@ class DshSessionProjection {
           // The engine announced a scheduled retry: one request failed and the
           // next is queued. This is durable progress, so it stays visible as its
           // own row; hiding it made a retrying turn look finished or stuck.
+          // Back-to-back retries with nothing in between update one row to
+          // the latest attempt instead of stacking a paragraph per retry.
           final retry = _retryText(data);
-          if (retry != null)
-            messages.add(
-              ChatMessage(id: id, role: ChatRole.system, text: retry, seq: seq),
-            );
+          if (retry != null) {
+            if (lastRetry != null &&
+                messages.isNotEmpty &&
+                identical(messages.last, lastRetry)) {
+              messages.last = lastRetry = lastRetry.copyWith(text: retry);
+            } else {
+              messages.add(
+                lastRetry = ChatMessage(
+                  id: id,
+                  role: ChatRole.system,
+                  text: retry,
+                  seq: seq,
+                ),
+              );
+            }
+          }
         case 'assistant/attempt':
           final stream = data['stream'];
           if (stream is! List) throw _protocol;

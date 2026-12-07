@@ -10,19 +10,29 @@ DateTime _day(DateTime t) => DateTime(t.year, t.month, t.day);
 
 const _weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
-String? sessionTimeLabel(num updatedAt, DateTime now) {
+/// [withClock] adds the time of day to labels that name only a day (and
+/// gives the clock time in place of "N 小时前"), so two rows from the same day
+/// can be told apart.
+String? sessionTimeLabel(
+  num updatedAt,
+  DateTime now, {
+  bool withClock = false,
+}) {
   final at = sessionInstant(updatedAt);
   if (at == null) return null;
   final gap = now.difference(at);
   if (gap.inMinutes < 1) return '刚刚';
+  if (gap.inHours < 1) return '${gap.inMinutes} 分钟前';
+  final clock =
+      '${at.hour.toString().padLeft(2, '0')}:'
+      '${at.minute.toString().padLeft(2, '0')}';
+  String day(String label) => withClock ? '$label $clock' : label;
   final days = _day(now).difference(_day(at)).inDays;
-  if (days == 0) {
-    return gap.inHours < 1 ? '${gap.inMinutes} 分钟前' : '${gap.inHours} 小时前';
-  }
-  if (days == 1) return '昨天';
-  if (days < 7) return _weekdays[at.weekday - 1];
-  if (at.year == now.year) return '${at.month}月${at.day}日';
-  return '${at.year}/${at.month}/${at.day}';
+  if (days == 0) return withClock ? clock : '${gap.inHours} 小时前';
+  if (days == 1) return day('昨天');
+  if (days < 7) return day(_weekdays[at.weekday - 1]);
+  if (at.year == now.year) return day('${at.month}月${at.day}日');
+  return day('${at.year}/${at.month}/${at.day}');
 }
 
 enum SessionAge {

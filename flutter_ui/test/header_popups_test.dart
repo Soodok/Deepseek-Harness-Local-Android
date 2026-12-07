@@ -98,6 +98,43 @@ void main() {
     expect(await result, 'runtime');
   });
 
+  group('a card is named the same way in the list and the editor', () {
+    Finder inRow(String row, String text) =>
+        find.descendant(of: _key(row), matching: find.text(text));
+
+    testWidgets('the one-column list does not repeat the name', (
+      tester,
+    ) async {
+      final context = await _host(tester);
+      showHeaderCardList(
+        context,
+        cards: _catalog(const []).take(3).toList(),
+        anchor: _anchor,
+      );
+      await tester.pumpAndSettle();
+      expect(inRow('header-row-new', '新对话'), findsOneWidget);
+      expect(inRow('header-row-search', '搜索'), findsOneWidget);
+      expect(inRow('header-row-search', '搜索对话'), findsOneWidget);
+    });
+
+    testWidgets('the editor shows the kind, then the card text', (
+      tester,
+    ) async {
+      await _editor(tester, HeaderLayout.defaults);
+      expect(inRow('header-edit-shown-search', '搜索'), findsOneWidget);
+      expect(inRow('header-edit-shown-search', '搜索对话'), findsOneWidget);
+      expect(inRow('header-edit-shown-runtime', '运行环境'), findsOneWidget);
+      expect(inRow('header-edit-shown-new', '新对话'), findsOneWidget);
+      final kind = tester.getTopLeft(inRow('header-edit-shown-search', '搜索'));
+      final face = tester.getTopLeft(
+        inRow('header-edit-shown-search', '搜索对话'),
+      );
+      expect(face.dx, kind.dx);
+      expect(face.dy, greaterThan(kind.dy));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('a long deck', () {
     List<HeaderCard> many(int n) => _catalog(const [
       HeaderPrompt(id: 'p1', title: '审查', text: 'a'),
