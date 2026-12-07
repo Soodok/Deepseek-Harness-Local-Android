@@ -10,6 +10,7 @@ import 'package:dsh_native_chat/src/ui/subagent_panel.dart';
 import 'package:dsh_native_chat/src/ui/composer_surface.dart';
 import 'package:dsh_native_chat/src/ui/conversation_flow.dart';
 import 'package:dsh_native_chat/src/ui/tool_run_card.dart';
+import 'package:dsh_native_chat/src/ui/sheet_chrome.dart';
 import 'package:dsh_native_chat/src/transport/fixture_transport.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1007,5 +1008,108 @@ void main() {
     }
     expect(tester.takeException(), isNull);
     expect(find.textContaining('演示正文 11'), findsOneWidget);
+  });
+
+  group('child page chrome', () {
+    Finder inside(String parent, Finder child) =>
+        find.descendant(of: find.byKey(ValueKey(parent)), matching: child);
+
+    testWidgets('the bar carries back, title and search like the main bar', (
+      tester,
+    ) async {
+      final service = _ChildService(
+        _conversation(const [
+          SubagentMessage(id: 'a1', role: 'assistant', text: '边界已核对'),
+        ]),
+      );
+      await _pumpPage(tester, _agent('review', '代码检查', address: _child), service);
+      await tester.pumpAndSettle();
+      for (final key in ['subagent-back', 'subagent-title', 'subagent-search']) {
+        expect(
+          inside('subagent-header', find.byKey(ValueKey(key))),
+          findsOneWidget,
+          reason: key,
+        );
+      }
+      // The search entry lives in the bar, so the transcript has no
+      // floating opener of its own.
+      expect(
+        find.byKey(const ValueKey('conversation-search-open')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('subagent-search')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('conversation-search-input')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a card above the transcript names the state and the task', (
+      tester,
+    ) async {
+      final service = _ChildService(_conversation(const [], running: true));
+      await _pumpPage(tester, _agent('review', '代码检查', address: _child), service);
+      expect(inside('subagent-info', find.text('整理验证证据')), findsOneWidget);
+      expect(
+        inside(
+          'subagent-info',
+          find.byWidgetPredicate(
+            (w) => w is StatusPill && w.label == '运行中',
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a settled continuable child reads as open for messages', (
+      tester,
+    ) async {
+      final service = _ChildService(_conversation(const []));
+      await _pumpPage(tester, _agent('review', '代码检查', address: _child), service);
+      expect(
+        inside(
+          'subagent-info',
+          find.byWidgetPredicate(
+            (w) => w is StatusPill && w.label == '可继续对话',
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a read-only child says why beside a lock', (tester) async {
+      final service = _ChildService(_conversation(const []));
+      await _pumpPage(
+        tester,
+        _agent(
+          'once',
+          '一次检查',
+          address: const SubagentAddress(
+            parentSessionId: 'p',
+            childSessionId: 'c',
+            mode: SubagentMode.oneShot,
+          ),
+        ),
+        service,
+      );
+      expect(
+        inside('subagent-restriction', find.byIcon(Icons.lock_outline_rounded)),
+        findsOneWidget,
+      );
+      expect(
+        inside('subagent-restriction', find.textContaining('只读')),
+        findsOneWidget,
+      );
+      expect(
+        inside(
+          'subagent-info',
+          find.byWidgetPredicate(
+            (w) => w is StatusPill && w.label == '历史对话',
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
   });
 }

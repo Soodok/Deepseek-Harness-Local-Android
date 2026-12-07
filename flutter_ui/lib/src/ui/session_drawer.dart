@@ -5,9 +5,7 @@ import '../model/engine_workspace.dart';
 import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
 import 'chat_strings.dart';
-import 'overflow_title.dart';
-import 'row_entrance.dart';
-import 'session_time.dart';
+import 'session_list.dart';
 import 'settings/account_footer.dart';
 
 class SessionSidebarScope extends InheritedWidget {
@@ -39,6 +37,7 @@ class SessionWorkspaceScope extends InheritedWidget {
     required this.error,
     required this.onCreate,
     this.onSetArchived,
+    this.onSetPinned,
     this.archivePending = false,
     required super.child,
   });
@@ -48,6 +47,11 @@ class SessionWorkspaceScope extends InheritedWidget {
   final String? error;
   final ValueChanged<EngineWorkspace?>? onCreate;
   final Future<void> Function(EngineSession row, bool archived)? onSetArchived;
+
+  /// Pins or unpins through the engine (workspace/pinSession).
+  final Future<void> Function(EngineSession row, bool pinned)? onSetPinned;
+
+  /// A session action (archive or pin) is in flight; row menus wait.
   final bool archivePending;
 
   static SessionWorkspaceScope? maybeOf(BuildContext context) =>
@@ -58,6 +62,10 @@ class SessionWorkspaceScope extends InheritedWidget {
 }
 
 /// Session navigation over the Host's real Session catalogue.
+///
+/// Top to bottom: a search box beside the new-session button, the section
+/// line (count, refresh, archive), the list, then the few entries that do not
+/// belong to "which session am I in" and the account footer.
 ///
 /// Rows carry a human title only — a Session identity or a working directory is
 /// never rendered, because a person should not have to pick a technical handle.
@@ -113,6 +121,19 @@ class SessionDrawer extends StatefulWidget {
 
 class _SessionDrawerState extends State<SessionDrawer> {
   bool _showArchived = false;
+  final _search = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _search.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(covariant SessionDrawer oldWidget) {
@@ -124,6 +145,7 @@ class _SessionDrawerState extends State<SessionDrawer> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = DshPalette.of(context);
     final workspaces = SessionWorkspaceScope.maybeOf(context);
     final scaffold = Scaffold.maybeOf(context);
     final strings = DshChatStrings.of(context);
@@ -137,6 +159,13 @@ class _SessionDrawerState extends State<SessionDrawer> {
     final title = (currentTitle == null || currentTitle.isEmpty)
         ? '新的对话'
         : currentTitle;
+    final archived = workspaces?.catalog.archived ?? const <String>{};
+    final archivedCount = widget.sessions
+        .where((row) => archived.contains(row.id))
+        .length;
+    final liveCount = widget.sessions.length - archivedCount;
+    final showToggle = workspaces?.catalog.ready == true || _showArchived;
+    final faint = TextStyle(color: palette.inkFaint, fontSize: 12);
     return _frame(
       context,
       child: SafeArea(
@@ -144,27 +173,95 @@ class _SessionDrawerState extends State<SessionDrawer> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // 品牌标题固定且克制；当前会话名称保留在列表首行，避免重复占据顶部。
+            // Line one: where you are (live or archived, how many) and the
+            // list's own actions.
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 8, 4),
+              padding: const EdgeInsets.fromLTRB(22, 10, 6, 0),
               child: Row(
                 children: [
+                  // On a narrow drawer or with large text the heading gives
+                  // way first; the actions keep their full touch targets.
                   Expanded(
-                    child: OverflowTitle(
-                      key: const ValueKey('drawer-title'),
-                      text: 'DSH Mobile',
-                      style: TextStyle(
-                        color: DshPalette.of(context).ink,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            _showArchived ? '已归档会话' : '会话',
+                            key: const ValueKey('sessions-heading'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.ink,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '${_showArchived ? archivedCount : liveCount}',
+                          key: const ValueKey('sessions-count'),
+                          style: faint,
+                        ),
+                      ],
                     ),
                   ),
+                  if (showToggle)
+                    TextButton(
+                      key: const ValueKey('sessions-archived-toggle'),
+                      onPressed: () =>
+                          setState(() => _showArchived = !_showArchived),
+                      style: TextButton.styleFrom(
+                        foregroundColor: palette.inkSoft,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: Size(
+                          0,
+                          DshDisplayScope.atLeastTarget(context, 36),
+                        ),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _showArchived
+                                ? Icons.arrow_back_rounded
+                                : Icons.inventory_2_outlined,
+                            size: 15,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            _showArchived ? '返回会话' : '归档 $archivedCount',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (widget.onRefreshSessions != null)
+                    IconButton(
+                      key: const ValueKey('sessions-refresh'),
+                      tooltip: widget.sessionsLoading ? '刷新中' : '刷新',
+                      iconSize: 18,
+                      color: palette.inkFaint,
+                      onPressed: widget.sessionsLoading
+                          ? null
+                          : widget.onRefreshSessions,
+                      icon: widget.sessionsLoading
+                          ? SizedBox.square(
+                              dimension: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: palette.inkFaint,
+                              ),
+                            )
+                          : const Icon(Icons.refresh_rounded),
+                    ),
                   IconButton(
                     tooltip: widget.onCollapse == null
                         ? strings.closeSessionDrawer
                         : strings.hideSessionSidebar,
                     icon: const Icon(Icons.close_rounded, size: 20),
+                    color: palette.inkSoft,
                     onPressed: widget.onCollapse ?? dismissDrawer,
                   ),
                 ],
@@ -172,77 +269,50 @@ class _SessionDrawerState extends State<SessionDrawer> {
             ),
             if (widget.isFixture)
               Padding(
-                padding: const EdgeInsets.fromLTRB(22, 0, 22, 8),
-                child: Text(
-                  '本机演示 · 尚未连接真实引擎',
-                  style: TextStyle(
-                    color: DshPalette.of(context).inkFaint,
-                    fontSize: 12,
-                  ),
-                ),
+                padding: const EdgeInsets.fromLTRB(22, 0, 22, 2),
+                child: Text('本机演示 · 尚未连接真实引擎', style: faint),
               ),
+            // Line two: find one, or start one.
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: TextButton.icon(
-                onPressed: widget.onNewSession == null
-                    ? null
-                    : () async {
-                        if (!await widget.onNewSession!() || !mounted) return;
-                        if (_showArchived) {
-                          setState(() => _showArchived = false);
-                        }
-                        dismissDrawer();
-                      },
-                style: TextButton.styleFrom(
-                  alignment: Alignment.centerLeft,
-                  foregroundColor: DshPalette.of(context).ink,
-                  disabledForegroundColor: DshPalette.of(context).inkFaint,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 12,
-                  ),
-                  textStyle: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                icon: const Icon(Icons.edit_note_rounded, size: 21),
-                label: const Text('新建会话'),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(22, 4, 22, 4),
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
               child: Row(
                 children: [
-                  Expanded(
-                    child: Text(
-                      _showArchived ? '已归档会话' : '会话',
-                      style: TextStyle(
-                        color: DshPalette.of(context).inkFaint,
-                        fontSize: 12,
-                        letterSpacing: 0.4,
+                  Expanded(child: _searchField(context)),
+                  const SizedBox(width: 8),
+                  TextButton.icon(
+                    key: const ValueKey('drawer-new-session'),
+                    style: TextButton.styleFrom(
+                      backgroundColor: palette.surface,
+                      foregroundColor: palette.ink,
+                      disabledForegroundColor: palette.inkFaint,
+                      minimumSize: Size(
+                        0,
+                        DshDisplayScope.atLeastTarget(context, 42),
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
+                    onPressed: widget.onNewSession == null
+                        ? null
+                        : () async {
+                            if (!await widget.onNewSession!() || !mounted) {
+                              return;
+                            }
+                            if (_showArchived) {
+                              setState(() => _showArchived = false);
+                            }
+                            _search.clear();
+                            dismissDrawer();
+                          },
+                    icon: const Icon(Icons.edit_square, size: 17),
+                    label: const Text('新建会话'),
                   ),
-                  if (widget.onRefreshSessions != null)
-                    SizedBox(
-                      height: DshDisplayScope.atLeastTarget(context, 30),
-                      child: TextButton(
-                        key: const ValueKey('sessions-refresh'),
-                        onPressed: widget.sessionsLoading
-                            ? null
-                            : widget.onRefreshSessions,
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: Text(
-                          widget.sessionsLoading ? '刷新中…' : '刷新',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),
@@ -251,14 +321,11 @@ class _SessionDrawerState extends State<SessionDrawer> {
                 padding: const EdgeInsets.fromLTRB(22, 0, 22, 4),
                 child: Text(
                   error,
-                  style: TextStyle(
-                    color: DshPalette.of(context).bad,
-                    fontSize: 12,
-                  ),
+                  style: TextStyle(color: palette.bad, fontSize: 12),
                 ),
               ),
             Expanded(
-              child: _SessionList(
+              child: SessionList(
                 sessions: widget.sessions,
                 currentSessionId: widget.currentSessionId,
                 currentTitle: title,
@@ -266,11 +333,15 @@ class _SessionDrawerState extends State<SessionDrawer> {
                 error: widget.sessionsError,
                 onOpen: widget.onOpenSession,
                 onRetry: widget.onRefreshSessions,
-                workspaceScope: workspaces,
+                catalog: workspaces?.catalog,
+                online: workspaces?.online ?? false,
+                onCreate: workspaces?.onCreate,
+                onSetArchived: workspaces?.onSetArchived,
+                onSetPinned: workspaces?.onSetPinned,
+                actionPending: workspaces?.archivePending ?? false,
                 onNavigate: dismissDrawer,
                 showArchived: _showArchived,
-                onToggleArchived: () =>
-                    setState(() => _showArchived = !_showArchived),
+                query: _search.text,
                 now: widget.now,
               ),
             ),
@@ -316,6 +387,46 @@ class _SessionDrawerState extends State<SessionDrawer> {
     );
   }
 
+  /// Filters the current view (live or archived) by title as you type.
+  Widget _searchField(BuildContext context) {
+    final palette = DshPalette.of(context);
+    return SizedBox(
+      height: DshDisplayScope.atLeastTarget(context, 42),
+      child: TextField(
+        key: const ValueKey('sessions-search'),
+        controller: _search,
+        textInputAction: TextInputAction.search,
+        style: TextStyle(fontSize: 14, color: palette.ink),
+        decoration: InputDecoration(
+          hintText: '搜索会话',
+          hintStyle: TextStyle(fontSize: 14, color: palette.inkFaint),
+          isDense: true,
+          filled: true,
+          fillColor: palette.surface,
+          contentPadding: const EdgeInsets.symmetric(vertical: 10),
+          prefixIcon: Icon(
+            Icons.search_rounded,
+            size: 19,
+            color: palette.inkFaint,
+          ),
+          suffixIcon: _search.text.isEmpty
+              ? null
+              : IconButton(
+                  key: const ValueKey('sessions-search-clear'),
+                  tooltip: '清除搜索',
+                  icon: const Icon(Icons.close_rounded, size: 17),
+                  color: palette.inkFaint,
+                  onPressed: _search.clear,
+                ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide.none,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _frame(BuildContext context, {required Widget child}) {
     final palette = DshPalette.of(context);
     if (widget.onCollapse != null) {
@@ -338,477 +449,4 @@ class _SessionDrawerState extends State<SessionDrawer> {
       child: child,
     );
   }
-}
-
-/// The catalogue rows plus their loading, empty, and failure states.
-///
-/// A failure keeps the retry entry instead of rendering an empty success: an
-/// unreadable catalogue is reported as such.
-class _SessionList extends StatefulWidget {
-  const _SessionList({
-    required this.sessions,
-    required this.currentSessionId,
-    required this.currentTitle,
-    required this.loading,
-    required this.error,
-    required this.onOpen,
-    required this.onRetry,
-    required this.workspaceScope,
-    required this.onNavigate,
-    required this.showArchived,
-    required this.onToggleArchived,
-    required this.now,
-  });
-
-  final List<EngineSession> sessions;
-  final String? currentSessionId;
-  final String currentTitle;
-  final bool loading;
-  final String? error;
-  final ValueChanged<EngineSession>? onOpen;
-  final VoidCallback? onRetry;
-  final SessionWorkspaceScope? workspaceScope;
-  final VoidCallback onNavigate;
-  final bool showArchived;
-  final VoidCallback onToggleArchived;
-  final DateTime Function() now;
-
-  @override
-  State<_SessionList> createState() => _SessionListState();
-}
-
-class _SessionListState extends State<_SessionList> {
-  final _collapsed = <String>{};
-  final _list = ScrollController();
-
-  /// Rows built in the list's first frame rise in one after another; rows
-  /// that arrive later (a new session, a scroll) appear settled.
-  bool _entering = true;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _entering = false);
-  }
-
-  @override
-  void dispose() {
-    _list.dispose();
-    super.dispose();
-  }
-
-  @override
-  void didUpdateWidget(_SessionList oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.showArchived != widget.showArchived && _list.hasClients) {
-      _list.jumpTo(0);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = DshPalette.of(context);
-    final error = widget.error;
-    if (error != null && widget.sessions.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(22, 4, 22, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              error,
-              key: const ValueKey('sessions-error'),
-              style: TextStyle(color: palette.bad, fontSize: 12.5, height: 1.5),
-            ),
-            if (widget.onRetry != null)
-              TextButton(
-                key: const ValueKey('sessions-retry'),
-                onPressed: widget.loading ? null : widget.onRetry,
-                child: const Text('重试'),
-              ),
-          ],
-        ),
-      );
-    }
-    final scope = widget.workspaceScope;
-    final showArchived = widget.showArchived;
-    final workspaces = scope?.catalog.workspaces ?? const <EngineWorkspace>[];
-    if (widget.sessions.isEmpty &&
-        workspaces.isEmpty &&
-        scope?.catalog.ready != true &&
-        !showArchived) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(22, 4, 22, 8),
-        child: Text(
-          widget.loading ? '正在读取会话…' : '还没有会话，新建一个就开始吧',
-          style: TextStyle(color: palette.inkFaint, fontSize: 12.5),
-        ),
-      );
-    }
-    final byId = {for (final row in widget.sessions) row.id: row};
-    final archived = scope?.catalog.archived ?? const <String>{};
-    final listed = <String>{};
-    final now = widget.now();
-    final entries =
-        <
-          ({
-            EngineWorkspace? workspace,
-            EngineSession? session,
-            SessionAge? age,
-          })
-        >[];
-    if (showArchived) {
-      entries.addAll(
-        widget.sessions
-            .where((row) => archived.contains(row.id))
-            .map((row) => (workspace: null, session: row, age: null)),
-      );
-    } else {
-      for (final workspace in workspaces) {
-        entries.add((workspace: workspace, session: null, age: null));
-        final collapsed = _collapsed.contains(workspace.id);
-        for (final id in workspace.sessionIds) {
-          final session = byId[id];
-          if (session != null && !archived.contains(id) && listed.add(id)) {
-            if (!collapsed) {
-              entries.add((workspace: null, session: session, age: null));
-            }
-          }
-        }
-      }
-      final ungrouped = widget.sessions.where(
-        (row) => !archived.contains(row.id) && !listed.contains(row.id),
-      );
-      if (workspaces.isNotEmpty && ungrouped.isNotEmpty) {
-        entries.add((workspace: null, session: null, age: null));
-      }
-      // Ungrouped sessions arrive newest first; a day heading goes in front
-      // of each run. Workspace groups are already one level of structure.
-      SessionAge? section;
-      for (final row in ungrouped) {
-        final age = sessionAge(row.updatedAt, now);
-        if (age != section) {
-          section = age;
-          entries.add((workspace: null, session: null, age: age));
-        }
-        entries.add((workspace: null, session: row, age: null));
-      }
-    }
-    final showToggle = scope?.catalog.ready == true || showArchived;
-    return ListView.builder(
-      key: const ValueKey('session-rows'),
-      controller: _list,
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      itemCount: (entries.isEmpty ? 1 : entries.length) + (showToggle ? 1 : 0),
-      itemBuilder: (context, index) {
-        if (index == 0 && showToggle) {
-          return Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton(
-              key: const ValueKey('sessions-archived-toggle'),
-              onPressed: widget.onToggleArchived,
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: Text(
-                showArchived ? '返回会话' : '查看归档',
-                style: const TextStyle(fontSize: 12),
-              ),
-            ),
-          );
-        }
-        if (entries.isEmpty) {
-          return Padding(
-            padding: const EdgeInsets.all(10),
-            child: Text(
-              showArchived ? '没有已归档的会话' : '没有未归档的会话',
-              style: TextStyle(color: palette.inkFaint, fontSize: 12.5),
-            ),
-          );
-        }
-        final entryIndex = index - (showToggle ? 1 : 0);
-        final entry = entries[entryIndex];
-        final row = entry.session;
-        if (entry.age case final age?) {
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(10, 14, 10, 4),
-            child: Text(
-              age.label,
-              key: ValueKey('session-age-${age.name}'),
-              style: TextStyle(
-                color: palette.inkFaint,
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          );
-        }
-        if (row == null) {
-          final workspace = entry.workspace;
-          final label = workspace?.title ?? '未分组';
-          final create = scope?.online == true ? scope?.onCreate : null;
-          final workspaceId = workspace?.id ?? 'ungrouped';
-          final collapsed =
-              workspace != null && _collapsed.contains(workspace.id);
-          return Material(
-            color: Colors.transparent,
-            child: InkWell(
-              key: ValueKey('workspace-collapse-' + workspaceId),
-              onTap: workspace == null
-                  ? null
-                  : () => setState(() {
-                      if (collapsed) {
-                        _collapsed.remove(workspace.id);
-                      } else {
-                        _collapsed.add(workspace.id);
-                      }
-                    }),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Row(
-                  children: [
-                    Icon(
-                      collapsed
-                          ? Icons.chevron_right_rounded
-                          : Icons.expand_more_rounded,
-                      size: 18,
-                      color: palette.inkFaint,
-                    ),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Text(
-                          label,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: palette.inkFaint,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      key: ValueKey('new-session-workspace-' + workspaceId),
-                      tooltip: '在「' + label + '」新建会话',
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      onPressed: create == null
-                          ? null
-                          : () {
-                              widget.onNavigate();
-                              create(workspace);
-                            },
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }
-        final current = row.id == widget.currentSessionId;
-        final isArchived = archived.contains(row.id);
-        final name = current && (row.title ?? '').trim().isEmpty
-            ? widget.currentTitle
-            : row.displayName;
-        final calm = MediaQuery.disableAnimationsOf(context);
-        final time = sessionTimeLabel(row.updatedAt, now);
-        final faint = TextStyle(color: palette.inkFaint, fontSize: 11.5);
-        return RowEntrance(
-          key: ValueKey('entrance-session-' + row.id),
-          animate: _entering,
-          delay: Duration(milliseconds: 24 * entryIndex.clamp(0, 8)),
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 2),
-            child: Material(
-              color: current ? palette.surface : Colors.transparent,
-              borderRadius: BorderRadius.circular(9),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: InkWell(
-                      key: ValueKey('session-row-' + row.id),
-                      borderRadius: BorderRadius.circular(9),
-                      onTap:
-                          widget.onOpen == null || !row.openable || isArchived
-                          ? null
-                          : () {
-                              widget.onNavigate();
-                              widget.onOpen!(row);
-                            },
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(4, 9, 10, 9),
-                        child: Row(
-                          children: [
-                            // The open session's accent; it fades across when
-                            // another session is opened.
-                            AnimatedOpacity(
-                              duration: calm
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 220),
-                              opacity: current ? 1 : 0,
-                              child: Container(
-                                key: ValueKey('session-current-bar-' + row.id),
-                                width: 3,
-                                height: 18,
-                                decoration: BoxDecoration(
-                                  color: palette.sendBlue,
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 7),
-                            Expanded(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      if (row.running)
-                                        Padding(
-                                          padding: const EdgeInsets.only(
-                                            right: 6,
-                                          ),
-                                          child: _BreathingDot(
-                                            key: ValueKey(
-                                              'session-running-' + row.id,
-                                            ),
-                                            color: palette.ice,
-                                          ),
-                                        ),
-                                      Expanded(
-                                        child: OverflowTitle(
-                                          text: name,
-                                          style: TextStyle(
-                                            color: current
-                                                ? palette.ink
-                                                : palette.inkSoft,
-                                            fontSize: 14,
-                                            fontWeight: current
-                                                ? FontWeight.w600
-                                                : FontWeight.w400,
-                                          ),
-                                        ),
-                                      ),
-                                      if (time != null)
-                                        Padding(
-                                          padding: const EdgeInsets.only(
-                                            left: 8,
-                                          ),
-                                          child: Text(
-                                            time,
-                                            key: ValueKey(
-                                              'session-time-${row.id}',
-                                            ),
-                                            style: faint,
-                                          ),
-                                        ),
-                                      if (!row.openable)
-                                        Tooltip(
-                                          message: '该会话需要先在 Web 完成迁移',
-                                          child: Icon(
-                                            Icons.lock_clock_outlined,
-                                            size: 15,
-                                            color: palette.inkFaint,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  if (row.running)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 2),
-                                      child: Text(
-                                        '运行中',
-                                        style: faint.copyWith(
-                                          color: palette.ice,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (scope?.onSetArchived case final setArchived?)
-                    PopupMenuButton<bool>(
-                      key: ValueKey('session-archive-menu-' + row.id),
-                      tooltip: '会话操作',
-                      enabled: scope!.online && !scope.archivePending,
-                      icon: const Icon(Icons.more_horiz_rounded, size: 20),
-                      onSelected: (value) => setArchived(row, value),
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: !isArchived,
-                          child: Text(isArchived ? '取消归档' : '归档会话'),
-                        ),
-                      ],
-                    ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// A small dot that breathes while its session runs; still under reduced
-/// motion.
-class _BreathingDot extends StatefulWidget {
-  const _BreathingDot({super.key, required this.color});
-
-  final Color color;
-
-  @override
-  State<_BreathingDot> createState() => _BreathingDotState();
-}
-
-class _BreathingDotState extends State<_BreathingDot>
-    with SingleTickerProviderStateMixin {
-  late final _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1200),
-    value: 1,
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _controller
-        ..stop()
-        ..value = 1;
-    } else if (!_controller.isAnimating) {
-      _controller.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => FadeTransition(
-    opacity: Tween<double>(begin: .35, end: 1).animate(_controller),
-    child: SizedBox(
-      width: 8,
-      height: 8,
-      child: DecoratedBox(
-        decoration: BoxDecoration(color: widget.color, shape: BoxShape.circle),
-      ),
-    ),
-  );
 }

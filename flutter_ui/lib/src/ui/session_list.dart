@@ -1,0 +1,751 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../model/engine_session.dart';
+import '../model/engine_workspace.dart';
+import '../theme/dsh_theme.dart';
+import 'overflow_title.dart';
+import 'row_entrance.dart';
+import 'session_time.dart';
+
+/// One line of the session list.
+@immutable
+sealed class SessionListEntry {
+  const SessionListEntry();
+}
+
+/// A plain section title: 置顶, a day, or 搜索结果.
+final class SessionSectionEntry extends SessionListEntry {
+  const SessionSectionEntry(this.label, this.id);
+
+  final String label;
+
+  /// Stable across rebuilds; keys the heading.
+  final String id;
+}
+
+/// A workspace (or the 未分组 group, [workspace] null) with how many live
+/// sessions it holds.
+final class SessionWorkspaceEntry extends SessionListEntry {
+  const SessionWorkspaceEntry(
+    this.workspace,
+    this.count, {
+    this.collapsed = false,
+  });
+
+  final EngineWorkspace? workspace;
+  final int count;
+  final bool collapsed;
+}
+
+final class SessionRowEntry extends SessionListEntry {
+  const SessionRowEntry(this.session, {this.pinned = false});
+
+  final EngineSession session;
+  final bool pinned;
+}
+
+/// What the list shows, in order.
+///
+/// - Archive view: the archived sessions only, as the host orders them.
+/// - A search: the matching sessions of the current view, flat, under one
+///   result heading.
+/// - Otherwise: pinned sessions first (most recently pinned first), then each
+///   workspace with its members in host order, then the remaining sessions
+///   under day headings. A session appears once, in the first place it fits.
+List<SessionListEntry> sessionListEntries({
+  required List<EngineSession> sessions,
+  List<EngineWorkspace> workspaces = const [],
+  Set<String> archived = const {},
+  List<String> pinned = const [],
+  Set<String> collapsed = const {},
+  bool showArchived = false,
+  String query = '',
+  String Function(EngineSession)? nameOf,
+  required DateTime now,
+}) {
+  final name = nameOf ?? (row) => row.displayName;
+  final inView = [
+    for (final row in sessions)
+      if (archived.contains(row.id) == showArchived) row,
+  ];
+  final needle = query.trim().toLowerCase();
+  final pinnedSet = pinned.toSet();
+  if (needle.isNotEmpty) {
+    final hits = [
+      for (final row in inView)
+        if (name(row).toLowerCase().contains(needle)) row,
+    ];
+    return [
+      SessionSectionEntry('搜索结果 · ${hits.length}', 'section-search'),
+      for (final row in hits)
+        SessionRowEntry(
+          row,
+          pinned: !showArchived && pinnedSet.contains(row.id),
+        ),
+    ];
+  }
+  if (showArchived) return [for (final row in inView) SessionRowEntry(row)];
+
+  final byId = {for (final row in inView) row.id: row};
+  final listed = <String>{};
+  final entries = <SessionListEntry>[];
+  final pinnedRows = [
+    for (final id in pinned)
+      if (byId[id] case final row? when listed.add(id)) row,
+  ];
+  if (pinnedRows.isNotEmpty) {
+    entries.add(const SessionSectionEntry('置顶', 'section-pinned'));
+    for (final row in pinnedRows) {
+      entries.add(SessionRowEntry(row, pinned: true));
+    }
+  }
+  for (final workspace in workspaces) {
+    final members = [
+      for (final id in workspace.sessionIds)
+        if (byId[id] case final row? when listed.add(id)) row,
+    ];
+    // A pinned member is shown above the groups but still belongs here, so
+    // it counts: the header says how big the workspace is, not how many rows
+    // happen to sit under it.
+    final count = workspace.sessionIds.where(byId.containsKey).toSet().length;
+    final folded = collapsed.contains(workspace.id);
+    entries.add(SessionWorkspaceEntry(workspace, count, collapsed: folded));
+    if (!folded) {
+      for (final row in members) {
+        entries.add(SessionRowEntry(row));
+      }
+    }
+  }
+  final rest = [
+    for (final row in inView)
+      if (!listed.contains(row.id)) row,
+  ];
+  if (workspaces.isNotEmpty && rest.isNotEmpty) {
+    entries.add(SessionWorkspaceEntry(null, rest.length));
+  }
+  // Sessions arrive newest first; a day heading goes in front of each run.
+  SessionAge? section;
+  for (final row in rest) {
+    final age = sessionAge(row.updatedAt, now);
+    if (age != section) {
+      section = age;
+      entries.add(SessionSectionEntry(age.label, 'age-${age.name}'));
+    }
+    entries.add(SessionRowEntry(row));
+  }
+  return entries;
+}
+
+/// A row action from the session menu.
+enum SessionAction { pin, unpin, archive, unarchive }
+
+class SessionSectionHeading extends StatelessWidget {
+  const SessionSectionHeading({super.key, required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = DshPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 4),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: palette.inkFaint,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+          letterSpacing: .3,
+        ),
+      ),
+    );
+  }
+}
+
+class SessionWorkspaceHeading extends StatelessWidget {
+  const SessionWorkspaceHeading({
+    super.key,
+    required this.entry,
+    required this.onToggle,
+    required this.onCreate,
+  });
+
+  final SessionWorkspaceEntry entry;
+
+  /// Null for the 未分组 group, which does not fold.
+  final VoidCallback? onToggle;
+  final VoidCallback? onCreate;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = DshPalette.of(context);
+    final workspace = entry.workspace;
+    final label = workspace?.title ?? '未分组';
+    final id = workspace?.id ?? 'ungrouped';
+    final calm = MediaQuery.disableAnimationsOf(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: ValueKey('workspace-collapse-$id'),
+          borderRadius: BorderRadius.circular(10),
+          onTap: onToggle,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: Row(
+              children: [
+                Icon(
+                  workspace == null
+                      ? Icons.inbox_outlined
+                      : entry.collapsed
+                      ? Icons.folder_outlined
+                      : Icons.folder_open_outlined,
+                  size: 17,
+                  color: palette.inkFaint,
+                ),
+                const SizedBox(width: 8),
+                // The name takes all the room the buttons leave, on one line,
+                // so every group's + and chevron line up on the right.
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          label,
+                          key: ValueKey('workspace-title-$id'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.inkSoft,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${entry.count}',
+                        style: TextStyle(
+                          color: palette.inkFaint,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  key: ValueKey('new-session-workspace-$id'),
+                  tooltip: '在「$label」新建会话',
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  color: palette.inkFaint,
+                  onPressed: onCreate,
+                ),
+                if (onToggle != null)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: AnimatedRotation(
+                      turns: entry.collapsed ? -.25 : 0,
+                      duration: calm
+                          ? Duration.zero
+                          : const Duration(milliseconds: 200),
+                      curve: Curves.easeOutCubic,
+                      child: Icon(
+                        Icons.expand_more_rounded,
+                        size: 18,
+                        color: palette.inkFaint,
+                      ),
+                    ),
+                  )
+                else
+                  // Room of the chevron, so 未分组's + lines up with the rest.
+                  const SizedBox(width: 26),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One session: accent bar when open, title, and when it last moved (or that
+/// it runs). The row menu (… or a long press) pins and archives.
+class SessionRow extends StatefulWidget {
+  const SessionRow({
+    super.key,
+    required this.session,
+    required this.name,
+    required this.current,
+    required this.pinned,
+    required this.archived,
+    required this.now,
+    required this.onOpen,
+    required this.actions,
+    required this.onAction,
+  });
+
+  final EngineSession session;
+  final String name;
+  final bool current, pinned, archived;
+  final DateTime now;
+  final VoidCallback? onOpen;
+
+  /// What the menu offers; empty hides it.
+  final List<SessionAction> actions;
+  final ValueChanged<SessionAction>? onAction;
+
+  @override
+  State<SessionRow> createState() => _SessionRowState();
+}
+
+class _SessionRowState extends State<SessionRow> {
+  final _menu = GlobalKey<PopupMenuButtonState<SessionAction>>();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = DshPalette.of(context);
+    final row = widget.session;
+    final current = widget.current;
+    final calm = MediaQuery.disableAnimationsOf(context);
+    final time = sessionTimeLabel(row.updatedAt, widget.now);
+    final faint = TextStyle(color: palette.inkFaint, fontSize: 11.5);
+    // The … stays in place while an action runs elsewhere, only disabled.
+    final hasMenu = widget.actions.isNotEmpty;
+    final menu = hasMenu ? widget.onAction : null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: AnimatedContainer(
+        duration: calm ? Duration.zero : const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        decoration: BoxDecoration(
+          color: current ? palette.surface : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  key: ValueKey('session-row-${row.id}'),
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: widget.onOpen,
+                  onLongPress: menu == null
+                      ? null
+                      : () => _menu.currentState?.showButtonMenu(),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 11, 6, 11),
+                    child: Row(
+                      children: [
+                        // The open session's accent; it fades across when
+                        // another session is opened.
+                        AnimatedOpacity(
+                          duration: calm
+                              ? Duration.zero
+                              : const Duration(milliseconds: 220),
+                          opacity: current ? 1 : 0,
+                          child: Container(
+                            key: ValueKey('session-current-bar-${row.id}'),
+                            width: 3,
+                            height: 18,
+                            decoration: BoxDecoration(
+                              color: palette.sendBlue,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (row.running)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 7),
+                            child: BreathingDot(
+                              key: ValueKey('session-running-${row.id}'),
+                              color: palette.ice,
+                            ),
+                          ),
+                        Expanded(
+                          child: OverflowTitle(
+                            text: widget.name,
+                            style: TextStyle(
+                              color: current ? palette.ink : palette.inkSoft,
+                              fontSize: 14,
+                              fontWeight: current
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                        if (widget.pinned)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 6),
+                            child: Icon(
+                              Icons.push_pin_rounded,
+                              key: ValueKey('session-pinned-${row.id}'),
+                              size: 13,
+                              color: palette.inkFaint,
+                            ),
+                          ),
+                        // Running says so in place of the time, so every row
+                        // keeps one line.
+                        if (row.running)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: Text(
+                              '运行中',
+                              style: faint.copyWith(color: palette.ice),
+                            ),
+                          )
+                        else if (time != null)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: Text(
+                              time,
+                              key: ValueKey('session-time-${row.id}'),
+                              style: faint,
+                            ),
+                          ),
+                        if (!row.openable)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 6),
+                            child: Tooltip(
+                              message: '该会话需要先在 Web 完成迁移',
+                              child: Icon(
+                                Icons.lock_clock_outlined,
+                                size: 15,
+                                color: palette.inkFaint,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (hasMenu)
+                PopupMenuButton<SessionAction>(
+                  key: _menu,
+                  tooltip: '会话操作',
+                  enabled: menu != null,
+                  icon: Icon(
+                    Icons.more_horiz_rounded,
+                    key: ValueKey('session-archive-menu-${row.id}'),
+                    size: 20,
+                    color: palette.inkFaint,
+                  ),
+                  onSelected: (action) => menu?.call(action),
+                  itemBuilder: (_) => [
+                    for (final action in widget.actions)
+                      PopupMenuItem(
+                        key: ValueKey('session-action-${action.name}'),
+                        value: action,
+                        child: Row(
+                          children: [
+                            Icon(switch (action) {
+                              SessionAction.pin => Icons.push_pin_outlined,
+                              SessionAction.unpin => Icons.push_pin_rounded,
+                              SessionAction.archive => Icons.archive_outlined,
+                              SessionAction.unarchive =>
+                                Icons.unarchive_outlined,
+                            }, size: 18),
+                            const SizedBox(width: 10),
+                            Text(switch (action) {
+                              SessionAction.pin => '置顶会话',
+                              SessionAction.unpin => '取消置顶',
+                              SessionAction.archive => '归档会话',
+                              SessionAction.unarchive => '取消归档',
+                            }),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The catalogue rows plus their loading, empty and failure states.
+///
+/// A failure keeps the retry entry instead of rendering an empty success: an
+/// unreadable catalogue is reported as such.
+class SessionList extends StatefulWidget {
+  const SessionList({
+    super.key,
+    required this.sessions,
+    required this.currentSessionId,
+    required this.currentTitle,
+    required this.loading,
+    required this.error,
+    required this.onOpen,
+    required this.onRetry,
+    required this.catalog,
+    required this.online,
+    required this.onCreate,
+    required this.onSetArchived,
+    required this.onSetPinned,
+    required this.actionPending,
+    required this.onNavigate,
+    required this.showArchived,
+    required this.query,
+    required this.now,
+  });
+
+  final List<EngineSession> sessions;
+  final String? currentSessionId;
+  final String currentTitle;
+  final bool loading;
+  final String? error;
+  final ValueChanged<EngineSession>? onOpen;
+  final VoidCallback? onRetry;
+  final EngineWorkspaceCatalog? catalog;
+  final bool online;
+  final ValueChanged<EngineWorkspace?>? onCreate;
+  final Future<void> Function(EngineSession row, bool archived)? onSetArchived;
+  final Future<void> Function(EngineSession row, bool pinned)? onSetPinned;
+  final bool actionPending;
+  final VoidCallback onNavigate;
+  final bool showArchived;
+  final String query;
+  final DateTime Function() now;
+
+  @override
+  State<SessionList> createState() => _SessionListState();
+}
+
+class _SessionListState extends State<SessionList> {
+  final _collapsed = <String>{};
+  final _list = ScrollController();
+
+  /// Rows built in the list's first frame rise in one after another; rows
+  /// that arrive later (a new session, a scroll) appear settled.
+  bool _entering = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _entering = false);
+  }
+
+  @override
+  void dispose() {
+    _list.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(SessionList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final moved =
+        oldWidget.showArchived != widget.showArchived ||
+        (oldWidget.query.isEmpty != widget.query.isEmpty);
+    if (moved && _list.hasClients) _list.jumpTo(0);
+  }
+
+  String _name(EngineSession row) =>
+      row.id == widget.currentSessionId && (row.title ?? '').trim().isEmpty
+      ? widget.currentTitle
+      : row.displayName;
+
+  List<SessionAction> _actions(bool pinned, bool archived) => [
+    if (widget.onSetPinned != null && !archived)
+      pinned ? SessionAction.unpin : SessionAction.pin,
+    if (widget.onSetArchived != null)
+      archived ? SessionAction.unarchive : SessionAction.archive,
+  ];
+
+  void _act(EngineSession row, SessionAction action) => switch (action) {
+    SessionAction.pin => widget.onSetPinned?.call(row, true),
+    SessionAction.unpin => widget.onSetPinned?.call(row, false),
+    SessionAction.archive => widget.onSetArchived?.call(row, true),
+    SessionAction.unarchive => widget.onSetArchived?.call(row, false),
+  };
+
+  Widget _note(String text, {Key? key}) => Padding(
+    key: key,
+    padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+    child: Text(
+      text,
+      style: TextStyle(color: DshPalette.of(context).inkFaint, fontSize: 12.5),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = DshPalette.of(context);
+    final error = widget.error;
+    final catalog = widget.catalog;
+    final workspaces = catalog?.workspaces ?? const <EngineWorkspace>[];
+    if (error != null && widget.sessions.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(22, 4, 22, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              error,
+              key: const ValueKey('sessions-error'),
+              style: TextStyle(color: palette.bad, fontSize: 12.5, height: 1.5),
+            ),
+            if (widget.onRetry != null)
+              TextButton(
+                key: const ValueKey('sessions-retry'),
+                onPressed: widget.loading ? null : widget.onRetry,
+                child: const Text('重试'),
+              ),
+          ],
+        ),
+      );
+    }
+    final searching = widget.query.trim().isNotEmpty;
+    if (widget.sessions.isEmpty &&
+        workspaces.isEmpty &&
+        catalog?.ready != true &&
+        !widget.showArchived &&
+        !searching) {
+      return Align(
+        alignment: Alignment.topLeft,
+        child: _note(widget.loading ? '正在读取会话…' : '还没有会话，新建一个就开始吧'),
+      );
+    }
+    final archived = catalog?.archived ?? const <String>{};
+    final now = widget.now();
+    final entries = sessionListEntries(
+      sessions: widget.sessions,
+      workspaces: workspaces,
+      archived: archived,
+      pinned: catalog?.pinned ?? const [],
+      collapsed: _collapsed,
+      showArchived: widget.showArchived,
+      query: widget.query,
+      nameOf: _name,
+      now: now,
+    );
+    final rows = entries.whereType<SessionRowEntry>().length;
+    final create = widget.online ? widget.onCreate : null;
+    return ListView.builder(
+      key: const ValueKey('session-rows'),
+      controller: _list,
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+      itemCount: entries.length + (rows == 0 ? 1 : 0),
+      itemBuilder: (context, index) {
+        if (index == entries.length) {
+          return _note(
+            searching
+                ? '没有匹配的会话'
+                : widget.showArchived
+                ? '没有已归档的会话'
+                : '没有未归档的会话',
+            key: const ValueKey('sessions-empty'),
+          );
+        }
+        switch (entries[index]) {
+          case SessionSectionEntry(:final label, :final id):
+            return SessionSectionHeading(
+              key: ValueKey('session-$id'),
+              label: label,
+            );
+          case final SessionWorkspaceEntry entry:
+            final workspace = entry.workspace;
+            return SessionWorkspaceHeading(
+              key: ValueKey('session-workspace-${workspace?.id ?? '-'}'),
+              entry: entry,
+              onToggle: workspace == null
+                  ? null
+                  : () => setState(() {
+                      if (!_collapsed.remove(workspace.id)) {
+                        _collapsed.add(workspace.id);
+                      }
+                    }),
+              onCreate: create == null
+                  ? null
+                  : () {
+                      widget.onNavigate();
+                      create(workspace);
+                    },
+            );
+          case SessionRowEntry(session: final row, :final pinned):
+            final isArchived = archived.contains(row.id);
+            final actions = _actions(pinned, isArchived);
+            return RowEntrance(
+              key: ValueKey('entrance-session-${row.id}'),
+              animate: _entering,
+              delay: Duration(milliseconds: 24 * index.clamp(0, 8)),
+              child: SessionRow(
+                session: row,
+                name: _name(row),
+                current: row.id == widget.currentSessionId,
+                pinned: pinned,
+                archived: isArchived,
+                now: now,
+                onOpen: widget.onOpen == null || !row.openable || isArchived
+                    ? null
+                    : () {
+                        widget.onNavigate();
+                        widget.onOpen!(row);
+                      },
+                actions: actions,
+                onAction: !widget.online || widget.actionPending
+                    ? null
+                    : (action) => _act(row, action),
+              ),
+            );
+        }
+      },
+    );
+  }
+}
+
+/// A small dot that breathes while its session runs; still under reduced
+/// motion.
+class BreathingDot extends StatefulWidget {
+  const BreathingDot({super.key, required this.color});
+
+  final Color color;
+
+  @override
+  State<BreathingDot> createState() => _BreathingDotState();
+}
+
+class _BreathingDotState extends State<BreathingDot>
+    with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+    value: 1,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller
+        ..stop()
+        ..value = 1;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+    opacity: Tween<double>(begin: .35, end: 1).animate(_controller),
+    child: SizedBox(
+      width: 8,
+      height: 8,
+      child: DecoratedBox(
+        decoration: BoxDecoration(color: widget.color, shape: BoxShape.circle),
+      ),
+    ),
+  );
+}

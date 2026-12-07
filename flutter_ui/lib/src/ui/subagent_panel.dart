@@ -14,6 +14,7 @@ import '../transport/dsh_transport.dart';
 import 'chat_shell.dart' show ChatLayout;
 import 'composer_surface.dart';
 import 'conversation_flow.dart';
+import 'conversation_search.dart';
 import 'glass_panel.dart';
 import 'interaction_haptics.dart';
 import 'floating_conversation_layout.dart';
@@ -423,50 +424,174 @@ String _receiptLabel(String delivery) => switch (delivery) {
   _ => '回执状态：' + delivery,
 };
 
-Widget _bar(BuildContext context, String title, {bool busy = false}) => Padding(
-  padding: EdgeInsets.fromLTRB(
-    ChatLayout.gutter(MediaQuery.sizeOf(context).width) - 2,
-    8,
-    ChatLayout.gutter(MediaQuery.sizeOf(context).width) - 2,
-    8,
-  ),
-  child: Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: ChatLayout.maxColumn),
-      child: GlassPanel(
-        radius: 24,
-        child: Row(
-          children: [
-            IconButton(
-              key: const ValueKey('subagent-back'),
-              tooltip: '返回母会话',
-              onPressed: () => Navigator.of(context).maybePop(),
-              icon: const Icon(Icons.arrow_back),
-            ),
-            Expanded(
-              child: OverflowTitle(
-                text: title,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
-            if (busy)
-              const Padding(
-                key: ValueKey('subagent-busy'),
-                padding: EdgeInsets.symmetric(horizontal: 16),
-                child: SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+/// The child's bar wears the parent bar's glass, spacing and title type, so
+/// stepping into a subagent feels like the same app; it leads with a back
+/// arrow where the parent opens its drawer, and keeps the search entry here
+/// instead of floating it over the transcript.
+Widget _bar(
+  BuildContext context,
+  String title, {
+  bool busy = false,
+  required VoidCallback onSearch,
+}) {
+  final palette = DshPalette.of(context);
+  return Padding(
+    padding: const EdgeInsets.fromLTRB(12, 5, 12, 5),
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: ChatLayout.maxColumn),
+        child: GlassPanel(
+          key: const ValueKey('subagent-header'),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
+              children: [
+                IconButton(
+                  key: const ValueKey('subagent-back'),
+                  tooltip: '返回母会话',
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: Icon(
+                    Icons.arrow_back_rounded,
+                    size: 23,
+                    color: palette.inkSoft,
+                  ),
                 ),
-              )
-            else
-              const SizedBox(width: 16),
-          ],
+                const SizedBox(width: 2),
+                Expanded(
+                  child: OverflowTitle(
+                    key: const ValueKey('subagent-title'),
+                    text: title,
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -.1,
+                      color: palette.ink,
+                    ),
+                  ),
+                ),
+                if (busy)
+                  Padding(
+                    key: const ValueKey('subagent-busy'),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: palette.sendBlue,
+                      ),
+                    ),
+                  ),
+                IconButton(
+                  key: const ValueKey('subagent-search'),
+                  tooltip: '搜索已加载消息',
+                  onPressed: onSearch,
+                  icon: Icon(
+                    Icons.search_rounded,
+                    size: 22,
+                    color: palette.inkSoft,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     ),
-  ),
-);
+  );
+}
+
+/// What this child is and where it stands, above its transcript. It reads
+/// like the child's card in the parent's list: a state pill, the task it was
+/// given, and the model it inherited (display only).
+class _ChildInfo extends StatelessWidget {
+  const _ChildInfo({
+    required this.status,
+    required this.statusColor,
+    required this.task,
+    this.model,
+    this.fixture = false,
+  });
+
+  final String status;
+  final Color statusColor;
+  final String task;
+  final String? model;
+  final bool fixture;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = DshPalette.of(context);
+    final model = this.model;
+    return Padding(
+      key: const ValueKey('subagent-info'),
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: palette.ink.withValues(alpha: .03),
+        shape: DshPanelShape.row,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.account_tree_outlined,
+                    size: 16,
+                    color: palette.inkFaint,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '子智能体会话',
+                      style: _meta(context).copyWith(
+                        color: palette.inkFaint,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  StatusPill(label: status, color: statusColor),
+                ],
+              ),
+              if (task.trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                _Labelled(
+                  label: '任务',
+                  child: Text(
+                    task,
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: _body(context).copyWith(fontSize: 14),
+                  ),
+                ),
+              ],
+              if (model != null)
+                Padding(
+                  key: const ValueKey('subagent-model-readonly'),
+                  padding: const EdgeInsets.only(top: 10),
+                  child: ComposerModelPill(
+                    label: displayModelLabel(model),
+                    semanticLabel: model,
+                    onPressed: null,
+                    enabled: false,
+                  ),
+                ),
+              if (fixture)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'fixture 演示：以下为演示子会话内容。',
+                    style: _meta(context).copyWith(color: palette.inkFaint),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Independent child conversation. Message text comes only from the
 /// subagent read/watch results; a delivery receipt is shown separately.
@@ -488,6 +613,7 @@ class _SubagentChatPageState extends State<SubagentChatPage> {
   SubagentController? _child;
   final _input = TextEditingController();
   final _focusNode = FocusNode();
+  final _search = ConversationSearchRequest();
   int _draftVersion = 0;
   String _draftText = '';
 
@@ -559,6 +685,7 @@ class _SubagentChatPageState extends State<SubagentChatPage> {
     _input.removeListener(_draftChanged);
     _input.dispose();
     _focusNode.dispose();
+    _search.dispose();
     super.dispose();
   }
 
@@ -632,32 +759,25 @@ class _SubagentChatPageState extends State<SubagentChatPage> {
         .toList(growable: false);
     // The child's own model, display only; abbreviation never touches the id.
     final modelLabel = child?.conversation?.modelLabel;
+    final palette = DshPalette.of(context);
+    final (status, statusColor) = child?.conversation == null
+        ? (
+            _statusLabel(widget.agent.status),
+            _statusColor(palette, widget.agent.status),
+          )
+        : child!.conversation!.running
+        ? ('运行中', palette.sendBlue)
+        : restriction == null
+        ? ('可继续对话', palette.good)
+        : ('历史对话', palette.inkSoft);
     final header = <Widget>[
-      if (fixture) Text('fixture 演示：以下为演示子会话内容。', style: _meta(context)),
-      Text(
-        child?.conversation == null
-            ? _statusLabel(widget.agent.status)
-            : child!.conversation!.running
-            ? '运行中'
-            : restriction == null
-            ? '可继续对话'
-            : '历史对话',
-        style: _meta(context),
+      _ChildInfo(
+        status: status,
+        statusColor: statusColor,
+        task: widget.agent.task,
+        model: modelLabel,
+        fixture: fixture,
       ),
-      if (modelLabel != null)
-        Padding(
-          key: const ValueKey('subagent-model-readonly'),
-          padding: const EdgeInsets.only(top: 6),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: ComposerModelPill(
-              label: displayModelLabel(modelLabel),
-              semanticLabel: modelLabel,
-              onPressed: null,
-              enabled: false,
-            ),
-          ),
-        ),
       if (child != null && child.loading && child.conversation == null)
         Padding(
           key: ValueKey('subagent-loading'),
@@ -693,7 +813,12 @@ class _SubagentChatPageState extends State<SubagentChatPage> {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, viewport) => FloatingConversationLayout(
-            header: _bar(context, widget.agent.name, busy: busy),
+            header: _bar(
+              context,
+              widget.agent.name,
+              busy: busy,
+              onSearch: _search.open,
+            ),
             composer: ComposerViewport(
               availableHeight: viewport.maxHeight,
               scrollKey: const ValueKey('subagent-composer-scroll'),
@@ -724,14 +849,26 @@ class _SubagentChatPageState extends State<SubagentChatPage> {
                       ],
                     )
                   : GlassPanel(
+                      key: const ValueKey('subagent-restriction'),
                       child: Padding(
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
                         child: Row(
                           children: [
+                            Icon(
+                              _hasSession(widget.agent.address)
+                                  ? Icons.lock_outline_rounded
+                                  : Icons.link_off_rounded,
+                              size: 18,
+                              color: palette.inkSoft,
+                            ),
+                            const SizedBox(width: 10),
                             Expanded(
                               child: Text(
                                 restriction ?? '子会话不可用。',
-                                style: _body(context),
+                                style: _body(context).copyWith(
+                                  fontSize: 14,
+                                  color: palette.inkSoft,
+                                ),
                               ),
                             ),
                             ?stopButton,
@@ -745,6 +882,7 @@ class _SubagentChatPageState extends State<SubagentChatPage> {
               listKey: const ValueKey('subagent-messages'),
               messages: flowMessages,
               tools: child?.conversation?.tools ?? const [],
+              searchRequest: _search,
               leading: header,
               padding: insets,
               edgeBlurInsets: insets,
@@ -753,9 +891,26 @@ class _SubagentChatPageState extends State<SubagentChatPage> {
                   Padding(
                     key: const ValueKey('subagent-receipt'),
                     padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      _receiptLabel(receipt.delivery),
-                      style: _meta(context),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          switch (receipt.delivery) {
+                            'delivered' => Icons.done_all_rounded,
+                            'queue' || 'queued' => Icons.schedule_rounded,
+                            _ => Icons.info_outline_rounded,
+                          },
+                          size: 14,
+                          color: palette.inkFaint,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            _receiptLabel(receipt.delivery),
+                            style: _meta(context),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
               ],

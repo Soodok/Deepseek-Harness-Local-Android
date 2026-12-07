@@ -264,11 +264,16 @@ void main() {
     );
     await tester.pump();
 
-    final title = tester.widget<OverflowTitle>(
-      find.byKey(const ValueKey('drawer-title')),
+    // No brand line: the drawer opens on the list's own heading, with the
+    // search box and the new-session button right under it.
+    expect(find.text('DSH Mobile'), findsNothing);
+    final heading = tester.getRect(
+      find.byKey(const ValueKey('sessions-heading')),
     );
-    expect(title.text, 'DSH Mobile');
-    expect(title.style!.fontSize, lessThanOrEqualTo(14));
+    final search = tester.getRect(
+      find.byKey(const ValueKey('sessions-search')),
+    );
+    expect(heading.bottom, lessThanOrEqualTo(search.top));
     final row = find.byKey(const ValueKey('session-row-0'));
     final rowTitle = tester.widget<OverflowTitle>(
       find.descendant(of: row, matching: find.byType(OverflowTitle)),
@@ -282,8 +287,10 @@ void main() {
     final drawer = tester.getRect(find.byType(Drawer));
     expect(drawer.bottom - footer.bottom, lessThanOrEqualTo(4));
     final newButton = tester.getRect(find.widgetWithText(TextButton, '新建会话'));
-    final heading = tester.getRect(find.text('会话'));
-    expect(heading.top - newButton.bottom, lessThanOrEqualTo(12));
+    // The new-session button shares the search line, and the rows start
+    // right below it.
+    expect((newButton.center.dy - search.center.dy).abs(), lessThan(1));
+    expect(list.top - newButton.bottom, inInclusiveRange(0, 12));
     expect(tester.takeException(), isNull);
   });
 
