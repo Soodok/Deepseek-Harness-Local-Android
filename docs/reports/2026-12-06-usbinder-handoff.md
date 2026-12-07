@@ -542,6 +542,14 @@ $ service check no.such        → not found
 | 真实服务集合 | 287 个（AOSP 镜像） | 系统完整，含厂商服务 |
 | ptrace 追踪 | 可用（同上） | 可用（已验证 service/dumpsys/cmd） |
 
+### 已修：冷启 cmd 偶发挂死（1/10）的根因
+
+shim 里组帧用的 `g_rw_buf` 是**进程级静态缓冲**，而 `cmd` 有主线程 + looper 线程**同时**走 binder 往返 →
+两个线程互相踩帧。失败现场：客户端发出 68 字节的 ping 帧，broker 收到的却是空帧并回 0 字节，
+客户端此后永久等回复（`wchan=unix_stream_read_generic`，而 broker 自己 `wchan=do_sys_poll`，并没有卡死）。
+
+修法：`static __thread uint8_t g_rw_buf[RW_MAX]`。修完冷启压测 20×2 全 0 失败（修复前 4/20）。
+
 ### 已知阻塞
 
 - `storaged`：注册前要求 `android.hardware.health.IHealth/default`，HIDL 走 `/dev/hwbinder`（我们只接管 `/dev/binder`）。
