@@ -446,6 +446,7 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/_test_settings_inline_panels.py
 
 # v1.8.x：ask 接管 + 插话补丁的守卫探针（各有负对照 / 真实校验器 / 设备下发字节三层）
+!/scripts/probes/minicontext.sh
 !/scripts/probes/manifestprobe.sh
 !/scripts/probes/resprobe_standalone.sh
 !/scripts/probes/resprobe.sh
