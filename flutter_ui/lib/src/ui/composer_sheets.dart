@@ -7,7 +7,9 @@ import 'settings/settings_home.dart' show showModelConfiguration;
 import '../state/chat_controller.dart';
 import '../theme/dsh_theme.dart';
 import 'glass_panel.dart';
+import 'model_picker.dart';
 import 'permission_icon.dart';
+import 'sheet_chrome.dart';
 import 'staggered_reveal.dart';
 
 Future<void> showAttachmentActions(
@@ -135,13 +137,18 @@ Future<void> showSessionPermissionSelector(
   return _show(context, controller, false, persist: true);
 }
 
+String? _currentModelLine(ChatController controller) {
+  final id = controller.selectedModelId;
+  final model = controller.models.where((m) => m.id == id).firstOrNull;
+  return model == null ? null : '当前：' + model.label;
+}
+
 Future<void> _show(
   BuildContext context,
   ChatController controller,
   bool models, {
   bool persist = false,
 }) async {
-  String? expandedModelId;
   final modelLoad = models ? controller.loadModelCatalog() : null;
   Widget content(
     BuildContext sheetContext,
@@ -159,54 +166,17 @@ Future<void> _show(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Center(
-                  child: Container(
-                    width: 34,
-                    height: 4,
-                    margin: const EdgeInsets.only(top: 4, bottom: 8),
-                    decoration: BoxDecoration(
-                      color: DshPalette.of(context).inkFaint,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
+                SheetHeader(
+                  title: models ? '选择模型' : '工具权限',
+                  subtitle: models
+                      ? _currentModelLine(controller)
+                      : controller.transport.isFixture
+                      ? '仅影响当前对话的演示工具，不修改手机系统权限。'
+                      : persist
+                      ? '立即写入当前会话，选择后即生效，不会发送消息。'
+                      : '使用引擎提供的可用选项。',
+                  onClose: () => Navigator.of(sheetContext).pop(),
                 ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 12),
-                        child: Text(
-                          models ? '选择模型' : '工具权限',
-                          style: const TextStyle(
-                            fontSize: 21,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: '关闭',
-                      onPressed: () => Navigator.of(sheetContext).pop(),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
-                if (!models)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-                    child: Text(
-                      controller.transport.isFixture
-                          ? '仅影响当前对话的演示工具，不修改手机系统权限。'
-                          : persist
-                          ? '立即写入当前会话，选择后即生效，不会发送消息。'
-                          : '使用引擎提供的可用选项。',
-                      style: TextStyle(
-                        color: DshPalette.of(context).inkSoft,
-                        fontSize: 13,
-                        height: 1.6,
-                      ),
-                    ),
-                  ),
                 if (!controller.supportsComposerOptions)
                   const Padding(
                     padding: EdgeInsets.all(12),
@@ -242,79 +212,24 @@ Future<void> _show(
                     },
                   ),
                 ] else if (models)
-                  StatefulBuilder(
-                    builder: (context, setState) => StaggeredReveal(
-                      children: controller.models.map((model) {
-                        final selected = controller.selectedModelId == model.id;
-                        final selectedEffort = selected
-                            ? controller.selectedReasoningEffort
-                            : null;
-                        final expanded = expandedModelId == model.id;
-                        return Column(
-                          key: ValueKey('model-row-${model.id}'),
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _Choice(
-                              key: ValueKey('model-option-${model.id}'),
-                              title: model.label,
-                              selected: selected,
-                              trailing: model.efforts.isEmpty
-                                  ? null
-                                  : Icon(
-                                      expanded
-                                          ? Icons.expand_less_rounded
-                                          : Icons.expand_more_rounded,
-                                    ),
-                              onTap: () {
-                                if (model.efforts.isEmpty) {
-                                  controller.selectModel(model.id);
-                                  Navigator.of(sheetContext).pop();
-                                } else {
-                                  setState(() {
-                                    expandedModelId = expanded
-                                        ? null
-                                        : model.id;
-                                  });
-                                }
-                              },
+                  ModelGroupList(
+                    controller: controller,
+                    onPick: (model) {
+                      controller.selectModel(model.id);
+                      Navigator.of(sheetContext).pop();
+                      if (model.efforts.isNotEmpty && context.mounted) {
+                        unawaited(
+                          showEffortSheet(
+                            context,
+                            controller,
+                            model,
+                            onModels: () => unawaited(
+                              showModelSelector(context, controller),
                             ),
-                            if (expanded && model.efforts.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  14,
-                                  0,
-                                  14,
-                                  8,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text('推理强度'),
-                                    Wrap(
-                                      spacing: 8,
-                                      children: [
-                                        for (final effort in model.efforts)
-                                          ChoiceChip(
-                                            label: Text(effort.label),
-                                            selected:
-                                                selectedEffort == effort.id,
-                                            onSelected: (_) {
-                                              controller.selectModel(
-                                                model.id,
-                                                reasoningEffort: effort.id,
-                                              );
-                                              Navigator.of(sheetContext).pop();
-                                            },
-                                          ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          ],
+                          ),
                         );
-                      }).toList(),
-                    ),
+                      }
+                    },
                   )
                 else
                   AnimatedBuilder(
@@ -325,7 +240,7 @@ Future<void> _show(
                         StaggeredReveal(
                           children: ComposerPermission.values
                               .map(
-                                (mode) => _Choice(
+                                (mode) => SheetChoice(
                                   key: ValueKey(
                                     'permission-option-' + mode.name,
                                   ),
@@ -435,68 +350,6 @@ Widget _writeStatus(BuildContext context, ChatController controller) {
           fontSize: 13,
           height: 1.5,
         ),
-      ),
-    ),
-  );
-}
-
-class _Choice extends StatelessWidget {
-  const _Choice({
-    super.key,
-    required this.title,
-    required this.selected,
-    required this.onTap,
-    this.detail,
-    this.leading,
-    this.trailing,
-  });
-  final String title;
-  final String? detail;
-  final bool selected;
-  final VoidCallback? onTap;
-  final Widget? leading, trailing;
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 4),
-    child: Material(
-      color: selected
-          ? DshPalette.of(context).ink.withValues(alpha: .08)
-          : Colors.transparent,
-      shape: DshPanelShape.row,
-      child: ListTile(
-        selected: selected,
-        enabled: onTap != null,
-        leading: leading,
-        selectedColor: DshPalette.of(context).ink,
-        onTap: onTap,
-        shape: DshPanelShape.row,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        title: Text(
-          title,
-          style: TextStyle(fontSize: 17, color: DshPalette.of(context).ink),
-        ),
-        subtitle: detail == null
-            ? null
-            : Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: Text(
-                  detail!,
-                  style: TextStyle(
-                    color: DshPalette.of(context).inkSoft,
-                    fontSize: 13,
-                    height: 1.5,
-                  ),
-                ),
-              ),
-        trailing:
-            trailing ??
-            Icon(
-              selected ? Icons.check_rounded : Icons.circle_outlined,
-              size: selected ? 22 : 17,
-              color: selected
-                  ? DshPalette.of(context).ink
-                  : DshPalette.of(context).inkFaint,
-            ),
       ),
     ),
   );

@@ -333,68 +333,10 @@ class DshBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = DshPalette.of(context);
-    final light = Theme.of(context).brightness == Brightness.light;
+    // A plain page: no ambient glow or tinted gradient behind the glass.
     return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Color.alphaBlend(
-              palette.ice.withValues(alpha: light ? .10 : .14),
-              palette.paper,
-            ),
-            palette.paper,
-            Color.alphaBlend(
-              palette.iceDeep.withValues(alpha: light ? .07 : .10),
-              palette.paper,
-            ),
-          ],
-          stops: const [0, .55, 1],
-        ),
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            key: const ValueKey('backdrop-glow-top'),
-            top: -120,
-            right: -80,
-            child: _Glow(
-              color: palette.ice.withValues(alpha: light ? .16 : .22),
-              size: 340,
-            ),
-          ),
-          Positioned(
-            key: const ValueKey('backdrop-glow-bottom'),
-            bottom: -140,
-            left: -100,
-            child: _Glow(
-              color: palette.iceDeep.withValues(alpha: light ? .12 : .18),
-              size: 380,
-            ),
-          ),
-          Positioned.fill(child: child),
-        ],
-      ),
+      decoration: BoxDecoration(color: DshPalette.of(context).paper),
+      child: child,
     );
   }
-}
-
-class _Glow extends StatelessWidget {
-  const _Glow({required this.color, required this.size});
-  final Color color;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) => IgnorePointer(
-    child: Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: RadialGradient(colors: [color, color.withValues(alpha: 0)]),
-      ),
-    ),
-  );
 }

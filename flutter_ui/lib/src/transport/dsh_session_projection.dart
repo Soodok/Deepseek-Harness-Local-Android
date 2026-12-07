@@ -397,6 +397,10 @@ class DshSessionProjection {
     final callData = <String, Map<String, Object?>>{};
     final callTimes = <String, int>{};
     final attempt = _attempt;
+    // DSH treats a person's message that lands after the turn's first step as
+    // steering: it joins that turn instead of opening the next exchange.
+    var openTurn = false;
+    var step = 0;
     for (final event in surface.values) {
       final type = event['type'];
       final data = _object(event['data']);
@@ -420,13 +424,21 @@ class DshSessionProjection {
             messages.add(
               ChatMessage(
                 id: id,
-                role: kind == 'user' ? ChatRole.user : ChatRole.system,
+                role: kind != 'user'
+                    ? ChatRole.system
+                    : openTurn && step > 1
+                    ? ChatRole.steering
+                    : ChatRole.user,
                 text: text,
                 seq: seq,
               ),
             );
         case 'turn/start':
           answerByTurn.remove(data['turn']);
+          openTurn = true;
+          step = 0;
+        case 'step/start':
+          if (data['step'] case final int value) step = value;
         case 'assistant/message':
           final message = _requiredObject(data['message']);
           final content = message['content'];
@@ -458,6 +470,7 @@ class DshSessionProjection {
           // Validate the envelope so a malformed frame still fails the projection.
           _requiredObject(data['message']);
         case 'turn/end':
+          openTurn = false;
           // The card is built from the durable reason only. A completion is
           // reported by turnComplete, a user/parent stop leaves no error card,
           // and every remaining ending keeps its structured facts.

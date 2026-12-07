@@ -25,6 +25,7 @@ class NativeSessionTransport
         ModelCatalogTransport,
         SessionComposerTransport,
         SessionPermissionTransport,
+        SteeringTransport,
         StructuredQuestionTransport {
   NativeSessionTransport({
     required this.rpc,
@@ -397,7 +398,8 @@ class NativeSessionTransport
           final id = jsonEncode([provider, modelId]);
           if (routes.containsKey(id)) throw _invalid;
           final efforts = <ComposerModelEffort>[];
-          final rawEfforts = _map(model['reasoning'])?['efforts'];
+          final reasoning = _map(model['reasoning']);
+          final rawEfforts = reasoning?['efforts'];
           if (rawEfforts is List) {
             final seen = <String>{};
             for (final rawEffort in rawEfforts) {
@@ -420,6 +422,13 @@ class NativeSessionTransport
               _text(model['description']) ??
                   (_text(group?['name']) ?? provider),
               efforts: List.unmodifiable(efforts),
+              group: _text(group?['name']) ?? provider,
+              defaultEffort: switch (_text(reasoning?['defaultEffort'])) {
+                final String effort
+                    when efforts.any((known) => known.id == effort) =>
+                  effort,
+                _ => null,
+              },
             ),
           );
           routes[id] = Map.unmodifiable({
@@ -724,13 +733,14 @@ class NativeSessionTransport
     int generation,
     String requestId, {
     void Function()? checkPeer,
+    bool steer = false,
   }) async {
     _check(generation);
     final args = {
       'request': {
         'sessionId': sessionId,
         'requestId': requestId,
-        'mode': 'queue',
+        'mode': steer ? 'steer' : 'queue',
         'content': content,
       },
     };
@@ -1065,7 +1075,13 @@ class NativeSessionTransport
       }
       final requestId = _unconfirmedSubmissions[submission] ?? _requestId();
       try {
-        await _sendContent(content, generation, requestId, checkPeer: checkPeer);
+        await _sendContent(
+          content,
+          generation,
+          requestId,
+          checkPeer: checkPeer,
+          steer: submission.steer,
+        );
         _unconfirmedSubmissions[submission] = null;
       } on PromptOutcomeUnknown {
         _unconfirmedSubmissions[submission] = requestId;

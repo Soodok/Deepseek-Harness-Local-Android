@@ -247,8 +247,8 @@ void main() {
   });
 
   group('top bar', () {
-    testWidgets('search lives in the header and the status line names '
-        'the runtime and link state', (tester) async {
+    testWidgets('search and the runtime name live in the header deck, '
+        'with no status line', (tester) async {
       tester.view.physicalSize = const Size(390, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -269,21 +269,26 @@ void main() {
       await tester.pump();
 
       final header = find.byKey(const ValueKey('floating-header'));
-      final open = find.byKey(const ValueKey('conversation-search-open'));
+      final open = find.byKey(const ValueKey('header-card-search'));
       expect(open, findsOneWidget);
       expect(find.descendant(of: header, matching: open), findsOneWidget);
 
-      final line = find.byKey(const ValueKey('conversation-status-line'));
-      expect(
-        find.descendant(of: line, matching: find.text('DSH Alpine')),
-        findsOneWidget,
-      );
       expect(
         find.descendant(
-          of: line,
-          matching: find.byKey(const ValueKey('conversation-status-dot')),
+          of: find.byKey(const ValueKey('header-card-runtime')),
+          matching: find.text('DSH Alpine'),
         ),
         findsOneWidget,
+      );
+      // The status line and its dot were removed by design; link trouble is
+      // shown by the connection strip under the header.
+      expect(
+        find.byKey(const ValueKey('conversation-status-line')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('conversation-status-dot')),
+        findsNothing,
       );
 
       expect(

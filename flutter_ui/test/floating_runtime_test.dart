@@ -7,6 +7,8 @@ import 'package:dsh_native_chat/src/transport/fixture_transport.dart';
 import 'package:dsh_native_chat/src/theme/dsh_theme.dart';
 import 'package:dsh_native_chat/src/ui/chat_shell.dart';
 
+import 'header_test_helpers.dart';
+
 /// 固定推进若干帧：页面里可能存在持续动效（标题平移、演示入场），
 /// 这时 pumpAndSettle 会一直等到超时。
 Future<void> _frames(WidgetTester tester, [int count = 8]) async {
@@ -38,7 +40,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('runtime-selector')));
+    await openHeaderCard(tester, 'runtime');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('runtime-native')));
     await tester.pumpAndSettle();
@@ -90,20 +92,23 @@ void main() {
         final header = tester.getRect(
           find.byKey(const ValueKey('floating-header')),
         );
-        final runtime = tester.getRect(
-          find.byKey(const ValueKey('runtime-selector')),
-        );
-        // No child has been observed yet, so the subagent entry is not laid
+        // The trailing control is now "more"; the deck sits right before it.
+        final more = tester.getRect(find.byKey(const ValueKey('header-more')));
+        final deck = tester.getRect(find.byKey(const ValueKey('header-deck')));
+        // No child has been observed yet, so the subagent card is not laid
         // out at all: nothing is hidden behind an empty slot.
-        expect(find.byKey(const ValueKey('subagent-selector')), findsNothing);
-        expect(header.right - runtime.right, inInclusiveRange(5, 14));
-        final chevron = tester.getRect(
+        expect(
+          find.byKey(const ValueKey('header-card-subagents')),
+          findsNothing,
+        );
+        expect(header.right - more.right, inInclusiveRange(5, 14));
+        final glyph = tester.getRect(
           find.descendant(
-            of: find.byKey(const ValueKey('runtime-selector')),
-            matching: find.byIcon(Icons.expand_more_rounded),
+            of: find.byKey(const ValueKey('header-more')),
+            matching: find.byIcon(Icons.more_vert_rounded),
           ),
         );
-        expect(header.right - chevron.right, inInclusiveRange(12, 28));
+        expect(header.right - glyph.right, inInclusiveRange(12, 28));
         final attach = tester.getRect(
           find.byKey(const ValueKey('composer-attach')),
         );
@@ -155,17 +160,21 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('floating-header')),
-            matching: find.byKey(const ValueKey('runtime-selector')),
+            matching: find.byKey(const ValueKey('header-deck')),
           ),
           findsOneWidget,
         );
-        // A real observed catalog publishes the entry beside the runtime chip.
+        expect(more.left - deck.right, inInclusiveRange(0, 8));
+        // A real observed catalog publishes the subagent card in the deck.
         (controller.transport as FixtureTransport).emitShowcase();
         await tester.pump();
-        final agents = tester.getRect(
-          find.byKey(const ValueKey('subagent-selector')),
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('header-deck')),
+            matching: find.byKey(const ValueKey('header-card-subagents')),
+          ),
+          findsOneWidget,
         );
-        expect(runtime.left - agents.right, inInclusiveRange(0, 8));
         await tester.tap(find.byTooltip('打开会话抽屉'));
         // The drawer session title may deliberately scroll continuously.
         for (var i = 0; i < 6; i++) {
@@ -176,7 +185,7 @@ void main() {
         // 标题现在显示的是真实会话标题，窄屏上会溢出并持续平移，
         // pumpAndSettle 永远等不到静止帧，所以按固定帧数推进。
         await _frames(tester);
-        await tester.tap(find.byKey(const ValueKey('runtime-selector')));
+        await openHeaderCard(tester, 'runtime');
         await _frames(tester);
         expect(find.byKey(const ValueKey('runtime-native')), findsOneWidget);
         expect(find.byKey(const ValueKey('runtime-linux')), findsOneWidget);
@@ -221,8 +230,14 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.text('DSH Alpine'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('runtime-selector')));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('header-card-runtime')),
+          matching: find.text('DSH Alpine'),
+        ),
+        findsOneWidget,
+      );
+      await openHeaderCard(tester, 'runtime');
       await tester.pumpAndSettle();
       final web = find.byKey(const ValueKey('runtime-web-fallback'));
       for (final platform in ['windows', 'linux']) {

@@ -18,11 +18,20 @@ class ComposerModel {
     this.label,
     this.description, {
     this.efforts = const [],
+    this.group,
+    this.defaultEffort,
   });
   final String id;
   final String label;
   final String description;
   final List<ComposerModelEffort> efforts;
+
+  /// The provider group the engine lists this model under, when it groups
+  /// its catalog.
+  final String? group;
+
+  /// The effort the engine uses when none is chosen.
+  final String? defaultEffort;
 }
 
 class ComposerModelEffort {
@@ -52,6 +61,7 @@ class PromptSubmission {
     this.applyPermission = true,
     this.modelRevision = 0,
     this.permissionRevision = 0,
+    this.steer = false,
     List<PromptAttachment> attachments = const [],
   }) : attachments = List.unmodifiable(attachments);
   final String text;
@@ -65,6 +75,25 @@ class PromptSubmission {
   final int modelRevision;
   final int permissionRevision;
   final List<PromptAttachment> attachments;
+
+  /// Delivered into the running turn (DSH `mode: 'steer'`) instead of
+  /// waiting for the next one.
+  final bool steer;
+
+  /// The same message, delivered as an interjection.
+  PromptSubmission asSteer() => PromptSubmission(
+    text: text,
+    modelId: modelId,
+    permission: permission,
+    reasoningEffort: reasoningEffort,
+    applyModel: applyModel,
+    applyPermission: applyPermission,
+    modelRevision: modelRevision,
+    permissionRevision: permissionRevision,
+    steer: true,
+    attachments: attachments,
+  );
+
   String get displayText => [
     if (text.isNotEmpty) text,
     for (final file in attachments) '附件：' + file.name,
@@ -135,6 +164,10 @@ abstract interface class SessionPermissionTransport {
   /// present its previous copy as if it had been confirmed again.
   Future<void> refreshSessionPermission();
 }
+
+/// Marks a transport whose Host accepts DSH's `steer` delivery: a message sent
+/// while a turn runs joins that turn at its next step.
+abstract interface class SteeringTransport {}
 
 /// Optional transport capability. A transport must implement this before the
 /// composer enables model selection, tool policy or binary attachments.

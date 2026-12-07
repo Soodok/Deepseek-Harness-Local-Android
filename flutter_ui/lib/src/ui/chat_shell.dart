@@ -17,6 +17,10 @@ import 'floating_conversation_layout.dart';
 import 'chat_strings.dart';
 import 'launch_fade.dart';
 import 'glass_panel.dart';
+import 'header_cards.dart';
+import 'header_deck.dart';
+import 'header_popups.dart';
+import 'composer_sheets.dart';
 import 'overflow_title.dart';
 import 'runtime_panel.dart';
 import 'subagent_panel.dart';
@@ -944,6 +948,96 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
     offersSettings: _settingsHelpFor,
   );
 
+  /// Only used where no app-wide [HeaderCardsScope] exists (tests, previews):
+  /// the choices then last for this run.
+  bool _localHeaderSymbols = false;
+  HeaderLayout _localHeaderLayout = HeaderLayout.defaults;
+
+  void _setHeaderSymbols(bool symbols) {
+    final scope = HeaderCardsScope.maybeOf(context);
+    if (scope != null) {
+      scope.onChanged(symbols);
+    } else {
+      setState(() => _localHeaderSymbols = symbols);
+    }
+  }
+
+  HeaderLayout get _headerLayout =>
+      HeaderCardsScope.maybeOf(context)?.layout ?? _localHeaderLayout;
+
+  void _setHeaderLayout(HeaderLayout layout) {
+    final scope = HeaderCardsScope.maybeOf(context);
+    if (scope != null) {
+      scope.onLayoutChanged(layout);
+    } else {
+      setState(() => _localHeaderLayout = layout);
+    }
+  }
+
+  List<HeaderCard> _headerCatalog(List<HeaderPrompt> prompts) =>
+      headerCardCatalog(
+        host: widget.hostInfo ?? HostInfo.preview,
+        prompts: prompts,
+        canStartNew: widget.onNewSession != null,
+        canOpenWeb: widget.onOpenWebFallback != null,
+      );
+
+  List<HeaderCard> _headerCards() => buildHeaderCards(
+    layout: _headerLayout,
+    host: widget.hostInfo ?? HostInfo.preview,
+    canStartNew: widget.onNewSession != null,
+    canOpenWeb: widget.onOpenWebFallback != null,
+    subagents: collectSubagents(widget.controller).length,
+  );
+
+  void _editHeaderCards() => unawaited(
+    showHeaderCardEditor(
+      context,
+      layout: _headerLayout,
+      catalog: _headerCatalog,
+      onChanged: _setHeaderLayout,
+    ),
+  );
+
+  /// Every card leads to an existing entry; a prompt card only fills the
+  /// composer. The session list is opened by the bar itself, which owns the
+  /// drawer (see _TopBar).
+  void _activateHeaderCard(HeaderCard card) {
+    final controller = widget.controller;
+    switch (card.kind) {
+      case HeaderCardKind.search:
+        _searchRequest.open();
+      case HeaderCardKind.runtime:
+        unawaited(
+          _openRuntimePanel().then((report) {
+            if (!report.ok && mounted) _notice(report.message, isError: true);
+          }),
+        );
+      case HeaderCardKind.newChat:
+        if (widget.onNewSession case final start?) unawaited(start());
+      case HeaderCardKind.web:
+        widget.onOpenWebFallback?.call();
+      case HeaderCardKind.settings:
+        unawaited(showSettingsHome(context, controller));
+      case HeaderCardKind.page:
+        unawaited(
+          showSettingsDestination(context, card.destination!, chat: controller),
+        );
+      case HeaderCardKind.model:
+        unawaited(showModelSelector(context, controller));
+      case HeaderCardKind.permission:
+        unawaited(showPermissionSelector(context, controller));
+      case HeaderCardKind.subagents:
+        unawaited(showSubagentPanel(context, controller: controller));
+      case HeaderCardKind.prompt:
+        _draft.append(card.prompt!.text);
+        _notice('提示词已填入输入框，不会自动发送');
+      case HeaderCardKind.sessions:
+        // Handled by _TopBar.
+        break;
+    }
+  }
+
   /// Opens the runtime panel and says whether it really opened.
   ///
   /// The panel is a route this surface pushes, so the honest answer is "the
@@ -1086,11 +1180,15 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
                       _TopBar(
                         controller: widget.controller,
                         title: title,
-                        hostInfo: widget.hostInfo,
-                        onOpenWebFallback: widget.onOpenWebFallback,
                         onToggleSidebar: wide ? toggleSidebar : null,
                         sidebarOpen: showSidebar,
-                        onSearch: _searchRequest.open,
+                        cards: _headerCards(),
+                        symbols:
+                            HeaderCardsScope.maybeOf(context)?.symbols ??
+                            _localHeaderSymbols,
+                        onSymbolsChanged: _setHeaderSymbols,
+                        onCard: _activateHeaderCard,
+                        onEditCards: _editHeaderCards,
                       ),
                       if (state.status == ChatStatus.reconnecting ||
                           state.status == ChatStatus.error ||
@@ -1252,51 +1350,45 @@ class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.controller,
     required this.title,
-    this.hostInfo,
-    this.onOpenWebFallback,
     this.onToggleSidebar,
     required this.sidebarOpen,
-    this.onSearch,
+    required this.cards,
+    required this.symbols,
+    required this.onSymbolsChanged,
+    required this.onCard,
+    required this.onEditCards,
   });
   final ChatController controller;
 
   /// The open Session's name. Never a product name: if the Host has no title
   /// yet, the shell hands over the first prompt instead.
   final String title;
-  final HostInfo? hostInfo;
-  final VoidCallback? onOpenWebFallback;
   final VoidCallback? onToggleSidebar;
   final bool sidebarOpen;
 
-  /// Opens search over the loaded transcript. Null hides the entry.
-  final VoidCallback? onSearch;
+  /// What the deck beside the title shows (see buildHeaderCards).
+  final List<HeaderCard> cards;
+  final bool symbols;
+  final ValueChanged<bool> onSymbolsChanged;
+
+  /// Opens a card (all but the session list, which the bar opens itself).
+  final ValueChanged<HeaderCard> onCard;
+  final VoidCallback onEditCards;
 
   @override
   Widget build(BuildContext context) {
-    final host = hostInfo ?? HostInfo.preview;
     final palette = DshPalette.of(context);
     final strings = DshChatStrings.of(context);
-    final status = controller.state.status;
-    final statusStyle = TextStyle(
-      fontSize: 11,
-      height: 1.2,
-      color: palette.inkFaint,
-    );
     final fixture = controller.transport.isFixture;
-    Widget statusText = Text(
-      ' · ' + strings.status(_statusLabel(status)) + (fixture ? ' · 演示' : ''),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: statusStyle,
-    );
-    if (fixture) {
-      statusText = Tooltip(message: 'fixture 模式', child: statusText);
-    }
-    // The catalog is the only source of truth: an icon that leads to an empty
-    // sheet would be a dead end, so it is not laid out at all until the parent
-    // conversation has actually observed a child.
-    final hasAgents = collectSubagents(controller).isNotEmpty;
     final actionColor = palette.inkSoft;
+    // The session-list card does exactly what the menu button does.
+    void activate(HeaderCard card) {
+      if (card.kind != HeaderCardKind.sessions) return onCard(card);
+      if (onToggleSidebar case final toggle?) return toggle();
+      Scaffold.of(context).openDrawer();
+    }
+    // The bar is menu, title, deck and "more" only. Link trouble has its own
+    // strip under the bar; nothing transient (running tools) is shown here.
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 5, 12, 5),
       child: Center(
@@ -1304,40 +1396,40 @@ class _TopBar extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: ChatLayout.maxColumn),
           child: GlassPanel(
             key: const ValueKey('floating-header'),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Row(
-                children: [
-                  // A top-level conversation opens its drawer; only a real
-                  // child conversation uses a back arrow (SubagentChatPage).
-                  IconButton(
-                    key: const ValueKey('session-menu'),
-                    tooltip: onToggleSidebar == null
-                        ? strings.openSessionDrawer
-                        : sidebarOpen
-                        ? strings.hideSessionSidebar
-                        : strings.showSessionSidebar,
-                    onPressed:
-                        onToggleSidebar ??
-                        () => Scaffold.of(context).openDrawer(),
-                    icon: Icon(
-                      onToggleSidebar == null
-                          ? Icons.menu_rounded
-                          : Icons.view_sidebar_outlined,
-                      size: 23,
-                      color: actionColor,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  // Title over one quiet status line: where the session runs
-                  // and whether the link is up, readable without opening the
-                  // runtime panel, so the runtime entry itself can stay small.
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        OverflowTitle(
+            child: Builder(
+              builder: (panelContext) {
+                Rect anchor() {
+                  final box = panelContext.findRenderObject()! as RenderBox;
+                  return box.localToGlobal(Offset.zero) & box.size;
+                }
+
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Row(
+                    children: [
+                      // A top-level conversation opens its drawer; only a real
+                      // child conversation uses a back arrow (SubagentChatPage).
+                      IconButton(
+                        key: const ValueKey('session-menu'),
+                        tooltip: onToggleSidebar == null
+                            ? strings.openSessionDrawer
+                            : sidebarOpen
+                            ? strings.hideSessionSidebar
+                            : strings.showSessionSidebar,
+                        onPressed:
+                            onToggleSidebar ??
+                            () => Scaffold.of(context).openDrawer(),
+                        icon: Icon(
+                          onToggleSidebar == null
+                              ? Icons.menu_rounded
+                              : Icons.view_sidebar_outlined,
+                          size: 23,
+                          color: actionColor,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Expanded(
+                        child: OverflowTitle(
                           key: const ValueKey('conversation-title'),
                           text: title,
                           style: TextStyle(
@@ -1347,145 +1439,57 @@ class _TopBar extends StatelessWidget {
                             color: palette.ink,
                           ),
                         ),
-                        const SizedBox(height: 1),
-                        LayoutBuilder(
-                          builder: (context, line) => Row(
-                            key: const ValueKey('conversation-status-line'),
-                            children: [
-                              _StatusDot(status: status),
-                              const SizedBox(width: 5),
-                              // The runtime name takes whatever the state
-                              // leaves; the state keeps its full width up to
-                              // 60% of the line, then ellipsizes, so neither
-                              // can push the row past the bar.
-                              Flexible(
-                                child: Text(
-                                  host.runtimeLabel,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: statusStyle,
-                                ),
+                      ),
+                      if (fixture)
+                        Tooltip(
+                          message: 'fixture 模式',
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 4, right: 6),
+                            child: Text(
+                              '演示',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: palette.inkFaint,
                               ),
-                              ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth:
-                                      math.max(0.0, line.maxWidth - 11) * .6,
-                                ),
-                                child: statusText,
-                              ),
-                            ],
+                            ),
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                  if (onSearch != null)
-                    IconButton(
-                      key: const ValueKey('conversation-search-open'),
-                      tooltip: '搜索已加载消息',
-                      onPressed: onSearch,
-                      icon: Icon(
-                        Icons.search_rounded,
-                        size: 22,
-                        color: actionColor,
+                      HeaderDeck(
+                        cards: cards,
+                        symbols: symbols,
+                        onSymbolsChanged: onSymbolsChanged,
+                        onActivate: activate,
                       ),
-                    ),
-                  if (hasAgents)
-                    IconButton(
-                      key: const ValueKey('subagent-selector'),
-                      tooltip: strings.subagents,
-                      onPressed: () =>
-                          showSubagentPanel(context, controller: controller),
-                      icon: Icon(
-                        Icons.people_alt_outlined,
-                        size: 21,
-                        color: palette.ice,
-                      ),
-                    ),
-                  Tooltip(
-                    message: '运行环境：' + host.runtimeLabel,
-                    child: KeyedSubtree(
-                      key: const ValueKey('web-fallback'),
-                      child: TextButton(
-                        key: const ValueKey('runtime-selector'),
-                        onPressed: () => showRuntimePanel(
-                          context,
-                          hostInfo: hostInfo,
-                          isFixture: controller.transport.isFixture,
-                          isConversationBusy: () => controller.isBusy,
-                          onOpenWebFallback: onOpenWebFallback,
-                        ),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          shape: const StadiumBorder(),
-                          // Width follows the row; the height stays a real
-                          // 48dp target at every display size.
-                          minimumSize: DshDisplayScope.targetSize(
+                      IconButton(
+                        key: const ValueKey('header-more'),
+                        tooltip: '全部卡片',
+                        onPressed: () async {
+                          final picked = await showHeaderCardList(
                             context,
-                            width: 0,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              host.runtimeMode.startsWith('ssh_')
-                                  ? Icons.dns_outlined
-                                  : Icons.terminal_rounded,
-                              size: 19,
-                              color: actionColor,
-                            ),
-                            const SizedBox(width: 2),
-                            Icon(
-                              Icons.expand_more_rounded,
-                              size: 16,
-                              color: actionColor,
-                            ),
-                          ],
+                            cards: cards,
+                            anchor: anchor(),
+                          );
+                          if (picked == null || !panelContext.mounted) return;
+                          if (picked == headerEditChoice) return onEditCards();
+                          if (cards.where((c) => c.id == picked).firstOrNull
+                              case final card?) {
+                            activate(card);
+                          }
+                        },
+                        icon: Icon(
+                          Icons.more_vert_rounded,
+                          size: 21,
+                          color: actionColor,
                         ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
-              ),
+                );
+              },
             ),
           ),
         ),
       ),
-    );
-  }
-
-  static String _statusLabel(ChatStatus status) => switch (status) {
-    ChatStatus.connecting => '连接中',
-    ChatStatus.ready => '已连接',
-    ChatStatus.streaming => '正在回复',
-    ChatStatus.waitingAction => '等待确认',
-    ChatStatus.reconnecting => '重连中',
-    ChatStatus.error => '连接异常',
-  };
-}
-
-/// A 6dp dot beside the status line: the one coloured mark in the top bar,
-/// so the link state reads at a glance and still says it in words beside it.
-class _StatusDot extends StatelessWidget {
-  const _StatusDot({required this.status});
-
-  final ChatStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = DshPalette.of(context);
-    final color = switch (status) {
-      ChatStatus.ready => palette.good,
-      ChatStatus.streaming || ChatStatus.waitingAction => palette.ice,
-      ChatStatus.connecting || ChatStatus.reconnecting => palette.warn,
-      ChatStatus.error => palette.bad,
-    };
-    return Container(
-      key: const ValueKey('conversation-status-dot'),
-      width: 6,
-      height: 6,
-      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
     );
   }
 }

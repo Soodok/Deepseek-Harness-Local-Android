@@ -6,6 +6,8 @@ import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
 import 'chat_strings.dart';
 import 'overflow_title.dart';
+import 'row_entrance.dart';
+import 'session_time.dart';
 import 'settings/account_footer.dart';
 
 class SessionSidebarScope extends InheritedWidget {
@@ -76,6 +78,7 @@ class SessionDrawer extends StatefulWidget {
     this.isFixture = false,
     this.sessionsLabel = '连接本机引擎',
     this.onCollapse,
+    this.now = DateTime.now,
   });
 
   final Future<bool> Function()? onNewSession;
@@ -100,6 +103,9 @@ class SessionDrawer extends StatefulWidget {
   /// its identity as the session list. The fixture preview keeps the older
   /// wording, where it really links to the host engine.
   final String sessionsLabel;
+
+  /// The clock the row times are read against; tests pin it.
+  final DateTime Function() now;
 
   @override
   State<SessionDrawer> createState() => _SessionDrawerState();
@@ -265,6 +271,7 @@ class _SessionDrawerState extends State<SessionDrawer> {
                 showArchived: _showArchived,
                 onToggleArchived: () =>
                     setState(() => _showArchived = !_showArchived),
+                now: widget.now,
               ),
             ),
             // 抽屉只留「新建会话 + 会话列表」：工具展示、引擎跳转这类入口
@@ -350,6 +357,7 @@ class _SessionList extends StatefulWidget {
     required this.onNavigate,
     required this.showArchived,
     required this.onToggleArchived,
+    required this.now,
   });
 
   final List<EngineSession> sessions;
@@ -363,6 +371,7 @@ class _SessionList extends StatefulWidget {
   final VoidCallback onNavigate;
   final bool showArchived;
   final VoidCallback onToggleArchived;
+  final DateTime Function() now;
 
   @override
   State<_SessionList> createState() => _SessionListState();
@@ -371,6 +380,16 @@ class _SessionList extends StatefulWidget {
 class _SessionListState extends State<_SessionList> {
   final _collapsed = <String>{};
   final _list = ScrollController();
+
+  /// Rows built in the list's first frame rise in one after another; rows
+  /// that arrive later (a new session, a scroll) appear settled.
+  bool _entering = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _entering = false);
+  }
 
   @override
   void dispose() {
@@ -430,21 +449,31 @@ class _SessionListState extends State<_SessionList> {
     final byId = {for (final row in widget.sessions) row.id: row};
     final archived = scope?.catalog.archived ?? const <String>{};
     final listed = <String>{};
-    final entries = <({EngineWorkspace? workspace, EngineSession? session})>[];
+    final now = widget.now();
+    final entries =
+        <
+          ({
+            EngineWorkspace? workspace,
+            EngineSession? session,
+            SessionAge? age,
+          })
+        >[];
     if (showArchived) {
       entries.addAll(
         widget.sessions
             .where((row) => archived.contains(row.id))
-            .map((row) => (workspace: null, session: row)),
+            .map((row) => (workspace: null, session: row, age: null)),
       );
     } else {
       for (final workspace in workspaces) {
-        entries.add((workspace: workspace, session: null));
+        entries.add((workspace: workspace, session: null, age: null));
         final collapsed = _collapsed.contains(workspace.id);
         for (final id in workspace.sessionIds) {
           final session = byId[id];
           if (session != null && !archived.contains(id) && listed.add(id)) {
-            if (!collapsed) entries.add((workspace: null, session: session));
+            if (!collapsed) {
+              entries.add((workspace: null, session: session, age: null));
+            }
           }
         }
       }
@@ -452,9 +481,19 @@ class _SessionListState extends State<_SessionList> {
         (row) => !archived.contains(row.id) && !listed.contains(row.id),
       );
       if (workspaces.isNotEmpty && ungrouped.isNotEmpty) {
-        entries.add((workspace: null, session: null));
+        entries.add((workspace: null, session: null, age: null));
       }
-      entries.addAll(ungrouped.map((row) => (workspace: null, session: row)));
+      // Ungrouped sessions arrive newest first; a day heading goes in front
+      // of each run. Workspace groups are already one level of structure.
+      SessionAge? section;
+      for (final row in ungrouped) {
+        final age = sessionAge(row.updatedAt, now);
+        if (age != section) {
+          section = age;
+          entries.add((workspace: null, session: null, age: age));
+        }
+        entries.add((workspace: null, session: row, age: null));
+      }
     }
     final showToggle = scope?.catalog.ready == true || showArchived;
     return ListView.builder(
@@ -493,8 +532,23 @@ class _SessionListState extends State<_SessionList> {
             ),
           );
         }
-        final entry = entries[index - (showToggle ? 1 : 0)];
+        final entryIndex = index - (showToggle ? 1 : 0);
+        final entry = entries[entryIndex];
         final row = entry.session;
+        if (entry.age case final age?) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(10, 14, 10, 4),
+            child: Text(
+              age.label,
+              key: ValueKey('session-age-${age.name}'),
+              style: TextStyle(
+                color: palette.inkFaint,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          );
+        }
         if (row == null) {
           final workspace = entry.workspace;
           final label = workspace?.title ?? '未分组';
@@ -563,89 +617,198 @@ class _SessionListState extends State<_SessionList> {
         final name = current && (row.title ?? '').trim().isEmpty
             ? widget.currentTitle
             : row.displayName;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 2),
-          child: Material(
-            color: current ? palette.surface : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
-            child: Row(
-              children: [
-                Expanded(
-                  child: InkWell(
-                    key: ValueKey('session-row-' + row.id),
-                    borderRadius: BorderRadius.circular(9),
-                    onTap: widget.onOpen == null || !row.openable || isArchived
-                        ? null
-                        : () {
-                            widget.onNavigate();
-                            widget.onOpen!(row);
-                          },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 10,
-                      ),
-                      child: Row(
-                        children: [
-                          if (row.running)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: SizedBox(
-                                width: 8,
-                                height: 8,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: palette.ice,
-                                    shape: BoxShape.circle,
-                                  ),
+        final calm = MediaQuery.disableAnimationsOf(context);
+        final time = sessionTimeLabel(row.updatedAt, now);
+        final faint = TextStyle(color: palette.inkFaint, fontSize: 11.5);
+        return RowEntrance(
+          key: ValueKey('entrance-session-' + row.id),
+          animate: _entering,
+          delay: Duration(milliseconds: 24 * entryIndex.clamp(0, 8)),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Material(
+              color: current ? palette.surface : Colors.transparent,
+              borderRadius: BorderRadius.circular(9),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      key: ValueKey('session-row-' + row.id),
+                      borderRadius: BorderRadius.circular(9),
+                      onTap:
+                          widget.onOpen == null || !row.openable || isArchived
+                          ? null
+                          : () {
+                              widget.onNavigate();
+                              widget.onOpen!(row);
+                            },
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 9, 10, 9),
+                        child: Row(
+                          children: [
+                            // The open session's accent; it fades across when
+                            // another session is opened.
+                            AnimatedOpacity(
+                              duration: calm
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 220),
+                              opacity: current ? 1 : 0,
+                              child: Container(
+                                key: ValueKey('session-current-bar-' + row.id),
+                                width: 3,
+                                height: 18,
+                                decoration: BoxDecoration(
+                                  color: palette.sendBlue,
+                                  borderRadius: BorderRadius.circular(2),
                                 ),
                               ),
                             ),
-                          Expanded(
-                            child: OverflowTitle(
-                              text: name,
-                              style: TextStyle(
-                                color: current ? palette.ink : palette.inkSoft,
-                                fontSize: 14,
-                                fontWeight: current
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      if (row.running)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            right: 6,
+                                          ),
+                                          child: _BreathingDot(
+                                            key: ValueKey(
+                                              'session-running-' + row.id,
+                                            ),
+                                            color: palette.ice,
+                                          ),
+                                        ),
+                                      Expanded(
+                                        child: OverflowTitle(
+                                          text: name,
+                                          style: TextStyle(
+                                            color: current
+                                                ? palette.ink
+                                                : palette.inkSoft,
+                                            fontSize: 14,
+                                            fontWeight: current
+                                                ? FontWeight.w600
+                                                : FontWeight.w400,
+                                          ),
+                                        ),
+                                      ),
+                                      if (time != null)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            left: 8,
+                                          ),
+                                          child: Text(
+                                            time,
+                                            key: ValueKey(
+                                              'session-time-${row.id}',
+                                            ),
+                                            style: faint,
+                                          ),
+                                        ),
+                                      if (!row.openable)
+                                        Tooltip(
+                                          message: '该会话需要先在 Web 完成迁移',
+                                          child: Icon(
+                                            Icons.lock_clock_outlined,
+                                            size: 15,
+                                            color: palette.inkFaint,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  if (row.running)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 2),
+                                      child: Text(
+                                        '运行中',
+                                        style: faint.copyWith(
+                                          color: palette.ice,
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
-                          ),
-                          if (!row.openable)
-                            Tooltip(
-                              message: '该会话需要先在 Web 完成迁移',
-                              child: Icon(
-                                Icons.lock_clock_outlined,
-                                size: 15,
-                                color: palette.inkFaint,
-                              ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-                if (scope?.onSetArchived case final setArchived?)
-                  PopupMenuButton<bool>(
-                    key: ValueKey('session-archive-menu-' + row.id),
-                    tooltip: '会话操作',
-                    enabled: scope!.online && !scope.archivePending,
-                    icon: const Icon(Icons.more_horiz_rounded, size: 20),
-                    onSelected: (value) => setArchived(row, value),
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: !isArchived,
-                        child: Text(isArchived ? '取消归档' : '归档会话'),
-                      ),
-                    ],
-                  ),
-              ],
+                  if (scope?.onSetArchived case final setArchived?)
+                    PopupMenuButton<bool>(
+                      key: ValueKey('session-archive-menu-' + row.id),
+                      tooltip: '会话操作',
+                      enabled: scope!.online && !scope.archivePending,
+                      icon: const Icon(Icons.more_horiz_rounded, size: 20),
+                      onSelected: (value) => setArchived(row, value),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: !isArchived,
+                          child: Text(isArchived ? '取消归档' : '归档会话'),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
             ),
           ),
         );
       },
     );
   }
+}
+
+/// A small dot that breathes while its session runs; still under reduced
+/// motion.
+class _BreathingDot extends StatefulWidget {
+  const _BreathingDot({super.key, required this.color});
+
+  final Color color;
+
+  @override
+  State<_BreathingDot> createState() => _BreathingDotState();
+}
+
+class _BreathingDotState extends State<_BreathingDot>
+    with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+    value: 1,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller
+        ..stop()
+        ..value = 1;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+    opacity: Tween<double>(begin: .35, end: 1).animate(_controller),
+    child: SizedBox(
+      width: 8,
+      height: 8,
+      child: DecoratedBox(
+        decoration: BoxDecoration(color: widget.color, shape: BoxShape.circle),
+      ),
+    ),
+  );
 }

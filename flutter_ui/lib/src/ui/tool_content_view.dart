@@ -4,9 +4,14 @@ import 'package:material_ui/material_ui.dart' hide StepState;
 import '../model/tool_content.dart';
 import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
+import 'row_entrance.dart';
+import 'tool_motion.dart';
 
 /// Presents only explicitly structured tool output; prose is never inspected.
-class ToolContentView extends StatelessWidget {
+///
+/// Files that arrive while the view is up rise in one after another; those
+/// it was first built with are already settled.
+class ToolContentView extends StatefulWidget {
   const ToolContentView({
     super.key,
     required this.content,
@@ -20,8 +25,23 @@ class ToolContentView extends StatelessWidget {
   final bool showAgents;
   final Future<bool> Function(OutputResource)? onOpenResource;
 
+  /// The wait between rows that arrive together.
+  static const stagger = Duration(milliseconds: 40);
+
+  @override
+  State<ToolContentView> createState() => _ToolContentViewState();
+}
+
+class _ToolContentViewState extends State<ToolContentView> {
+  late final Set<String> _firstResources = {
+    for (final resource in widget.content.resources) resource.id,
+  };
+
   @override
   Widget build(BuildContext context) {
+    final content = widget.content;
+    var arriving = 0;
+    Duration nextDelay() => ToolContentView.stagger * (arriving++).clamp(0, 6);
     return Theme(
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
       child: Column(
@@ -33,15 +53,23 @@ class ToolContentView extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(content.title, style: _titleStyle(context)),
             ),
-          if (showPlan && content.steps.isNotEmpty)
+          if (widget.showPlan && content.steps.isNotEmpty)
             _PlanView(steps: content.steps),
-          for (final agent in showAgents ? content.agents : const <AgentTask>[])
+          for (final agent
+              in widget.showAgents ? content.agents : const <AgentTask>[])
             _AgentView(key: ValueKey('agent-' + agent.id), agent: agent),
           for (final resource in content.resources)
-            _ResourceView(
-              key: ValueKey('resource-' + resource.id),
-              resource: resource,
-              onOpenResource: onOpenResource,
+            RowEntrance(
+              key: ValueKey('entrance-resource-' + resource.id),
+              animate: !_firstResources.contains(resource.id),
+              delay: _firstResources.contains(resource.id)
+                  ? Duration.zero
+                  : nextDelay(),
+              child: _ResourceView(
+                key: ValueKey('resource-' + resource.id),
+                resource: resource,
+                onOpenResource: widget.onOpenResource,
+              ),
             ),
         ],
       ),
@@ -81,9 +109,38 @@ class _PlanView extends StatelessWidget {
       key: const ValueKey('tool-plan'),
       tilePadding: EdgeInsets.zero,
       childrenPadding: const EdgeInsets.only(left: 4, bottom: 8),
-      title: Text(
-        '计划 · ' + completed.toString() + '/' + steps.length.toString() + ' 已完成',
-        style: _titleStyle(context),
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '计划 · ' +
+                completed.toString() +
+                '/' +
+                steps.length.toString() +
+                ' 已完成',
+            style: _titleStyle(context),
+          ),
+          const SizedBox(height: 4),
+          // The bar starts where the plan stands and glides as steps finish.
+          TweenAnimationBuilder<double>(
+            tween: Tween(end: completed / steps.length),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 300),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, _) => ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                key: const ValueKey('tool-plan-progress'),
+                value: value,
+                minHeight: 3,
+                color: DshPalette.of(context).good,
+                backgroundColor: DshPalette.of(context).line,
+              ),
+            ),
+          ),
+        ],
       ),
       subtitle: Text(
         current != null
@@ -103,7 +160,12 @@ class _PlanView extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _StatusIcon(presentation: _stepState(context, step.status)),
+                CompletionPop(
+                  completed: step.status == StepState.completed,
+                  child: _StatusIcon(
+                    presentation: _stepState(context, step.status),
+                  ),
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(

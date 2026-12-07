@@ -3,7 +3,16 @@ import 'turn_notice.dart';
 
 /// [notice] is a device-rendered turn card, not model output: the text of such
 /// a row is never shown as speech.
-enum ChatRole { user, assistant, system, notice }
+enum ChatRole {
+  user,
+  assistant,
+  system,
+  notice,
+
+  /// A person's message admitted while a turn was already working (DSH
+  /// steering). It belongs to the running turn and never opens a new one.
+  steering,
+}
 
 enum ToolStatus { running, complete, failed, cancelled }
 

@@ -417,14 +417,16 @@ android {
         // v1.6.0-beta.189 (2026-12-05 16:41 +08:00): Preserve the DeepSeek mark's aspect ratio.
         // v1.6.0-beta.190 (2026-12-05 17:49 +08:00): Shorten only the welcome mark's vertical profile.
         // v1.6.0-beta.191 (2026-12-05): DSH Go style polish, code blocks, and full-suite regression fixes.
-        versionCode = 566
+        // v1.6.0-beta.192 (2026-12-05): Turn titles and execution timeline; Google/minimal/wallpaper palettes; plain backdrop.
+        // v1.6.0-beta.193 (2026-12-06): New turns pin to the top while output streams; row entrance and status cross-fade motion.
+        versionCode = 568
         // v1.5.0 起进入 1.5 系列：设备能力（蓝牙报文/WiFi 底层/定时提醒）+ AI 开关 UI。
         // versionName 允许带后缀（Android 不校验格式）。v1.5.0 起 CI 支持两种 tag 形态
         // （见 android-build.yml:68-86）：v1.5.0（正式版，prerelease: false）与
         // v1.5.0-beta.2（试发行，prerelease: true），但 tag 必须与 versionName 完全拼得上
         // （publish-release 的 `test "$GITHUB_REF_NAME" = "v$V"`），所以打 tag 前先确认这里。
         // 2026-11-16 17:40: conversation body excludes internal context; readable turn failures.
-        versionName = "1.6.0-beta.191"
+        versionName = "1.6.0-beta.193"
 
         ndk {
             abiFilters += listOf(targetAbi)

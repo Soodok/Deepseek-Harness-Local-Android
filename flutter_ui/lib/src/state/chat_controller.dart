@@ -289,6 +289,9 @@ class ChatController extends ChangeNotifier {
     return null;
   }
 
+  /// Whether a message can join the running turn now (DSH steering).
+  bool get canSteer => isBusy && transport is SteeringTransport;
+
   bool get canDispatchQueued =>
       !_queue.sending &&
       _queue.first != null &&
@@ -317,8 +320,11 @@ class ChatController extends ChangeNotifier {
     }
   }
 
-  Future<bool> sendPrompt(String text) async {
+  /// Sends [text]. While a turn runs it waits for the next turn, unless
+  /// [steer] asks to join the running one and the Host supports that.
+  Future<bool> sendPrompt(String text, {bool steer = false}) async {
     if (!canSend || _disposed) return false;
+    final steering = steer && canSteer;
     final current = PromptSubmission(
       text: text.trim(),
       modelId: _modelId,
@@ -329,17 +335,19 @@ class ChatController extends ChangeNotifier {
           transport is! SessionComposerTransport || _permissionChanged,
       modelRevision: _modelRevision,
       permissionRevision: _permissionRevision,
+      steer: steering,
       attachments: _attachments,
     );
     final pending = _unconfirmedDraft;
     final retry = pending != null &&
+        pending.steer == current.steer &&
         pending.text == current.text &&
         pending.modelRevision == current.modelRevision &&
         pending.permissionRevision == current.permissionRevision &&
         listEquals(pending.attachments, current.attachments);
     final submission = retry ? pending : current;
     if (submission.text.isEmpty && submission.attachments.isEmpty) return false;
-    final queued = !retry && (
+    final queued = !retry && !submission.steer && (
         _queue.sending ||
         _state.status == ChatStatus.streaming ||
         _state.status == ChatStatus.waitingAction);
@@ -418,6 +426,22 @@ class ChatController extends ChangeNotifier {
     if (submission == null) return;
     try {
       await _dispatch(submission);
+      _queue.finish(submission);
+      _clearPromptNotice();
+    } on PromptOutcomeUnknown {
+      _queue.finish(submission, error: PromptOutcomeUnknown.notice);
+    } on Object catch (error) {
+      _queue.finish(submission, error: error.toString());
+    }
+  }
+
+  /// Moves the first queued message into the running turn.
+  Future<void> steerNextQueued() async {
+    if (!canSteer || _disposed) return;
+    final submission = _queue.begin();
+    if (submission == null) return;
+    try {
+      await _dispatch(submission.asSteer());
       _queue.finish(submission);
       _clearPromptNotice();
     } on PromptOutcomeUnknown {

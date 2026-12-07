@@ -110,7 +110,7 @@ void main() {
     },
   );
 
-  testWidgets('model row opens effort choices before confirming', (
+  testWidgets('choosing a model opens a separate effort sheet', (
     tester,
   ) async {
     final controller = ChatController(ReasoningModelFixture());
@@ -126,15 +126,25 @@ void main() {
     await frames(tester);
     expect(find.text('Provider description'), findsNothing);
     expect(find.text('High'), findsNothing);
+    expect(find.byKey(const ValueKey('effort-sheet')), findsNothing);
     await tester.tap(
       find.byKey(const ValueKey('model-option-reasoning-model')),
     );
     await frames(tester);
-    expect(find.text('推理强度'), findsOneWidget);
+    // The model list is gone; the effort sheet stands alone.
+    expect(find.text('选择模型'), findsNothing);
+    expect(find.byKey(const ValueKey('effort-sheet')), findsOneWidget);
     expect(controller.selectedReasoningEffort, 'low');
-    await tester.tap(find.text('High'));
+    await tester.tapAt(
+      tester.getCenter(find.byKey(const ValueKey('effort-slider'))) +
+          const Offset(120, 0),
+    );
     await frames(tester);
-    expect(find.text('推理强度'), findsNothing);
+    expect(controller.selectedReasoningEffort, 'high');
+    // Tapping outside the card puts it away.
+    await tester.tapAt(const Offset(4, 4));
+    await frames(tester);
+    expect(find.byKey(const ValueKey('effort-sheet')), findsNothing);
     expect(controller.selectedReasoningEffort, 'high');
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();

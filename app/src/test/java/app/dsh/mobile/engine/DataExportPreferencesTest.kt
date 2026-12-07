@@ -75,6 +75,16 @@ class DataExportPreferencesTest {
     }
 
     @Test
+    fun restoreKeepsEveryChatPalette() {
+        for (mood in listOf("mist", "plum", "system", "gblue", "ggreen", "gneutral", "mono")) {
+            val archive = zip("app-preferences.json" to """{"native_chat_ui":{"mood":"$mood"}}""")
+            var restored: Map<String, Map<String, Any>>? = null
+            DataExport.importArchive(files.newFolder(), archive, { restored = it; 1 })
+            assertEquals(mood, mapOf("native_chat_ui" to mapOf("mood" to mood)), restored)
+        }
+    }
+
+    @Test
     fun invalidPreferenceEntryFailsBeforeWritingSessionFiles() {
         val destination = files.newFolder()
         for (invalid in listOf("{", " ".repeat(BackupPreferences.MAX_BYTES + 1))) {

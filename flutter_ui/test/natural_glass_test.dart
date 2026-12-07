@@ -186,7 +186,7 @@ void main() {
   );
 
   test(
-    'four moods have distinct light and dark surfaces with readable text',
+    'every mood has distinct light and dark surfaces with readable text',
     () {
       for (final brightness in Brightness.values) {
         final papers = <Color>{};
@@ -215,7 +215,8 @@ void main() {
             );
           }
         }
-        expect(papers.length, 4);
+        // 「跟随壁纸」在没有壁纸色时就是默认配色，其余每套底色都各不相同。
+        expect(papers.length, DshMood.values.length - 1);
       }
     },
   );

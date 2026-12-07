@@ -386,6 +386,24 @@ void main() {
     },
   );
 
+  test('a steering submission asks the Host to join the running turn', () async {
+    await transport.connect();
+    await transport.sendSubmission(
+      PromptSubmission(
+        text: 'also check the tests',
+        modelId: null,
+        permission: ComposerPermission.readOnly,
+        applyModel: false,
+        steer: true,
+      ),
+    );
+    final prompt = request(
+      host.requests.singleWhere((r) => r.endpoint == 'session/prompt'),
+    );
+    expect(prompt['mode'], 'steer');
+    expect(transport, isA<SteeringTransport>());
+  });
+
   test('retry after a lost prompt receipt keeps the same request identity', () async {
     host.onFrame = (r) {
       if (r.frame['type'] == 'open') {
@@ -527,6 +545,9 @@ void main() {
         'Low',
         'High',
       ]);
+      // The provider group and its default effort come from the catalog.
+      expect(transport.models.single.group, 'Provider');
+      expect(transport.models.single.defaultEffort, 'low');
       await transport.sendSubmission(
         PromptSubmission(
           text: 'with effort',

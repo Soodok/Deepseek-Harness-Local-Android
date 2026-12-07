@@ -112,7 +112,39 @@ class _ComposerState extends State<Composer> {
     super.dispose();
   }
 
-  Future<void> _send() async {
+  /// Lets the reader pick how a message sent during a running turn arrives.
+  Future<void> _chooseDelivery() async {
+    InteractionHaptics.deliveryChoiceOpened();
+    final steer = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              key: const ValueKey('send-mode-steer'),
+              leading: const Icon(Icons.bolt_rounded),
+              title: const Text('插话'),
+              subtitle: const Text('插进正在进行的这一轮，模型下一步就会看到'),
+              onTap: () => Navigator.pop(context, true),
+            ),
+            ListTile(
+              key: const ValueKey('send-mode-queue'),
+              leading: const Icon(Icons.schedule_rounded),
+              title: const Text('排队'),
+              subtitle: const Text('等这一轮结束后再发送'),
+              onTap: () => Navigator.pop(context, false),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (steer == null || !mounted) return;
+    await _send(steer: steer);
+  }
+
+  Future<void> _send({bool steer = false}) async {
     final value = _textController.text;
     if (_sending ||
         !widget.controller.canSend ||
@@ -126,7 +158,7 @@ class _ComposerState extends State<Composer> {
         await widget.onSubmitEdit?.call(value);
         return;
       }
-      final sent = await widget.controller.sendPrompt(value);
+      final sent = await widget.controller.sendPrompt(value, steer: steer);
       if (!mounted) return;
       // Only a submission the controller itself accepted, queued ones included,
       // gets a tick: a refused, empty, repeated or failed send returns false and
@@ -248,6 +280,7 @@ class _ComposerState extends State<Composer> {
                 onSend: controller.canDispatchQueued
                     ? controller.sendNextQueued
                     : null,
+                onSteer: controller.canSteer ? controller.steerNextQueued : null,
               ),
             ComposerSurface(
               maxInputLines: maxInputLines,
@@ -429,6 +462,10 @@ class _ComposerState extends State<Composer> {
                       sendInFlight: _sending && !widget.editing,
                       hasContent: hasContent,
                       onSend: _send,
+                      onLongPressSend:
+                          !widget.editing && controller.canSteer
+                          ? _chooseDelivery
+                          : null,
                       onStop: _stop,
                     );
                   },
@@ -447,12 +484,16 @@ class _QueueTray extends StatelessWidget {
     required this.controller,
     required this.prompts,
     this.onSend,
+    this.onSteer,
     this.error,
   });
 
   final ChatController controller;
   final List<String> prompts;
   final VoidCallback? onSend;
+
+  /// Moves the first queued message into the running turn.
+  final VoidCallback? onSteer;
   final String? error;
 
   @override
@@ -542,6 +583,19 @@ class _QueueTray extends StatelessWidget {
                 ),
             ],
           ),
+          if (onSteer != null)
+            Tooltip(
+              message: '把队首消息插进正在进行的这一轮',
+              child: TextButton(
+                key: const ValueKey('queue-steer'),
+                onPressed: onSteer,
+                style: TextButton.styleFrom(
+                  minimumSize: DshDisplayScope.targetSize(context, width: 48),
+                ),
+                child: const Text('插话'),
+              ),
+            )
+          else
           Tooltip(
             message: error ?? (onSend == null ? '当前轮结束后可发送' : '立即发送队首消息'),
             child: TextButton(

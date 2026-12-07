@@ -18,6 +18,8 @@ import 'conversation_edge_blur.dart';
 import 'file_delivery_card.dart';
 import 'tool_run_card.dart';
 import 'turn_notice_card.dart';
+import 'row_entrance.dart';
+import 'turn_timeline.dart';
 import 'assistant_rich_text.dart';
 
 /// The same lazy message and execution flow for parent and child conversations.
@@ -105,6 +107,27 @@ class _ConversationFlowState extends State<ConversationFlow> {
   int _navigation = 0;
   String? _heldPageStartId;
   String? _heldPageEndId;
+
+  /// The turn the person just started. Its title is held at the top of the
+  /// screen and the answer grows below it without moving the reader; a
+  /// trailing spacer gives the title room to reach the top while the turn is
+  /// still shorter than the screen.
+  String? _pinnedTurnId;
+  final _spacerHeight = ValueNotifier<double>(0);
+  final _spacerKey = GlobalKey();
+  bool _spacerScheduled = false;
+  int _pinRequest = 0;
+
+  /// Row keys already shown in this conversation; anything else is new and
+  /// enters with motion. The first build of a conversation, and history pages
+  /// the reader asks for, arrive settled.
+  final _knownRows = <Key>{};
+  Set<Key> _freshRows = const {};
+  bool _settleNextRows = true;
+
+  /// Hides the single frame in which a tail-anchored list turns forward and
+  /// has not yet been moved to the new turn.
+  bool _landing = false;
 
   @override
   void initState() {
@@ -332,6 +355,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
       }
     }
     final navigation = ++_navigation;
+    _settleNextRows = true;
     setState(() {
       _seeking = false;
       _olderPages = page;
@@ -357,6 +381,8 @@ class _ConversationFlowState extends State<ConversationFlow> {
 
   void _goToLatest() {
     final navigation = ++_navigation;
+    _clearPin();
+    _settleNextRows = true;
     setState(() {
       _olderPages = 0;
       _tailAnchored = true;
@@ -373,6 +399,118 @@ class _ConversationFlowState extends State<ConversationFlow> {
     });
   }
 
+  static Object? _entranceLabel(Key? key) =>
+      key is ValueKey ? key.value : key;
+
+  void _clearPin() {
+    _pinnedTurnId = null;
+    _pinRequest++;
+    _landing = false;
+    _spacerHeight.value = 0;
+  }
+
+  double get _topInset => 8 + (widget.padding?.top ?? 0);
+  double get _bottomInset => 24 + (widget.padding?.bottom ?? 0);
+
+  /// Starts a turn: hold the current page so nothing above slides, turn a
+  /// tail-anchored list forward, and move the title to the top.
+  void _pinTurn(String id, List<ChatMessage> previous) {
+    final size = widget.historyPageSize;
+    if (size != null && _heldPageEndId == null && previous.isNotEmpty) {
+      final start = _heldPageStartId == null
+          ? (previous.length - size).clamp(0, previous.length - 1)
+          : previous.indexWhere((m) => m.id == _heldPageStartId);
+      if (start >= 0) _heldPageStartId = previous[start].id;
+    }
+    _pinnedTurnId = id;
+    _olderPages = 0;
+    _hasNewMessages = false;
+    _awayFromLatest = false;
+    _hideLatestHint();
+    if (_tailAnchored) {
+      _tailAnchored = false;
+      _landing = true;
+    }
+    final request = ++_pinRequest;
+    _navigation++;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_settlePin(id, request));
+    });
+  }
+
+  Future<void> _settlePin(String id, int request) async {
+    final key = ValueKey('message-' + id);
+    for (var attempt = 0; attempt < 8; attempt++) {
+      if (!mounted || request != _pinRequest || !_scroll.hasClients) return;
+      final row = _rowAnchors[key]?.currentContext?.findRenderObject();
+      if (row is RenderBox && row.attached) {
+        _measureSpacer();
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted || request != _pinRequest || !_scroll.hasClients) return;
+        final current = _rowAnchors[key]?.currentContext?.findRenderObject();
+        if (current is! RenderBox || !current.attached) continue;
+        final position = _scroll.position;
+        final target =
+            (RenderAbstractViewport.of(current)
+                        .getOffsetToReveal(current, 0)
+                        .offset -
+                    _topInset)
+                .clamp(position.minScrollExtent, position.maxScrollExtent)
+                .toDouble();
+        if (_landing || MediaQuery.disableAnimationsOf(context)) {
+          position.jumpTo(target);
+          if (_landing) setState(() => _landing = false);
+        } else if ((target - position.pixels).abs() >= .5) {
+          await position.animateTo(
+            target,
+            duration: const Duration(milliseconds: 320),
+            curve: Curves.easeOutCubic,
+          );
+        }
+        return;
+      }
+      // The new title is at the end of the page; land there so it is built.
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    if (mounted && _landing) setState(() => _landing = false);
+  }
+
+  void _scheduleSpacer() {
+    if (_spacerScheduled) return;
+    _spacerScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _spacerScheduled = false;
+      if (mounted) _measureSpacer();
+    });
+  }
+
+  /// Room below the pinned turn: exactly what lets its title reach the top,
+  /// shrinking to nothing once the turn is a screen tall.
+  void _measureSpacer() {
+    final id = _pinnedTurnId;
+    if (id == null || _tailAnchored || !_scroll.hasClients) return;
+    final title = _rowAnchors[ValueKey('message-' + id)]?.currentContext
+        ?.findRenderObject();
+    final spacer = _spacerKey.currentContext?.findRenderObject();
+    if (title is! RenderBox || !title.attached) return;
+    if (spacer is! RenderBox || !spacer.attached) {
+      // The end is not even built: the turn already runs past the screen.
+      if (_spacerHeight.value != 0) _spacerHeight.value = 0;
+      return;
+    }
+    final viewport = RenderAbstractViewport.of(title);
+    final below =
+        viewport.getOffsetToReveal(spacer, 0).offset -
+        viewport.getOffsetToReveal(title, 0).offset;
+    final usable =
+        _scroll.position.viewportDimension - _topInset - _bottomInset;
+    final height = (usable - below).clamp(0, double.infinity).toDouble();
+    if ((height - _spacerHeight.value).abs() >= .5) {
+      _spacerHeight.value = height;
+    }
+  }
+
   @override
   void didUpdateWidget(covariant ConversationFlow oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -383,6 +521,9 @@ class _ConversationFlowState extends State<ConversationFlow> {
     final changedConversation =
         oldWidget.conversationIdentity != widget.conversationIdentity;
     if (changedConversation) {
+      _clearPin();
+      _knownRows.clear();
+      _settleNextRows = true;
       _expanded.clear();
       _olderPages = 0;
       _tailAnchored = false;
@@ -412,7 +553,40 @@ class _ConversationFlowState extends State<ConversationFlow> {
               tool.detail != oldTool?.detail);
       final hadContent =
           oldWidget.messages.isNotEmpty || oldWidget.tools.isNotEmpty;
-      if (hadContent && (changedTail || changedTool)) {
+      final newestAsk = widget.messages
+          .lastWhere(
+            (m) => m.role == ChatRole.user,
+            orElse: () => const ChatMessage(
+              id: '',
+              role: ChatRole.user,
+              text: '',
+            ),
+          )
+          .id;
+      // Only an ask added to a transcript already on screen starts a turn; the
+      // first load of a conversation keeps its own opening position.
+      final newTurn =
+          newestAsk.isNotEmpty &&
+          oldWidget.messages.isNotEmpty &&
+          !_searchOpen &&
+          !oldWidget.messages.any((m) => m.id == newestAsk);
+      if (newTurn) {
+        _pinTurn(newestAsk, oldWidget.messages);
+      } else if (_pinnedTurnId != null &&
+          hadContent &&
+          (changedTail || changedTool)) {
+        // A pinned turn is being read in place: nothing scrolls. Once output
+        // continues below the screen, offer the way down instead.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _pinnedTurnId == null || _atLatest) return;
+          if (_hasNewMessages) return;
+          setState(() {
+            _hasNewMessages = true;
+            _awayFromLatest = true;
+            _showLatestHint();
+          });
+        });
+      } else if (hadContent && (changedTail || changedTool)) {
         if (_atLatest && !_searchOpen) {
           // Ordinary updates keep the current scroll direction. Only an
           // explicit jump to latest or a pending approval changes the anchor.
@@ -449,6 +623,8 @@ class _ConversationFlowState extends State<ConversationFlow> {
     final approval = widget.pendingApproval;
     if (approval != null &&
         (changedConversation || oldWidget.pendingApproval != approval)) {
+      // A one-shot decision must be reachable at once; it outranks a pin.
+      _clearPin();
       _olderPages = 0;
       _tailAnchored = true;
       _heldPageStartId = null;
@@ -476,6 +652,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
     _hideLatestHint();
     _search.dispose();
     _scroll.dispose();
+    _spacerHeight.dispose();
     super.dispose();
   }
 
@@ -568,6 +745,28 @@ class _ConversationFlowState extends State<ConversationFlow> {
       groupIdByMessage[message.id] = 'message-' + groupBoundaryId;
     }
 
+    // Turn numbers count the whole history so paging never renumbers a turn.
+    final turnNumbers = <String, int>{};
+    String? lastTurnId;
+    var lastTurnIndex = -1;
+    for (var i = 0; i < allMessages.length; i++) {
+      final message = allMessages[i];
+      if (message.role != ChatRole.user) continue;
+      turnNumbers[message.id] = turnNumbers.length + 1;
+      lastTurnId = message.id;
+      lastTurnIndex = i;
+    }
+    final liveTurnId =
+        lastTurnId != null &&
+            (allMessages.skip(lastTurnIndex + 1).any((m) => m.isStreaming) ||
+                widget.tools.any((t) => t.status == ToolStatus.running))
+        ? lastTurnId
+        : null;
+    final firstVisibleTurnId = messages
+        .where((m) => m.role == ChatRole.user)
+        .firstOrNull
+        ?.id;
+
     final searchHits = <Key, ConversationSearchHit>{};
     final matchingTools = <String>{};
     if (_query.isNotEmpty) {
@@ -606,10 +805,11 @@ class _ConversationFlowState extends State<ConversationFlow> {
           message.reasoning.trim().isEmpty) {
         return;
       }
+      final rowKey = ValueKey('message-' + message.id);
       rows.add((
-        key: ValueKey('message-' + message.id),
+        key: rowKey,
         build: (_) {
-          return Opacity(
+          final row = Opacity(
             opacity:
                 widget.editingMessageId == null ||
                     widget.editingMessageId == message.id
@@ -625,7 +825,19 @@ class _ConversationFlowState extends State<ConversationFlow> {
               compactExecution: compactExecution,
               afterExecution: afterExecution,
               beforeExecution: beforeExecution,
+              turnNumber: turnNumbers[message.id],
+              turnLive: liveTurnId == message.id,
+              turnDivider:
+                  message.role == ChatRole.user &&
+                  message.id != firstVisibleTurnId,
             ),
+          );
+          // Step thoughts inside an execution trace hang on the timeline.
+          if (!compactExecution) return row;
+          return TimelineRail(
+            key: ValueKey('timeline-rail-' + rowKey.value),
+            node: TimelineNode.thought,
+            child: row,
           );
         },
       ));
@@ -635,10 +847,14 @@ class _ConversationFlowState extends State<ConversationFlow> {
       for (final tool in tools) {
         rows.add((
           key: ValueKey('row-tool-' + tool.id),
-          build: (_) => ToolRunCard(
-            tool: tool,
-            showPlan: tool.id != activePlanId,
-            compact: true,
+          build: (_) => TimelineRail(
+            key: ValueKey('timeline-rail-row-tool-' + tool.id),
+            node: TimelineNode.forStatus(tool.status),
+            child: ToolRunCard(
+              tool: tool,
+              showPlan: tool.id != activePlanId,
+              compact: true,
+            ),
           ),
         ));
       }
@@ -789,6 +1005,17 @@ class _ConversationFlowState extends State<ConversationFlow> {
     if (unbound.isNotEmpty) {
       addGroup('unbound-' + unbound.first.id, unbound, leadingTools: unbound);
     }
+    if (_pinnedTurnId != null && !_tailAnchored) {
+      rows.add((
+        key: const ValueKey('turn-spacer'),
+        build: (_) => ValueListenableBuilder<double>(
+          valueListenable: _spacerHeight,
+          builder: (_, height, _) =>
+              SizedBox(key: _spacerKey, height: height),
+        ),
+      ));
+      _scheduleSpacer();
+    }
     for (final child in widget.trailing) {
       rows.add((
         key: child.key == null ? null : ValueKey(('flow', child.key)),
@@ -811,16 +1038,35 @@ class _ConversationFlowState extends State<ConversationFlow> {
     };
     _rowIndices = indices;
     _rowAnchors.removeWhere((key, _) => !indices.containsKey(key));
+    if (_settleNextRows) {
+      _settleNextRows = false;
+      _freshRows = const {};
+    } else {
+      _freshRows = {
+        for (final key in indices.keys)
+          // The spacer is measured for pinning and has nothing to show.
+          if (!_knownRows.contains(key) &&
+              key != const ValueKey('turn-spacer'))
+            key,
+      };
+    }
+    _knownRows.addAll(indices.keys);
     final gutter = ChatLayout.gutter(MediaQuery.sizeOf(context).width);
     final list = NotificationListener<ScrollMetricsNotification>(
       onNotification: (notification) {
-        if (notification.depth == 0) _scheduleReadingPosition();
+        if (notification.depth == 0) {
+          _scheduleReadingPosition();
+          if (_pinnedTurnId != null) _scheduleSpacer();
+        }
         return false;
       },
       child: NotificationListener<ScrollStartNotification>(
         onNotification: (notification) {
           if (notification.depth == 0 && notification.dragDetails != null) {
             _navigation++;
+            // A hand on the list outranks a pin that has not finished moving.
+            _pinRequest++;
+            if (_landing) setState(() => _landing = false);
             if (_seeking || (_awayFromLatest && !_searchOpen)) {
               setState(() {
                 _seeking = false;
@@ -856,11 +1102,15 @@ class _ConversationFlowState extends State<ConversationFlow> {
                       ),
                 child: SizedBox(
                   width: double.infinity,
-                  child: ConversationSearchHighlight(
-                    hit: searchHits[orderedRows[index].key],
-                    query: _query,
-                    active: orderedRows[index].key == _selectedHit,
-                    child: orderedRows[index].build(context),
+                  child: RowEntrance(
+                    key: ValueKey('entrance-${_entranceLabel(orderedRows[index].key)}'),
+                    animate: _freshRows.contains(orderedRows[index].key),
+                    child: ConversationSearchHighlight(
+                      hit: searchHits[orderedRows[index].key],
+                      query: _query,
+                      active: orderedRows[index].key == _selectedHit,
+                      child: orderedRows[index].build(context),
+                    ),
                   ),
                 ),
               ),
@@ -869,16 +1119,18 @@ class _ConversationFlowState extends State<ConversationFlow> {
         ),
       ),
     );
+    // Constant tree: toggling a wrapper would remount the list and its offset.
+    final transcript = Opacity(opacity: _landing ? 0 : 1, child: list);
     final transcriptContent = GestureDetector(
       behavior: HitTestBehavior.translucent,
       onTap: () => FocusScope.of(context).unfocus(),
       child: widget.edgeBlurInsets == null
-          ? list
+          ? transcript
           : ConversationEdgeBlur(
               contentInsets: _searchOpen
                   ? widget.edgeBlurInsets!.copyWith(top: 0)
                   : widget.edgeBlurInsets!,
-              child: list,
+              child: transcript,
             ),
     );
     final overlay = <Widget>[
@@ -903,10 +1155,13 @@ class _ConversationFlowState extends State<ConversationFlow> {
           left: gutter,
           right: gutter,
           child: Center(
-            child: ConversationLatestButton(
-              key: _latestButtonKey,
-              hasNewMessages: _hasNewMessages,
-              onPressed: _goToLatest,
+            child: RowEntrance(
+              animate: true,
+              child: ConversationLatestButton(
+                key: _latestButtonKey,
+                hasNewMessages: _hasNewMessages,
+                onPressed: _goToLatest,
+              ),
             ),
           ),
         ),
@@ -970,6 +1225,9 @@ class ConversationMessage extends StatelessWidget {
     this.compactExecution = false,
     this.afterExecution = false,
     this.beforeExecution = false,
+    this.turnNumber,
+    this.turnLive = false,
+    this.turnDivider = false,
   });
 
   final ChatMessage message;
@@ -984,6 +1242,15 @@ class ConversationMessage extends StatelessWidget {
   final bool compactExecution;
   final bool afterExecution, beforeExecution;
 
+  /// The turn a user message opens, counted over the whole history.
+  final int? turnNumber;
+
+  /// True while the turn this user message opens is still running.
+  final bool turnLive;
+
+  /// Separates this turn from the one above it.
+  final bool turnDivider;
+
   @override
   Widget build(BuildContext context) {
     final notice = message.notice;
@@ -991,71 +1258,137 @@ class ConversationMessage extends StatelessWidget {
       return TurnNoticeCard(notice: notice);
     }
     if (message.role == ChatRole.user) return _userBubble(context);
+    if (message.role == ChatRole.steering) return _steering(context);
     return _answer(context);
   }
 
-  /// A person's own message: tapping the bubble edits it, and the two icons
-  /// below it copy or retract the whole Turn from here.
+  /// A message the person slipped into the running turn: it reads as part of
+  /// that turn's flow, marked 插话, never as a new turn title.
+  Widget _steering(BuildContext context) {
+    final palette = DshPalette.of(context);
+    return Container(
+      key: ValueKey('steering-' + message.id),
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 9),
+      decoration: BoxDecoration(
+        color: palette.userWash.withValues(alpha: .55),
+        borderRadius: BorderRadius.circular(12),
+        border: Border(left: BorderSide(color: palette.sendBlue, width: 3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.bolt_rounded, size: 14, color: palette.sendBlue),
+              const SizedBox(width: 4),
+              Text(
+                '插话',
+                style: TextStyle(
+                  color: palette.sendBlue,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          SelectableText(
+            message.text,
+            style: TextStyle(color: palette.ink, fontSize: 15, height: 1.5),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// A person's own message opens a turn: a numbered meta line, then the ask
+  /// as the turn's title on the reading line. Tapping the title edits it, and
+  /// the two icons below it copy or retract the whole Turn from here.
   Widget _userBubble(BuildContext context) {
     final palette = DshPalette.of(context);
     final bindings = actions;
     // Editing is only meaningful for a durable message: a row the Host has not
     // recorded cannot be rewound, so tapping it must not open a dead end.
     final canEdit = bindings != null && message.seq != null && !editing;
-    final bubble = Container(
+    final title = Container(
       key: ValueKey('message-bubble-' + message.id),
-      constraints: const BoxConstraints(maxWidth: 500),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      width: double.infinity,
+      padding: editing
+          ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
+          : EdgeInsets.zero,
       decoration: BoxDecoration(
-        color: editing
-            ? palette.userWash.withValues(alpha: .55)
-            : palette.userWash,
-        borderRadius: BorderRadius.circular(20),
+        color: editing ? palette.userWash.withValues(alpha: .55) : null,
+        borderRadius: BorderRadius.circular(12),
         border: editing
             ? Border.all(color: palette.ice.withValues(alpha: .55))
             : null,
       ),
       child: Text(
         message.text,
-        style: TextStyle(color: palette.ink, fontSize: 16.5, height: 1.55),
+        style: TextStyle(
+          color: palette.ink,
+          fontSize: 16.5,
+          fontWeight: FontWeight.w600,
+          height: 1.5,
+        ),
       ),
     );
+    final number = turnNumber;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Align(
-          alignment: Alignment.centerRight,
-          child: Padding(
-            padding: EdgeInsets.only(
-              top: afterExecution ? 8 : 18,
-              bottom: beforeExecution ? 2 : 6,
-              left: 32,
+        if (turnDivider)
+          Padding(
+            padding: EdgeInsets.only(top: afterExecution ? 10 : 14),
+            child: Divider(
+              key: ValueKey('turn-divider-' + message.id),
+              height: 1,
+              thickness: 1,
+              color: palette.line,
             ),
-            child: canEdit
-                ? Semantics(
-                    button: true,
-                    hint: '编辑消息',
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => bindings.edit(message),
-                      child: bubble,
-                    ),
-                  )
-                : bubble,
+          ),
+        Padding(
+          padding: EdgeInsets.only(
+            top: turnDivider ? 18 : (afterExecution ? 8 : 14),
+            bottom: beforeExecution ? 2 : 6,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (number != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: TurnTitleMeta(
+                    messageId: message.id,
+                    number: number,
+                    live: turnLive,
+                  ),
+                ),
+              canEdit
+                  ? Semantics(
+                      button: true,
+                      hint: '编辑消息',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => bindings.edit(message),
+                        child: title,
+                      ),
+                    )
+                  : title,
+            ],
           ),
         ),
         if (bindings != null)
-          Padding(
-            padding: const EdgeInsets.only(right: 10),
-            child: UserMessageActions(
-              keySuffix: '-' + message.id,
-              copied: bindings.wasCopied(message.id),
-              onCopy: () => bindings.copy(message),
-              // Copy needs only the text; retracting needs the Host's seq.
-              onRetract: message.seq == null || bindings.isBusy(message.id)
-                  ? null
-                  : () => bindings.retract(message),
-            ),
+          UserMessageActions(
+            keySuffix: '-' + message.id,
+            copied: bindings.wasCopied(message.id),
+            onCopy: () => bindings.copy(message),
+            // Copy needs only the text; retracting needs the Host's seq.
+            onRetract: message.seq == null || bindings.isBusy(message.id)
+                ? null
+                : () => bindings.retract(message),
           ),
       ],
     );

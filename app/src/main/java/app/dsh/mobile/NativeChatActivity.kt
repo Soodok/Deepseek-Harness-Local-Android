@@ -435,6 +435,10 @@ class NativeChatActivity : FlutterActivity() {
                             "mode" to mode,
                             "mood" to prefs.getString("mood", "mist"),
                             "sessionSidebarOpen" to prefs.getBoolean("sessionSidebarOpen", true),
+                            "headerSymbols" to prefs.getBoolean("headerSymbols", false),
+                            "headerCards" to prefs.getString("headerCards", null),
+                            // Android 12+ wallpaper accent for the 「跟随壁纸」 palette.
+                            "systemAccent" to systemAccentHex(),
                         ))
                     }
                     "writeSessionSidebar" -> {
@@ -445,6 +449,27 @@ class NativeChatActivity : FlutterActivity() {
                             val prefs = getSharedPreferences("native_chat_ui", MODE_PRIVATE)
                             val committed = prefs.edit().putBoolean("sessionSidebarOpen", open).commit()
                             result.success(committed && prefs.getBoolean("sessionSidebarOpen", !open) == open)
+                        }
+                    }
+                    "writeHeaderSymbols" -> {
+                        val symbols = call.argument<Boolean>("symbols")
+                        if (symbols == null) {
+                            result.success(false)
+                        } else {
+                            val prefs = getSharedPreferences("native_chat_ui", MODE_PRIVATE)
+                            val committed = prefs.edit().putBoolean("headerSymbols", symbols).commit()
+                            result.success(committed && prefs.getBoolean("headerSymbols", !symbols) == symbols)
+                        }
+                    }
+                    "writeHeaderCards" -> {
+                        // The header card layout as JSON; Flutter validates its content.
+                        val json = call.argument<String>("json")
+                        if (json == null || json.length > 65536) {
+                            result.success(false)
+                        } else {
+                            val prefs = getSharedPreferences("native_chat_ui", MODE_PRIVATE)
+                            val committed = prefs.edit().putString("headerCards", json).commit()
+                            result.success(committed && prefs.getString("headerCards", null) == json)
                         }
                     }
                     "readCachedAccountProfile", "writeCachedAccountProfile" -> {
@@ -484,7 +509,9 @@ class NativeChatActivity : FlutterActivity() {
                     "writeAppearance" -> {
                         val mode = call.argument<String>("mode")
                         val mood = call.argument<String>("mood")
-                        if (mode !in setOf("system", "light", "dark") || mood !in setOf("mist", "sand", "sage", "plum")) {
+                        // Every DshMood name (flutter_ui/lib/src/theme/dsh_theme.dart);
+                        // flutter_ui/test/appearance_allowlist_test.dart checks the list.
+                        if (mode !in setOf("system", "light", "dark") || mood !in setOf("mist", "sand", "sage", "plum", "system", "gblue", "ggreen", "gneutral", "mono")) {
                             result.error("appearance/invalid", "Unknown appearance value", null)
                         } else {
                             val uiPrefs = getSharedPreferences(DshApp.PREFS_UI, MODE_PRIVATE)
@@ -1221,6 +1248,20 @@ class NativeChatActivity : FlutterActivity() {
 
     private fun rememberNativeSession(id: String) {
         getSharedPreferences(SHARE_PREFS, MODE_PRIVATE).edit().putString("last", id).apply()
+    }
+
+
+    /**
+     * Android 12+ 壁纸主色（Material You 的 system_accent1_600），以 `#RRGGBB`
+     * 交给 Flutter 作为「跟随壁纸」配色的种子；更早的系统返回 null，Flutter
+     * 侧据此回落到默认配色。
+     */
+    private fun systemAccentHex(): String? {
+        if (android.os.Build.VERSION.SDK_INT < 31) return null
+        return runCatching {
+            val color = getColor(android.R.color.system_accent1_600)
+            String.format("#%06X", color and 0xFFFFFF)
+        }.getOrNull()
     }
 
     companion object {

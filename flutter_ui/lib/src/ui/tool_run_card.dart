@@ -89,16 +89,25 @@ class _ToolRunCardState extends State<ToolRunCard> {
         childrenPadding: widget.compact
             ? EdgeInsets.zero
             : const EdgeInsets.fromLTRB(10, 0, 10, 12),
-        leading: running
-            ? SizedBox(
-                width: 15,
-                height: 15,
-                child: CircularProgressIndicator(
-                  strokeWidth: 1.6,
-                  color: color,
-                ),
-              )
-            : Icon(_icon(tool.status), size: 15, color: color),
+        // The mark cross-fades when the step finishes instead of popping.
+        leading: AnimatedSwitcher(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 200),
+          child: KeyedSubtree(
+            key: ValueKey(tool.status),
+            child: running
+                ? SizedBox(
+                    width: 15,
+                    height: 15,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.6,
+                      color: color,
+                    ),
+                  )
+                : Icon(_icon(tool.status), size: 15, color: color),
+          ),
+        ),
         title: Row(
           children: [
             Expanded(

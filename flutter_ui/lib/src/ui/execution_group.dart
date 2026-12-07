@@ -41,49 +41,130 @@ class ExecutionGroupHeader extends StatelessWidget {
     ].join(' · ');
   }
 
+  /// 「N 步」 plus the summed run time when any tool reported one.
+  String get _steps {
+    var total = 0;
+    for (final tool in tools) {
+      total += tool.elapsedMs ?? 0;
+    }
+    final count = '${tools.length} 步';
+    // A zero total means no tool reported real time, not an instant run.
+    return total > 0 ? '$count · ${formatRunTime(total)}' : count;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final palette = DshPalette.of(context);
     final failed = tools.any((tool) => tool.status == ToolStatus.failed);
+    final running = tools.any((tool) => tool.status == ToolStatus.running);
+    final tone = failed ? palette.bad : palette.inkSoft;
+    final Widget status = running
+        ? SizedBox(
+            width: 12,
+            height: 12,
+            child: CircularProgressIndicator(
+              strokeWidth: 1.5,
+              color: palette.sendBlue,
+            ),
+          )
+        : Icon(
+            failed ? Icons.error_outline_rounded : Icons.check_rounded,
+            size: 15,
+            color: failed ? palette.bad : palette.good,
+          );
     return Semantics(
       expanded: expanded,
-      child: TextButton(
-        key: ValueKey('execution-toggle-' + groupId),
-        onPressed: onToggle,
-        style: TextButton.styleFrom(
-          alignment: Alignment.centerLeft,
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          minimumSize: Size(0, DshDisplayScope.executionRowHeightOf(context)),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          visualDensity: VisualDensity.standard,
-          foregroundColor: DshPalette.of(context).inkSoft,
-        ),
-        child: Row(
-          children: [
-            AnimatedRotation(
-              turns: expanded ? .25 : 0,
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 180),
-              child: const Icon(Icons.chevron_right_rounded, size: 17),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton(
+          key: ValueKey('execution-toggle-' + groupId),
+          onPressed: onToggle,
+          style: TextButton.styleFrom(
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            minimumSize: Size(0, DshDisplayScope.executionRowHeightOf(context)),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: VisualDensity.standard,
+            foregroundColor: palette.inkSoft,
+            shape: const StadiumBorder(),
+          ),
+          child: DecoratedBox(
+            key: ValueKey('execution-capsule-' + groupId),
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(color: palette.line),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                _summary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w400,
-                  color: failed
-                      ? DshPalette.of(context).bad
-                      : DshPalette.of(context).inkSoft,
-                ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 4, 8, 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedSwitcher(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 200),
+                    child: KeyedSubtree(
+                      key: ValueKey(
+                        running ? 'running' : (failed ? 'failed' : 'done'),
+                      ),
+                      child: status,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      _summary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w400,
+                        color: tone,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    ' · ',
+                    style: TextStyle(fontSize: 12, color: palette.inkFaint),
+                  ),
+                  Text(
+                    _steps,
+                    key: ValueKey('execution-steps-' + groupId),
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: palette.inkFaint,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  AnimatedRotation(
+                    turns: expanded ? .25 : 0,
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 180),
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: palette.inkFaint,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// Run time for a summary: milliseconds below a second, then one decimal
+/// second up to a minute, then whole minutes and seconds.
+String formatRunTime(int ms) {
+  if (ms < 1000) return '$ms 毫秒';
+  if (ms < 60000) return '${(ms / 1000).toStringAsFixed(1)} 秒';
+  final seconds = ms ~/ 1000;
+  return '${seconds ~/ 60} 分 ${seconds % 60} 秒';
 }

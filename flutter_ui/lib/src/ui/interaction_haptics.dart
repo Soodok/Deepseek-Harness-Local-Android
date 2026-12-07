@@ -28,4 +28,17 @@ class InteractionHaptics {
   /// One selection tick after a mode is selected or enabled in the welcome
   /// picker.
   static void modeSelected() => HapticFeedback.selectionClick().ignore();
+
+  /// One selection tick when the reasoning effort lands on a different level,
+  /// once per level crossed while dragging. Re-landing on the same level and
+  /// rebuilds never reach here.
+  static void effortStepped() => HapticFeedback.selectionClick().ignore();
+
+  /// One selection tick when a model is picked or a provider group is opened
+  /// or closed in the model list.
+  static void optionChosen() => HapticFeedback.selectionClick().ignore();
+
+  /// One firmer tick when a long press on send really opened the choice
+  /// between interjecting and queueing.
+  static void deliveryChoiceOpened() => HapticFeedback.mediumImpact().ignore();
 }

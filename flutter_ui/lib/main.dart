@@ -14,6 +14,7 @@ import 'src/transport/fixture_transport.dart';
 import 'src/ui/chat_shell.dart';
 import 'src/ui/chat_strings.dart';
 import 'src/ui/session_drawer.dart';
+import 'src/ui/header_cards.dart';
 import 'src/ui/launch_fade.dart';
 import 'src/state/settings_controller.dart';
 import 'src/theme/display_scale.dart';
@@ -127,6 +128,12 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
   bool _sessionSidebarOpen = true;
   bool _sessionSidebarChanged = false;
   int _sessionSidebarWriteEpoch = 0;
+  bool _headerSymbols = false;
+  bool _headerSymbolsChanged = false;
+  int _headerSymbolsWriteEpoch = 0;
+  HeaderLayout _headerLayout = HeaderLayout.defaults;
+  bool _headerLayoutChanged = false;
+  int _headerLayoutWriteEpoch = 0;
   final _settingsBackground = SettingsBackgroundController();
   Locale? _locale;
 
@@ -258,8 +265,14 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
     _themeMode =
         ThemeMode.values.where((m) => m.name == mode).firstOrNull ?? _themeMode;
     _mood = DshMood.values.where((m) => m.name == mood).firstOrNull ?? _mood;
+    DshPalette.systemSeed = DshPalette.parseSeed(saved['systemAccent']);
     final sidebar = _boolFromWire(saved['sessionSidebarOpen']);
     if (sidebar != null) _sessionSidebarOpen = sidebar;
+    final symbols = _boolFromWire(saved['headerSymbols']);
+    if (symbols != null) _headerSymbols = symbols;
+    if (saved['headerCards'] is String) {
+      _headerLayout = HeaderLayout.parse(saved['headerCards']);
+    }
   }
 
   bool? _boolFromWire(Object? value) {
@@ -286,9 +299,17 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
           ThemeMode.values.where((m) => m.name == mode).firstOrNull ??
           _themeMode;
       _mood = DshMood.values.where((m) => m.name == mood).firstOrNull ?? _mood;
+      DshPalette.systemSeed = DshPalette.parseSeed(saved['systemAccent']);
       if (!_sessionSidebarChanged && saved.containsKey('sessionSidebarOpen')) {
         final sidebar = _boolFromWire(saved['sessionSidebarOpen']);
         if (sidebar != null) _sessionSidebarOpen = sidebar;
+      }
+      if (!_headerSymbolsChanged && saved.containsKey('headerSymbols')) {
+        final symbols = _boolFromWire(saved['headerSymbols']);
+        if (symbols != null) _headerSymbols = symbols;
+      }
+      if (!_headerLayoutChanged && saved['headerCards'] is String) {
+        _headerLayout = HeaderLayout.parse(saved['headerCards']);
       }
     });
   }
@@ -310,6 +331,50 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
     if (context != null && context.mounted) {
       ScaffoldMessenger.maybeOf(context)
           ?.showSnackBar(const SnackBar(content: Text('侧栏状态未能保存，已恢复原设置。')));
+    }
+  }
+
+  Future<void> _setHeaderSymbols(bool symbols) async {
+    if (_headerSymbols == symbols) return;
+    final previous = _headerSymbols;
+    final epoch = ++_headerSymbolsWriteEpoch;
+    _headerSymbolsChanged = true;
+    setState(() => _headerSymbols = symbols);
+    final saved = await HostBridge.writeHeaderSymbols(symbols);
+    if (saved || !mounted || epoch != _headerSymbolsWriteEpoch) return;
+    final persisted = await HostBridge.readAppearance();
+    if (!mounted || epoch != _headerSymbolsWriteEpoch) return;
+    setState(
+      () => _headerSymbols =
+          _boolFromWire(persisted?['headerSymbols']) ?? previous,
+    );
+    final context = _navigatorKey.currentContext;
+    if (context != null && context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('顶栏显示方式未能保存，已恢复原设置。')),
+      );
+    }
+  }
+
+  Future<void> _setHeaderLayout(HeaderLayout layout) async {
+    if (_headerLayout == layout) return;
+    final previous = _headerLayout;
+    final epoch = ++_headerLayoutWriteEpoch;
+    _headerLayoutChanged = true;
+    setState(() => _headerLayout = layout);
+    final saved = await HostBridge.writeHeaderCards(layout.encode());
+    if (saved || !mounted || epoch != _headerLayoutWriteEpoch) return;
+    final persisted = await HostBridge.readAppearance();
+    if (!mounted || epoch != _headerLayoutWriteEpoch) return;
+    final kept = persisted?['headerCards'];
+    setState(
+      () => _headerLayout = kept is String ? HeaderLayout.parse(kept) : previous,
+    );
+    final context = _navigatorKey.currentContext;
+    if (context != null && context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('卡片设置未能保存，已恢复原设置。')),
+      );
     }
   }
 
@@ -477,10 +542,19 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
                 child: LaunchFade(
                   backdrop: widget.backdrop,
                   child: DshDisplayCanvas(
-                    child: SessionSidebarScope(
-                      open: _sessionSidebarOpen,
-                      onChanged: (open) => unawaited(_setSessionSidebar(open)),
-                      child: child ?? const SizedBox.shrink(),
+                    child: HeaderCardsScope(
+                      symbols: _headerSymbols,
+                      onChanged: (symbols) =>
+                          unawaited(_setHeaderSymbols(symbols)),
+                      layout: _headerLayout,
+                      onLayoutChanged: (layout) =>
+                          unawaited(_setHeaderLayout(layout)),
+                      child: SessionSidebarScope(
+                        open: _sessionSidebarOpen,
+                        onChanged: (open) =>
+                            unawaited(_setSessionSidebar(open)),
+                        child: child ?? const SizedBox.shrink(),
+                      ),
                     ),
                   ),
                 ),

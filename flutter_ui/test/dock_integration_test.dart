@@ -164,7 +164,10 @@ void main() {
         tester.getTopLeft(find.byKey(const ValueKey('composer-input'))).dy,
       ),
     );
-    expect(find.byKey(const ValueKey('subagent-selector')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('header-card-subagents')),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     c.dispose();
   });

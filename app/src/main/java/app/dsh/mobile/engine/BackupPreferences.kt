@@ -15,7 +15,8 @@ internal object BackupPreferences {
     private val allowed = mapOf(
         "native_chat_ui" to mapOf(
             "mode" to theme,
-            "mood" to oneOf("mist", "sand", "sage", "plum"),
+            // Every DshMood name; flutter_ui/test/appearance_allowlist_test.dart checks the list.
+            "mood" to oneOf("mist", "sand", "sage", "plum", "system", "gblue", "ggreen", "gneutral", "mono"),
             "displaySize" to oneOf("compact", "standard", "relaxed"),
         ),
         "app_locale" to mapOf("locale" to oneOf("en", "de", "zh", "pt", "th", "ru")),

@@ -5,6 +5,8 @@ import 'package:dsh_native_chat/src/theme/dsh_theme.dart';
 import 'package:dsh_native_chat/src/ui/chat_shell.dart';
 import 'package:dsh_native_chat/src/ui/glass_panel.dart';
 
+import 'header_test_helpers.dart';
+
 // An open drawer contains a deliberate continuous marquee. Settle finite
 // route/theme transitions with bounded frames instead of waiting for all tickers.
 Future<void> settleUi(WidgetTester tester) async {
@@ -68,7 +70,7 @@ void main() {
     await openAppearance(tester);
     await pickTheme(tester, ThemeMode.system);
     await backToChat(tester);
-    await tester.tap(find.byKey(const ValueKey('runtime-selector')));
+    await openHeaderCard(tester, 'runtime');
     await settleUi(tester);
     final panels = find.byType(GlassPanel);
     // The real material is the pane's own fill over a blurred backdrop, so the

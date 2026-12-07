@@ -598,6 +598,8 @@ void main() {
       findsNothing,
       reason: 'the floating prompt must not be a backdrop-filter descendant',
     );
+    // The prompt rises in when it appears; compare its settled pixels.
+    await tester.pump(const Duration(milliseconds: 300));
     final normal = await _pixels(tester, capture);
 
     await render(calm: true);

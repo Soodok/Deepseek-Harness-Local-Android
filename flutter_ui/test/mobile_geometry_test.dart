@@ -45,7 +45,7 @@ void main() {
         isNull,
       );
       expectInside(tester, find.byKey(const ValueKey('composer-input')), viewport);
-      expectInside(tester, find.byKey(const ValueKey('web-fallback')), viewport);
+      expectInside(tester, find.byKey(const ValueKey('header-deck')), viewport);
 
       await tester.enterText(
         find.byKey(const ValueKey('composer-input')),

@@ -47,7 +47,12 @@ enum DshMood {
   mist('雾灰'),
   sand('暖砂'),
   sage('鼠尾草'),
-  plum('暮紫');
+  plum('暮紫'),
+  system('跟随壁纸'),
+  gblue('谷歌蓝'),
+  ggreen('谷歌绿'),
+  gneutral('中性灰'),
+  mono('极简');
 
   const DshMood(this.label);
   final String label;
@@ -278,8 +283,133 @@ class DshPalette {
       DshMood.sand => lightMode ? sandLight : sandDark,
       DshMood.sage => lightMode ? sageLight : sageDark,
       DshMood.plum => lightMode ? plumLight : plumDark,
+      DshMood.system => systemSeed == null
+          ? (lightMode ? light : dark)
+          : _tonal(systemSeed!, DynamicSchemeVariant.tonalSpot, brightness),
+      DshMood.gblue => _tonal(
+        _googleBlue,
+        DynamicSchemeVariant.tonalSpot,
+        brightness,
+      ),
+      DshMood.ggreen => _tonal(
+        const Color(0xFF1E8E3E),
+        DynamicSchemeVariant.tonalSpot,
+        brightness,
+      ),
+      DshMood.gneutral => _tonal(
+        _googleBlue,
+        DynamicSchemeVariant.neutral,
+        brightness,
+      ),
+      DshMood.mono => lightMode ? monoLight : monoDark,
     };
   }
+
+  static const _googleBlue = Color(0xFF1A73E8);
+
+  /// Android 12+ wallpaper accent reported by the host; null where the system
+  /// has none (older Android, tests), which makes 「跟随壁纸」 the default look.
+  static Color? get systemSeed => _systemSeed;
+  static set systemSeed(Color? seed) {
+    if (seed == _systemSeed) return;
+    _systemSeed = seed;
+    _tonalCache.clear();
+  }
+
+  static Color? _systemSeed;
+
+  /// Parses the host's `#RRGGBB` accent string.
+  static Color? parseSeed(Object? raw) {
+    if (raw is! String) return null;
+    final match = RegExp(r'^#([0-9a-fA-F]{6})$').firstMatch(raw.trim());
+    if (match == null) return null;
+    return Color(0xFF000000 | int.parse(match.group(1)!, radix: 16));
+  }
+
+  static final _tonalCache =
+      <(Color, DynamicSchemeVariant, Brightness), DshColors>{};
+
+  /// Material 3 dynamic colour, as Android derives it from one seed: lightly
+  /// tinted surfaces, a tonal accent, and on-colours with guaranteed contrast.
+  static DshColors _tonal(
+    Color seed,
+    DynamicSchemeVariant variant,
+    Brightness brightness,
+  ) => _tonalCache.putIfAbsent((seed, variant, brightness), () {
+    final dark = brightness == Brightness.dark;
+    final s = ColorScheme.fromSeed(
+      seedColor: seed,
+      brightness: brightness,
+      dynamicSchemeVariant: variant,
+    );
+    final base = dark ? DshPalette.dark : DshPalette.light;
+    return DshColors(
+      ink: s.onSurface,
+      inkSoft: s.onSurfaceVariant,
+      inkFaint: s.onSurfaceVariant,
+      paper: s.surface,
+      paperDeep: s.surfaceContainer,
+      surface: dark ? s.surfaceContainerHigh : s.surfaceContainerLowest,
+      surfaceRaised: dark ? s.surfaceContainerHighest : s.surfaceContainerHigh,
+      line: s.outlineVariant,
+      ice: s.primary,
+      // White send glyph: the pale dark-mode primary would swallow it.
+      sendBlue: dark ? s.primaryContainer : s.primary,
+      sendBlueMuted: s.surfaceContainerHighest,
+      iceDeep: s.tertiary,
+      userWash: s.secondaryContainer,
+      good: base.good,
+      warn: base.warn,
+      bad: s.error,
+      thought: base.thought,
+      terminal: base.terminal,
+      edit: base.edit,
+    );
+  });
+
+  /// Black, white and grey only; red is kept so failures still stand out.
+  static const monoLight = DshColors(
+    ink: Color(0xFF111111),
+    inkSoft: Color(0xFF444444),
+    inkFaint: Color(0xFF5E5E5E),
+    paper: Color(0xFFFFFFFF),
+    paperDeep: Color(0xFFF4F4F4),
+    surface: Color(0xFFFFFFFF),
+    surfaceRaised: Color(0xFFF2F2F2),
+    line: Color(0xFFE3E3E3),
+    ice: Color(0xFF111111),
+    sendBlue: Color(0xFF111111),
+    sendBlueMuted: Color(0xFFD4D4D4),
+    iceDeep: Color(0xFF111111),
+    userWash: Color(0xFFF0F0F0),
+    good: Color(0xFF3D3D3D),
+    warn: Color(0xFF5A5A5A),
+    bad: Color(0xFFB3261E),
+    thought: Color(0xFF555555),
+    terminal: Color(0xFF333333),
+    edit: Color(0xFF333333),
+  );
+  static const monoDark = DshColors(
+    ink: Color(0xFFEDEDED),
+    inkSoft: Color(0xFFBDBDBD),
+    inkFaint: Color(0xFF9E9E9E),
+    paper: Color(0xFF0D0D0D),
+    paperDeep: Color(0xFF000000),
+    surface: Color(0xFF171717),
+    surfaceRaised: Color(0xFF222222),
+    line: Color(0xFF2E2E2E),
+    ice: Color(0xFFEDEDED),
+    sendBlue: Color(0xFF3A3A3A),
+    sendBlueMuted: Color(0xFF2A2A2A),
+    iceDeep: Color(0xFFEDEDED),
+    userWash: Color(0xFF222222),
+    good: Color(0xFFCFCFCF),
+    warn: Color(0xFFB0B0B0),
+    bad: Color(0xFFFF8A80),
+    thought: Color(0xFFBDBDBD),
+    terminal: Color(0xFFD0D0D0),
+    edit: Color(0xFFD0D0D0),
+  );
 
   static DshColors of(BuildContext context) =>
       Theme.of(context).extension<DshColorTheme>()?.colors ??

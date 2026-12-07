@@ -9,6 +9,8 @@ import 'package:dsh_native_chat/src/ui/message_list.dart';
 import 'package:dsh_native_chat/src/ui/overflow_title.dart';
 import 'package:dsh_native_chat/src/theme/dsh_theme.dart';
 
+import 'header_test_helpers.dart';
+
 const _longPrompt = 'A precise description of the tasks for the session';
 
 class _LongTitleFixture extends FixtureTransport {
@@ -190,6 +192,9 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('composer-send')));
     await tester.pump();
+    // The new turn scrolls its title to the top; let that motion finish before
+    // aiming at rows, as a person's finger would.
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.ensureVisible(find.byKey(const ValueKey('approval-approve')));
     expect(find.text('允许继续读取吗？'), findsOneWidget);
     expect(
@@ -241,7 +246,10 @@ void main() {
     expect(find.byKey(const ValueKey('connection-retry')), findsNothing);
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();
-    expect(find.textContaining('已连接'), findsOneWidget);
+    // The header no longer carries a status line; recovery shows as the
+    // failure strip going away with the controller back to ready.
+    expect(find.text('连接已中断'), findsNothing);
+    expect(controller.state.status, ChatStatus.ready);
 
     transport.emitGap();
     await tester.pump();
@@ -256,10 +264,11 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();
     await tester.pump();
-    expect(find.textContaining('已连接'), findsOneWidget);
+    expect(find.text('引擎连接失败'), findsNothing);
+    expect(controller.state.status, ChatStatus.ready);
 
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('runtime-selector')));
+    await openHeaderCard(tester, 'runtime');
     await tester.pumpAndSettle();
     final webFallback = find.byKey(const ValueKey('runtime-web-fallback'));
     await tester.ensureVisible(webFallback);
@@ -340,6 +349,8 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('composer-send')));
     await tester.pump();
+    // Let the new turn's pin motion finish before aiming at its rows.
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('approval-stop')),
       240,

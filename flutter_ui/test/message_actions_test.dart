@@ -167,7 +167,7 @@ class _HistoricalEditController extends ChatController {
   bool get canSend => true;
 
   @override
-  Future<bool> sendPrompt(String text) async {
+  Future<bool> sendPrompt(String text, {bool steer = false}) async {
     ordinarySends++;
     return true;
   }

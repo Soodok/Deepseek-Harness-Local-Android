@@ -9,6 +9,8 @@ import '../state/chat_controller.dart';
 import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
 import 'action_cards.dart';
+import 'row_entrance.dart';
+import 'tool_motion.dart';
 
 /// Active tasks and requests, kept outside the paged conversation list.
 class ComposerDock extends StatefulWidget {
@@ -215,7 +217,13 @@ class _ComposerDockState extends State<ComposerDock> {
             children: [
               for (var i = 0; i < children.length; i++) ...[
                 if (i > 0) const SizedBox(height: 6),
-                children[i],
+                // Keyed by the request, so each new card rises in once
+                // while a card that stays put never replays it.
+                RowEntrance(
+                  key: children[i].key,
+                  animate: true,
+                  child: children[i],
+                ),
               ],
             ],
           ),
@@ -419,10 +427,18 @@ class _ProgressMeter extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             ColoredBox(color: palette.line),
-            FractionallySizedBox(
-              alignment: Alignment.centerLeft,
-              widthFactor: v,
-              child: ColoredBox(color: v >= 1 ? palette.good : palette.ice),
+            // Starts where the plan stands, then glides as steps finish.
+            TweenAnimationBuilder<double>(
+              tween: Tween(end: v),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 300),
+              curve: Curves.easeOutCubic,
+              builder: (context, width, _) => FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: width,
+                child: ColoredBox(color: v >= 1 ? palette.good : palette.ice),
+              ),
             ),
           ],
         ),
@@ -460,7 +476,10 @@ class _PlanRow extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: Icon(icon, size: 14, color: color),
+            child: CompletionPop(
+              completed: step.status == StepState.completed,
+              child: Icon(icon, size: 14, color: color),
+            ),
           ),
           const SizedBox(width: 10),
           Expanded(

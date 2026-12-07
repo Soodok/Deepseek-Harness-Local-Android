@@ -18,6 +18,7 @@ import 'glass_panel.dart';
 import 'interaction_haptics.dart';
 import 'floating_conversation_layout.dart';
 import 'overflow_title.dart';
+import 'sheet_chrome.dart';
 
 TextStyle _meta(BuildContext context) => TextStyle(
   color: DshPalette.of(context).inkSoft,
@@ -41,10 +42,9 @@ Future<void> showSubagentPanel(
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: DshPalette.of(context).paperDeep,
-    constraints: BoxConstraints(
-      maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-    ),
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    constraints: FloatingSheetInsets.constraints,
     builder: (_) =>
         _SubagentSheet(controller: controller, parentNavigator: navigator),
   );
@@ -105,59 +105,68 @@ class _SubagentSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: AnimatedBuilder(
-        animation: controller,
-        builder: (context, _) {
-          final agents = collectSubagents(controller);
-          return ListView.builder(
-            key: const ValueKey('subagent-panel'),
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-            itemCount: agents.length + 1,
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '子智能体',
-                      style: Theme.of(context).textTheme.titleMedium,
+    return FloatingSheetInsets(
+      child: GlassPanel(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * .8,
+          ),
+          child: AnimatedBuilder(
+            animation: controller,
+            builder: (context, _) {
+              final agents = collectSubagents(controller);
+              final running = agents
+                  .where((a) => a.status == AgentState.running)
+                  .length;
+              return ListView.builder(
+                key: const ValueKey('subagent-panel'),
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                itemCount: agents.length + 1,
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SheetHeader(
+                          title: agents.isEmpty
+                              ? '子智能体'
+                              : running > 0
+                              ? '子智能体 · $running 个运行中'
+                              : '子智能体 · ${agents.length} 个',
+                          subtitle: controller.transport.isFixture
+                              ? 'fixture 演示：以下是演示子会话，不连接真实子智能体。'
+                              : '查看工作进展，或进入独立对话。',
+                          onClose: () => Navigator.of(context).pop(),
+                        ),
+                        if (agents.isEmpty) _EmptyAgents(controller: controller),
+                      ],
+                    );
+                  }
+                  final agent = agents[index - 1];
+                  final address = agent.address;
+                  final reason = _unavailableReason(
+                    controller.transport,
+                    agent,
+                  );
+                  return _RiseIn(
+                    order: index - 1,
+                    child: _AgentRow(
+                    key: ValueKey<Object>(
+                      _hasSession(address)
+                          ? (address!.parentSessionId, address.childSessionId)
+                          : agent.id,
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      controller.transport.isFixture
-                          ? 'fixture 演示：以下是演示子会话，不连接真实子智能体。'
-                          : '查看工作进展，或进入独立对话。',
-                      style: _meta(context),
-                    ),
-                    const SizedBox(height: 12),
-                    if (agents.isEmpty)
-                      Text(
-                        controller.transport.isFixture
-                            ? '演示：当前会话还没有子智能体'
-                            : '当前会话还没有子智能体',
-                        style: _body(context),
-                      ),
-                  ],
-                );
-              }
-              final agent = agents[index - 1];
-              final address = agent.address;
-              final reason = _unavailableReason(controller.transport, agent);
-              return _AgentRow(
-                key: ValueKey<Object>(
-                  _hasSession(address)
-                      ? (address!.parentSessionId, address.childSessionId)
-                      : agent.id,
-                ),
-                agent: agent,
-                unavailableReason: reason,
-                onOpen: reason == null ? () => _open(context, agent) : null,
+                    agent: agent,
+                    unavailableReason: reason,
+                    onOpen: reason == null ? () => _open(context, agent) : null,
+                  ),
+                  );
+                },
               );
             },
-          );
-        },
+          ),
+        ),
       ),
     );
   }
@@ -194,61 +203,208 @@ class _AgentRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = DshPalette.of(context);
+    final color = _statusColor(palette, agent.status);
     return Padding(
       key: ValueKey('subagent-' + agent.id),
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(agent.name, style: Theme.of(context).textTheme.titleMedium),
-          Text(_statusLabel(agent.status), style: _meta(context)),
-          const SizedBox(height: 4),
-          Text(
-            agent.task,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: _body(context),
-          ),
-          if (agent.detail.isNotEmpty)
-            Text(
-              agent.detail,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: _meta(context),
-            ),
-          ExpansionTile(
-            key: ValueKey('subagent-expand-' + agent.id),
-            tilePadding: EdgeInsets.zero,
-            shape: const Border(),
-            collapsedShape: const Border(),
-            title: Text('工作详情', style: _meta(context)),
-            childrenPadding: const EdgeInsets.only(bottom: 8),
-            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: palette.ink.withValues(alpha: .03),
+        shape: DshPanelShape.row,
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 8, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(agent.task, style: _body(context)),
-              if (agent.detail.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(agent.detail, style: _body(context)),
-              ],
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                agent.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: palette.ink,
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w600,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            StatusPill(
+                              label: _statusLabel(agent.status),
+                              color: color,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        _Labelled(
+                          label: '任务',
+                          child: Text(
+                            agent.task,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: _body(context).copyWith(fontSize: 14),
+                          ),
+                        ),
+                        if (agent.detail.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: _Labelled(
+                              label: '进展',
+                              child: Text(
+                                agent.detail,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: _meta(context),
+                              ),
+                            ),
+                          ),
+                        if (unavailableReason != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              unavailableReason!,
+                              style: _meta(context).copyWith(
+                                color: palette.inkFaint,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              ExpansionTile(
+                key: ValueKey('subagent-expand-' + agent.id),
+                tilePadding: EdgeInsets.zero,
+                dense: true,
+                shape: const Border(),
+                collapsedShape: const Border(),
+                title: Text('工作详情', style: _meta(context)),
+                trailing: TextButton.icon(
+                  key: ValueKey('subagent-open-' + agent.id),
+                  style: TextButton.styleFrom(
+                    minimumSize: DshDisplayScope.targetSize(context),
+                  ),
+                  onPressed: onOpen,
+                  icon: const Icon(Icons.chat_bubble_outline, size: 17),
+                  label: const Text('进入对话'),
+                ),
+                childrenPadding: const EdgeInsets.only(bottom: 10, right: 8),
+                expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(agent.task, style: _body(context)),
+                  if (agent.detail.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(agent.detail, style: _body(context)),
+                  ],
+                ],
+              ),
             ],
           ),
-          if (unavailableReason != null)
-            Text(unavailableReason!, style: _meta(context)),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              key: ValueKey('subagent-open-' + agent.id),
-              style: TextButton.styleFrom(
-                minimumSize: DshDisplayScope.targetSize(context),
-              ),
-              onPressed: onOpen,
-              icon: const Icon(Icons.chat_bubble_outline, size: 18),
-              label: const Text('进入对话'),
-            ),
-          ),
-          const Divider(),
-        ],
+        ),
       ),
+    );
+  }
+}
+
+class _EmptyAgents extends StatelessWidget {
+  const _EmptyAgents({required this.controller});
+
+  final ChatController controller;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
+    child: Column(
+      children: [
+        Text(
+          controller.transport.isFixture
+              ? '演示：当前会话还没有子智能体'
+              : '当前会话还没有子智能体',
+          style: _body(context).copyWith(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '对话中派出的子智能体会出现在这里。',
+          textAlign: TextAlign.center,
+          style: _meta(context),
+        ),
+      ],
+    ),
+  );
+}
+
+Color _statusColor(DshColors palette, AgentState state) => switch (state) {
+  AgentState.running => palette.sendBlue,
+  AgentState.waiting => palette.warn,
+  AgentState.completed => palette.good,
+  AgentState.failed => palette.bad,
+  AgentState.cancelled => palette.inkFaint,
+};
+
+/// A short grey caption in front of a line, so the reader knows whether it
+/// is the job the agent was given or what it last reported.
+class _Labelled extends StatelessWidget {
+  const _Labelled({required this.label, required this.child});
+
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(top: 2, right: 8),
+        child: Text(
+          label,
+          style: _meta(context).copyWith(
+            color: DshPalette.of(context).inkFaint,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      Expanded(child: child),
+    ],
+  );
+}
+
+/// A card's first appearance: it rises a few points and fades in, each one
+/// a beat after the card above it, so the list settles in order.
+class _RiseIn extends StatelessWidget {
+  const _RiseIn({required this.order, required this.child});
+
+  final int order;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    final delay = (order.clamp(0, 5)) * 45;
+    final total = 240 + delay;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: total),
+      curve: Interval(delay / total, 1, curve: Curves.easeOutCubic),
+      builder: (context, t, child) => Opacity(
+        opacity: t,
+        child: Transform.translate(
+          offset: Offset(0, 12 * (1 - t)),
+          child: child,
+        ),
+      ),
+      child: child,
     );
   }
 }

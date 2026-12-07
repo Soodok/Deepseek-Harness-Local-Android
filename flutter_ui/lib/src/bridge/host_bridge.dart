@@ -333,6 +333,12 @@ class HostBridge {
   static Future<bool> writeSessionSidebar(bool open) =>
       _open('writeSessionSidebar', {'open': open});
 
+  static Future<bool> writeHeaderSymbols(bool symbols) =>
+      _open('writeHeaderSymbols', {'symbols': symbols});
+
+  static Future<bool> writeHeaderCards(String json) =>
+      _open('writeHeaderCards', {'json': json});
+
   static Future<String?> readSettingsIndexLayout() async {
     try {
       final raw = await _channel.invokeMethod<Object?>('readSettingsIndexLayout');

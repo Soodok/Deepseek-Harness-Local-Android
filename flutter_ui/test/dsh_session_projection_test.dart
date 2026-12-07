@@ -100,6 +100,25 @@ void main() {
     expect(state.messages.single.seq, 0);
   });
 
+  test('a message admitted after the first step joins the running turn', () {
+    apply(projection.accept(snapshot(6, [
+      record(0, 'turn/start', {'turn': 1}),
+      record(1, 'step/start', {'turn': 1, 'step': 1}),
+      user(2, 'opening ask'),
+      record(3, 'step/start', {'turn': 1, 'step': 2}),
+      user(4, 'also check the tests'),
+      record(5, 'turn/end', {
+        'turn': 1,
+        'reason': {'kind': 'completed'},
+      }),
+      user(6, 'next ask'),
+    ])));
+    final roles = {for (final m in state.messages) m.text: m.role};
+    expect(roles['opening ask'], ChatRole.user);
+    expect(roles['also check the tests'], ChatRole.steering);
+    expect(roles['next ask'], ChatRole.user);
+  });
+
   test('coalesces a reasoning burst without dropping or reordering chunks', () {
     apply(projection.accept(snapshot(-1, const [])));
     apply(projection.accept(record(0, 'turn/start', {'turn': 1})));

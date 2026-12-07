@@ -7,6 +7,7 @@ import '../model/chat_model.dart';
 import '../model/tool_content.dart';
 import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
+import 'tool_motion.dart';
 
 Duration _motionFor(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context)
@@ -46,9 +47,18 @@ class ToolProcessCard extends StatefulWidget {
 class _ToolProcessCardState extends State<ToolProcessCard> {
   final Set<String> _expanded = {};
 
+  /// Whether this card has seen its tool running. Only then do its numbers
+  /// roll up; a finished tool from history shows them settled.
+  late bool _live = widget.tool.status == ToolStatus.running;
+
   @override
   void didUpdateWidget(covariant ToolProcessCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.tool.id != widget.tool.id) {
+      _live = widget.tool.status == ToolStatus.running;
+    } else if (widget.tool.status == ToolStatus.running) {
+      _live = true;
+    }
     if (oldWidget.tool.id != widget.tool.id) _expanded.clear();
   }
 
@@ -90,22 +100,31 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
                           (tool.elapsedMs!.clamp(0, 1 << 53) / 1000)
                               .toStringAsFixed(1) +
                           ' 秒'),
-            child: running
-                ? Semantics(
-                    label: statusLabel,
-                    child: _RunningMark(color: statusColor),
-                  )
-                : Icon(
-                    switch (tool.status) {
-                      ToolStatus.running => Icons.sync_rounded,
-                      ToolStatus.complete => Icons.check_rounded,
-                      ToolStatus.failed => Icons.close_rounded,
-                      ToolStatus.cancelled => Icons.stop_rounded,
-                    },
-                    size: 15,
-                    color: statusColor,
-                    semanticLabel: statusLabel,
-                  ),
+            // The mark cross-fades when the step finishes instead of popping.
+            child: AnimatedSwitcher(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200),
+              child: KeyedSubtree(
+                key: ValueKey(tool.status),
+                child: running
+                    ? Semantics(
+                        label: statusLabel,
+                        child: _RunningMark(color: statusColor),
+                      )
+                    : Icon(
+                        switch (tool.status) {
+                          ToolStatus.running => Icons.sync_rounded,
+                          ToolStatus.complete => Icons.check_rounded,
+                          ToolStatus.failed => Icons.close_rounded,
+                          ToolStatus.cancelled => Icons.stop_rounded,
+                        },
+                        size: 15,
+                        color: statusColor,
+                        semanticLabel: statusLabel,
+                      ),
+              ),
+            ),
           )
         : null;
     return Column(
@@ -178,6 +197,7 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
             accent: widget.compact && generatedDetail
                 ? DshPalette.of(context).terminal
                 : DshPalette.of(context).thought,
+            shimmer: running,
             expanded: _expanded.contains('reasoning'),
             trailing: widget.compact
                 ? compactStatus
@@ -255,6 +275,15 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
             label: widget.compact ? tool.name : '命令',
             compact: widget.compact,
             summary: _summary(command.command),
+            afterSummary: running
+                ? Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: BlinkingCursor(
+                      key: ValueKey('command-cursor-' + tool.id),
+                      color: DshPalette.of(context).terminal,
+                    ),
+                  )
+                : null,
             icon: Icons.terminal_rounded,
             accent: DshPalette.of(context).terminal,
             expanded: _expanded.contains('command'),
@@ -467,6 +496,7 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
               'process-diff-' + tool.id + '-' + entry.index.toString(),
             ),
             edit: entry.edit,
+            live: _live,
             compact: widget.compact,
             expanded: _expanded.contains('edit-' + entry.stableId),
             onToggle: () => _toggle('edit-' + entry.stableId),
@@ -534,11 +564,19 @@ class _ProcessSection extends StatelessWidget {
     this.trailing,
     this.menu,
     this.compact = false,
+    this.shimmer = false,
+    this.afterSummary,
   });
 
   final Key headerKey;
   final String label;
   final String summary;
+
+  /// A light sweeps across the label while the section's work runs.
+  final bool shimmer;
+
+  /// Sits right after the summary, such as a running command's cursor.
+  final Widget? afterSummary;
   final IconData icon;
   final Color accent;
   final bool expanded;
@@ -552,123 +590,139 @@ class _ProcessSection extends StatelessWidget {
   final bool compact;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Semantics(
-              button: true,
-              expanded: expanded,
-              child: Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  key: headerKey,
-                  onTap: onToggle,
-                  borderRadius: BorderRadius.circular(8),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: compact
-                          ? DshDisplayScope.executionRowHeightOf(context)
-                          : DshDisplayScope.minTargetOf(context),
-                    ),
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: compact ? 0 : 10,
-                        vertical: compact ? 4 : 8,
+  Widget build(BuildContext context) {
+    final labelStyle = TextStyle(
+      color: DshPalette.of(context).inkSoft,
+      fontSize: 12,
+      fontWeight: FontWeight.w500,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Semantics(
+                button: true,
+                expanded: expanded,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    key: headerKey,
+                    onTap: onToggle,
+                    borderRadius: BorderRadius.circular(8),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: compact
+                            ? DshDisplayScope.executionRowHeightOf(context)
+                            : DshDisplayScope.minTargetOf(context),
                       ),
-                      child: Row(
-                        children: [
-                          Icon(icon, size: 17, color: accent),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Row(
-                              children: [
-                                Flexible(
-                                  fit: FlexFit.loose,
-                                  child: Text(
-                                    label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: DshPalette.of(context).inkSoft,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                    ),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: compact ? 0 : 10,
+                          vertical: compact ? 4 : 8,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(icon, size: 17, color: accent),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    fit: FlexFit.loose,
+                                    child: shimmer
+                                        ? ShimmerLabel(
+                                            text: label,
+                                            active: true,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: labelStyle,
+                                          )
+                                        : Text(
+                                            label,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: labelStyle,
+                                          ),
                                   ),
-                                ),
-                                if (summary.isNotEmpty) ...[
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      summary,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: DshPalette.of(context).inkFaint,
-                                        fontFamily: 'monospace',
-                                        fontSize: 12,
+                                  if (summary.isNotEmpty) ...[
+                                    const SizedBox(width: 8),
+                                    Flexible(
+                                      fit: afterSummary == null
+                                          ? FlexFit.tight
+                                          : FlexFit.loose,
+                                      child: Text(
+                                        summary,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: DshPalette.of(context)
+                                              .inkFaint,
+                                          fontFamily: 'monospace',
+                                          fontSize: 12,
+                                        ),
                                       ),
                                     ),
-                                  ),
+                                  ],
+                                  ?afterSummary,
                                 ],
-                              ],
+                              ),
                             ),
-                          ),
-                          if (trailing != null) ...[
-                            const SizedBox(width: 8),
-                            trailing!,
+                            if (trailing != null) ...[
+                              const SizedBox(width: 8),
+                              trailing!,
+                            ],
+                            const SizedBox(width: 6),
+                            AnimatedRotation(
+                              turns: expanded ? .25 : 0,
+                              duration: _motionFor(context),
+                              child: Icon(
+                                Icons.chevron_right_rounded,
+                                size: 17,
+                                color: DshPalette.of(context).inkFaint,
+                              ),
+                            ),
                           ],
-                          const SizedBox(width: 6),
-                          AnimatedRotation(
-                            turns: expanded ? .25 : 0,
-                            duration: _motionFor(context),
-                            child: Icon(
-                              Icons.chevron_right_rounded,
-                              size: 17,
-                              color: DshPalette.of(context).inkFaint,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-          // The menu is a sibling of the disclosure, never a descendant: one
-          // tap can never both expand the section and open its actions.
-          ?menu,
-        ],
-      ),
-      AnimatedSize(
-        duration: _motionFor(context),
-        curve: Curves.easeOutCubic,
-        alignment: Alignment.topLeft,
-        child: !expanded
-            ? const SizedBox.shrink()
-            : compact
-            ? body()
-            : Padding(
-                padding: const EdgeInsets.fromLTRB(34, 0, 10, 12),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border(
-                      left: BorderSide(color: accent.withValues(alpha: .24)),
+            // The menu is a sibling of the disclosure, never a descendant: one
+            // tap can never both expand the section and open its actions.
+            ?menu,
+          ],
+        ),
+        AnimatedSize(
+          duration: _motionFor(context),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topLeft,
+          child: !expanded
+              ? const SizedBox.shrink()
+              : compact
+              ? body()
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(34, 0, 10, 12),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border(
+                        left: BorderSide(color: accent.withValues(alpha: .24)),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 12),
+                      child: body(),
                     ),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 12),
-                    child: body(),
-                  ),
                 ),
-              ),
-      ),
-    ],
-  );
+        ),
+      ],
+    );
+  }
 }
 
 /// One labelled output field of a tool card.
@@ -1610,6 +1664,7 @@ class _EditSection extends StatefulWidget {
     required this.expanded,
     required this.onToggle,
     this.compact = false,
+    this.live = false,
   });
   final String id;
   final Key headerKey;
@@ -1617,6 +1672,10 @@ class _EditSection extends StatefulWidget {
   final bool expanded;
   final VoidCallback onToggle;
   final bool compact;
+
+  /// Whether the edit arrived while its tool ran; only then do the line
+  /// counts roll up.
+  final bool live;
 
   @override
   State<_EditSection> createState() => _EditSectionState();
@@ -1656,18 +1715,23 @@ class _EditSectionState extends State<_EditSection> {
       trailing: document == null
           ? null
           : Row(
+              key: ValueKey('edit-stat-' + widget.id),
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  '+' + document.added.toString(),
+                CountUpText(
+                  value: document.added,
+                  prefix: '+',
+                  animate: widget.live,
                   style: TextStyle(
                     color: DshPalette.of(context).good,
                     fontSize: 12.5,
                   ),
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  '-' + document.removed.toString(),
+                CountUpText(
+                  value: document.removed,
+                  prefix: '-',
+                  animate: widget.live,
                   style: TextStyle(
                     color: DshPalette.of(context).bad,
                     fontSize: 12.5,

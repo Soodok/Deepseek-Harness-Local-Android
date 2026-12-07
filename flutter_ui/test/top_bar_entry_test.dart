@@ -10,6 +10,8 @@ import 'package:dsh_native_chat/src/ui/chat_shell.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'header_test_helpers.dart';
+
 /// Publishes a real subagent catalog, then can withdraw it again, so the top
 /// bar entry is checked against observed state rather than a streaming flag.
 class _CatalogTransport implements DshTransport {
@@ -94,7 +96,7 @@ void main() {
   ) async {
     final controller = ChatController(_CatalogTransport());
     await _pump(tester, controller);
-    expect(find.byKey(const ValueKey('subagent-selector')), findsNothing);
+    expect(find.byKey(const ValueKey('header-card-subagents')), findsNothing);
     // The leading slot is a drawer menu, never a back arrow for a main chat.
     expect(find.byKey(const ValueKey('session-menu')), findsOneWidget);
     expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
@@ -107,17 +109,17 @@ void main() {
     final transport = _CatalogTransport();
     final controller = ChatController(transport);
     await _pump(tester, controller);
-    expect(find.byKey(const ValueKey('subagent-selector')), findsNothing);
+    expect(find.byKey(const ValueKey('header-card-subagents')), findsNothing);
 
     transport.publish(const [_agent]);
     await tester.pump();
     await tester.pump();
-    expect(find.byKey(const ValueKey('subagent-selector')), findsOneWidget);
+    expect(find.byKey(const ValueKey('header-card-subagents')), findsOneWidget);
 
     transport.replaceWithSnapshot();
     await tester.pump();
     await tester.pump();
-    expect(find.byKey(const ValueKey('subagent-selector')), findsNothing);
+    expect(find.byKey(const ValueKey('header-card-subagents')), findsNothing);
     controller.dispose();
   });
 
@@ -169,8 +171,7 @@ void main() {
     transport.publish(const [_agent]);
     await tester.pump();
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('subagent-selector')));
-    await tester.pump();
+    await openHeaderCard(tester, 'subagents');
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.byKey(const ValueKey('subagent-panel')), findsOneWidget);
     // This transport has no subagent capability, so opening is refused with a

@@ -250,6 +250,7 @@ class ComposerActionButton extends StatelessWidget {
     required this.hasContent,
     required this.onSend,
     required this.onStop,
+    this.onLongPressSend,
     this.sendInFlight = false,
     this.busyLabel = '排队到下一轮',
     this.noStopLabel = '当前会话不支持停止',
@@ -264,6 +265,10 @@ class ComposerActionButton extends StatelessWidget {
   final bool hasContent;
   final VoidCallback onSend;
   final VoidCallback onStop;
+
+  /// Long-pressing send while a turn runs offers the other delivery (DSH's
+  /// accelerated submit); null keeps a plain send button.
+  final VoidCallback? onLongPressSend;
   final bool sendInFlight;
   final String busyLabel;
   final String noStopLabel;
@@ -307,13 +312,19 @@ class ComposerActionButton extends StatelessWidget {
       );
     }
     final waitingOnlyStop = running && !hasContent;
-    return Tooltip(
+    final enabled = !sendInFlight && !waitingOnlyStop && canSend && hasContent;
+    final longPress = enabled && running ? onLongPressSend : null;
+    return GestureDetector(
+      onLongPress: longPress,
+      child: Tooltip(
+      // A tooltip claims long-press itself; leave that gesture to the choice.
+      triggerMode: longPress == null ? null : TooltipTriggerMode.manual,
       message: sendInFlight
           ? '发送中'
           : waitingOnlyStop
           ? noStopLabel
           : running
-          ? busyLabel
+          ? (longPress == null ? busyLabel : busyLabel + '，长按可插话')
           : '发送',
       child: IconButton.filled(
         key: sendKey,
@@ -349,6 +360,7 @@ class ComposerActionButton extends StatelessWidget {
                 )
               : const Icon(Icons.arrow_upward_rounded, size: 21),
         ),
+      ),
       ),
     );
   }
