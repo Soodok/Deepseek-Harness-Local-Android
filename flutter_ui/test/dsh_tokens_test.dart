@@ -70,7 +70,7 @@ void main() {
     expect(m.shimmer, const Duration(milliseconds: 1400));
     expect(
       [m.popFrom, m.pressScale, m.liftScale, m.rise, m.travel],
-      [0.96, 0.975, 1.03, 6, 8],
+      [0.92, 0.975, 1.03, 6, 8],
     );
   });
 

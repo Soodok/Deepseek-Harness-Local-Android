@@ -77,7 +77,7 @@ class DshMotion {
     this.staggerMax = 6,
     this.caretBlink = const Duration(milliseconds: 530),
     this.shimmer = const Duration(milliseconds: 1400),
-    this.popFrom = 0.96,
+    this.popFrom = 0.92,
     this.pressScale = 0.975,
     this.liftScale = 1.03,
     this.rise = 6,
