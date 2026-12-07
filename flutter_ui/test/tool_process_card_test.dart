@@ -64,6 +64,91 @@ Future<void> _tap(WidgetTester tester, String key) async {
 }
 
 void main() {
+  group('command console', () {
+    Future<void> pumpCommand(WidgetTester tester, CommandResult command) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DshTheme.light(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ToolProcessCard(
+                compact: true,
+                tool: _run(id: 't', command: command),
+              ),
+            ),
+          ),
+        ),
+      );
+      await _tap(tester, 'process-command-t');
+    }
+
+    testWidgets('prompt, output and error output sit in one panel', (
+      tester,
+    ) async {
+      await pumpCommand(
+        tester,
+        const CommandResult(
+          command: 'make',
+          cwd: '/w',
+          stdout: 'built',
+          stderr: 'boom',
+          exitCode: 2,
+        ),
+      );
+      final console = _key('command-console-t');
+      final palette = DshPalette.of(tester.element(console));
+      Finder inside(Finder f) => find.descendant(of: console, matching: f);
+      expect(inside(find.text(r'$')), findsOneWidget);
+      expect(inside(_key('process-output-t-command')), findsOneWidget);
+      expect(inside(_key('process-output-t-cwd')), findsOneWidget);
+      expect(inside(_key('process-output-t-stdout')), findsOneWidget);
+      expect(inside(_key('process-output-t-stderr')), findsOneWidget);
+      // Error output is told apart by colour and a rule, not by a label.
+      final stderr = tester.widget<Text>(_key('process-output-t-stderr'));
+      final stdout = tester.widget<Text>(_key('process-output-t-stdout'));
+      expect(stderr.style?.color, palette.bad);
+      expect(stdout.style?.color, isNot(palette.bad));
+      final rule = tester.widget<DecoratedBox>(
+        _key('process-output-section-t-stderr'),
+      );
+      expect(
+        ((rule.decoration as BoxDecoration).border as Border).left.color,
+        palette.bad,
+      );
+      expect(find.text('stderr'), findsNothing);
+      expect(
+        tester.widget<Text>(find.text('退出码 2')).style?.color,
+        palette.bad,
+      );
+    });
+
+    testWidgets('a clean exit is marked good and an empty run has no rule', (
+      tester,
+    ) async {
+      await pumpCommand(
+        tester,
+        const CommandResult(command: 'true', exitCode: 0),
+      );
+      final console = _key('command-console-t');
+      final palette = DshPalette.of(tester.element(console));
+      expect(
+        tester.widget<Text>(find.text('退出码 0')).style?.color,
+        palette.good,
+      );
+      // Nothing printed: no separator under the prompt, no output rows.
+      expect(
+        find.descendant(
+          of: console,
+          matching: find.byWidgetPredicate(
+            (w) => w is Container && w.constraints?.maxHeight == 1,
+          ),
+        ),
+        findsNothing,
+      );
+      expect(_key('process-output-t-stdout'), findsNothing);
+    });
+  });
+
   testWidgets(
     'compact ordinary tool title is 12sp and keeps its output action',
     (tester) async {
@@ -968,7 +1053,10 @@ void main() {
       _key('process-output-short-command-command'),
     );
     final stdout = tester.getRect(_key('process-output-short-command-stdout'));
-    expect(expanded, lessThanOrEqualTo(96));
+    // The command sits in a console panel (frame, cwd line, separator), so
+    // the block is taller than the old label-per-line layout's 96; the cap
+    // still keeps a short command to a few lines.
+    expect(expanded, lessThanOrEqualTo(108));
     expect(stdout.top - command.bottom, lessThanOrEqualTo(24));
   });
 }

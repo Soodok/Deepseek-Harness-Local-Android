@@ -1352,7 +1352,10 @@ class ConversationMessage extends StatelessWidget {
         Padding(
           padding: EdgeInsets.only(
             top: turnDivider ? 18 : (afterExecution ? 8 : 14),
-            bottom: beforeExecution ? 2 : 6,
+            // With actions this space sits between the bubble and its icons;
+            // without them it is the gap above a capsule, matched to the gap
+            // below it (see _answer).
+            bottom: beforeExecution && bindings != null ? 2 : 6,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1410,8 +1413,10 @@ class ConversationMessage extends StatelessWidget {
       padding: compactExecution
           ? EdgeInsets.zero
           : EdgeInsets.only(
-              top: afterExecution ? 8 : 22,
-              bottom: beforeExecution ? 4 : 12,
+              // Equal on both sides of an execution stack, so a folded
+              // capsule sits midway between the prose around it.
+              top: afterExecution ? 6 : 22,
+              bottom: beforeExecution ? 6 : 12,
             ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

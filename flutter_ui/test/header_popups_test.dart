@@ -62,7 +62,7 @@ Future<List<HeaderLayout>> _editor(
 Finder _key(String key) => find.byKey(ValueKey(key));
 
 /// Brings an editor row into view: the editor list builds rows lazily, so
-/// scroll to its top, then down until [finder] is built.
+/// scroll to its top, then down until [finder] is built and fully shown.
 Future<void> _reveal(WidgetTester tester, Finder finder) async {
   final list = find
       .descendant(of: _key('header-editor'), matching: find.byType(Scrollable))
@@ -70,6 +70,10 @@ Future<void> _reveal(WidgetTester tester, Finder finder) async {
   await tester.drag(list, const Offset(0, 3000));
   await tester.pumpAndSettle();
   await tester.scrollUntilVisible(finder, 200, scrollable: list);
+  // Built is not the same as on screen: a row can stop just past the
+  // bottom edge, where a tap would miss it.
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -92,6 +96,70 @@ void main() {
     await tester.tap(_key('header-row-runtime'));
     await tester.pumpAndSettle();
     expect(await result, 'runtime');
+  });
+
+  group('a long deck', () {
+    List<HeaderCard> many(int n) => _catalog(const [
+      HeaderPrompt(id: 'p1', title: '审查', text: 'a'),
+      HeaderPrompt(id: 'p2', title: '测试', text: 'b'),
+    ]).take(n).toList();
+
+    testWidgets('up to six cards stay in one column', (tester) async {
+      final context = await _host(tester);
+      final cards = many(headerListSingleColumnMax);
+      showHeaderCardList(context, cards: cards, anchor: _anchor);
+      await tester.pumpAndSettle();
+      final left = tester.getTopLeft(_key('header-row-${cards[0].id}')).dx;
+      for (final card in cards) {
+        expect(tester.getTopLeft(_key('header-row-${card.id}')).dx, left);
+      }
+    });
+
+    testWidgets('more than six cards are laid out in two columns', (
+      tester,
+    ) async {
+      final context = await _host(tester);
+      final cards = many(9);
+      final result = showHeaderCardList(
+        context,
+        cards: cards,
+        anchor: _anchor,
+      );
+      await tester.pumpAndSettle();
+      Rect at(HeaderCard card) =>
+          tester.getRect(_key('header-row-${card.id}'));
+      for (var i = 0; i < cards.length; i += 2) {
+        if (i + 1 >= cards.length) break;
+        expect(at(cards[i + 1]).top, at(cards[i]).top, reason: '$i');
+        expect(at(cards[i + 1]).left, greaterThan(at(cards[i]).right));
+      }
+      // Nine cards take five lines, not nine.
+      expect(at(cards[8]).top, at(cards[0]).top + 4 * at(cards[0]).height);
+      expect(
+        tester.getTopLeft(_key('header-edit')).dy,
+        greaterThanOrEqualTo(at(cards[8]).bottom),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.tap(_key('header-row-${cards[3].id}'));
+      await tester.pumpAndSettle();
+      expect(await result, cards[3].id);
+    });
+
+    testWidgets('a sheet too narrow for two columns keeps one', (
+      tester,
+    ) async {
+      final context = await _host(tester);
+      final cards = many(9);
+      showHeaderCardList(
+        context,
+        cards: cards,
+        anchor: const Rect.fromLTWH(12, 30, 280, 52),
+      );
+      await tester.pumpAndSettle();
+      final left = tester.getTopLeft(_key('header-row-${cards[0].id}')).dx;
+      expect(tester.getTopLeft(_key('header-row-${cards[1].id}')).dx, left);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('the editor row answers with the editor choice', (tester) async {

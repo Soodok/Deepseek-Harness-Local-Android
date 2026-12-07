@@ -293,13 +293,7 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
                 ?compactStatus,
                 if (command.exitCode != null) ...[
                   if (compactStatus != null) const SizedBox(width: 6),
-                  Text(
-                    '退出码 ' + command.exitCode.toString(),
-                    style: TextStyle(
-                      color: DshPalette.of(context).inkSoft,
-                      fontSize: 12.5,
-                    ),
-                  ),
+                  _ExitCodeBadge(code: command.exitCode!),
                 ] else if (!widget.compact && running)
                   _RunningMark(color: DshPalette.of(context).terminal),
               ],
@@ -902,11 +896,15 @@ class ToolInlineOutput extends StatefulWidget {
     required this.id,
     required this.text,
     this.monospace = true,
+    this.style,
   });
 
   final String id;
   final String text;
   final bool monospace;
+
+  /// Merged over the default 12 pt text, e.g. to tint error output.
+  final TextStyle? style;
 
   @override
   State<ToolInlineOutput> createState() => _ToolInlineOutputState();
@@ -943,7 +941,8 @@ class _ToolInlineOutputState extends State<ToolInlineOutput> {
   Widget build(BuildContext context) {
     final slices = _slices;
     final style = (widget.monospace ? _codeStyle(context) : _bodyStyle(context))
-        .copyWith(fontSize: 12, height: 1.3);
+        .copyWith(fontSize: 12, height: 1.3)
+        .merge(widget.style);
     return ConstrainedBox(
       key: ValueKey('process-inline-scroll-' + widget.id),
       constraints: const BoxConstraints(maxHeight: 160),
@@ -1375,35 +1374,16 @@ class _CompactCommandFields extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _TextOutput(
-          id: tool.id + '-command',
-          label: '命令',
-          compact: true,
-          text: command.command,
-          accent: palette.terminal,
-          showCopy: false,
-          inline: true,
-        ),
-        if (command.cwd.isNotEmpty)
-          _TextOutput(
-            id: tool.id + '-cwd',
-            label: 'cwd',
-            compact: true,
-            text: command.cwd,
-            accent: palette.terminal,
-            showCopy: false,
-            inline: true,
-          ),
+        // Why the command ran reads before what it printed.
         if (executionReasoning.isNotEmpty) ...[
           ToolExecutionReasoningDetail(
             id: tool.id + '-execution-reasoning',
             text: executionReasoning,
             compact: true,
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 4),
         ],
         if (reasoning?.isNotEmpty == true) ...[
-          const SizedBox(height: 2),
           _TextOutput(
             id: tool.id + '-reasoning',
             label: '思考',
@@ -1414,30 +1394,9 @@ class _CompactCommandFields extends StatelessWidget {
             monospace: false,
             showCopy: false,
           ),
+          const SizedBox(height: 4),
         ],
-        if (command.stdout.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          _TextOutput(
-            key: ValueKey('process-output-section-' + tool.id + '-stdout'),
-            id: tool.id + '-stdout',
-            label: 'stdout',
-            compact: true,
-            text: command.stdout,
-            accent: palette.terminal,
-            showCopy: false,
-            inline: true,
-          ),
-        ],
-        if (command.stderr.isNotEmpty)
-          _TextOutput(
-            id: tool.id + '-stderr',
-            label: 'stderr',
-            compact: true,
-            text: command.stderr,
-            accent: palette.bad,
-            showCopy: false,
-            inline: true,
-          ),
+        _CommandConsole(tool: tool, command: command),
         if (structuredDetail != null || tool.detail.isNotEmpty)
           _ProjectedToolFields(
             tool: tool,
@@ -1445,6 +1404,172 @@ class _CompactCommandFields extends StatelessWidget {
             command: command,
           ),
       ],
+    );
+  }
+}
+
+/// A command shown the way a terminal shows it: where it ran, the prompt and
+/// the invocation, then what it printed, with error output marked apart.
+class _CommandConsole extends StatelessWidget {
+  const _CommandConsole({required this.tool, required this.command});
+
+  final ToolRun tool;
+  final CommandResult command;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = DshPalette.of(context);
+    final hasOutput = command.stdout.isNotEmpty || command.stderr.isNotEmpty;
+    final mono = TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.3);
+    return DecoratedBox(
+      key: ValueKey('command-console-' + tool.id),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(
+          palette.ink.withValues(alpha: .035),
+          palette.surface,
+        ),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: palette.line.withValues(alpha: .7)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (command.cwd.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.folder_outlined,
+                      size: 12,
+                      color: palette.inkFaint,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        command.cwd,
+                        key: ValueKey('process-output-' + tool.id + '-cwd'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: mono.copyWith(color: palette.inkFaint),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  r'$',
+                  style: mono.copyWith(
+                    color: palette.terminal,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: RepaintBoundary(
+                    key: ValueKey(
+                      'process-preview-boundary-' + tool.id + '-command',
+                    ),
+                    child: ToolInlineOutput(
+                      id: tool.id + '-command',
+                      text: command.command,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (hasOutput)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Container(
+                  height: 1,
+                  color: palette.line.withValues(alpha: .6),
+                ),
+              ),
+            if (command.stdout.isNotEmpty)
+              KeyedSubtree(
+                key: ValueKey(
+                  'process-output-section-' + tool.id + '-stdout',
+                ),
+                child: RepaintBoundary(
+                  key: ValueKey(
+                    'process-preview-boundary-' + tool.id + '-stdout',
+                  ),
+                  child: ToolInlineOutput(
+                    id: tool.id + '-stdout',
+                    text: command.stdout,
+                    style: TextStyle(color: palette.inkSoft),
+                  ),
+                ),
+              ),
+            if (command.stderr.isNotEmpty)
+              Padding(
+                padding: EdgeInsets.only(
+                  top: command.stdout.isNotEmpty ? 6 : 0,
+                ),
+                child: DecoratedBox(
+                  key: ValueKey('process-output-section-' + tool.id + '-stderr'),
+                  decoration: BoxDecoration(
+                    color: palette.bad.withValues(alpha: .07),
+                    border: Border(
+                      left: BorderSide(color: palette.bad, width: 2),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 3, 4, 3),
+                    child: RepaintBoundary(
+                      key: ValueKey(
+                        'process-preview-boundary-' + tool.id + '-stderr',
+                      ),
+                      child: ToolInlineOutput(
+                        id: tool.id + '-stderr',
+                        text: command.stderr,
+                        style: TextStyle(color: palette.bad),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The exit code as a small tinted mark: green for 0, red otherwise.
+class _ExitCodeBadge extends StatelessWidget {
+  const _ExitCodeBadge({required this.code});
+
+  final int code;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = DshPalette.of(context);
+    final tone = code == 0 ? palette.good : palette.bad;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: .12),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        child: Text(
+          '退出码 ' + code.toString(),
+          style: TextStyle(
+            color: tone,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
     );
   }
 }

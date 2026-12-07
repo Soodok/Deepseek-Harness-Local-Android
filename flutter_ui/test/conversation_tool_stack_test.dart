@@ -33,6 +33,31 @@ Finder _card(String id) => find.byWidgetPredicate(
   (widget) => widget is ToolRunCard && widget.tool.id == id,
 );
 
+/// The space from the line above a folded capsule to it, and from it to the
+/// line below, both measured on the text line boxes.
+Future<(double, double)> _capsuleGaps(
+  WidgetTester tester, {
+  required List<ChatMessage> messages,
+  required List<ToolRun> tools,
+  required String above,
+  required String below,
+}) async {
+  await _pumpFlow(tester, messages: messages, tools: tools);
+  await tester.pumpAndSettle();
+  final capsule = tester.getRect(
+    find.byWidgetPredicate(
+      (w) =>
+          w.key is ValueKey<String> &&
+          (w.key as ValueKey<String>).value.startsWith('execution-capsule-'),
+    ),
+  );
+  final top = tester.getRect(find.textContaining(above, findRichText: true).last);
+  final bottom = tester.getRect(
+    find.textContaining(below, findRichText: true).last,
+  );
+  return (capsule.top - top.bottom, bottom.top - capsule.bottom);
+}
+
 Future<void> _pumpFlow(
   WidgetTester tester, {
   required List<ChatMessage> messages,
@@ -1251,5 +1276,48 @@ void main() {
     expect(find.text('ANSWER'), findsOneWidget);
     expect(find.text('NEXT-TURN'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  group('a folded capsule', () {
+    testWidgets('sits evenly between the prose around it', (tester) async {
+      final (above, below) = await _capsuleGaps(
+        tester,
+        messages: [
+          ChatMessage(id: 'u', role: ChatRole.user, text: '检查一下'),
+          ChatMessage(id: 'p', role: ChatRole.assistant, text: '我先看看工作区。'),
+          ChatMessage(
+            id: 'f',
+            role: ChatRole.assistant,
+            text: '结果如下。',
+            isFinalAnswer: true,
+          ),
+        ],
+        tools: [_command('1', 'p'), _command('2', 'p')],
+        above: '我先看看',
+        below: '结果如下',
+      );
+      expect(above, below);
+    });
+
+    testWidgets('right under a question is as far from it as from the answer', (
+      tester,
+    ) async {
+      final (above, below) = await _capsuleGaps(
+        tester,
+        messages: [
+          ChatMessage(id: 'u', role: ChatRole.user, text: '检查一下'),
+          ChatMessage(
+            id: 'f',
+            role: ChatRole.assistant,
+            text: '结果如下。',
+            isFinalAnswer: true,
+          ),
+        ],
+        tools: [_command('1', 'u'), _command('2', 'u')],
+        above: '检查一下',
+        below: '结果如下',
+      );
+      expect(above, below);
+    });
   });
 }

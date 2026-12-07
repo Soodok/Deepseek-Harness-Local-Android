@@ -8,7 +8,7 @@ const headerEditChoice = 'edit';
 
 /// A sheet pinned under the header, as wide as it. A route, so an outside tap
 /// and the back button close it without the shell having to track it.
-Future<T?> _showUnderHeader<T>(
+Future<T?> showUnderHeader<T>(
   BuildContext context, {
   required Rect anchor,
   required WidgetBuilder builder,
@@ -99,17 +99,80 @@ Widget _row(
   ),
 );
 
+/// A card in the two-column list: the kind on top, the face text below, so a
+/// half-width cell still says what the card does.
+Widget _tile(
+  DshColors palette, {
+  required Key key,
+  required IconData icon,
+  required String title,
+  required String label,
+  required VoidCallback onTap,
+}) => InkWell(
+  key: key,
+  borderRadius: BorderRadius.circular(12),
+  onTap: onTap,
+  child: SizedBox(
+    height: 56,
+    child: Row(
+      children: [
+        const SizedBox(width: 10),
+        Icon(icon, size: 18, color: palette.inkSoft),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 14, color: palette.ink),
+              ),
+              // A label that only repeats the kind adds nothing.
+              if (label.isNotEmpty && label != title)
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: palette.inkFaint),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 6),
+      ],
+    ),
+  ),
+);
+
+/// Above this many cards the list switches to two columns, so a deck the
+/// person filled up still fits on one screen.
+const headerListSingleColumnMax = 6;
+
 /// Every card in the deck as a row, then "编辑卡片". Resolves to the tapped
-/// card's id, [headerEditChoice], or null when dismissed.
+/// card's id, [headerEditChoice], or null when dismissed. A long deck is laid
+/// out in two columns when the sheet is wide enough for them.
 Future<String?> showHeaderCardList(
   BuildContext context, {
   required List<HeaderCard> cards,
   required Rect anchor,
-}) => _showUnderHeader<String>(
+}) => showUnderHeader<String>(
   context,
   anchor: anchor,
   builder: (context) {
     final palette = DshPalette.of(context);
+    final twoColumns =
+        cards.length > headerListSingleColumnMax && anchor.width >= 300;
+    Widget cell(HeaderCard card) => _tile(
+      palette,
+      key: ValueKey('header-row-${card.id}'),
+      icon: card.icon,
+      title: card.title,
+      label: card.label,
+      onTap: () => Navigator.of(context).pop(card.id),
+    );
     return Container(
       key: const ValueKey('header-card-list'),
       decoration: BoxDecoration(
@@ -123,15 +186,29 @@ Future<String?> showHeaderCardList(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final card in cards)
-              _row(
-                palette,
-                key: ValueKey('header-row-${card.id}'),
-                icon: card.icon,
-                title: card.title,
-                trailing: card.label,
-                onTap: () => Navigator.of(context).pop(card.id),
-              ),
+            if (twoColumns)
+              for (var i = 0; i < cards.length; i += 2)
+                Row(
+                  children: [
+                    Expanded(child: cell(cards[i])),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: i + 1 < cards.length
+                          ? cell(cards[i + 1])
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                )
+            else
+              for (final card in cards)
+                _row(
+                  palette,
+                  key: ValueKey('header-row-${card.id}'),
+                  icon: card.icon,
+                  title: card.title,
+                  trailing: card.label,
+                  onTap: () => Navigator.of(context).pop(card.id),
+                ),
             Divider(height: 9, color: palette.line),
             _row(
               palette,
