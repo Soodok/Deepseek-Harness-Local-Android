@@ -7,14 +7,14 @@
 #
 # 判据：
 #   1. /proc/version 可读且是 Linux 版本串（透传宿主内核）
-#   2. 写 /system 返回 EROFS
+#   2. 写 /system 返回 EROFS（/system 由 -m 显式挂宿主视图）
 #   3. /dev/zero 读到全零
 #   4. /dev/socket 非空
 LOADER=${LOADER:-/data/local/tmp/libdsh_alpine.so}
 ROOTFS=${ROOTFS:-/data/local/tmp/rootfs-x86}
 INTERP=${INTERP:-/lib/ld-musl-x86_64.so.1}
 
-out=$("$LOADER" "$ROOTFS" "$INTERP" /bin/sh -c '
+out=$("$LOADER" -m /system:/system "$ROOTFS" "$INTERP" /bin/sh -c '
 bb=/bin/busybox
 echo "PROC_VERSION:"; $bb cat /proc/version
 echo "SYSTEM_WRITE:"; $bb touch /system/zzz 2>&1
