@@ -532,6 +532,16 @@ $ service check no.such        → not found
 `sh matrix.sh`：5 项断言（broker 日志注册行 / list 恰为 1 个 / list 含服务名 / missing→not found / 杀进程后清理），
 附负对照 `sh matrix.sh negative`（不加载 shim，真实系统 287 个服务 → 证明判据有区分力）。
 
+### 模拟器 vs 真机（哪些结论只在模拟器成立）
+
+| 项 | 模拟器 emulator-5570 | 真机 PLZ110 |
+|---|---|---|
+| Android / SDK | 14 / 34 | 16 / 36（vC552 引擎） |
+| getService 回复布局 | 32 字节（本仓库默认对 SDK≤34 启用） | 52 字节（SDK≥35 启用，待 R14 真机复验） |
+| /data/local/tmp 下 bind Unix socket | 需 `adb root`（shell 域被 SELinux 拒） | shell(2000) 可 |
+| 真实服务集合 | 287 个（AOSP 镜像） | 系统完整，含厂商服务 |
+| ptrace 追踪 | 可用（同上） | 可用（已验证 service/dumpsys/cmd） |
+
 ### 已知阻塞
 
 - `storaged`：注册前要求 `android.hardware.health.IHealth/default`，HIDL 走 `/dev/hwbinder`（我们只接管 `/dev/binder`）。
