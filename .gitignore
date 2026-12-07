@@ -511,3 +511,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/data/client-modules-boot-injections.js
 !/scripts/probes/data/client-modules-diag-harness-head.js
 !/scripts/probes/data/client-modules-diag-harness-tail.js
+!/scripts/probes/m2_demo.sh
