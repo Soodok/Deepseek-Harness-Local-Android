@@ -446,6 +446,7 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/_test_settings_inline_panels.py
 
 # v1.8.x：ask 接管 + 插话补丁的守卫探针（各有负对照 / 真实校验器 / 设备下发字节三层）
+!/scripts/probes/m4_demo.sh
 !/scripts/probes/_test_ask_overlay_autoraise.py
 !/scripts/probes/_test_ask_schema_real.mjs
 !/scripts/probes/_test_steer_patch.py
@@ -490,3 +491,18 @@ docs/ui-preview/.preview-server.json
 # 2026-12-04：发布页只发 arm64 的守卫。同一批决策（debug 与 x86_64 都不外发），
 # 判据分散在三个发布作业里，必须有离线探针防止「只改一处」。
 !/scripts/probes/_test_release_arm64_only.py
+
+# 2026-12-07：首页缓存指令守卫（反馈 80fd70d6a5c9 冷启白屏）。首页是每次请求现场
+# 渲染的 shell，里面的 bundle URL 带 rev；缓存住 shell 就缓存住一组会失效的 URL。
+# 补丁与探针都必须入库 —— 补丁漏打等于白屏没修，静默 WARN 跳过的成本太高。
+!/scripts/probes/_test_frontend_static_no_store.py
+!/scripts/probes/_frontend_static_no_store.mjs
+
+# 2026-12-07：引擎侧白屏诊断（同一反馈 80fd70d6a5c9 的另一层）。那句
+# 「HTML did not preload」把三种成因混成一句，补丁把 script 标签 / performance
+# 条目 / service worker 状态拼进消息。夹具是真实引擎产物切出的 bootInjections 全文，
+# 探针用 node 真跑；补丁与夹具都必须入库，否则 clone 下来无法复跑。
+!/scripts/probes/_test_client_modules_diagnostics.py
+!/scripts/probes/data/client-modules-boot-injections.js
+!/scripts/probes/data/client-modules-diag-harness-head.js
+!/scripts/probes/data/client-modules-diag-harness-tail.js
