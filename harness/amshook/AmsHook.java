@@ -98,10 +98,16 @@ public class AmsHook {
                         aiC.getField("dataDir").set(ai, "/data/local/tmp");
                         aiC.getField("uid").setInt(ai, 2000);
                         aiC.getField("targetSdkVersion").setInt(ai, 30);
+                        String cls = System.getenv("HAPP_CLASS") != null ? System.getenv("HAPP_CLASS") : "MyApp";
+                        aiC.getField("className").set(ai, cls);
                         for (String fn : new String[]{"disabledCompatChanges", "splitNames", "sharedLibraryFiles"}) {
                             try { aiC.getField(fn).set(ai, fn.equals("splitNames") ? new String[0] : (fn.equals("sharedLibraryFiles") ? new String[0] : new long[0])); }
                             catch (Throwable ig) { }
                         }
+                        System.out.println("AI pkg=" + aiC.getField("packageName").get(ai)
+                                + " cls=" + aiC.getField("className").get(ai)
+                                + " src=" + aiC.getField("sourceDir").get(ai)
+                                + " dataDir=" + aiC.getField("dataDir").get(ai));
                         argv[i] = ai;
                     } else if (n.equals("android.content.res.Configuration")) {
                         Class<?> cfg = Class.forName("android.content.res.Configuration");
@@ -136,6 +142,34 @@ public class AmsHook {
                             Object app = f.get(cur);
                             System.out.println("APP_STATE initialApplication=" + app
                                     + (app != null ? " class=" + app.getClass().getName() : ""));
+                            try {
+                                Field fb = at.getDeclaredField("mBoundApplication");
+                                fb.setAccessible(true);
+                                Object ba = fb.get(cur);
+                                if (ba != null) {
+                                    Field fa = ba.getClass().getDeclaredField("appInfo");
+                                    fa.setAccessible(true);
+                                    Object ai2 = fa.get(ba);
+                                    Class<?> aiC = ai2.getClass();
+                                    System.out.println("CL " + dlInfo(ba));
+                                    System.out.println("BOUND appInfo src=" + aiC.getField("sourceDir").get(ai2)
+                                            + " pkg=" + aiC.getField("packageName").get(ai2)
+                                            + " cls=" + aiC.getField("className").get(ai2)
+                                            + " nativeLib=" + aiC.getField("nativeLibraryDir").get(ai2)
+                                            + " publicSrc=" + aiC.getField("publicSourceDir").get(ai2));
+                                }
+                            } catch (Throwable t2) { System.out.println("BOUND_ERR " + t2); }
+                            try {
+                                if (app != null) {
+                                    Class<?> ac = Class.forName("android.content.ContextWrapper");
+                                    android.content.Context ctx = (android.content.Context) app;
+                                    System.out.println("APP_CTX pkg=" + ctx.getPackageName()
+                                            + " res=" + ctx.getResources());
+                                    int id = ctx.getResources().getIdentifier("app_name", "string", "com.android.dreams.basic");
+                                    System.out.println("APP_CTX app_name id=0x" + Integer.toHexString(id)
+                                            + " value=" + (id != 0 ? ctx.getResources().getString(id) : "n/a"));
+                                }
+                            } catch (Throwable t3) { System.out.println("APP_CTX_ERR " + t3); }
                         } catch (Throwable t) {
                             System.out.println("APP_STATE_ERR " + t);
                         }
@@ -149,6 +183,18 @@ public class AmsHook {
                 Throwable cause = c.getCause();
                 if (cause != null) { System.out.println("BIND CAUSE " + cause); }
             }
+        }
+
+        static String dlInfo(Object ba) {
+            try {
+                Field fi = ba.getClass().getDeclaredField("info");
+                fi.setAccessible(true);
+                Object loadedApk = fi.get(ba);
+                if (loadedApk == null) return "info=null";
+                java.lang.reflect.Method m = loadedApk.getClass().getMethod("getClassLoader");
+                ClassLoader cl = (ClassLoader) m.invoke(loadedApk);
+                return "loadedApk.cl=" + cl + " parent=" + (cl != null ? cl.getParent() : null);
+            } catch (Throwable t) { return "dlInfo err " + t; }
         }
 
         void dumpCallbacks(Object thread) {
