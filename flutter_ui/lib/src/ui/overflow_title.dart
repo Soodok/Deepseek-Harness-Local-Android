@@ -3,7 +3,29 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 const double _scrollSpeed = 28;
+
+/// The wait before the first pass, so the beginning can be read in place.
 const Duration _pause = Duration(milliseconds: 1500);
+
+/// The rest after every completed pass, back at the beginning.
+const Duration _loopPause = Duration(seconds: 4);
+
+/// How far the text dissolves into each edge instead of being cut off.
+const double _fadeWidth = 18;
+
+/// How strongly the leading and trailing edges fade, from 0 (sharp) to 1
+/// (fully dissolved over [_fadeWidth]), for a title moved [offset] along a
+/// loop of [travel].
+///
+/// The trailing edge always fades while the text overflows, hinting that it
+/// continues. The leading edge fades in as the text starts to leave and fades
+/// out again as the next copy arrives, so the join of two passes never snaps.
+@visibleForTesting
+({double leading, double trailing}) marqueeFade(double offset, double travel) {
+  if (travel <= 0) return (leading: 0, trailing: 0);
+  final away = offset < travel - offset ? offset : travel - offset;
+  return (leading: (away / _fadeWidth).clamp(0.0, 1.0), trailing: 1);
+}
 
 /// A single-line title that pans only when its measured text exceeds its width.
 class OverflowTitle extends StatefulWidget {
@@ -34,6 +56,9 @@ class _OverflowTitleState extends State<OverflowTitle>
   bool _tickerEnabled = true;
   bool _reduceMotion = false;
   bool _restartPending = false;
+
+  /// Whether the next rest follows a completed pass rather than a (re)start.
+  bool _looped = false;
 
   @override
   void initState() {
@@ -70,7 +95,7 @@ class _OverflowTitleState extends State<OverflowTitle>
     }
     if (_controller.isAnimating || _pauseTimer != null) return;
     if (_controller.value == 0) {
-      _pauseTimer = Timer(_pause, () {
+      _pauseTimer = Timer(_looped ? _loopPause : _pause, () {
         _pauseTimer = null;
         _controller.forward();
       });
@@ -83,6 +108,7 @@ class _OverflowTitleState extends State<OverflowTitle>
     if (status != AnimationStatus.completed) return;
     // The second copy is now exactly where the first copy started.
     _controller.value = 0;
+    _looped = true;
     _syncMotion();
   }
 
@@ -90,6 +116,7 @@ class _OverflowTitleState extends State<OverflowTitle>
     _pauseTimer?.cancel();
     _pauseTimer = null;
     _controller.stop();
+    if (reset) _looped = false;
     if (reset && _controller.value != 0) _controller.value = 0;
   }
 
@@ -189,36 +216,54 @@ class _OverflowTitleState extends State<OverflowTitle>
             softWrap: false,
             overflow: TextOverflow.clip,
           );
+          final travel = textWidth + gapWidth;
+          final fade = (_fadeWidth / width).clamp(0.0, .25);
           return SizedBox(
             width: width,
             height: height,
-            child: ClipRect(
-              child: OverflowBox(
-                alignment: AlignmentDirectional.centerStart,
-                minWidth: textWidth * 2 + gapWidth,
-                maxWidth: textWidth * 2 + gapWidth,
-                child: AnimatedBuilder(
-                  animation: _controller,
-                  builder: (context, _) {
-                    final offset = _offset;
-                    final signed = direction == TextDirection.rtl
-                        ? offset
-                        : -offset;
-                    return Transform.translate(
-                      offset: Offset(signed, 0),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        textDirection: direction,
-                        children: [
-                          text,
-                          SizedBox(width: gapWidth),
-                          copy,
-                        ],
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) {
+                final offset = _offset;
+                final signed = direction == TextDirection.rtl
+                    ? offset
+                    : -offset;
+                final edges = marqueeFade(offset, travel);
+                return ShaderMask(
+                  key: const ValueKey('overflow-title-fade'),
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (bounds) => LinearGradient(
+                    begin: AlignmentDirectional.centerStart,
+                    end: AlignmentDirectional.centerEnd,
+                    colors: [
+                      Color.fromRGBO(0, 0, 0, 1 - edges.leading),
+                      const Color(0xFF000000),
+                      const Color(0xFF000000),
+                      Color.fromRGBO(0, 0, 0, 1 - edges.trailing),
+                    ],
+                    stops: [0, fade, 1 - fade, 1],
+                  ).createShader(bounds, textDirection: direction),
+                  child: ClipRect(
+                    child: OverflowBox(
+                      alignment: AlignmentDirectional.centerStart,
+                      minWidth: textWidth * 2 + gapWidth,
+                      maxWidth: textWidth * 2 + gapWidth,
+                      child: Transform.translate(
+                        offset: Offset(signed, 0),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          textDirection: direction,
+                          children: [
+                            text,
+                            SizedBox(width: gapWidth),
+                            copy,
+                          ],
+                        ),
                       ),
-                    );
-                  },
-                ),
-              ),
+                    ),
+                  ),
+                );
+              },
             ),
           );
         },

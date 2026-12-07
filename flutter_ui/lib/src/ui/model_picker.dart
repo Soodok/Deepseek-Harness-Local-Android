@@ -76,12 +76,10 @@ class _ModelGroupListState extends State<ModelGroupList> {
                 .firstOrNull
                 ?.label,
             open: _open.contains(group.name),
-            onTap: () {
-              InteractionHaptics.optionChosen();
-              setState(() {
-                if (!_open.remove(group.name)) _open.add(group.name);
-              });
-            },
+            // Browsing a group is not an outcome, so it stays silent.
+            onTap: () => setState(() {
+              if (!_open.remove(group.name)) _open.add(group.name);
+            }),
           ),
           // The rows unfold from under their header and fade in; closing
           // folds them back. The old rows leave the tree once folded.

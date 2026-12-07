@@ -234,20 +234,21 @@ void main() {
     expect(effortHint(model, 'high'), contains('更深入'));
   });
 
-  testWidgets('a tick per group toggle, per model pick, per level crossed', (
+  testWidgets('a tick per model pick and per level crossed, none for browsing', (
     tester,
   ) async {
     final haptics = _recordHaptics(tester);
     final controller = await _open(tester);
     expect(haptics, isEmpty);
 
+    // Opening a provider group is browsing, not an outcome: no tick.
     await tester.tap(find.byKey(const ValueKey('model-group-Alpha')));
     await _frames(tester);
-    expect(haptics, ['selectionClick']);
+    expect(haptics, isEmpty);
 
     await tester.tap(find.byKey(const ValueKey('model-option-a-pro')));
     await _frames(tester);
-    expect(haptics, ['selectionClick', 'selectionClick']);
+    expect(haptics, ['selectionClick']);
     haptics.clear();
 
     // From the default 中 to 极高 crosses two levels: two ticks, however many

@@ -94,7 +94,8 @@ void main() {
   });
 
   testWidgets(
-    'overflow loops forward with a two-space gap and a 1.5-second pause',
+    'overflow loops forward with a two-space gap, a 1.5-second first wait '
+    'and a 4-second rest after every pass',
     (tester) async {
       await _pump(tester);
       final start = _x(tester);
@@ -116,7 +117,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 2));
       // At the join, an identical copy occupies the same visible pixels.
       expect(tester.binding.transientCallbackCount, 0);
-      await tester.pump(const Duration(milliseconds: 1499));
+      // Every completed pass rests four seconds at the beginning. Pump in
+      // steps: a single long pump draws one frame and would hide an early
+      // start.
+      for (var i = 0; i < 39; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pump(const Duration(milliseconds: 99));
       expect(_x(tester), closeTo(start, 0.1));
       await tester.pump(const Duration(milliseconds: 1));
       await tester.pump(const Duration(milliseconds: 500));
@@ -355,4 +362,30 @@ void main() {
       }
     },
   );
+
+  test('edges dissolve instead of cutting the text off', () {
+    // At rest the beginning stays crisp; the far edge hints there is more.
+    expect(marqueeFade(0, 300), (leading: 0.0, trailing: 1.0));
+    // Leaving the beginning, the near edge fades in over the first pixels.
+    expect(marqueeFade(9, 300).leading, closeTo(.5, 1e-9));
+    expect(marqueeFade(150, 300).leading, 1);
+    // As the next copy arrives the near edge clears again, so the join of
+    // two passes never snaps.
+    expect(marqueeFade(291, 300).leading, closeTo(.5, 1e-9));
+    expect(marqueeFade(300, 300).leading, 0);
+    // A title that fits has no fade at all.
+    expect(marqueeFade(0, 0), (leading: 0.0, trailing: 0.0));
+  });
+
+  testWidgets('only an overflowing title is masked at its edges', (
+    tester,
+  ) async {
+    await _pump(tester, text: 'Short', width: 240);
+    expect(find.byKey(const ValueKey('overflow-title-fade')), findsNothing);
+    await _pump(tester);
+    expect(find.byKey(const ValueKey('overflow-title-fade')), findsOneWidget);
+    // Reduced motion keeps the title still but still dissolves the far edge.
+    await _pump(tester, reduceMotion: true);
+    expect(find.byKey(const ValueKey('overflow-title-fade')), findsOneWidget);
+  });
 }
