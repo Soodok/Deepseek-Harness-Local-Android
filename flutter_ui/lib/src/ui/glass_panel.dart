@@ -24,7 +24,8 @@ class DshGlassStyle {
   /// Fill used while the backdrop is visible through the blur.
   final Color fill;
 
-  /// Near-opaque fill used when blur is off (reduce motion / high contrast).
+  /// Opaque fill used when blur is off (reduce motion / high contrast): any
+  /// see-through share lets the text behind ghost through the panel.
   final Color fallbackFill;
 
   /// 0.5–1dp edge stroke that defines the pane on any background.
@@ -57,7 +58,7 @@ class DshGlassStyle {
       // shadow, no second hairline ring.
       return DshGlassStyle(
         fill: palette.surface.withValues(alpha: .34),
-        fallbackFill: palette.surface.withValues(alpha: .97),
+        fallbackFill: palette.surface,
         hairline: Colors.transparent,
         rim: Colors.white.withValues(alpha: light ? .55 : .16),
         blurSigma: 8 * scale,
@@ -74,7 +75,7 @@ class DshGlassStyle {
     return light
         ? DshGlassStyle(
             fill: palette.surface.withValues(alpha: .62),
-            fallbackFill: palette.surface.withValues(alpha: .97),
+            fallbackFill: palette.surface,
             hairline: ink.withValues(alpha: .10),
             rim: Colors.white.withValues(alpha: .82),
             blurSigma: 16 * scale,
@@ -94,7 +95,7 @@ class DshGlassStyle {
           )
         : DshGlassStyle(
             fill: palette.surface.withValues(alpha: .58),
-            fallbackFill: palette.surface.withValues(alpha: .97),
+            fallbackFill: palette.surface,
             hairline: Colors.white.withValues(alpha: .12),
             rim: Colors.white.withValues(alpha: .16),
             blurSigma: 16 * scale,

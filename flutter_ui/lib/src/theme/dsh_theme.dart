@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'dsh_tokens.dart';
+
 class DshColors {
   const DshColors({
     required this.ink,
@@ -462,7 +464,7 @@ class DshTheme {
         );
     return ThemeData(
       useMaterial3: true,
-      extensions: [DshColorTheme(colors)],
+      extensions: [DshColorTheme(colors), DshTokens.standard],
       brightness: brightness,
       colorScheme: scheme,
       scaffoldBackgroundColor: paper,

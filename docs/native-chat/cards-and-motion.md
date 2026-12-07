@@ -19,6 +19,24 @@
 | 推理强度跨档 | 选择 | 滑条每跨过一档一次；同档拖动、点回当前档不触发 |
 | 弹出插话选择 | 中等（mediumImpact） | 长按发送键，「插话 / 排队」选择真正弹出 |
 
+### 1.1 设计令牌与共用组件
+
+自 2026-12-07 起，对话界面的圆角、间距、字号与动效统一取自 `flutter_ui/lib/src/theme/dsh_tokens.dart`（`DshTokens.of(context)`），数值见设计规格 `docs/superpowers/specs/2026-12-07-native-ui-design-system-design.md` 第 3 节。系统开启「减少动态效果」时，`DshTokens.of` 返回的所有过渡时长为 0，循环动画停止。玻璃面板在该模式下（以及高对比度模式下）关闭模糊，改用完全不透明的底色，避免背后的文字透出。
+
+共用组件位于 `flutter_ui/lib/src/ui/design/`：
+
+| 组件 | 用途 |
+| --- | --- |
+| `DshSurface` | 卡片、胶囊、内嵌块三种表面；可点按时按压缩至 97.5%，并标为按钮供读屏使用；状态只改描边与图标颜色；未指定样式的文字在卡片中按正文 15 号显示，在内嵌块中按等宽 13 号显示 |
+| `showDshFloatingPanel` | 玻璃浮层：快速选择或一眼查看；与锚点同宽，但不窄于 280 dp，并保持在屏幕内；8 dp 外移入并由 96% 放大，落定微回弹；同一时刻只有一个 |
+| `showDshSheet` / `DshSheetPager` | 底部面板：较长内容；半屏起，可拖至全屏，下拉关闭；面板内翻页右进左出，被覆盖的页面保留滚动位置等状态 |
+| `showDshConfirm` | 玻璃确认框：取代 Material 原生对话框；背景遮罩在浅色与深色主题下都压暗屏幕 |
+| `DshEnter` / `dshStaggered` / `DshSwap` / `DshReorderItem` / `dshReorderProxy` | 入场、依次入场、内容替换、列表增删与拖动 |
+
+门禁测试 `flutter_ui/test/design_token_gate_test.dart` 统计 `lib/src/ui/`（设置页除外）中写死的圆角、字号、毫秒时长与 `Curves.*`：`design/` 必须为 0，其余文件不得超过 `test/design_token_baseline.json` 中的基线；迁移使某文件数量下降时，须在同一改动中下调基线。
+
+本文其余各节描述的是迁移前的现状（例如上面的 `easeOutBack` 落定曲线），随批次 1–4 逐节改写。
+
 ## 2. 顶栏卡片组
 
 顶栏由「菜单 · 标题 · 卡片组 · 更多」组成。卡片组是叠放的卡片，最前一张显示文字，后面的卡片逐层上移、缩小、变淡。

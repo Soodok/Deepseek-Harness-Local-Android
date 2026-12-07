@@ -278,4 +278,35 @@ void main() {
     );
     expect(fill.color.a, 1);
   });
+
+  testWidgets('reduced motion alone still gets an opaque glass fill', (
+    tester,
+  ) async {
+    // Without blur, a see-through fill lets the text behind ghost through
+    // the panel's own rows (seen on the emulator at 97 %).
+    Widget app({required bool calm, required bool dark}) => MaterialApp(
+      theme: dark ? DshTheme.dark() : DshTheme.light(),
+      home: MediaQuery(
+        data: MediaQueryData(disableAnimations: calm),
+        child: const Scaffold(body: GlassPanel(child: Text('panel rows'))),
+      ),
+    );
+    Color fill() => tester
+        .widget<ColoredBox>(
+          find.descendant(
+            of: find.byType(BackdropFilter),
+            matching: find.byType(ColoredBox),
+          ),
+        )
+        .color;
+    for (final dark in [false, true]) {
+      await tester.pumpWidget(app(calm: true, dark: dark));
+      await tester.pumpAndSettle();
+      expect(fill().a, 1, reason: dark ? 'dark' : 'light');
+      // Negative control: with blur on, the fill is see-through by design.
+      await tester.pumpWidget(app(calm: false, dark: dark));
+      await tester.pumpAndSettle();
+      expect(fill().a, lessThan(1), reason: dark ? 'dark' : 'light');
+    }
+  });
 }
