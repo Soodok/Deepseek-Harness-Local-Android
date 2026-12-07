@@ -496,13 +496,13 @@ android {
         // v1.6.0-beta.37（2026-12-04）：端点目录数据按主题拆到 engine/catalog/（主文件 2600 -> 510 行，
         // golden 逐字段锁死等价性，设备侧 /dev/help 178 条 0 差异）；设置页扩展补链迁移改为进程内
         // 只跑一次，扩展计数移出主线程并加代次守卫；发布页只发 arm64（x86_64 与 debug 仍构建、不上传）。
-        versionCode = 413
+        versionCode = 601
         // v1.5.0 起进入 1.5 系列：设备能力（蓝牙报文/WiFi 底层/定时提醒）+ AI 开关 UI。
         // versionName 允许带后缀（Android 不校验格式）。v1.5.0 起 CI 支持两种 tag 形态
         // （见 android-build.yml:68-86）：v1.5.0（正式版，prerelease: false）与
         // v1.5.0-beta.2（试发行，prerelease: true），但 tag 必须与 versionName 完全拼得上
         // （publish-release 的 `test "$GITHUB_REF_NAME" = "v$V"`），所以打 tag 前先确认这里。
-        versionName = "1.6.0-beta.37"
+        versionName = "1.6.0-gecko.1"
 
         ndk {
             abiFilters += listOf(targetAbi)

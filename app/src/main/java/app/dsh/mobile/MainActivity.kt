@@ -206,6 +206,20 @@ class MainActivity : ThemedActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 用户主动打开了 App → 清除「显式退出」标记，恢复正常保活行为。
+        // 与 EngineService.exitCompletely() 的置位成对：退出后不复活，重开即恢复。
+        runCatching { DshApp.setUserExitedExplicitly(this, false) }
+        // ★首启保护必须在「转交 Gecko 宿主」之前。
+        //   引导页负责写入权限模式（普通/Shizuku/Root）、语言、主题、屏幕方向、
+        //   页面缩放、设置页布局、沉浸式共 7 项设置（见 OnboardingActivity.commitNow）。
+        //   原先这段判断排在转交之后，于是自带内核的包**第一次安装直接进浏览器**，
+        //   用户永远没机会选 Shizuku/Root，也拿不到语言/主题选择 —— 等于残废版。
+        //   两种形态都必须先过引导。
+        if (!Privilege.isOnboarded(this)) {
+            startActivity(Intent(this, OnboardingActivity::class.java))
+            finish()
+            return
+        }
         // 自带内核构建（-PwithGecko=true）：把用户直接交给 Gecko 宿主。
         //
         // 为什么在这里转交而不是把 LowBrowserActivity 设成 launcher：
@@ -228,15 +242,6 @@ class MainActivity : ThemedActivity() {
         appliedTheme = ThemePref.get(this)
         appliedAccent = Accent.current(this).argb
         appliedPalette = ThemeAccent.selected(this)
-        // 用户主动打开了 App → 清除「显式退出」标记，恢复正常保活行为。
-        // 与 EngineService.exitCompletely() 的置位成对：退出后不复活，重开即恢复。
-        runCatching { DshApp.setUserExitedExplicitly(this, false) }
-        // 首启保护：若用户尚未完成引导（如直接拉起 MainActivity），先跳 Onboarding
-        if (!Privilege.isOnboarded(this)) {
-            startActivity(Intent(this, OnboardingActivity::class.java))
-            finish()
-            return
-        }
         setContentView(R.layout.activity_main)
         bottomToolbarCollapsed = savedInstanceState?.getBoolean("bottom_toolbar_collapsed") ?: false
 
