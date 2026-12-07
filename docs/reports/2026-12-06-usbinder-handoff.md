@@ -550,6 +550,12 @@ shim 里组帧用的 `g_rw_buf` 是**进程级静态缓冲**，而 `cmd` 有主�
 
 修法：`static __thread uint8_t g_rw_buf[RW_MAX]`。修完冷启压测 20×2 全 0 失败（修复前 4/20）。
 
+### 已修：miniinit 拉起的服务"没注册"的假象
+
+`miniinit` 组装子进程环境时只拷了 **前 8 个** environment 变量，`LD_PRELOAD` 和 `USBINDER_SOCK` 恰好排在后面 →
+被拉起的服务根本没加载 shim，binder 调用走真实内核，表现就是"服务起来了但没注册"。
+修法：把父进程**全部**环境传下去。修完 `init.rc` 拉起 broker + drmserver，`service list` 正常显示。
+
 ### 已知阻塞
 
 - `storaged`：注册前要求 `android.hardware.health.IHealth/default`，HIDL 走 `/dev/hwbinder`（我们只接管 `/dev/binder`）。
