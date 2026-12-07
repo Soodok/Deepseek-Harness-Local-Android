@@ -64,3 +64,38 @@ Android 14 用 `ZygoteCommandBuffer`，**换行分帧**：
 | `zfork` | 按换行分帧发完整 fork 请求 |
 | `sockcheck` | 复刻 `android_get_control_socket` 判据，验证 fd 是否合格 |
 | `execwrap` | 打印 socket env/fd 后 exec 目标（排障用） |
+
+## 四、fork 打通（R122 完成）
+
+最终可用的请求：
+
+```
+zfork -p /dev/socket/zygote_secondary \
+  --runtime-args --setuid=1000 --setgid=1000 --seinfo=platform --target-sdk-version=34
+```
+
+实测（连续 6 次，0 次 abort）：
+
+```
+REPLY pid=6905 usingWrapper=0
+REPLY pid=6920 usingWrapper=0
+REPLY pid=6947 usingWrapper=0
+REPLY pid=6997 usingWrapper=0
+REPLY pid=7017 usingWrapper=0
+REPLY pid=7039 usingWrapper=0
+```
+
+### 一路上修掉的五个坑（每条都是 abort 的直接原因）
+
+| # | 现象 | 根因 | 修法 |
+|---|---|---|---|
+| 1 | `Socket name not allowlisted` | 监听 socket 必须在 /dev/socket/ 且名字在白名单 | `--sockdir /dev/socket` + `zygote_secondary` |
+| 2 | `Unsupported AF_UNIX socket (fd=12) with empty path` | zygote 检查自己继承的 fd，匿名 socketpair（adb shell 的 pty）非法 | miniinit 在 exec 前关闭所有未声明的 fd |
+| 3 | `Not allowlisted (52): …/zygote2.log` | 服务 stdout 指向普通文件，被 fd 白名单拒绝 | `UB_SVC_LOG=null` → 重定向到 /dev/null |
+| 4 | `selinux_android_setcontext(0, 0, "(null)", "(null)") failed` | 没给 seInfo，且 uid 0 在 seapp_contexts 里无匹配 | 显式 `--seinfo=platform` |
+| 5 | `setcontext … uid 0, seinfo default: Success` | uid 0 + seinfo default 仍然不匹配 | 用 `--setuid=1000 --setgid=1000`（system 用户）|
+
+### 回复格式
+
+回复是 **5 字节二进制**：4 字节 pid（**大端**，Java `DataOutputStream.writeInt`）+ 1 字节 usingWrapper。
+按小端解析会得到负数（例如 `-686161920`），这是最初误判成失败的原因。
