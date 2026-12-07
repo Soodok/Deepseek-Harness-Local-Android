@@ -516,3 +516,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/m7_demo.sh
 !/scripts/probes/full_chain.sh
 !/scripts/probes/m2_matrix.sh
+!/scripts/probes/m7_soak30.sh
