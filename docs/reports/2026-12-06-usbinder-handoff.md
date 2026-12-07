@@ -505,3 +505,35 @@ conn 1 closed
 定位建议（旧）：在 broker 收到 shellCommand 时记录「帧内 FD 对象数 vs 随帧 SCM_RIGHTS 的 fd 数」，
 不一致即命中；或在 shim 接收侧记录 fd 改写前后的编号。
 
+
+## M1 达成：真实系统服务二进制接入（2026-12-07）
+
+判据：**未修改的 AOSP 服务端二进制**注册进我们的用户态 servicemanager，**未修改的 AOSP 客户端**能看到它。
+
+```
+$ service list      → Found 3 services: incident / drm.drmManager / gpu
+$ service check drm.drmManager → found
+$ service check no.such        → not found
+```
+
+### 这一代 Android 的真实协议（实测，不是猜）
+
+| 项 | Android 14（模拟器） | 说明 |
+|---|---|---|
+| getService | code 4，回复 32 字节 nullable-binder 布局 | `[0][type][flags][handle][pad][cookie(8)][0x0c]` + offsets(u64)=[4] |
+| service check | code 2，同样是 nullable-binder | 不是 bool；missing 时 type=0x73622a85、handle=0、osize=0 |
+| listServices | 无参数（parcel 只有描述符） | 回复 `[status][count][String16...]` |
+| addService | 描述符在前，服务名是最后一个 String16 | 回复必须是 `status=0`（原先把 handle 当 status，incidentd 因此退出） |
+| 同名注册 | 第二次返回 `-17 (EEXIST)` | 不覆盖 |
+| servicemanager 句柄 | 0（context manager） | 早先误用 1000 |
+
+### 服务矩阵（可复现）
+
+`sh matrix.sh`：5 项断言（broker 日志注册行 / list 恰为 1 个 / list 含服务名 / missing→not found / 杀进程后清理），
+附负对照 `sh matrix.sh negative`（不加载 shim，真实系统 287 个服务 → 证明判据有区分力）。
+
+### 已知阻塞
+
+- `storaged`：注册前要求 `android.hardware.health.IHealth/default`，HIDL 走 `/dev/hwbinder`（我们只接管 `/dev/binder`）。
+- `tombstoned`：libcutils 要求 `/dev/socket/tombstoned` 路径语义，`sockexec` 传 fd 仍判失败（留给 M3 的 init）。
+
