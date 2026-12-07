@@ -68,3 +68,30 @@ D Zygote: Forked child process …  → 0.5s 后又 exited due to signal 9
 重启后确认健康：`zygote64 355` / `system_server 544`，load 从 12.75 回落到 3.37。
 
 **结论**：这类实验必须「一次一启动、跑完立刻清理」，不要把我们的 zygote 留在设备上过夜。
+
+## 七、enforcing 下为什么还是不通：SELinux 类型而非路径
+
+把 broker socket 从 `/data/local/tmp/usbinder/usbinder.sock` 换到 `/dev/socket/dsh_broker` 后，
+标签从 `shell_data_file` 变成 `socket_device`，但**仍然被拒**：
+
+```
+avc: denied { write } for name="dsh_broker" dev="tmpfs" ino=726
+  scontext=u:r:system_server:s0 tcontext=u:object_r:socket_device:s0 tclass=sock_file permissive=0
+```
+
+结论：`system_server` 域只被允许写**自己类型**的 socket（`zygote_socket`、`virtualizationservice_socket` 等），
+通用的 `socket_device` 也在拒绝之列。
+
+所以 enforcing 下要跑通，必须：
+
+1. 定义新类型 `dsh_broker_socket` 并给 socket 打标签（`sepolicy` 文件 + `restorecon`）；
+2. 加规则：`allow system_server dsh_broker_socket:sock_file write;` 与 `unix_socket_connect`。
+
+这需要**改系统 sepolicy**（root + 自定义策略），不是应用层能解决的。
+因此结论是分层的：
+
+| 条件 | 可行性 |
+|---|---|
+| SELinux permissive | ✅ 已验证：broker 收到 `addService`，system_server 跑 118 条 timing |
+| enforcing + 自定义 sepolicy | 需改系统策略，未做 |
+| enforcing + 现有标签 | ❌ 不可行（两种标签都被拒）|
