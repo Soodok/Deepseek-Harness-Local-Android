@@ -185,6 +185,10 @@ public class AmsHook {
                                             Boolean.FALSE, Boolean.TRUE, Boolean.FALSE);
                                     Method mk = lapk3.getMethod("makeApplication", boolean.class, Class.forName("android.app.Instrumentation"));
                                     Object app3 = mk.invoke(l3, Boolean.FALSE, null);
+                                    if (app3 != null) {
+                                        ((android.app.Application) app3).onCreate();
+                                        System.out.println("MYAPP_ONCREATE_CALLED");
+                                    }
                                     System.out.println("MYAPP_INSTANCE " + app3 + " class=" + (app3 != null ? app3.getClass().getName() : "null")
                                             + " pkg=" + (app3 != null ? ((android.content.Context) app3).getPackageName() : "-"));
                                 }

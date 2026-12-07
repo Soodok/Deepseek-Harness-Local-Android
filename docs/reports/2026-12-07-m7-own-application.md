@@ -54,5 +54,15 @@ framework 不会自动调 `onCreate()`（只有传了 Instrumentation 才走 cal
 
 ## 更新（同日补测）
 
-下一轮已补：手动调 onCreate 后 `MYAPP_ON_CREATE pkg=com.android.dreams.basic` 打印成功，
-即 Application 生命周期入口可以完整走通。
+已补测（2026-12-07 14:14，同机同命令）：
+
+```
+MYAPP_CTOR
+MYAPP_ON_CREATE pkg=com.android.dreams.basic
+MYAPP_ONCREATE_CALLED
+MYAPP_INSTANCE MyApp@de9a4e8 class=MyApp pkg=com.android.dreams.basic
+APP_CTX pkg=com.android.dreams.basic res=android.content.res.Resources@8dbe1ef
+APP_CTX app_name id=0x7f050000 value=Basic Daydreams
+```
+
+构造器 → onCreate（包名正确）→ 实例可用，Application 生命周期入口完整走通。
