@@ -128,6 +128,7 @@ public class AmsHook {
                         argv[i] = new long[0];
                     }
                 }
+                injectLoadedApk(argv, pt);
                 System.out.println("BIND invoke start (" + pt.length + " args)");
                 bind.invoke(thread, argv);
                 System.out.println("BIND returned OK");
@@ -160,6 +161,46 @@ public class AmsHook {
                                 }
                             } catch (Throwable t2) { System.out.println("BOUND_ERR " + t2); }
                             try {
+                                // 用 framework 自己的 LoadedApk.makeApplication 创建我们自己的 Application
+                                Class<?> at3 = Class.forName("android.app.ActivityThread");
+                                Object cur3 = at3.getMethod("currentActivityThread").invoke(null);
+                                Field fb3 = at3.getDeclaredField("mBoundApplication");
+                                fb3.setAccessible(true);
+                                Object ba3 = fb3.get(cur3);
+                                if (ba3 != null) {
+                                    Field fa3 = ba3.getClass().getDeclaredField("appInfo");
+                                    fa3.setAccessible(true);
+                                    android.content.pm.ApplicationInfo ai3 = new android.content.pm.ApplicationInfo((android.content.pm.ApplicationInfo) fa3.get(ba3));
+                                    ai3.className = "MyApp";
+                                    ai3.nativeLibraryDir = "/system/lib64";
+                                    ai3.dataDir = "/data/local/tmp";
+                                    ai3.flags |= 0x4; // FLAG_HAS_CODE
+                                    Class<?> compatC3 = Class.forName("android.content.res.CompatibilityInfo");
+                                    Object compat3 = compatC3.getField("DEFAULT_COMPATIBILITY_INFO").get(null);
+                                    Class<?> lapk3 = Class.forName("android.app.LoadedApk");
+                                    java.lang.reflect.Constructor<?> c3 = lapk3.getConstructor(at3,
+                                            android.content.pm.ApplicationInfo.class, compatC3, ClassLoader.class,
+                                            boolean.class, boolean.class, boolean.class);
+                                    Object l3 = c3.newInstance(cur3, ai3, compat3, AmsHook.class.getClassLoader(),
+                                            Boolean.FALSE, Boolean.TRUE, Boolean.FALSE);
+                                    Method mk = lapk3.getMethod("makeApplication", boolean.class, Class.forName("android.app.Instrumentation"));
+                                    Object app3 = mk.invoke(l3, Boolean.FALSE, null);
+                                    System.out.println("MYAPP_INSTANCE " + app3 + " class=" + (app3 != null ? app3.getClass().getName() : "null")
+                                            + " pkg=" + (app3 != null ? ((android.content.Context) app3).getPackageName() : "-"));
+                                }
+                            } catch (Throwable t4) {
+                                Throwable c4 = (t4 instanceof InvocationTargetException) ? ((InvocationTargetException) t4).getTargetException() : t4;
+                                System.out.println("MYAPP_ERR " + c4);
+                                StackTraceElement[] st4 = c4.getStackTrace();
+                                for (int i = 0; i < st4.length && i < 8; i++) System.out.println("  at " + st4[i]);
+                                Throwable cause4 = c4.getCause();
+                                if (cause4 != null) {
+                                    System.out.println("MYAPP_CAUSE " + cause4);
+                                    StackTraceElement[] cs = cause4.getStackTrace();
+                                    for (int i = 0; i < cs.length && i < 6; i++) System.out.println("  c at " + cs[i]);
+                                }
+                            }
+                            try {
                                 if (app != null) {
                                     Class<?> ac = Class.forName("android.content.ContextWrapper");
                                     android.content.Context ctx = (android.content.Context) app;
@@ -185,6 +226,35 @@ public class AmsHook {
             }
         }
 
+        static void injectLoadedApk(Object[] argv, Class<?>[] pt) {
+            try {
+                android.content.pm.ApplicationInfo ai = null;
+                Object compat = null;
+                for (int i = 0; i < pt.length; i++) {
+                    if (argv[i] instanceof android.content.pm.ApplicationInfo) ai = (android.content.pm.ApplicationInfo) argv[i];
+                    if (pt[i].getName().equals("android.content.res.CompatibilityInfo")) compat = argv[i];
+                }
+                if (ai == null || compat == null) { System.out.println("LOADEDAPK_SKIP"); return; }
+                Class<?> at = Class.forName("android.app.ActivityThread");
+                Object cur = at.getMethod("currentActivityThread").invoke(null);
+                Class<?> lapk = Class.forName("android.app.LoadedApk");
+                Class<?> compatC = Class.forName("android.content.res.CompatibilityInfo");
+                java.lang.reflect.Constructor<?> ctor = lapk.getConstructor(at,
+                        android.content.pm.ApplicationInfo.class, compatC, ClassLoader.class,
+                        boolean.class, boolean.class, boolean.class);
+                Object loaded = ctor.newInstance(cur, ai, compat, AmsHook.class.getClassLoader(),
+                        Boolean.FALSE, Boolean.TRUE, Boolean.FALSE);
+                Field mp = at.getDeclaredField("mPackages");
+                mp.setAccessible(true);
+                Object map = mp.get(cur);
+                Method put = map.getClass().getMethod("put", Object.class, Object.class);
+                put.invoke(map, ai.packageName, new java.lang.ref.WeakReference<Object>(loaded));
+                System.out.println("LOADEDAPK_INJECTED pkg=" + ai.packageName + " includeCode=true baseLoader=ours");
+            } catch (Throwable t) {
+                System.out.println("LOADEDAPK_ERR " + t);
+            }
+        }
+
         static String dlInfo(Object ba) {
             try {
                 Field fi = ba.getClass().getDeclaredField("info");
@@ -193,7 +263,22 @@ public class AmsHook {
                 if (loadedApk == null) return "info=null";
                 java.lang.reflect.Method m = loadedApk.getClass().getMethod("getClassLoader");
                 ClassLoader cl = (ClassLoader) m.invoke(loadedApk);
-                return "loadedApk.cl=" + cl + " parent=" + (cl != null ? cl.getParent() : null);
+                StringBuilder sb = new StringBuilder("loadedApk.cl=" + cl + " parent=" + (cl != null ? cl.getParent() : null));
+                for (String fn : new String[]{"mAppDir", "mResDir", "mDataDir", "mIncludeCode", "mClassLoader", "mApplicationInfo"}) {
+                    try {
+                        Field f2 = loadedApk.getClass().getDeclaredField(fn);
+                        f2.setAccessible(true);
+                        Object v = f2.get(loadedApk);
+                        if (v instanceof android.content.pm.ApplicationInfo) {
+                            android.content.pm.ApplicationInfo a2 = (android.content.pm.ApplicationInfo) v;
+                            sb.append(" | ").append(fn).append("=").append(a2.packageName)
+                              .append("/src=").append(a2.sourceDir).append("/flags=0x").append(Integer.toHexString(a2.flags));
+                        } else {
+                            sb.append(" | ").append(fn).append("=").append(v);
+                        }
+                    } catch (Throwable t) { sb.append(" | ").append(fn).append("=<").append(t.getClass().getSimpleName()).append(">"); }
+                }
+                return sb.toString();
             } catch (Throwable t) { return "dlInfo err " + t; }
         }
 
