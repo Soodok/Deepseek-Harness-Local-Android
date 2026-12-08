@@ -548,3 +548,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r180_svc_count.sh
 !/scripts/probes/r180_appdomain.sh
 !/scripts/probes/r181_m5_demo.sh
+!/scripts/probes/r170_appdomain_chain.sh
