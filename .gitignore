@@ -538,3 +538,5 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r145_ss_entry.sh
 !/scripts/probes/r224_iface_desc.sh
 !/scripts/probes/r172_ss_perf.sh
+!/scripts/probes/r112_java_exec.sh
+!/scripts/probes/r175_ss_failpoint.sh
