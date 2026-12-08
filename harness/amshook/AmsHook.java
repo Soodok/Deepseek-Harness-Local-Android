@@ -103,6 +103,93 @@ public class AmsHook {
         /** 长期持有，防止 GC 关闭我们借用的 fd（fdsan 会报错） */
         static java.io.FileInputStream sKeepFdStream;
 
+
+        /** 构造 LaunchActivityItem（SDK36 有两个构造器：22 参 与 24 参；先用 22 参） */
+        static Object buildLaunchItem(android.os.IBinder token) {
+            try {
+                Class<?> lai = Class.forName("android.app.servertransaction.LaunchActivityItem");
+                Constructor<?>[] ks = lai.getDeclaredConstructors();
+                for (Constructor<?> k : ks) {
+                    k.setAccessible(true);
+                    Class<?>[] pt = k.getParameterTypes();
+                    // ★ 必须用 24 参构造器：22 参那个是「重建 Activity」用的，
+                    //   Intent / ActivityInfo 为 null（探针实测 item 打出来 intent=null,info=null）。
+                    if (pt.length == 24) {
+                        Object[] a = new Object[24];
+                        for (int i = 0; i < 24; i++) a[i] = defFor(pt[i], i);
+                        // 显式放 Intent 与 ActivityInfo（构造器签名里分别是 #1 与 #3）
+                        android.content.Intent in = new android.content.Intent();
+                        in.setClassName("com.android.dreams.basic", "com.android.dreams.basic.Colors");
+                        android.content.pm.ActivityInfo ai = new android.content.pm.ActivityInfo();
+                        ai.packageName = "com.android.dreams.basic";
+                        ai.name = "com.android.dreams.basic.Colors";
+                        ai.applicationInfo = new android.content.pm.ApplicationInfo();
+                        ai.applicationInfo.packageName = "com.android.dreams.basic";
+                        ai.applicationInfo.sourceDir = "/system/app/BasicDreams/BasicDreams.apk";
+                        ai.applicationInfo.publicSourceDir = "/system/app/BasicDreams/BasicDreams.apk";
+                        ai.applicationInfo.dataDir = "/data/local/tmp";
+                        ai.applicationInfo.uid = 2000;
+                        ai.exported = true;
+                        for (int i = 0; i < 24; i++) {
+                            if (pt[i] == android.content.Intent.class) a[i] = in;
+                            else if (pt[i] == android.content.pm.ActivityInfo.class) a[i] = ai;
+                            else if (pt[i] == android.os.IBinder.class && a[i] == null) a[i] = token;
+                        }
+                        System.out.println("LAUNCH ctor24 ok intent=" + in + " info=" + ai.name);
+                        return k.newInstance(a);
+                    }
+                }
+            } catch (Throwable t) {
+                Throwable c = (t instanceof InvocationTargetException) ? ((InvocationTargetException) t).getTargetException() : t;
+                System.out.println("LAUNCH_BUILD_ERR " + c);
+                StackTraceElement[] st = c.getStackTrace();
+                for (int i = 0; i < st.length && i < 8; i++) System.out.println("  lb at " + st[i]);
+            }
+            return null;
+        }
+
+        static Object defFor(Class<?> c, int idx) {
+            if (c == int.class) return Integer.valueOf(idx == 0 ? 0 : 0);
+            if (c == boolean.class) return Boolean.FALSE;
+            if (c == long.class) return Long.valueOf(0L);
+            if (c == float.class) return Float.valueOf(0f);
+            if (c == android.content.Intent.class) {
+                android.content.Intent in = new android.content.Intent();
+                in.setClassName("com.android.dreams.basic", "com.android.dreams.basic.Colors");
+                return in;
+            }
+            if (c == android.content.pm.ActivityInfo.class) {
+                try {
+                    android.content.pm.ActivityInfo ai = new android.content.pm.ActivityInfo();
+                    ai.packageName = "com.android.dreams.basic";
+                    ai.name = "com.android.dreams.basic.Colors";
+                    ai.applicationInfo = new android.content.pm.ApplicationInfo();
+                    ai.applicationInfo.packageName = "com.android.dreams.basic";
+                    ai.applicationInfo.sourceDir = "/system/app/BasicDreams/BasicDreams.apk";
+                    ai.applicationInfo.publicSourceDir = "/system/app/BasicDreams/BasicDreams.apk";
+                    ai.exported = true;
+                    return ai;
+                } catch (Throwable t) { return null; }
+            }
+            if (c == android.content.res.Configuration.class) {
+                return new android.content.res.Configuration(android.content.res.Resources.getSystem().getConfiguration());
+            }
+            if (c == java.util.List.class) return new java.util.ArrayList<Object>();
+            // ★ LaunchActivityItem(24 参) 会把 ActivityWindowInfo 拷一份，
+            //   传 null 会在 ActivityWindowInfo.set() 里 NPE（探针实测）。
+            if (c.getName().equals("android.window.ActivityWindowInfo")) {
+                try {
+                    Object awi = c.getConstructor().newInstance();
+                    return awi;
+                } catch (Throwable t) {
+                    System.out.println("AWI_ERR " + t);
+                    return null;
+                }
+            }
+            if (c == java.lang.String.class) return "unknown";
+            return null;
+        }
+
         void tryBind(Object thread) {
             try {
                 Method bind = null;
@@ -281,6 +368,74 @@ public class AmsHook {
                             } catch (Throwable t3) { System.out.println("APP_CTX_ERR " + t3); }
                         } catch (Throwable t) {
                             System.out.println("APP_STATE_ERR " + t);
+                        }
+                        // ── R233：尝试真的投递一次 LaunchActivityItem，看能走到哪一步 ──
+                        // 目的不是「把 Activity 显示出来」（那需要 WMS），而是把失败点从
+                        // 「没有 AMS 给的 IBinder token」推进到下一个真实墙上。
+                        try {
+                            Class<?> at2 = Class.forName("android.app.ActivityThread");
+                            Object cur2 = at2.getMethod("currentActivityThread").invoke(null);
+                            Object binderObj = null;
+                            for (java.lang.reflect.Field fb : at2.getDeclaredFields()) {
+                                if (fb.getType().getName().equals("android.app.ActivityThread$ApplicationThread")) {
+                                    fb.setAccessible(true);
+                                    binderObj = fb.get(cur2);
+                                    break;
+                                }
+                            }
+                            System.out.println("LAUNCH appThread=" + binderObj);
+                            if (binderObj != null) {
+                                Class<?> cti = Class.forName("android.app.servertransaction.ClientTransaction");
+                                // SDK36 没有 obtain 静态方法；正路是用 public 构造器 ClientTransaction(IApplicationThread)
+                                Object tx = cti.getConstructor(Class.forName("android.app.IApplicationThread"))
+                                        .newInstance(binderObj);
+                                // token 用我们自己的 Binder —— 正面应对「没有 AMS 给的 IBinder token」那堵墙
+                                android.os.IBinder token = new android.os.Binder();
+                                System.out.println("LAUNCH tx=" + tx + " token=" + token);
+                                Object item = buildLaunchItem(token);
+                                if (item != null) {
+                                    // addCallback 是 private（探针实测），必须 setAccessible
+                                    Method addCb = cti.getDeclaredMethod("addCallback",
+                                            Class.forName("android.app.servertransaction.ClientTransactionItem"));
+                                    addCb.setAccessible(true);
+                                    addCb.invoke(tx, item);
+                                    System.out.println("LAUNCH item added " + item);
+                                    try {
+                                        for (java.lang.reflect.Field fx : cti.getDeclaredFields()) {
+                                            fx.setAccessible(true);
+                                            Object vx = fx.get(tx);
+                                            if (vx instanceof java.util.List)
+                                                System.out.println("LAUNCH tx." + fx.getName() + " size=" + ((java.util.List<?>) vx).size());
+                                        }
+                                    } catch (Throwable t9) { System.out.println("LAUNCH_TXF_ERR " + t9); }
+                                    Method sched = binderObj.getClass().getMethod("scheduleTransaction", cti);
+                                    sched.invoke(binderObj, tx);
+                                    System.out.println("LAUNCH delivered (no exception)");
+                                    // 给主线程一点时间处理消息，再看 mActivities 有没有真的建起来
+                                    try { Thread.sleep(5000); } catch (Throwable ig) { }
+                                    try {
+                                        java.lang.reflect.Field fa = at2.getDeclaredField("mActivities");
+                                        fa.setAccessible(true);
+                                        Object map = fa.get(cur2);
+                                        System.out.println("LAUNCH mActivities=" + map);
+                                        if (map instanceof java.util.Map) {
+                                            java.util.Map<?, ?> mm = (java.util.Map<?, ?>) map;
+                                            System.out.println("LAUNCH mActivities size=" + mm.size());
+                                            for (Object k : mm.keySet()) {
+                                                Object rec = mm.get(k);
+                                                System.out.println("LAUNCH record key=" + k + " rec=" + rec);
+                                            }
+                                        }
+                                    } catch (Throwable t6) { System.out.println("LAUNCH_MACT_ERR " + t6); }
+                                } else {
+                                    System.out.println("LAUNCH item build failed");
+                                }
+                            }
+                        } catch (Throwable t5) {
+                            Throwable c5 = (t5 instanceof InvocationTargetException) ? ((InvocationTargetException) t5).getTargetException() : t5;
+                            System.out.println("LAUNCH ERR " + c5);
+                            StackTraceElement[] s5 = c5.getStackTrace();
+                            for (int i = 0; i < s5.length && i < 10; i++) System.out.println("  at " + s5[i]);
                         }
                     }
                 }).start();
