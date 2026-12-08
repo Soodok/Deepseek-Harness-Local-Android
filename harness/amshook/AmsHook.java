@@ -100,6 +100,9 @@ public class AmsHook {
             return null;
         }
 
+        /** 长期持有，防止 GC 关闭我们借用的 fd（fdsan 会报错） */
+        static java.io.FileInputStream sKeepFdStream;
+
         void tryBind(Object thread) {
             try {
                 Method bind = null;
@@ -153,6 +156,25 @@ public class AmsHook {
                         argv[i] = of.invoke(null, new java.util.ArrayList<Object>());
                     } else if (pt[i] == long[].class || n.equals("[J")) {
                         argv[i] = new long[0];
+                    } else if (pt[i] == java.io.FileDescriptor.class) {
+                        // SDK 36 的 bindApplication 尾部多了 1 个 FileDescriptor（ApplicationSharedMemory 的来源）。
+                        // 传 null → ApplicationSharedMemory.fromFileDescriptor 直接 NPE。
+                        // 关键：不能借用别的 FileInputStream 的 fd —— 那个对象 finalize 时会 close(fd)，
+                        // 触发 fdsan（expected to be unowned, actually owned by FileInputStream）。
+                        // 正确做法：用 Os.open 拿一个「新开的、无 Java 所有者」的裸 fd。
+                        java.io.FileDescriptor fd = null;
+                        try {
+                            // ApplicationSharedMemory 会对这个 fd 做 mmap，所以它必须是「可 mmap 的共享内存」，
+                            // 普通文件//dev/null 会报 "Failed to mmap shared memory: No such device"。
+                            // 用 memfd + ftruncate 造一块匿名共享内存给框架用（我们用不到它）。
+                            fd = android.system.Os.memfd_create("dsh-asm", 0);
+                            android.system.Os.ftruncate(fd, 4096);
+                            System.out.println("FD_PREPARED memfd=" + fd);
+                        } catch (Throwable t) {
+                            System.out.println("FD_ALLOC_ERR " + t);
+                            try { fd = android.system.Os.open("/dev/null", android.system.OsConstants.O_RDONLY, 0); } catch (Throwable t2) { }
+                        }
+                        argv[i] = fd;
                     }
                 }
                 injectLoadedApk(argv, pt);
