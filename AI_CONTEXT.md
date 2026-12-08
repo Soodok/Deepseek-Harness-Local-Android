@@ -1,5 +1,251 @@
 # DSH Android · 交接文档
 
+## 2026-12-08 256 轮计划收口
+
+**状态**：256 轮全部有判定 —— **218 done / 30 blocked / 4 n/a / 4 部分 / 1 未达成**（85.2%）。
+权威状态表：`docs/reports/2026-12-07-256-status.md`（256 行，编号 1..256 无缺号）。
+收口报告：`docs/reports/2026-12-08-256-final-report.md`。
+
+### 已验证能力（真机 PLZ110 / arm64 / SDK 36 / 非 root）
+
+| 能力 | 判据 | 门禁 |
+|---|---|---|
+| Alpine 容器 + syscall 翻译 | 43 项矩阵三连绿 | `scripts/probes/m2_matrix.sh`（模拟器 root 域）|
+| miniinit（rc/socket/属性/重启）| 14 项 + 崩溃 5s 内拉起 | `m3_matrix.sh` / R165 |
+| 用户态 binder | 12 具名服务 + 调用链 + 宿主零污染 | `r171_m5_matrix.sh`（10 项，真机非 root）|
+| GPU 离屏渲染 | Adreno 840，389 fps @1216×2640 | `r203_m6_matrix.sh`（9 项）|
+| CPU 软渲染 + 自写 PNG | 14–23 fps @1216×2640 | 同上 |
+| Graphic buffer 分配 | allocate/lock/写入读回一致 | `harness/swrender/ahb2.c` |
+| 进程内假 AMS | Application 生命周期完整 | `m7_matrix.sh`（10 项，模拟器 root 域）|
+| **交付总门禁** | **20 项一条命令** | **`scripts/probes/deliverable_gate.sh`，三连 PASS** |
+
+### 30 轮硬阻塞（非 root 不可解，均已查明根因）
+
+| 组 | 轮次 | 根因 |
+|---|---|---|
+| system_server 启动 | R149–R162、R164、R166–R168 | ART `clns-1` 命名空间 + SELinux `system_server` 域 |
+| 输入设备 | R196–R200、R212 | SELinux `neverallow (appdomain) input_device` |
+| 上屏 | R198、R199、R211 | 需 `SurfaceControl` → `SurfaceFlinger` |
+| 多 Activity | R233 | 需真实 AMS 的 IBinder token |
+| 判据失效 | R7、R85 | `service check` 恒真；`storaged` 非 root 不可 stat |
+
+### 关键边界（写给后来者，别再踩）
+
+1. **`R189` 的「M6 整线 deferred」是错的**，已推翻：`EGL` surfaceless 不需要 SurfaceFlinger，
+   App 域拿到 `Adreno 840` 并跑通渲染。教训：**拒绝一个路径前先问「还有第二条吗」**。
+2. **判据必须真的读被测值**。本项目三次假绿（R230 `|| ok 1`、R237 sed 反转、R203 无条件 `ok 1`）
+   全部是验证器自己错了。
+3. **零 avc 不能单独排除 SELinux**（R202 因此判错方向）。
+4. **`adb shell` 与 `adb exec-out` 差一个 pty**，传二进制必须用后者（CRLF 多 2 字节）。
+5. **`run-as` 的边界有五种**：读不了 `/data/local/tmp`、执行不了、二进制要先拷、
+   socket 必须放私有目录、**重定向必须写进 `run-as` 内部**。
+6. **`emulator-5554` 是 Vela/NuttX 手表模拟器，不是 Android 模拟器**，不能用它做 Android 验证。
+7. **门禁脚本不要 grep 过滤输出**，失败现场会被毁掉（R210 因此丢了一次 FAIL 原文）。
+
+### 下一步（可选）
+
+| 方向 | 内容 |
+|---|---|
+| 若要上屏/输入 | 必须 root：改 sepolicy（`allow app input_device` 与 SF layer 权限），即 R186 已否的路线 A |
+| 若要 R112 复活 | 对照 M7 的 exec 参数逐项补齐（当前只改了 `ANDROID_DATA`，缺项未查明）|
+| 若要长稳 | `deliverable_gate.sh` 可接 CI，但需先补前置文件自检 |
+
+## 2026-12-07 GitHub issue 轮：polyfill 能力覆盖判据 + 设置页几何纠偏（#129 / #122）
+
+**任务来源**：用户说「看一下 github lssues，修复一下bug」。20 条 open issue 逐条分诊后，
+本轮落地两件事：①构建门禁的能力覆盖判据（防 #129 类复发）；②设置页几何纠偏插件（#122）。
+
+---
+
+## 一、#129 复发类：polyfill 能力覆盖判据
+
+**任务来源**：用户说「看一下 github lssues，修复一下bug」。20 条 open issue 逐条分诊后，
+本轮改的是**构建门禁**这一层，不是某个具体 issue 的现场修复。
+
+### 问题：三个校验点只认固定三条标记，polyfill 退回旧版时会假绿
+
+issue #129（华为 WebView 114 崩在 `URL.canParse is not a function`）的补丁本身早就在
+`scripts/patch-webview-polyfill.py` 里（v5 补了 `def(URL, 'canParse', …)`）。但
+`build-runtime.sh` / `runtime-build.yml` / `app/build.gradle.kts` 三处**只断言**
+`throwIfAborted` / `AbortSignal.any` / `Promise.withResolvers` —— 与 canParse 无关。
+所以「polyfill 退回到不含 canParse 的旧版、而前端已经开始调 canParse」这种退化
+**构建全绿、包照发、旧内核必崩**。
+
+反过来无条件把 canParse 加进清单也不行：`_runtime_bak/rt-x86_64-current.zip` 的前端
+assets 里 canParse 出现 **0 次**（实测），它配 polyfill v4 是**正确产物**，无条件要求会假红。
+
+### 改法：[capability-coverage] 条件式判据
+
+判据跟着**前端 dist/assets 里真实出现的 API** 走：前端用到某个 API → 才要求 polyfill 覆盖它。
+三处都实现同一套语义（标记统一为 `[capability-coverage]`）：
+
+- `scripts/build-runtime.sh`（`verify_zip` 的 python 段）：扫 `dist/assets/*.js`，
+  `CASES` 12 组「前端用法 → polyfill 定义原文」。
+- `.github/workflows/runtime-build.yml`：同样的 12 组 `pair`，用 `grep -rqF` 扫 `$FE`。
+  ⚠️ 注释**不能**插在 `for pair in \\` 的续行之间 —— 反斜杠续行会把注释并进命令，
+  后面的 pair 变成独立命令，判据静默不跑（本轮踩到并已修正）。
+- `app/build.gradle.kts`：逐文件读 assets、命中即止（合计约 4.6 MB，不拼成一个大字符串）。
+
+**判据断言的是「定义动作」而不是 API 名字**：polyfill 顶部的版本注释里也写着
+`URL.canParse`，只判 `in poly` 会把「定义被删、注释还在」判成绿。所以每一条都写成
+`def(URL, 'canParse'` / `globalThis.structuredClone =` 这种定义原文。
+
+### 顺带修掉一个误导性报错
+
+`-PruntimeZip` 指到不存在的文件时，原来的 `zipText` 返回空串，报出
+「lacks the PTC patch / lacks the WebView polyfill」——看着像补丁丢了，其实是路径写错。
+现在在 `prepareRuntimeAssets` 开头直接 fail：
+
+```
+runtime: -PruntimeZip points to a missing file: E:\tmp\does-not-exist.zip
+```
+
+（本轮实测踩到：探针把 zip 写在 `E:\e\tmp`，构建传了不存在的 `E:\tmp`。）
+
+### 已验证（命令与数字，2026-12-07）
+
+| 项 | 结果 |
+|---|---|
+| `python scripts/probes/_test_polyfill_capability_coverage.py`（新） | **20 / 0** |
+| `python scripts/probes/_test_webview_polyfill_gate.py`（改夹具与变异） | **35 / 0** |
+| `bash scripts/gate-memory.sh static` | JVM 2509/0、py 探针 **188 PASS / 0 FAIL**、i18n 0、**GATE PASS** |
+| 负向对照（真 zip）：arm64 beta.36 删掉 canParse 定义 + 版本降 v4 | `assembleDebug` **FAILED**：`lacks the WebView polyfill (found … v4 …) (polyfill misses API(s) the frontend uses: URL.canParse)` |
+| 正向对照（同一个包的原始 zip） | `BUILD SUCCESSFUL`，日志 `[capability-coverage] assets=61` |
+| x86_64 `rt-x86_64-current.zip`（前端不用 canParse + v4） | 判据通过（`required APIs=1`，不假红） |
+
+负向对照的 zip 用临时文件，验证完即删除（`E:\e\tmp` 只删了本轮新建的三个文件与解包目录）。
+
+### 没做的
+
+- **没有真机验证**：本机 `adb devices` 为空，白屏 / 面板 / 权限三条仍缺运行证据。
+- 12 组 `CASES` 是按当前 polyfill 的 `def(...)` 定义形态列的；polyfill 若改成别的定义
+  写法（例如 `Object.defineProperty` 直调），要同步改这三处的 `mark`。
+- `_runtime_bak` 里两份 zip 仍缺 `frontend-static no-store` 与 `client-modules diagnostics`
+  补丁（实测），要重跑 `build-runtime.sh` 才会带；这不影响门禁，但影响「装这个 zip 能否修白屏」。
+
+---
+
+## 二、#122 vivo 插件设置页错位：新增 settings-geometry-guard（代码已改，真机未验）
+
+**现场**：vivo y300pro / Android 15 / WebView 126 / DSH Mobile 1.6.0-beta.14。
+打开插件设置页后点其中某一项，整页变成「只剩顶部状态栏背后一条、底部全被切掉」。
+
+**关键版本事实**：beta.14 打进包的内置布局插件是 **0.4.5**（0.4.12 是 5233c6d2 才换的）。
+0.4.5 的 `tagStatsDialog()` 用文案正则 `/tok|用量|usage|上下文|context/i` 扫
+`[role="dialog"]`，命中就打 `data-dshm-stats-dialog`，随后 CSS 用 `!important` 钉成
+`position:fixed; top:calc(--dshm-stats-top + --dshm-stats-height + 8px); max-height:55vh;
+z-index:27` —— 正是「只剩一条」的形态。0.4.5 还没有 0.4.12 那条
+`data-shortcut-modal` 排除，第三方插件自己的 dialog（登录弹窗只有两个可点项，
+nav 兜底 <3 拦不住）必然中招。打标发生在 `scheduleLayoutSync`（120ms 节流）之后，
+所以表现为「先正常、随后跳走」。
+
+**修法（不动 vendor tgz）**：新增内置客户端插件
+`app/src/main/assets/android-plugins/settings-geometry-guard/`（index.js + client.js +
+package.json），已在 `EngineConfig` 的两处接线（overlay `insert` 条目 + 目录部署列表）。
+
+- 判据**全用结构**，不用文案：官方契约 `[data-shortcut-modal="settings"]`；
+  误标节点 = 在设置子树内 / 自己带官方模态契约 / `nav` 可点项 ≥ 3。
+- 几何判据保守：只在 `innerWidth < 768` 且（高度 < 视口 60% 或顶端 ≤ 8px）时复位，
+  写**行内 `!important`**（层叠上高于任何作者样式表的 important）。
+- **绝不碰** `[data-dshm-stats]`（真正的会话级统计带，是 mobile-layout 的有意设计）。
+- 时序：MutationObserver → rAF 一次 + `RECHECK_MS=160` 一次。只测一次必然早于打标，
+  永远「正常」——探针专门锁这一条。
+
+### 已验证
+
+| 项 | 结果 |
+|---|---|
+| `node scripts/probes/_settings_geometry_guard_runtime_test.mjs`（新） | **20 / 0** |
+| `python scripts/probes/_test_settings_geometry_guard.py`（新，含 4 组变异） | **22 / 0** |
+| `bash scripts/gate-memory.sh static` | JVM 2509/0、py 探针 **189 PASS / 0 FAIL**、i18n 0、GATE PASS |
+| `:app:testDebugUnitTest` | 22 files / **169 tests / 0 failures / 0 errors** |
+| `:app:assembleDebug -Ppackage=noruntime` | BUILD SUCCESSFUL |
+| APK 内产物 | `assets/android-plugins/settings-geometry-guard/{client.js 10644, index.js 145, package.json 406}` |
+
+4 组变异各自变红：几何判据恒 false → B1 红；复位不带 `!important` → B2 红；
+去掉二次测量 → C2 红；把真正的统计浮层也当误标 → A4 红。
+
+### 没做的 / 边界
+
+- **未真机验证**（本机 `adb devices` 为空）。调查代理明确指出：要定死是「0.4.5 全屏规则
+  落空」还是「tagStatsDialog 误标」，需要 CDP 读三个值 ——
+  `documentElement` 的 `data-dshm-preset / data-dshm-form / data-dshm-mode`、
+  `[data-shortcut-modal="settings"]` 的 `getBoundingClientRect()`、
+  `[...document.querySelectorAll('[data-dshm-stats-dialog]')]` 的 class 与高度。
+- beta.14 现场跑的是 0.4.5；本仓当前资产是 0.4.12，0.4.12 已补 `data-shortcut-modal`
+  排除但仍不挡第三方插件自己的 dialog，所以这个纠偏层对当前包仍然有用。
+- 第三方插件（Our Free Model）实装版本未知，调查代理只拿到 npm 2.1.0 作结构样本。
+
+---
+
+## 2026-12-07 反馈轮：白屏 / 权限 / 面板 / reasoning-effort 四条（代码已改，真机未验）
+
+**任务来源**：用户说「直接去看一下现在的反馈，把反馈给修掉」。反馈库四条待办，本轮全部动了代码。
+
+### 改了什么（按反馈 id）
+
+1. **`80fd70d6a5c9` 冷启首屏白屏**（旧 Service Worker 拦截 `/plugins`）
+   - `WebViewStaleState.kt`（新）：升级后首次启动把 `app_webview/Default/Service Worker`
+     **改名**成 `Service Worker.dsh-purge-<ts>`，后台线程回收；按 versionCode 记账，同版本不重复。
+     `DshApp.onCreate` 调用。**不改 `comboUrl()` 的路径契约**（那是为过期缓存改设计）。
+   - `scripts/patch-frontend-static-no-store.py`（新）：首页响应加 `cache-control: no-store`，
+     覆盖引擎两种形态（`headers = {…HTML_MIME}` 与 `res.writeHead(200,{…type})`）。
+   - `scripts/patch-client-modules-diagnostics.py`（新）：`HTML did not preload` 抛错补
+     script 标签 / performance 条目 / SW 控制状态三段诊断。
+   - 两条补丁已接进 `scripts/collect-termux-runtime.sh`（no-store 为 fail-fast，诊断为 WARN）。
+
+2. **`709664af21e8` EACCES + reasoning-effort 断言**
+   - `Privilege.quarantineUnreadableProfileManifest`：读不动的 `profiles/web/package.json`
+     改名留档并从 `profiles.last-good` 还原；`SelfCheck` 增加对应 WARN。
+   - `PluginDeploy.kt`（新）+ `EngineConfig` 改用它：**逐文件独立部署**、写完读回校验、
+     失败改名留档并汇总一行日志。原实现是一个 runCatching 包整批 + deployOne 不读回 →
+     一个文件失败会静默中断后面全部，留下旧 `fast-mode.mjs`。
+   - `fast-mode.mjs` 的 `legacyHook` 加硬契约自保护：引擎有`after step preparation fixed`
+     断言时**绝不返回 `off`**，只记一次警告。
+
+3. **`a9df8321ce1d` 面板跟随滚动 / 一闪而过**
+   - `chat-anchor-fallback/client.js`：新内核下不再整体空转，改为只接管**消息流内**的用量面板
+     （结构判据 `data-turn-usage-details`），复用 `place()` 写内联 `!important`（层叠优先级
+     高于样式表 `!important`，能压住 mobile-layout 的 `data-dshm-stats-dialog` 规则）并保留滚动重摆。
+   - 会话级三个胶囊（Token 用量 / 会话统计 / 上下文）**不动**——固定到状态带下方是上游有意设计。
+   - **未改** `vendor/mobile-layout` 的关键词判据（改 vendor 会在下次 pack 时被覆盖）。
+
+### 已验证（命令与数字）
+
+| 项 | 结果 |
+|---|---|
+| `gradle :app:testDebugUnitTest -Ppackage=noruntime` | **22 files / 169 tests / 0 failures / 0 errors / 0 skipped** |
+| `bash scripts/gate-memory.sh static` | JVM passed=2509 failed=0；py 探针 PASS=187 FAIL=0；i18n 0；**GATE PASS** |
+| `gradle :app:assembleDebug -Ppackage=noruntime` | BUILD SUCCESSFUL（app-debug.apk 44M） |
+| `node scripts/probes/_chat_anchor_fallback_runtime_test.mjs` | 29 / 0（A4–A8：接管并写位、`!important`、完整在视口内、不重叠、会话级不动） |
+| `python scripts/probes/_test_chat_anchor_fallback.py` | 25 / 0 |
+| `python scripts/probes/_test_frontend_static_no_store.py` | 59 / 0 |
+| `python scripts/probes/_test_client_modules_diagnostics.py` | 41 / 0 |
+| `node scripts/probes/_fast_mode_runtime_test.mjs <plugin>` | 35 / 0（新增 E1–E4：有硬契约原样返回、只警告一次、无契约仍提速） |
+| 单测新增 | `WebViewStaleStateTest` 8、`PluginDeployTest` 7、`PrivilegeQuarantineTest` 4 |
+
+负对照（都已实测变红后还原）：`renameTo`→`deleteTree`、删读回校验、`isInStreamPanel`→`return false`、
+把 legacyHook 的硬契约守卫改成 `if (false)`（E1/E2 变红）。
+
+另：`scripts/build-runtime.sh` 的 `verify_zip` 现在额外断言**产物里**含 `no-store` 与
+`[diagnostics: script tags: `，避免「collect 里的接线被删了但构建仍全绿」。
+
+### 未验证 / 边界
+
+- **四条全部没有真机验证**（当前无设备：`adb devices` 为空）。代码、单测、探针、编译、打包均已过，
+  但「白屏是否真的消失」「面板是否真的不跟着滚」属于运行期结论，**未取得**。
+- runtime 补丁只在**临时副本**上验证过命中与幂等；滚动发布的运行时 zip 要等下次 `build-runtime.sh`
+  才会带上这两条补丁。
+- `extra_high` 这个档位不在引擎任何词表（`off/minimal/low/medium/high/xhigh/max`；deepseek 只认
+  `off/low/high/max`），来源是设备上的外部状态（插件/手改 profile/历史重放），**推测**。
+- 面板缺陷的上游根治（`position-visibility: anchors-visible` 或打开时快照坐标）在引擎侧，会被升级覆盖，未改。
+
+### 下一步首要任务
+
+1. 有设备后跑一次真机回归：冷启首屏（对照「首次白屏/二次正常」）、点开消息尾部用量面板滚动查看、
+   开 fast 模式跑一轮长对话确认不再抛 `proposed reasoning effort`。
+2. 检查 `engine.log` 里是否出现 `purge: stale Service Worker state retired`（说明回收真的执行了）。
+
 ## 2026-12-06 用户态 binder / servicemanager 兼容层（P1–P3 已完成）
 
 在无 root 的普通 App 进程里实现了 servicemanager 兼容层，并用**设备自带 AOSP 工具**验收：
@@ -129,6 +375,43 @@ listServices=6；getService 回复 52 字节 + 双偏移 `[20,0]`；**`bwr.write
   `real-dsh-message-typed.png`、`real-dsh-turn-completed.png`、`css-capability.png`。
   **结论：自带内核这条线从「能渲染」到「能真正用」的全部判据都通过了。**
   仍未验：外站链接之外的深链、分享、下载在真实 UI 里的触发路径。
+- **★★自带内核完整包已出厂：1.6.0-gecko.1 / versionCode 601（2026-12-07 12:13 实测）**：
+  产物 `D:/dsh-native-chat-validation/gecko-release/dsh-mobile-1.6.0-gecko.1-arm64-full.apk`，
+  366,521,922 B，sha256 `202bf57ca383e952a80eb750025961c0556363f0a3aff431a99ed3fbbee404fc`；
+  arm64-v8a / full（内嵌 runtime.zip sha256 `37a469b7ea6bb47016c737c1a4fb3511…`）；
+  GeckoView 143.0.20251003115653；签名证书 SHA-256 `d28ca4f5…92c8`（与正式 keystore 同一把）。
+  构建在**干净 worktree** `E:/tmp/wt-gecko-full-20261207`，分支 `release/gecko-arm64-20261207`，
+  基线 `c5369dcb`，不含其他会话的未提交 WIP；提交 `6589fddb`（修缺陷+版本）与 `13d9c847`（报告）。
+  报告：`docs/reports/2026-12-07-gecko-arm64-release.md`（含产物身份、验证项、未验证缺口、
+  升级关系、已知限制、可复现构建命令）。
+- **★修掉的缺陷：首启引导被内核转交跳过（提交 6589fddb）**：
+  `MainActivity.onCreate` 原先把 `HAS_GECKO` 的转交写在 `isOnboarded` 检查**之前**，
+  于是自带内核包第一次安装**直接进浏览器**，永久跳过 `OnboardingActivity.commitNow`
+  写入的 7 项设置（权限模式 普通/Shizuku/Root、语言、主题、屏幕方向、页面缩放、
+  设置页布局、沉浸式）—— 用户再也选不到 Shizuku/Root。修法：把「清显式退出标记 +
+  首启保护」整体上移到 `HAS_GECKO` 分支之前，两种形态走同一入口顺序。
+  实测（emulator-5560 / x86_64 / full）：全新安装冷启动 → `OnboardingActivity`；
+  8 步走完 → `LowBrowserActivity`；引擎自起于 `http://127.0.0.1:3080/?token=…`；
+  `bridge port connected: dsh` + `content script alive` + `page bridge ready`；
+  DSH 真实 UI 渲染并弹 Preview Notice；BACK 关浮层 `page=true`；
+  展开侧栏 BACK → `page=true` 且侧栏收起、宿主持有焦点。证据：
+  `gecko-release/rel-onboard.png`、`rel-gecko-ui.png`、`rel-sb-D.png`、`rel-sb-E.png`、
+  `gecko-back-dialog.png`。
+- **⚠ 待拍板：`4a757f0f` 的坏历史用 `git replace` 兜住了，但 replace ref 不进 push**：
+  该提交曾把 `AI_CONTEXT.md` 从 19082 行截成 530 行（用 `read` 前 2000 行拼回全文再 `write`）。
+  现用 `refs/replace/4a757f0fcd85…` = `f041e86b` 把它的 AI_CONTEXT 指回父提交版本，
+  本地任意 `git show/checkout 4a757f0f` 都看到 19082 行正确内容，原对象仍可
+  `GIT_NO_REPLACE_OBJECTS=1` 复现。**但 git 默认不推 refs/replace**：远端 clone 看到的
+  仍是 530 行的坏版本。要彻底消除得改写历史（影响 100+ 本地提交）或推送该 replace ref，
+  两者都属不可逆/对外可见动作，已停在等指示。
+- **⚠ 本次 gecko 包未含另外两条冷启白屏补丁**：`scripts/patch-frontend-static-no-store.py`
+  与 `scripts/patch-client-modules-diagnostics.py` 在本仓**仍是未跟踪的其他会话 WIP**
+  （HEAD 里没有这两个文件），所以本次只对 runtime.zip 打了 sharp 兜底、未打这两条；
+  Gradle 的 `prepareRuntimeAssets` 在 HEAD 也不校验这两个标记（该断言属那份 WIP 自身）。
+  若群友遇到冷启白屏，那是这两条补丁缺失，不是内核问题。
+- **升级关系（发群友前必知）**：本包 601 > 主线 413（1.6.0-beta.37）→ 能覆盖；
+  flutter 线已到 568/beta.193，601 仍能覆盖；**反向不行**（装过 601 再装 413/568 需
+  `adb install -d` 或先卸载）。若旧包是不同签名会重新进引导，属预期。
 - **★★侧栏返回键已修（2026-12-06 00:33 实测，emulator-5560 / Android 11）**：
   窄屏展开侧栏时按系统返回键，现在会先收起侧栏、App 留在前台，不再直接退桌面。
   **不再用合成键盘事件**（那条路已证无效：快捷键捕获层不认 KeyboardEvent，
