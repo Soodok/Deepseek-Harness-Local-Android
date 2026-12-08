@@ -2,7 +2,7 @@
 
 ## 2026-12-08 256 轮计划收口
 
-**状态**：256 轮全部有判定 —— **218 done / 30 blocked / 4 n/a / 4 部分 / 1 未达成**（85.2%）。
+**状态**：256 轮全部有判定 —— **222 done / 28 blocked / 4 n/a / 1 部分 / 1 未达成**（86.7%）。
 权威状态表：`docs/reports/2026-12-07-256-status.md`（256 行，编号 1..256 无缺号）。
 收口报告：`docs/reports/2026-12-08-256-final-report.md`。
 
@@ -18,6 +18,20 @@
 | Graphic buffer 分配 | allocate/lock/写入读回一致 | `harness/swrender/ahb2.c` |
 | 进程内假 AMS | Application 生命周期完整 | `m7_matrix.sh`（10 项，模拟器 root 域）|
 | **交付总门禁** | **20 项一条命令** | **`scripts/probes/deliverable_gate.sh`，三连 PASS** |
+
+### 2026-12-08 追加：真机非 root 两项重大突破
+
+| 突破 | 证据 |
+|---|---|
+| **R247 假 AMS 在真机非 root App 域完整跑通** | `scripts/probes/r247_m7_nk.sh` 13 项三连绿；`PERF app_ready t=124ms`、`MYAPP_ONCREATE_CALLED`、`app_name=基本互动屏保`、`fatal_signals=0` |
+| **R112b 自研 dex 在 App 域加载并执行** | `scripts/probes/r112b_dex_gate.sh` 8 项三连绿；`CALL PAYLOAD_HELLO_FROM_DEX` |
+
+两条关键教训：
+
+1. **ART 拒绝加载任何带写位的 dex**（644 也不行，必须 400/440/444）。`cat >` 推送的产物是 666，会报 `Writable dex file … is not allowed`。
+2. **`SIGBUS BUS_ADRERR` 先查自己给的共享内存大小**。`Os.memfd_create` 只 `ftruncate(4096)` 时，OPPO 的 `OplusFeaturesCache` 读越界；改成 1MB 后消失——**不要因为栈在系统代码里就判「系统的问题」**。
+
+另外：`chmod 444` 后再 `run-as cat >` 会**静默写不进去**，正确顺序是 `rm → cat > → chmod 444`。
 
 ### 30 轮硬阻塞（非 root 不可解，均已查明根因）
 
