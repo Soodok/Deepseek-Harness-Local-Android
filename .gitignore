@@ -522,3 +522,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/mnt_probe.sh
 !/scripts/probes/m2_stability.sh
 !/scripts/probes/m3_matrix.sh
+!/scripts/probes/r36_props.sh
