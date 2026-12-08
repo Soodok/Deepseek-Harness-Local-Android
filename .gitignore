@@ -544,3 +544,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r177_shim_scope.sh
 !/scripts/probes/r230_symlink.sh
 !/scripts/probes/r14_arm64.sh
+!/harness/bindprobe/
