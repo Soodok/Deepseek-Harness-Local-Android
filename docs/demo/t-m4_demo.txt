@@ -1,0 +1,13 @@
+== 预检
+OK:   以 root 运行
+== 启动 zygote
+OK:   socket /dev/socket/zygote_secondary 就绪
+OK:   zygote 进程在跑
+fork #1: REPLY pid=17214 usingWrapper=0 (1052ms)
+OK:   fork #1 返回 pid
+OK:   fork #1 延迟 1052ms < 5000ms
+fork #2: REPLY pid=17246 usingWrapper=0 (59ms)
+OK:   fork #2 返回 pid
+OK:   fork #2 延迟 59ms < 5000ms
+OK:   清理后无残留进程
+M4_DEMO PASS=8 FAIL=0
