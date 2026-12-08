@@ -1,0 +1,34 @@
+#!/system/bin/sh
+# 交付门禁：把三条独立能力合成一次判定
+#   A) binder 服务栈（R171，10 项）
+#   B) 渲染三路径（R203，9 项）
+#   C) init 崩溃重启（R165，间隔<5s）
+PKG=app.dsh.runtime
+run-as $PKG mkdir -p files 2>/dev/null
+echo '===== A: binder (r171) ====='
+A=$(sh /data/local/tmp/r171.sh 2>&1 | /system/bin/grep '^R171 PASS')
+echo "$A"
+echo '===== B: rendering (r203) ====='
+B=$(sh /data/local/tmp/r203.sh 2>&1 | /system/bin/grep '^R203 PASS')
+echo "$B"
+echo '===== C: restart (r165) ====='
+run-as $PKG sh -c 'rm -f files/stamps.txt files/r165.out'
+run-as $PKG sh -c 'UB_SVC_LOGDIR=files UB_LOG_FILE=files/r165.log ./files/miniinit files/r165.rc --sockdir files/sock --run-seconds 6 > files/r165.out 2>&1'
+PREV=0; MAX=0
+for S in $(run-as $PKG cat files/stamps.txt 2>/dev/null); do
+  if [ $PREV -ne 0 ]; then D=$((S-PREV)); [ $D -gt $MAX ] && MAX=$D; fi
+  PREV=$S
+done
+RN=$(run-as $PKG cat files/stamps.txt 2>/dev/null | wc -l)
+echo "restarts=$RN max_gap_ms=$MAX"
+C=FAIL
+[ $MAX -gt 0 ] && [ $MAX -lt 5000 ] && C=PASS
+echo "C=$C"
+
+echo '===== SUMMARY ====='
+OC=0
+case "$A" in *'FAIL=0'*) echo 'A=PASS';; *) echo 'A=FAIL'; OC=1;; esac
+case "$B" in *'FAIL=0'*) echo 'B=PASS';; *) echo 'B=FAIL'; OC=1;; esac
+echo "C=$C"; [ "$C" = PASS ] || OC=1
+if [ $OC -eq 0 ]; then echo 'DELIVERABLE_GATE=PASS'; else echo 'DELIVERABLE_GATE=FAIL'; fi
+exit $OC
