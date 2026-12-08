@@ -532,3 +532,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r61_errno.sh
 !/scripts/probes/r37_dev_socket.sh
 !/scripts/probes/r110_zygote_props.sh
+!/scripts/probes/r47_uidio.sh
