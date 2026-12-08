@@ -545,3 +545,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r230_symlink.sh
 !/scripts/probes/r14_arm64.sh
 !/harness/bindprobe/
+!/scripts/probes/r180_svc_count.sh
