@@ -88,3 +88,33 @@ run-as $PKG cat $D/launch3.log | grep LAUNCH
 | 没有测 lifecycle state request 之后的表现 | 这是下一步 |
 | 即使 Activity 建起来，也画不到屏幕 | 需 WMS（R198/R211）|
 | MyApp 与框架 Application 仍是两个对象 | 见 R227 的已知边界 |
+## 九、第二轮：补上 lifecycle request 之后（仍未创建）
+
+补 `setLifecycleStateRequest(ResumeActivityItem)` 后：
+
+```
+LAUNCH lifecycle=ResumeActivityItem ResumeActivityItem{mActivityToken=…,procState=-1,isForward=false}
+LOOPER_MARK main thread ran our Runnable
+LOOPER posted=true main_ran=true mainThread=main
+LAUNCH delivered (no exception)
+LAUNCH mActivities={}
+LAUNCH mActivities size=0
+```
+
+三件事被排除：
+
+| 假设 | 结果 |
+|---|---|
+| lifecycle request 为空导致不执行 | **已补上**，仍为 0 |
+| 主线程 Looper 没在跑 | **已证在跑**（`main_ran=true`，3 秒内执行了我们 post 的 Runnable）|
+| 执行时抛异常 | **没有**：装了 `setDefaultUncaughtExceptionHandler`，日志里 0 条 `MAIN_THREAD_UNCAUGHT`；进程也未崩 |
+
+所以事务**确实投进了主线程队列**，但 `TransactionExecutor` 执行后没留下任何 ActivityClientRecord，也**没有可捕获的异常**。
+
+推测（**未验证，本轮停在这里**）：`handleLaunchActivity` 内部可能在某处静默 return（例如 `mInstrumentation` 为空、
+或 `ActivityClientRecord.packageInfo` 不可用时不报错直接跳过）。真要查下去需要给 `ActivityThread` 打点或 hook `handleLaunchActivity`。
+
+### 本轮停在这里的理由
+
+已经排除三个假设（lifecycle 缺失 / Looper 不跑 / 抛异常），第四个假设要侵入框架内部函数，
+而且**即便 Activity 建起来也画不到屏幕**（需 WMS，见 R198/R211），继续投入的边际价值低于记录现状。

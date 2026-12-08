@@ -36,6 +36,17 @@ public class AmsHook {
                 } catch (Throwable t) { }
             }
         }).start();
+        // R233：主线程里执行 ClientTransaction 时若抛异常，默认会打死进程；
+        // 装一个兜底处理器把异常打出来，否则我们只能看到「mActivities 空」却不知道为什么。
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            public void uncaughtException(Thread th, Throwable t) {
+                System.out.println("MAIN_THREAD_UNCAUGHT in " + th.getName() + ": " + t);
+                StackTraceElement[] st = t.getStackTrace();
+                for (int i = 0; i < st.length && i < 12; i++) System.out.println("  mu at " + st[i]);
+                Throwable c = t.getCause();
+                if (c != null) System.out.println("  mu cause " + c);
+            }
+        });
         System.out.println("MAIN calling ActivityThread.main");
         Class<?> at = Class.forName("android.app.ActivityThread");
         Method m = at.getMethod("main", String[].class);
@@ -408,11 +419,37 @@ public class AmsHook {
                                                 System.out.println("LAUNCH tx." + fx.getName() + " size=" + ((java.util.List<?>) vx).size());
                                         }
                                     } catch (Throwable t9) { System.out.println("LAUNCH_TXF_ERR " + t9); }
+                                    // ★ 补上 lifecycle state request（R233 探针查明它为空导致不推进）
+                                    try {
+                                        Class<?> rai = Class.forName("android.app.servertransaction.ResumeActivityItem");
+                                        Object resume = rai.getConstructor(android.os.IBinder.class, boolean.class, boolean.class)
+                                                .newInstance(token, Boolean.FALSE, Boolean.FALSE);
+                                        Method setLs = cti.getDeclaredMethod("setLifecycleStateRequest",
+                                                Class.forName("android.app.servertransaction.ActivityLifecycleItem"));
+                                        setLs.setAccessible(true);
+                                        setLs.invoke(tx, resume);
+                                        System.out.println("LAUNCH lifecycle=ResumeActivityItem " + resume);
+                                    } catch (Throwable t8) { System.out.println("LAUNCH_LS_ERR " + t8); }
                                     Method sched = binderObj.getClass().getMethod("scheduleTransaction", cti);
                                     sched.invoke(binderObj, tx);
                                     System.out.println("LAUNCH delivered (no exception)");
+                                    // 先验证主线程 Looper 到底在不在处理消息（这决定了是「没投递」还是「投了没人跑」）
+                                    try {
+                                        final java.util.concurrent.CountDownLatch latch =
+                                                new java.util.concurrent.CountDownLatch(1);
+                                        android.os.Handler mh = new android.os.Handler(android.os.Looper.getMainLooper());
+                                        boolean posted = mh.post(new Runnable() {
+                                            public void run() {
+                                                System.out.println("LOOPER_MARK main thread ran our Runnable");
+                                                latch.countDown();
+                                            }
+                                        });
+                                        boolean ok = latch.await(3, java.util.concurrent.TimeUnit.SECONDS);
+                                        System.out.println("LOOPER posted=" + posted + " main_ran=" + ok
+                                                + " mainThread=" + android.os.Looper.getMainLooper().getThread().getName());
+                                    } catch (Throwable t7) { System.out.println("LOOPER_ERR " + t7); }
                                     // 给主线程一点时间处理消息，再看 mActivities 有没有真的建起来
-                                    try { Thread.sleep(5000); } catch (Throwable ig) { }
+                                    try { Thread.sleep(3000); } catch (Throwable ig) { }
                                     try {
                                         java.lang.reflect.Field fa = at2.getDeclaredField("mActivities");
                                         fa.setAccessible(true);
