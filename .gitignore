@@ -530,3 +530,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r234_foreground_svc.sh
 !/scripts/probes/r236_tombstone.sh
 !/scripts/probes/r61_errno.sh
+!/scripts/probes/r37_dev_socket.sh
