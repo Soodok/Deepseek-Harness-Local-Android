@@ -528,3 +528,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r170_call_chain.sh
 !/scripts/probes/r235_multi_proc.sh
 !/scripts/probes/r234_foreground_svc.sh
+!/scripts/probes/r236_tombstone.sh
