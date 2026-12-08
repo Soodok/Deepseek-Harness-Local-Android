@@ -519,3 +519,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/m7_soak30.sh
 !/scripts/probes/m7_matrix.sh
 !/scripts/probes/rb_drill.sh
+!/scripts/probes/mnt_probe.sh
