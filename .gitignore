@@ -547,3 +547,4 @@ docs/ui-preview/.preview-server.json
 !/harness/bindprobe/
 !/scripts/probes/r180_svc_count.sh
 !/scripts/probes/r180_appdomain.sh
+!/scripts/probes/r181_m5_demo.sh
