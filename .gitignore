@@ -537,3 +537,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r48_dev_missing.sh
 !/scripts/probes/r145_ss_entry.sh
 !/scripts/probes/r224_iface_desc.sh
+!/scripts/probes/r172_ss_perf.sh
