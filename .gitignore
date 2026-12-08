@@ -524,3 +524,5 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/m3_matrix.sh
 !/scripts/probes/r36_props.sh
 !/scripts/probes/r163_service_list.sh
+!/scripts/probes/r169_native_svc.sh
+!/scripts/probes/r170_call_chain.sh
