@@ -337,6 +337,24 @@ public class AmsHook {
                 Method asBinder = thread.getClass().getMethod("asBinder");
                 Object b = asBinder.invoke(thread);
                 System.out.println("CB_ASBINDER " + b);
+                // R224：本地 Binder 对象上直接取描述符（同进程，transact 直落 onTransact，不走 IPC）
+                try {
+                    Method gid = b.getClass().getMethod("getInterfaceDescriptor");
+                    Object desc = gid.invoke(b);
+                    System.out.println("CB_DESC " + desc);
+                } catch (Throwable t2) {
+                    System.out.println("CB_DESC_ERR " + t2);
+                }
+                // R224：再用 Binder.queryLocalInterface 反查，确认本地对象就是 IApplicationThread
+                try {
+                    Class<?> binderCls = Class.forName("android.os.Binder");
+                    Method qli = binderCls.getDeclaredMethod("queryLocalInterface", String.class);
+                    qli.setAccessible(true);
+                    Object iface = qli.invoke(b, "android.app.IApplicationThread");
+                    System.out.println("CB_QLI " + (iface == null ? "null" : iface.getClass().getName()));
+                } catch (Throwable t3) {
+                    System.out.println("CB_QLI_ERR " + t3);
+                }
             } catch (Throwable t) {
                 System.out.println("CB_DUMP_ERR " + t);
             }
