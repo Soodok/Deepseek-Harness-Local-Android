@@ -555,3 +555,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r171_m5_matrix.sh
 !/scripts/probes/deliverable_gate.sh
 !/scripts/probes/r112b_dex_gate.sh
+!/scripts/probes/r247_m7_nk.sh

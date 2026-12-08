@@ -168,8 +168,13 @@ public class AmsHook {
                             // 普通文件//dev/null 会报 "Failed to mmap shared memory: No such device"。
                             // 用 memfd + ftruncate 造一块匿名共享内存给框架用（我们用不到它）。
                             fd = android.system.Os.memfd_create("dsh-asm", 0);
-                            android.system.Os.ftruncate(fd, 4096);
-                            System.out.println("FD_PREPARED memfd=" + fd);
+                            // SIGBUS BUS_ADRERR 说明「VMA 已映射但背后无页」——典型是 ftruncate 太小。
+                            // OPPO 的 nativeGetOplusState 会读这块共享内存里的 feature 版本数组，
+                            // 4KB 不够，给 1MB（虚拟内存，不占物理页直到被写）。
+                            long ASM_SIZE = Long.parseLong(System.getenv("HAPP_ASM_SIZE") != null
+                                    ? System.getenv("HAPP_ASM_SIZE") : "1048576");
+                            android.system.Os.ftruncate(fd, ASM_SIZE);
+                            System.out.println("FD_PREPARED memfd=" + fd + " size=" + ASM_SIZE);
                         } catch (Throwable t) {
                             System.out.println("FD_ALLOC_ERR " + t);
                             try { fd = android.system.Os.open("/dev/null", android.system.OsConstants.O_RDONLY, 0); } catch (Throwable t2) { }
