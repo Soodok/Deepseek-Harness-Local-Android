@@ -546,3 +546,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r14_arm64.sh
 !/harness/bindprobe/
 !/scripts/probes/r180_svc_count.sh
+!/scripts/probes/r180_appdomain.sh
