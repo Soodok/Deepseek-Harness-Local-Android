@@ -551,3 +551,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r170_appdomain_chain.sh
 !/scripts/probes/r163_appdomain_isolation.sh
 !/scripts/probes/r185_real_app.sh
+!/scripts/probes/r203_m6_matrix.sh
