@@ -65,9 +65,32 @@ zygote fork ✅
 **结论**：无 root 不可解。唯一出路是改 sepolicy（`allow system_server dsh_broker_socket:sock_file write` + `unix_socket_connect`），
 与「普通 App 免 root」直接矛盾——这是 R186 已否掉的**路线 A**。
 
-## 四、多 Activity：投递成功但 ActivityClientRecord 不生成
+## 四、多 Activity：Activity **能创建**，但窗口上不了屏
 
 **涉及**：R233（部分）
+
+★ 这一节的定性在 2026-12-08 晚发生了**本质变化**：
+从「ActivityClientRecord 不生成」推进到「**ActivityClientRecord 生成、Activity 对象被创建、onCreate 卡在窗口系统**」。
+详见 `2026-12-08-r233-layer5-activity-created.md`。
+
+### 4.0 五层卡点的最终答案
+
+| 层 | 卡点 | 解法 |
+|---|---|---|
+| 1 | 「没有 AMS 给的 token」 | 自己 `new android.os.Binder()`，24 参 `LaunchActivityItem` 接受 |
+| 2 | `ClientTransaction.obtain` 不存在 / `addCallback` private | 构造器 + `getDeclaredMethod` + `setAccessible` |
+| 3 | lifecycle request 为 null / Looper 不跑 / 抛异常 | 三假设全排除 |
+| 4 | **`BasicDreams.apk` 无 `<activity>`**（只有 `<service name=Colors>`）| 换 `EasterEgg.apk` |
+| 4b | **ClassLoader 是空 `DexPathList[[]]`** | `new PathClassLoader(apkPath, system)` |
+| 5 | `rec.packageInfo` 为 null | 反射造带 APK loader 的 `LoadedApk` 塞进 record |
+
+结论：**`mActivities size=1`，但 `onCreate` 报**
+```
+NullPointerException: Attempt to invoke interface method
+'boolean android.view.IWindowManager.hasNavigationBar(int)' on a null object reference
+```
+
+### 4.1 原以为的障碍（均已推翻，保留供参考）
 
 已经推倒的墙：
 
