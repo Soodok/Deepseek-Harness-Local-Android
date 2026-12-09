@@ -544,6 +544,11 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r177_shim_scope.sh
 !/scripts/probes/r230_symlink.sh
 !/scripts/probes/r14_arm64.sh
+!/scripts/probes/r149_clns1_gate.sh
+!/scripts/probes/r8_tombstoned_gate.sh
+!/scripts/probes/r7_storaged_gate.sh
+!/scripts/probes/r167_cgroup_gate.sh
+!/scripts/probes/r168_data_gate.sh
 !/harness/bindprobe/
 !/scripts/probes/r180_svc_count.sh
 !/scripts/probes/r180_appdomain.sh
@@ -559,7 +564,6 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r248_app_soak10.sh
 !/scripts/probes/ss_diag.sh
 !/scripts/probes/r8_fdpass_gate.sh
-!/scripts/probes/r8_tombstoned_gate.sh
 !/scripts/probes/r8_tombstoned_gate.sh
 !/scripts/probes/r7_storaged_gate.sh
 !/harness/m7/execstub.c
