@@ -8,10 +8,10 @@ run-as $PKG mkdir -p files 2>/dev/null
 
 # ★ 前置自检（R171 踩过：上轮清理删了 files/dsh_*，第一个断言才报错，白跑一轮）
 MISSING=0
-for f in dsh_br dsh_srv dsh_cli dsh_shim.so egl gpur shmf rl swr miniinit crash.sh r165.rc; do
+for f in dsh_br dsh_srv dsh_cli dsh_shim.so egl gpur shmf rl swr miniinit crash.sh r165.rc libld5.so; do
   run-as $PKG test -e files/$f 2>/dev/null || { echo "PRECHECK_MISSING files/$f"; MISSING=1; }
 done
-for f in /data/local/tmp/r171.sh /data/local/tmp/r203.sh; do
+for f in /data/local/tmp/r171.sh /data/local/tmp/r203.sh /data/local/tmp/r8gate.sh; do
   [ -e $f ] || { echo "PRECHECK_MISSING $f"; MISSING=1; }
 done
 if [ "$MISSING" = "1" ]; then
@@ -40,10 +40,14 @@ C=FAIL
 [ $MAX -gt 0 ] && [ $MAX -lt 5000 ] && C=PASS
 echo "C=$C"
 
+echo '===== D: r8 fd-pass (r8_fdpass_gate) ====='
+DR8=$(run-as $PKG sh -c 'sh /data/local/tmp/r8gate.sh' 2>&1 | /system/bin/grep '^R8_GATE PASS')
+echo "$DR8"
 echo '===== SUMMARY ====='
 OC=0
 case "$A" in *'FAIL=0'*) echo 'A=PASS';; *) echo 'A=FAIL'; OC=1;; esac
 case "$B" in *'FAIL=0'*) echo 'B=PASS';; *) echo 'B=FAIL'; OC=1;; esac
 echo "C=$C"; [ "$C" = PASS ] || OC=1
+case "$DR8" in *'FAIL=0'*) echo 'D=PASS';; *) echo 'D=FAIL'; OC=1;; esac
 if [ $OC -eq 0 ]; then echo 'DELIVERABLE_GATE=PASS'; else echo 'DELIVERABLE_GATE=FAIL'; fi
 exit $OC
