@@ -162,3 +162,64 @@ sh build/build.sh "E:/Android/Sdk/ndk/28.2.13676358" "" x86_64
 
 ★Windows 下编译要过两道 `cygpath -m`：**源码路径**与**输出路径**。
 Windows 版 clang 不认 `/e/...`；漏掉输出路径会报 `cannot open output file /e/...`。
+
+## 十、回归（关键：改动没有破坏任何既有路径）
+
+在模拟器上跑 `scripts/probes/m2_demo.sh`（5 项容器门禁），用**正确的 App 私有目录路径**：
+
+```
+FAIL proc_version
+PASS system_erofs
+PASS dev_zero
+PASS devsocket
+PASS bionic_exec      ← ★ 走 cleaner 的那条，没退化
+M2_DEMO PASS=4 FAIL=1
+```
+
+### 10.1 `bionic_exec` PASS 是回归的关键
+
+它是唯一穿过 cleaner 边界的检查项（`/system/bin/toybox echo BIONIC_OK`）。
+**SCM_RIGHTS 改动如果破坏了 cleaner 协议，这一项必然先红。**
+
+### 10.2 `proc_version` FAIL 是执行域问题，不是回归
+
+```
+$ run-as app.dsh.runtime ... busybox cat /proc/version
+cat: can't open '/proc/version': Permission denied
+$ adb shell cat /proc/version
+Linux version 6.1.23-android14-4-00257-…        ← 宿主侧正常
+```
+
+**App 域（`run-as`，uid 10192 / `u:r:runas_app:s0`）读不到 `/proc/version`。**
+
+这是新增的实测事实，值得记下来：
+
+| 域 | `/proc/version` |
+|---|---|
+| adb shell（uid 2000 / `u:r:shell:s0`）| 可读 |
+| run-as App（uid 10192 / `u:r:runas_app:s0`）| **Permission denied** |
+
+与 R85/R196 同类：**同一个操作换个域结果不同 = MAC 拦截**。
+所以 m2_demo 在 App 域跑时第 1 项必然假红——**判据要按执行域取**，
+这与本项目「用 shell 域测只有 App 域才有的权限」（R180）是同一课的另一面。
+
+### 10.3 另一处先确认「不是我改坏的」
+
+`toybox` 直调在**新旧 loader 上同样**报 `LOADER: preload FAIL`：
+
+```
+旧 loader + toybox → LOADER: preload FAIL
+新 loader + toybox → LOADER: preload FAIL      ← 同样失败 = 不是回归
+```
+
+用 musl interp 显式给才看到真因：
+
+```
+Error loading shared library libcrypto.so: No such file or directory (needed by /system/bin/toybox)
+Error loading shared library libz.so: …
+Error loading shared library liblog.so: …
+```
+
+**这台模拟器的 `/system` 挂载不全**（模拟器缺 libcrypto/libz/liblog），与本次改动无关。
+
+★这条方法值得记住：**先跑旧版本确认「改之前也这样」**，再判断是不是自己引入的回归。
