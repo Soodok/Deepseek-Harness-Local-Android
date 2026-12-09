@@ -43,6 +43,10 @@
 | 多 Activity | R233 | 需真实 AMS 的 IBinder token |
 | 判据失效 | R7、R85 | `service check` 恒真；`storaged` 非 root 不可 stat |
 
+### 文档导航
+
+176 份报告怎么读：**`docs/reports/INDEX.md`** —— 先读五份（AI_CONTEXT → 256 收口 → 已知不可行 → 状态表 → 计划），
+再按主线（M2 容器 / M3 miniinit / M4 zygote / M5 binder / M6 图形 / M7 假 AMS / 交付门禁）跳转。
 ### 已知不可行清单（详细版见 `docs/reports/2026-12-08-known-impossible.md`）
 
 | 组 | 轮次 | 一句话 |
