@@ -557,3 +557,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r112b_dex_gate.sh
 !/scripts/probes/r247_m7_nk.sh
 !/scripts/probes/r248_app_soak10.sh
+!/scripts/probes/ss_diag.sh
