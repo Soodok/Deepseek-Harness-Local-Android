@@ -112,3 +112,36 @@ adb shell 'sh /data/local/tmp/m7_soak30.sh'
 - 拉不起 Activity：需要真实 AMS 的 token 与 WMS 通道，属非目标；
 - 判据只在 x86_64 模拟器上取得；
 - 90 个计划轮次仍未开工，交付文档里列了「未覆盖范围」。
+
+## 更新（2026-12-08）：真机非 root 的交付面已扩大
+
+本 runbook 最初写于 R255，当时演示的还是模拟器 root 域。现在**真机 + 非 root + app 域**已验证的能力：
+
+| 能力 | 门禁 | 断言 | 数字 |
+|---|---|---|---|
+| 用户态 binder | `scripts/probes/r171_m5_matrix.sh` | 10 | 12 具名服务、宿主零污染 |
+| GPU 离屏渲染 | `scripts/probes/r203_m6_matrix.sh` | 9 | Adreno 840，389 fps @1216×2640 |
+| 假 AMS 全生命周期 | `scripts/probes/r247_m7_nk.sh` | 13 | 就绪 82–124 ms |
+| 自研 dex 加载执行 | `scripts/probes/r112b_dex_gate.sh` | 8 | `PAYLOAD_HELLO_FROM_DEX` |
+| 交付总门禁 | `scripts/probes/deliverable_gate.sh` | 20 | 三连 PASS |
+
+**五条门禁全部在真机 `app.dsh.runtime` / `u:r:runas_app:s0` / 非 root 下跑过。**
+
+演示时建议的顺序：
+
+```sh
+adb push scripts/probes/deliverable_gate.sh /data/local/tmp/gate.sh
+adb shell 'sh /data/local/tmp/gate.sh'; echo "exit=$?"
+```
+
+一次拿到 binder + 渲染 + 崩溃重启三组判定（20 项），失败时看 `A/B/C` 哪一组红。
+
+### 三条演示时不要说错的话
+
+| 不要说 | 应该说 |
+|---|---|
+| 「GPU 能上屏」 | **能离屏渲染，不能上屏**（缺 SurfaceFlinger）|
+| 「模拟器跑通就等于真机跑通」 | **真机单独验过**（R247 13 项）；模拟器无厂商扩展，是盲区 |
+| 「system_server 能跑」 | **不能**，两堵墙（ART clns-1 + SELinux）|
+
+详细边界见 `docs/reports/2026-12-08-known-impossible.md`。
