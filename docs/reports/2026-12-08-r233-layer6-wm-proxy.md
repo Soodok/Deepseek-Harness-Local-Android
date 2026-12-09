@@ -116,3 +116,59 @@ MainActivity.onCreate
 |---|---|
 | 1 | **凭印象写字段名/参数个数会连错两次**：`sWindowManager` 真名是 `sWindowManagerService`；`handleLaunchActivity` 是 4 参不是 3 参。两次都是 dump 之后才修对 |
 | 2 | **代理只对「我们缺对象」有效，对「真实系统权限拒绝」无效** —— 第 6 层能解决，第 7 层不能 |
+
+## 十、对照实验：换一个不碰 PMS 的 Activity
+
+**假设**：EasterEgg 的 `MainActivity` 会去改 `DreamUniverse` 的组件状态，所以被 PMS 拒；换成不碰这些的 Activity 应该能过。
+
+**换成了 `CaptivePortalLoginActivity`**：
+
+```
+LAUNCH_NEWACT ok com.android.captiveportallogin.CaptivePortalLoginActivity@2920e6d
+HLA_ERR RuntimeException: Unable to start activity ComponentInfo{...}:
+        java.lang.NullPointerException: Attempt to invoke interface method
+        'android.os.Bundle android.content.IContentProvider.call(...)'
+        on a null object reference
+LAUNCH mActivities size=1
+```
+
+**PMS 那层过了**（不再报 `Attempt to change component state`），但撞到下一层：`IContentProvider` 为 null。
+
+### 10.1 这说明了什么
+
+| 卡点 | EasterEgg | CaptivePortalLogin |
+|---|---|---|
+| Activity 创建 | 成功 | 成功 |
+| onCreate 进入 | 成功 | 成功 |
+| 具体卡点 | **PMS 权限** | **IContentProvider 为 null** |
+
+**「Activity 能不能跑」不是「全都不能」，而是「取决于它 onCreate 里做什么」。**
+
+每换一个 Activity 就往下一层撞一个新的真实系统依赖：
+
+```
+PMS 权限 → ContentProvider → （下一个 Activity 可能又是别的）
+```
+
+### 10.2 对照实验中间我自己踩的坑
+
+第一次换 CaptivePortal 时报：
+
+```
+ClassNotFoundException: Didn't find class "...CaptivePortalLoginActivity"
+on path: DexPathList[[zip file "/system/app/EasterEgg/EasterEgg.apk"]]
+```
+
+**判据没写错，是代码里残留的硬编码把对照实验搞坏了。**
+`rec.packageInfo` 的 `LoadedApk` 里写死了 `EasterEgg.apk`，`ai2.applicationInfo.sourceDir` 也写死了。
+
+**换被测对象的实验，必须同时检查所有写死的地方。** 这与「`sWindowManager` 真名是 `sWindowManagerService`」同类：
+凭印象/残留的常量会让实验结论变成假的。
+
+### 10.3 结论
+
+| 说法 | 判定 |
+|---|---|
+| 「Activity 全都不能创建」 | 错，两个都创建成功了 |
+| 「Activity 能完整跑完 onCreate」 | 错，两个都在 onCreate 里撞到真实系统依赖 |
+| 「R233 边界 = 创建可以，真实系统交互不行」 | **准确** |

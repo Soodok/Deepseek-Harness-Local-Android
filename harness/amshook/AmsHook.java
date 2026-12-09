@@ -531,7 +531,12 @@ public class AmsHook {
                                                                 apkPath, ClassLoader.getSystemClassLoader());
                                                         final ClassLoader fcl = cl2;
                                                         final String factCls = actCls;
-                                                        final String fpkg = apkPath.contains("EasterEgg") ? "com.android.egg" : "com.android.dreams.basic";
+                                                        String fpkgTmp = "com.android.egg";
+                                                        if (apkPath.contains("CaptivePortalLogin")) fpkgTmp = "com.android.captiveportallogin";
+                                                        else if (apkPath.contains("Traceur")) fpkgTmp = "com.android.traceur";
+                                                        else if (apkPath.contains("SimAppDialog")) fpkgTmp = "com.android.simappdialog";
+                                                        else if (apkPath.contains("dreams")) fpkgTmp = "com.android.dreams.basic";
+                                                        final String fpkg = fpkgTmp;
                                                         final java.util.concurrent.CountDownLatch l2 =
                                                                 new java.util.concurrent.CountDownLatch(1);
                                                         android.os.Handler mh2 = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -557,13 +562,16 @@ public class AmsHook {
                                                                                 new android.content.ComponentName(fpkg, factCls)));
                                                                         java.lang.reflect.Field finf = recC.getDeclaredField("activityInfo");
                                                                         finf.setAccessible(true);
+                                                                        String apkForRec2 = System.getenv("HAPP_ACT_APK") != null
+                                                                                ? System.getenv("HAPP_ACT_APK")
+                                                                                : "/system/app/EasterEgg/EasterEgg.apk";
                                                                         android.content.pm.ActivityInfo ai2 = new android.content.pm.ActivityInfo();
                                                                         ai2.packageName = fpkg;
                                                                         ai2.name = factCls;
                                                                         ai2.applicationInfo = new android.content.pm.ApplicationInfo();
                                                                         ai2.applicationInfo.packageName = fpkg;
-                                                                        ai2.applicationInfo.sourceDir = "/system/app/EasterEgg/EasterEgg.apk";
-                                                                        ai2.applicationInfo.publicSourceDir = "/system/app/EasterEgg/EasterEgg.apk";
+                                                                        ai2.applicationInfo.sourceDir = apkForRec2;
+                                                                        ai2.applicationInfo.publicSourceDir = apkForRec2;
                                                                         finf.set(rec, ai2);
                                                                         java.lang.reflect.Field fpkg2 = recC.getDeclaredField("packageInfo");
                                                                         fpkg2.setAccessible(true);
@@ -587,8 +595,11 @@ public class AmsHook {
                                                                             aiE.dataDir = "/data/local/tmp";
                                                                             aiE.nativeLibraryDir = "/system/lib64";
                                                                             aiE.flags |= 0x4;
+                                                                            String apkForRec = System.getenv("HAPP_ACT_APK") != null
+                                                                                    ? System.getenv("HAPP_ACT_APK")
+                                                                                    : "/system/app/EasterEgg/EasterEgg.apk";
                                                                             ClassLoader clE = new dalvik.system.PathClassLoader(
-                                                                                    "/system/app/EasterEgg/EasterEgg.apk",
+                                                                                    apkForRec,
                                                                                     ClassLoader.getSystemClassLoader());
                                                                             java.lang.reflect.Constructor<?> cE = lapkC.getConstructor(
                                                                                     Class.forName("android.app.ActivityThread"),
