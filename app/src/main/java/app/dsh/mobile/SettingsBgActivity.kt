@@ -177,9 +177,6 @@ class SettingsBgActivity : ThemedActivity() {
             }
         }
 
-        // 设置页布局：点击弹出选择
-        findViewById<View>(R.id.secLayoutMode)?.setOnClickListener { showLayoutModeDialog() }
-
         findViewById<View>(R.id.btnPickBg).setOnClickListener { pickImage() }
         findViewById<View>(R.id.btnRemoveBg).setOnClickListener {
             CustomVisualPref.clearSettingsBg(this)
@@ -205,9 +202,6 @@ class SettingsBgActivity : ThemedActivity() {
                 if (open) R.drawable.ic_expand_less else R.drawable.ic_expand_more,
             )
         }
-        // 设置页布局的当前值
-        findViewById<TextView>(R.id.valLayoutMode)?.text =
-            getString(SettingsLayoutMode.current(this).labelRes)
     }
 
     private fun applyBlurInput() {
@@ -238,21 +232,6 @@ class SettingsBgActivity : ThemedActivity() {
             }
         })
         anim.start()
-    }
-
-    private fun showLayoutModeDialog() {
-        val modes = SettingsLayoutMode.entries
-        val labels = modes.map { getString(it.labelRes) }.toTypedArray()
-        val checked = modes.indexOf(SettingsLayoutMode.current(this))
-        md3Dialog()
-            .setTitle(R.string.setting_layout_mode)
-            .setSingleChoiceItems(labels, checked) { d, which ->
-                SettingsLayoutMode.set(this, modes[which])
-                d.dismiss()
-                recreate()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
     }
 
     /**
