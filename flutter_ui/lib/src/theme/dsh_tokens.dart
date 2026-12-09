@@ -43,6 +43,7 @@ class DshSpacing {
 @immutable
 class DshTypeScale {
   const DshTypeScale({
+    this.display = 28,
     this.panelTitle = 20,
     this.cardTitle = 16,
     this.body = 15,
@@ -51,6 +52,8 @@ class DshTypeScale {
     this.mono = 13,
   });
 
+  /// The one large line on an empty screen, such as the new-chat greeting.
+  final double display;
   final double panelTitle;
   final double cardTitle;
   final double body;

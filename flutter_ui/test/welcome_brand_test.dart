@@ -15,7 +15,7 @@ class _EmptyTransport extends FixtureTransport {
 
 void main() {
   testWidgets(
-    'welcome brand keeps its shorter visual ratio in different bounds',
+    'welcome brand keeps the launcher proportions in different bounds',
     (tester) async {
       final controller = ChatController(_EmptyTransport());
       await tester.pumpWidget(
@@ -42,7 +42,7 @@ void main() {
             .positionalArguments;
         final sx = scale[0] as double;
         final sy = scale[1] as double? ?? sx;
-        expect(sy / sx, closeTo(.84, .000001));
+        expect(sy / sx, closeTo(1, .000001));
         expect(sx * 56.2, lessThanOrEqualTo(size.width));
         expect(sy * 41.36, lessThanOrEqualTo(size.height));
       }

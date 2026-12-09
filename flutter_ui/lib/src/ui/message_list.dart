@@ -22,14 +22,14 @@ import 'design/dsh_floating_panel.dart';
 import '../theme/dsh_tokens.dart';
 
 const _whaleViewBox = Size(56.2, 41.36);
-const _welcomeWhaleYScale = .84;
-const _welcomeBrand = Size(252, 156);
-const _welcomeGreetingSize = 32.0;
+
+/// The whale is a small mark sitting right above the greeting, read as one
+/// group with it, not a watermark across the top of the screen.
+const _welcomeBrandWidth = 56.0;
 const _welcomeGreetingHeight = 1.2;
 const _welcomeScrollPadding = EdgeInsets.fromLTRB(18, 10, 18, 16);
 const _welcomeModeVerticalGap = 24.0;
 const _welcomeModeGap = 2.0;
-final _welcomeModeDuration = DshTokens.standard.motion.base;
 const _welcomeBuiltInPresetIds = {'standard', 'ptc', 'minimal', 'cordis'};
 
 class MessageList extends StatelessWidget {
@@ -310,12 +310,13 @@ class _EmptyConversationState extends State<_EmptyConversation> {
         );
         final hasMode = widget.presets.isNotEmpty || widget.selected != null;
         final hasWorkspace = widget.onSelectWorkspace != null;
-        final brandWidth = math.min(_welcomeBrand.width, contentWidth * .9);
+        final tokens = DshTokens.of(context);
         final brandHeight =
-            brandWidth * _welcomeBrand.height / _welcomeBrand.width;
-        final whaleColor = Theme.of(context).brightness == Brightness.light
-            ? Colors.black
-            : Colors.white;
+            _welcomeBrandWidth * _whaleViewBox.height / _whaleViewBox.width;
+        final brandGap = tokens.space.s12;
+        // The greeting keeps its place; the whale takes room from the space
+        // above it, so it always sits right on top of the greeting.
+        final brandTop = math.max(0.0, introTop - brandHeight - brandGap);
         return Padding(
           padding: widget.padding,
           child: SingleChildScrollView(
@@ -323,69 +324,57 @@ class _EmptyConversationState extends State<_EmptyConversation> {
             padding: _welcomeScrollPadding,
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: availableHeight),
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned(
-                    top: 7,
-                    left: 0,
-                    right: 0,
-                    height: brandHeight,
-                    child: IgnorePointer(
-                      child: Center(
-                        child: SizedBox(
-                          key: const ValueKey('welcome-brand'),
-                          width: brandWidth,
-                          height: brandHeight,
-                          child: RepaintBoundary(
-                            child: CustomPaint(
-                              painter: _DeepSeekWhalePainter(whaleColor),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: SizedBox(
+                  width: contentWidth,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: availableHeight),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(height: brandTop),
+                        IgnorePointer(
+                          child: SizedBox(
+                            key: const ValueKey('welcome-brand'),
+                            width: _welcomeBrandWidth,
+                            height: brandHeight,
+                            child: RepaintBoundary(
+                              child: CustomPaint(
+                                painter: _DeepSeekWhalePainter(
+                                  DshPalette.of(context).inkSoft,
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                  ),
-                  Align(
-                    alignment: Alignment.topCenter,
-                    child: SizedBox(
-                      width: contentWidth,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(minHeight: availableHeight),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SizedBox(height: introTop),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 320),
-                              child: _HourlyGreeting(now: widget.now),
-                            ),
-                            if (hasMode) ...[
-                              const SizedBox(height: _welcomeModeVerticalGap),
-                              _agentPresetPicker(
-                                context,
-                                width: contentWidth,
-                                strings: strings,
-                                activePreset: activePreset,
-                              ),
-                            ],
-                            if (hasWorkspace) ...[
-                              SizedBox(
-                                height: hasMode ? 12 : _welcomeModeVerticalGap,
-                              ),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 264,
-                                ),
-                                child: _workspacePicker(),
-                              ),
-                            ],
-                          ],
+                        SizedBox(height: introTop - brandTop - brandHeight),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 320),
+                          child: _HourlyGreeting(now: widget.now),
                         ),
-                      ),
+                        if (hasMode) ...[
+                          const SizedBox(height: _welcomeModeVerticalGap),
+                          _agentPresetPicker(
+                            context,
+                            width: contentWidth,
+                            strings: strings,
+                            activePreset: activePreset,
+                          ),
+                        ],
+                        if (hasWorkspace) ...[
+                          SizedBox(
+                            height: hasMode ? 12 : _welcomeModeVerticalGap,
+                          ),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 264),
+                            child: _workspacePicker(),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -412,9 +401,8 @@ class _EmptyConversationState extends State<_EmptyConversation> {
     final selectedIndex = visible.indexWhere(
       (preset) => preset.id == widget.selected,
     );
-    final duration = MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : _welcomeModeDuration;
+    // The token layer already zeroes this when the system turns animations off.
+    final duration = DshTokens.of(context).motion.base;
     return SizedBox(
       width: math.min(
         width,
@@ -628,7 +616,7 @@ class _EmptyConversationState extends State<_EmptyConversation> {
           builder: (sheetContext, setSheetState) => FloatingSheetInsets(
             child: GlassPanel(
               key: const ValueKey('welcome-agent-more-sheet'),
-              radius: 24,
+              radius: DshTokens.of(context).radius.lg,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
                 child: Column(
@@ -765,17 +753,16 @@ class _DeepSeekWhalePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Optical adjustment for the welcome watermark only, not the launcher.
-    final visualHeight = _whaleViewBox.height * _welcomeWhaleYScale;
+    // Uniform scale: the mark keeps the launcher icon's proportions.
     final scale = math.min(
       size.width / _whaleViewBox.width,
-      size.height / visualHeight,
+      size.height / _whaleViewBox.height,
     );
     canvas.translate(
       (size.width - _whaleViewBox.width * scale) / 2,
-      (size.height - visualHeight * scale) / 2,
+      (size.height - _whaleViewBox.height * scale) / 2,
     );
-    canvas.scale(scale, scale * _welcomeWhaleYScale);
+    canvas.scale(scale, scale);
     final path = Path()
       ..moveTo(55.6128, 3.4712)
       ..relativeCubicTo(-.5953, -.2917, -.8517, .2642, -1.1998, .5466)
@@ -856,21 +843,8 @@ class _DeepSeekWhalePainter extends CustomPainter {
       ..relativeCubicTo(.4123, .6196, .7878, 1.2573, 1.0442, 1.9863)
       ..relativeCubicTo(.1557, .4556, -.0458, .8291, -.5862, 1.0569)
       ..close();
-    final paint = Paint()
-      ..shader =
-          LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              color.withValues(alpha: .085),
-              color.withValues(alpha: .035),
-              color.withValues(alpha: 0),
-            ],
-            stops: const [0, .7, 1],
-          ).createShader(
-            Rect.fromLTWH(0, 0, _whaleViewBox.width, _whaleViewBox.height),
-          );
-    canvas.drawPath(path, paint);
+    // Solid fill: a faded watermark read as a smudge, not as a mark.
+    canvas.drawPath(path, Paint()..color = color);
   }
 
   @override
@@ -945,7 +919,8 @@ class _HourlyGreetingState extends State<_HourlyGreeting>
     key: const ValueKey('welcome-greeting'),
     textAlign: TextAlign.center,
     style: TextStyle(
-      fontSize: _welcomeGreetingSize,
+      fontSize: DshTokens.of(context).text.display,
+      fontWeight: DshTokens.of(context).text.regular,
       height: _welcomeGreetingHeight,
       color: DshPalette.of(context).ink,
     ),

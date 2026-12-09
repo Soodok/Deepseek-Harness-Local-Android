@@ -278,16 +278,16 @@ void main() {
       find.descendant(of: brand, matching: find.byType(CustomPaint)),
       findsOneWidget,
     );
+    // The whale is a small mark sitting 12 px above the greeting, in the
+    // launcher icon's own proportions.
     final whale = tester.getRect(brand);
-    expect(whale.width, lessThanOrEqualTo(252));
-    expect(whale.width, closeTo(252, .01));
-    expect(whale.height, inInclusiveRange(155, 157));
-    expect(whale.width / whale.height, closeTo(56.2 / (41.36 * .84), .01));
-    expect(whale.top - viewport.top, closeTo(17, .01));
+    final intro = tester.getRect(greeting);
+    expect(whale.width, closeTo(56, .01));
+    expect(whale.width / whale.height, closeTo(56.2 / 41.36, .01));
+    expect(intro.top - whale.bottom, closeTo(12, .01));
     expect(viewport.contains(whale.topLeft), isTrue);
     expect(viewport.contains(whale.bottomRight), isTrue);
     expect(tester.getRect(brand).center.dx, closeTo(viewport.center.dx, .01));
-    final intro = tester.getRect(greeting);
     final segments = tester.getRect(mode);
     expect(
       intro.top - viewport.top,
