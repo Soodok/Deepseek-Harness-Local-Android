@@ -99,3 +99,14 @@ run-as $PKG cat $D/launch3.log | grep -E 'HLA|mActivities size'
 | 「R233 = 部分（卡在窗口系统）」| ✅ **准确定性** |
 
 **这条路的边界是「能创建、不能显示」，与 R198/R199/R211 完全一致。**
+## 九、回归：R233 的改动没有破坏交付面
+
+改动后重跑三条门禁（真机 / 非 root / 真实 `app.dsh.runtime`）：
+
+| 门禁 | 结果 |
+|---|---|
+| `R247`（假 AMS 13 项）| `R247 PASS=13 FAIL=0 TOTAL=13`（attach 5ms / bind 24ms / app_ready 82ms / fatal=0）|
+| `deliverable_gate`（20 项）| `A=PASS B=PASS C=PASS` → `DELIVERABLE_GATE=PASS`（`max_gap_ms=1746`）|
+
+**这很重要**：R233 往 `AmsHook` 里塞了大量探针（内部状态反射、直调 `handleLaunchActivity`、造 `LoadedApk`），
+如果代码有副作用，Application 主链会先崩。实测主链完好、交付门禁三组全绿。
