@@ -129,15 +129,22 @@ public class AmsHook {
                         Object[] a = new Object[24];
                         for (int i = 0; i < 24; i++) a[i] = defFor(pt[i], i);
                         // 显式放 Intent 与 ActivityInfo（构造器签名里分别是 #1 与 #3）
+                        // ★ 必须指向「真的有 <activity> 的 APK」。BasicDreams 只有 <service>，用它投递必然失败。
+                        String actApk = System.getenv("HAPP_ACT_APK") != null
+                                ? System.getenv("HAPP_ACT_APK") : "/system/app/EasterEgg/EasterEgg.apk";
+                        String actPkg = actApk.contains("EasterEgg") ? "com.android.egg" : "com.android.dreams.basic";
+                        String actCls = System.getenv("HAPP_ACT_CLS") != null
+                                ? System.getenv("HAPP_ACT_CLS") : (actPkg.equals("com.android.egg")
+                                        ? "com.android.egg.landroid.MainActivity" : "com.android.dreams.basic.Colors");
                         android.content.Intent in = new android.content.Intent();
-                        in.setClassName("com.android.dreams.basic", "com.android.dreams.basic.Colors");
+                        in.setClassName(actPkg, actCls);
                         android.content.pm.ActivityInfo ai = new android.content.pm.ActivityInfo();
-                        ai.packageName = "com.android.dreams.basic";
-                        ai.name = "com.android.dreams.basic.Colors";
+                        ai.packageName = actPkg;
+                        ai.name = actCls;
                         ai.applicationInfo = new android.content.pm.ApplicationInfo();
-                        ai.applicationInfo.packageName = "com.android.dreams.basic";
-                        ai.applicationInfo.sourceDir = "/system/app/BasicDreams/BasicDreams.apk";
-                        ai.applicationInfo.publicSourceDir = "/system/app/BasicDreams/BasicDreams.apk";
+                        ai.applicationInfo.packageName = actPkg;
+                        ai.applicationInfo.sourceDir = actApk;
+                        ai.applicationInfo.publicSourceDir = actApk;
                         ai.applicationInfo.dataDir = "/data/local/tmp";
                         ai.applicationInfo.uid = 2000;
                         ai.exported = true;
@@ -411,6 +418,114 @@ public class AmsHook {
                                     addCb.setAccessible(true);
                                     addCb.invoke(tx, item);
                                     System.out.println("LAUNCH item added " + item);
+                                    // ==== R233 第四层：查 ActivityThread 的内部状态，找出 mActivities 为何不生成 ====
+                                    try {
+                                        java.lang.reflect.Field fi = at2.getDeclaredField("mInstrumentation");
+                                        fi.setAccessible(true);
+                                        System.out.println("LAUNCH mInstrumentation=" + fi.get(cur2));
+                                        java.lang.reflect.Field fap = at2.getDeclaredField("mInitialApplication");
+                                        fap.setAccessible(true);
+                                        System.out.println("LAUNCH mInitialApplication=" + fap.get(cur2));
+                                        Object sysCl = at2.getMethod("getSystemContext").invoke(cur2);
+                                        System.out.println("LAUNCH systemContext=" + sysCl);
+                                        java.lang.reflect.Field fh = at2.getDeclaredField("mH");
+                                        fh.setAccessible(true);
+                                        System.out.println("LAUNCH mH=" + fh.get(cur2));
+                                        // mH 是否还有未处理消息（队列里有没有东西）
+                                        Object h = fh.get(cur2);
+                                        java.lang.reflect.Field mq = h.getClass().getSuperclass().getDeclaredField("mQueue");
+                                        mq.setAccessible(true);
+                                        Object q = mq.get(h);
+                                        System.out.println("LAUNCH mQueue=" + q);
+                                    try {
+                                        java.lang.reflect.Field fpk = at2.getDeclaredField("mPackages");
+                                        fpk.setAccessible(true);
+                                        Object pk = fpk.get(cur2);
+                                        System.out.println("LAUNCH mPackages=" + pk);
+                                        if (pk instanceof java.util.Map) {
+                                            java.util.Map<?,?> pm = (java.util.Map<?,?>) pk;
+                                            System.out.println("LAUNCH mPackages size=" + pm.size());
+                                            for (Object k : pm.keySet()) {
+                                                Object v = pm.get(k);
+                                                Object real = (v instanceof java.lang.ref.WeakReference) ? ((java.lang.ref.WeakReference<?>) v).get() : v;
+                                                System.out.println("LAUNCH pkg " + k + " -> " + real);
+                                            }
+                                        }
+                                        java.lang.reflect.Field fpi = at2.getDeclaredField("mBoundApplication");
+                                        fpi.setAccessible(true);
+                                        Object ba = fpi.get(cur2);
+                                        System.out.println("LAUNCH mBoundApplication=" + ba);
+                                        if (ba != null) {
+                                            java.lang.reflect.Field finfo = ba.getClass().getDeclaredField("info");
+                                            finfo.setAccessible(true);
+                                            Object lap = finfo.get(ba);
+                                            System.out.println("LAUNCH ba.info=" + lap);
+                                            try {
+                                                Object ours = null;
+                                                java.lang.reflect.Field fpk2 = at2.getDeclaredField("mPackages");
+                                                fpk2.setAccessible(true);
+                                                Object pk2 = fpk2.get(cur2);
+                                                if (pk2 instanceof java.util.Map) {
+                                                    Object v2 = ((java.util.Map<?,?>) pk2).get("com.android.dreams.basic");
+                                                    ours = (v2 instanceof java.lang.ref.WeakReference) ? ((java.lang.ref.WeakReference<?>) v2).get() : v2;
+                                                }
+                                                System.out.println("LAUNCH ours=" + ours + " framework=" + lap);
+                                                if (ours != null && ours != lap) {
+                                                    finfo.set(ba, ours);
+                                                                    System.out.println("LAUNCH ba.info REPLACED with ours (includeCode=true)");
+                                                    // 最小区分实验：直接让 Instrumentation 造一个 Activity 实例，
+                                                    // 判断卡点到底是「类加载/实例化」还是「框架流程没走到」
+                                                    // ★ 必须在主线程调 newActivity（否则 Activity 构造里的 Handler 报
+                                                    //   "Can't create handler inside thread that has not called Looper.prepare()"）
+                                                    try {
+                                                        final Object inst = fi.get(cur2);
+                                                        final Class<?> instrC = Class.forName("android.app.Instrumentation");
+                                                        final Method mA = instrC.getMethod("newActivity",
+                                                                ClassLoader.class, String.class, android.content.Intent.class);
+                                                        // ★ 根因：AmsHook.class.getClassLoader() 的 DexPathList 只有 amshook.dex，
+                                                        //   没有 APK —— Activity 类加载不到。
+                                                        //   造一个真 PathClassLoader：APK 在前（applicationInfo.sourceDir），我们的 dex 在后。
+                                                        // ★ BasicDreams 里根本没有 <activity>（只有 <service name=Colors>，继承 DreamService），
+                                                        //   所以必须换一个真有 Activity 的 APK。EasterEgg 有 com.android.egg.landroid.MainActivity。
+                                                        String apkPath = System.getenv("HAPP_ACT_APK") != null
+                                                                ? System.getenv("HAPP_ACT_APK")
+                                                                : "/system/app/EasterEgg/EasterEgg.apk";
+                                                        String actCls = System.getenv("HAPP_ACT_CLS") != null
+                                                                ? System.getenv("HAPP_ACT_CLS")
+                                                                : "com.android.egg.landroid.MainActivity";
+                                                        ClassLoader cl2 = new dalvik.system.PathClassLoader(
+                                                                apkPath, ClassLoader.getSystemClassLoader());
+                                                        final ClassLoader fcl = cl2;
+                                                        final String factCls = actCls;
+                                                        final String fpkg = apkPath.contains("EasterEgg") ? "com.android.egg" : "com.android.dreams.basic";
+                                                        final java.util.concurrent.CountDownLatch l2 =
+                                                                new java.util.concurrent.CountDownLatch(1);
+                                                        android.os.Handler mh2 = new android.os.Handler(android.os.Looper.getMainLooper());
+                                                        mh2.post(new Runnable() {
+                                                            public void run() {
+                                                                try {
+                                                                    Object act = mA.invoke(inst, fcl, factCls,
+                                                                            android.content.Intent.makeMainActivity(
+                                                                                    new android.content.ComponentName(fpkg, factCls)));
+                                                                    System.out.println("LAUNCH_NEWACT ok " + act + " class=" + (act != null ? act.getClass().getName() : "null"));
+                                                                } catch (Throwable tt) {
+                                                                    Throwable cx2 = (tt instanceof java.lang.reflect.InvocationTargetException)
+                                                                            ? ((java.lang.reflect.InvocationTargetException) tt).getTargetException() : tt;
+                                                                    System.out.println("LAUNCH_NEWACT_ERR " + cx2);
+                                                                }
+                                                                l2.countDown();
+                                                            }
+                                                        });
+                                                        l2.await(20, java.util.concurrent.TimeUnit.SECONDS);
+                                                    } catch (Throwable t13) {
+                                                        Throwable cx = (t13 instanceof java.lang.reflect.InvocationTargetException) ? ((java.lang.reflect.InvocationTargetException) t13).getTargetException() : t13;
+                                                        System.out.println("LAUNCH_NEWACT_ERR " + cx);
+                                                    }
+                                                }
+                                            } catch (Throwable t12) { System.out.println("LAUNCH_REPLACE_ERR " + t12); }
+                                        }
+                                    } catch (Throwable t11) { System.out.println("LAUNCH_PKG_ERR " + t11); }
+                                    } catch (Throwable t10) { System.out.println("LAUNCH_STATE_ERR " + t10); }
                                     try {
                                         for (java.lang.reflect.Field fx : cti.getDeclaredFields()) {
                                             fx.setAccessible(true);
