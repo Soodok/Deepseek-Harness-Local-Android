@@ -7,6 +7,7 @@ import '../theme/dsh_theme.dart';
 import 'chat_strings.dart';
 import 'session_list.dart';
 import 'settings/account_footer.dart';
+import '../theme/dsh_tokens.dart';
 
 class SessionSidebarScope extends InheritedWidget {
   const SessionSidebarScope({
@@ -165,7 +166,7 @@ class _SessionDrawerState extends State<SessionDrawer> {
         .length;
     final liveCount = widget.sessions.length - archivedCount;
     final showToggle = workspaces?.catalog.ready == true || _showArchived;
-    final faint = TextStyle(color: palette.inkFaint, fontSize: 12);
+    final faint = TextStyle(color: palette.inkFaint, fontSize: DshTokens.of(context).text.meta);
     return _frame(
       context,
       child: SafeArea(
@@ -192,7 +193,7 @@ class _SessionDrawerState extends State<SessionDrawer> {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: palette.ink,
-                              fontSize: 17,
+                              fontSize: DshTokens.of(context).text.cardTitle,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -232,7 +233,7 @@ class _SessionDrawerState extends State<SessionDrawer> {
                           const SizedBox(width: 5),
                           Text(
                             _showArchived ? '返回会话' : '归档 $archivedCount',
-                            style: const TextStyle(fontSize: 12),
+                            style: TextStyle(fontSize: DshTokens.of(context).text.meta),
                           ),
                         ],
                       ),
@@ -291,10 +292,10 @@ class _SessionDrawerState extends State<SessionDrawer> {
                       ),
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
                       ),
-                      textStyle: const TextStyle(
-                        fontSize: 13.5,
+                      textStyle: TextStyle(
+                        fontSize: DshTokens.of(context).text.label,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -321,7 +322,7 @@ class _SessionDrawerState extends State<SessionDrawer> {
                 padding: const EdgeInsets.fromLTRB(22, 0, 22, 4),
                 child: Text(
                   error,
-                  style: TextStyle(color: palette.bad, fontSize: 12),
+                  style: TextStyle(color: palette.bad, fontSize: DshTokens.of(context).text.meta),
                 ),
               ),
             Expanded(
@@ -396,10 +397,10 @@ class _SessionDrawerState extends State<SessionDrawer> {
         key: const ValueKey('sessions-search'),
         controller: _search,
         textInputAction: TextInputAction.search,
-        style: TextStyle(fontSize: 14, color: palette.ink),
+        style: TextStyle(fontSize: DshTokens.of(context).text.label, color: palette.ink),
         decoration: InputDecoration(
           hintText: '搜索会话',
-          hintStyle: TextStyle(fontSize: 14, color: palette.inkFaint),
+          hintStyle: TextStyle(fontSize: DshTokens.of(context).text.label, color: palette.inkFaint),
           isDense: true,
           filled: true,
           fillColor: palette.surface,
@@ -419,7 +420,7 @@ class _SessionDrawerState extends State<SessionDrawer> {
                   onPressed: _search.clear,
                 ),
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
             borderSide: BorderSide.none,
           ),
         ),

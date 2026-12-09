@@ -18,6 +18,8 @@ import 'conversation_search.dart';
 import 'file_delivery_card.dart';
 import 'glass_panel.dart';
 import 'interaction_haptics.dart';
+import 'design/dsh_floating_panel.dart';
+import '../theme/dsh_tokens.dart';
 
 const _whaleViewBox = Size(56.2, 41.36);
 const _welcomeWhaleYScale = .84;
@@ -27,7 +29,7 @@ const _welcomeGreetingHeight = 1.2;
 const _welcomeScrollPadding = EdgeInsets.fromLTRB(18, 10, 18, 16);
 const _welcomeModeVerticalGap = 24.0;
 const _welcomeModeGap = 2.0;
-const _welcomeModeDuration = Duration(milliseconds: 240);
+final _welcomeModeDuration = DshTokens.standard.motion.base;
 const _welcomeBuiltInPresetIds = {'standard', 'ptc', 'minimal', 'cordis'};
 
 class MessageList extends StatelessWidget {
@@ -147,7 +149,7 @@ class MessageList extends StatelessWidget {
               '正在重新同步消息…',
               style: TextStyle(
                 color: DshPalette.of(context).inkSoft,
-                fontSize: 13,
+                fontSize: DshTokens.of(context).text.label,
               ),
             ),
           ),
@@ -452,7 +454,7 @@ class _EmptyConversationState extends State<_EmptyConversation> {
                         if (selectedIndex >= 0)
                           AnimatedPositionedDirectional(
                             duration: duration,
-                            curve: Curves.easeInOutCubic,
+                            curve: DshTokens.of(context).motion.enter,
                             start:
                                 selectedIndex * (optionWidth + _welcomeModeGap),
                             top: 4,
@@ -618,12 +620,8 @@ class _EmptyConversationState extends State<_EmptyConversation> {
   ) async {
     final thirdParty = _thirdPartyPresets(widget.presets);
     if (thirdParty.isEmpty) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      constraints: FloatingSheetInsets.constraints,
+    await showDshBottomPanel<void>(
+      context,
       builder: (sheetContext) {
         var enabledIds = Set<String>.of(_enabledThirdPartyIds);
         return StatefulBuilder(
@@ -639,8 +637,8 @@ class _EmptyConversationState extends State<_EmptyConversation> {
                   children: [
                     Text(
                       strings.thirdPartyAgentModes,
-                      style: const TextStyle(
-                        fontSize: 18,
+                      style: TextStyle(
+                        fontSize: DshTokens.of(context).text.cardTitle,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -696,7 +694,9 @@ class _EmptyConversationState extends State<_EmptyConversation> {
           Expanded(
             child: InkWell(
               key: ValueKey('welcome-agent-more-option-${preset.id}'),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(
+                DshTokens.of(context).radius.sm,
+              ),
               onTap: !selectable
                   ? null
                   : () async {

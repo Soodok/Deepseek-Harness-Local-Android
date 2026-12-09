@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import '../theme/dsh_tokens.dart';
 
 /// Keeps the native handoff image above Flutter until the real page is ready.
 ///
@@ -52,7 +53,7 @@ class LaunchFade extends StatefulWidget {
 
 class _LaunchFadeState extends State<LaunchFade>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  static const _stalledFrame = Duration(milliseconds: 500);
+  static const _stalledFrame = DshWaits.stalledFrame;
 
   late final Ticker _ticker = createTicker(_onTick);
 

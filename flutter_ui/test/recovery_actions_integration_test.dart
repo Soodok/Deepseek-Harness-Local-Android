@@ -367,7 +367,7 @@ void main() {
     await tester.ensureVisible(find.byKey(const ValueKey('turn-notice')));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('turn-notice')));
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('turn-notice-action-settings')));
     await tester.pump();
     await _hostRoundTrip(tester);

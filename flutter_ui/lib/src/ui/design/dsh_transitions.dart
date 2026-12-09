@@ -72,6 +72,9 @@ class _DshEnterState extends State<DshEnter>
       animation: curve,
       builder: (context, child) => Opacity(
         opacity: curve.value,
+        // A card that is still fading in is already there for a screen
+        // reader; without this the first 240 ms would hide it.
+        alwaysIncludeSemantics: true,
         child: Transform.translate(
           offset: Offset(0, _rise * (1 - curve.value)),
           child: child,

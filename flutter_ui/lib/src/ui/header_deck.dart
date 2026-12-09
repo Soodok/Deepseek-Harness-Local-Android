@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/dsh_theme.dart';
 import 'header_cards.dart';
+import '../theme/dsh_tokens.dart';
 
 /// The stacked cards beside the title. Swipe vertically to change the front
 /// card, tap to open it, long press to fold the deck into symbols; in symbol
@@ -133,7 +134,7 @@ class _HeaderDeckState extends State<HeaderDeck> {
         // 48dp: the same touch target height as every other header control.
         height: 48,
         child: AnimatedSwitcher(
-          duration: calm ? Duration.zero : const Duration(milliseconds: 220),
+          duration: calm ? Duration.zero : DshTokens.of(context).motion.base,
           transitionBuilder: (child, animation) => FadeTransition(
             opacity: animation,
             child: ScaleTransition(
@@ -145,7 +146,7 @@ class _HeaderDeckState extends State<HeaderDeck> {
               ? _symbols(palette, calm)
               : _deck(
                   palette,
-                  calm ? Duration.zero : const Duration(milliseconds: 360),
+                  calm ? Duration.zero : DshTokens.of(context).motion.slow,
                 ),
         ),
       ),
@@ -189,16 +190,16 @@ class _HeaderDeckState extends State<HeaderDeck> {
       height: 28,
       child: AnimatedSlide(
         duration: duration,
-        curve: Curves.easeOutCubic,
+        curve: DshTokens.of(context).motion.enter,
         offset: Offset(0, -4 * d / 28),
         child: AnimatedScale(
           duration: duration,
-          curve: Curves.easeOutCubic,
+          curve: DshTokens.of(context).motion.enter,
           alignment: Alignment.bottomCenter,
           scale: 1 - .06 * d,
           child: AnimatedOpacity(
             duration: duration,
-            curve: Curves.easeOutCubic,
+            curve: DshTokens.of(context).motion.enter,
             opacity: depth < 3 ? 1 - .3 * depth : 0,
             child: _face(palette, card, showText: depth == 0),
           ),
@@ -213,7 +214,7 @@ class _HeaderDeckState extends State<HeaderDeck> {
         padding: const EdgeInsets.symmetric(horizontal: 9),
         decoration: BoxDecoration(
           color: palette.paperDeep,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
           border: Border.all(color: palette.line, width: .6),
         ),
         child: Row(
@@ -227,7 +228,7 @@ class _HeaderDeckState extends State<HeaderDeck> {
                   card.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12.5, color: palette.inkSoft),
+                  style: TextStyle(fontSize: DshTokens.of(context).text.meta, color: palette.inkSoft),
                 ),
               ),
             ),
@@ -275,7 +276,7 @@ class _HeaderDeckState extends State<HeaderDeck> {
         height: 28,
         decoration: BoxDecoration(
           color: palette.paperDeep,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
           border: Border.all(color: palette.line, width: .6),
         ),
         child: Icon(card.icon, size: 15, color: palette.inkSoft),
@@ -368,7 +369,7 @@ class _SymbolSlotState extends State<_SymbolSlot>
         final t = _phaseMs;
         if (t < 200) {
           // The old symbol folds into a dot.
-          final p = Curves.easeInOutCubic.transform((t / 200).clamp(0.0, 1.0));
+          final p = DshTokens.of(context).motion.enter.transform((t / 200).clamp(0.0, 1.0));
           return Stack(
             alignment: Alignment.center,
             children: [
@@ -390,12 +391,12 @@ class _SymbolSlotState extends State<_SymbolSlot>
         }
         if (t < 340) {
           // A fresh dot appears.
-          final q = Curves.easeOut.transform((t - 280) / 60);
+          final q = DshTokens.of(context).motion.enter.transform((t - 280) / 60);
           return Center(child: _dot(q, lerpDouble(.4, 1, q)!, 0));
         }
         // The dot opens into the new symbol, with a slight overshoot.
         final p = ((t - 340) / 220).clamp(0.0, 1.0);
-        final grow = Curves.easeOutBack.transform(p);
+        final grow = DshTokens.of(context).motion.settle.transform(p);
         return Stack(
           alignment: Alignment.center,
           children: [

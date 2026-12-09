@@ -4,7 +4,10 @@ import '../model/workspace_changes.dart';
 import '../theme/dsh_theme.dart';
 import '../transport/native_action_transport.dart';
 import '../transport/turn_changes_service.dart';
-import 'sheet_chrome.dart';
+import 'design/dsh_surface.dart';
+import 'design/dsh_transitions.dart';
+import 'design/dsh_sheet.dart';
+import '../theme/dsh_tokens.dart';
 
 /// The closing line of a turn that changed files: how many, and how many
 /// lines came and went. Tapping it opens the files and their comparison.
@@ -42,43 +45,39 @@ class _TurnChangesCapsuleState extends State<TurnChangesCapsule> {
   Widget build(BuildContext context) {
     final palette = DshPalette.of(context);
     final source = widget.source;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: FutureBuilder<TurnChangesView>(
-          future: _view,
-          builder: (context, snapshot) {
-            final view = snapshot.data;
-            final live = view?.live;
-            final count = view?.fileCount ?? 0;
-            final label = count > 0
-                ? '改动 ' + count.toString() + ' 个文件'
-                : '本回合改动了文件';
-            return TextButton(
-              key: ValueKey('turn-changes-' + widget.ref.seq.toString()),
-              onPressed: source == null
-                  ? null
-                  : () => showTurnChangesSheet(
-                      context,
-                      ref: widget.ref,
-                      source: source,
-                    ),
-              style: TextButton.styleFrom(
-                padding: EdgeInsets.zero,
-                minimumSize: const Size(0, 36),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: const StadiumBorder(),
-                foregroundColor: palette.inkSoft,
-              ),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: palette.surface,
-                  borderRadius: BorderRadius.circular(15),
-                  border: Border.all(color: palette.line),
+    // Appears when the turn ends: it rises and fades in.
+    return DshEnter(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: FutureBuilder<TurnChangesView>(
+            future: _view,
+            builder: (context, snapshot) {
+              final view = snapshot.data;
+              final live = view?.live;
+              final count = view?.fileCount ?? 0;
+              final label = count > 0
+                  ? '改动 ' + count.toString() + ' 个文件'
+                  : '本回合改动了文件';
+              return TextButton(
+                key: ValueKey('turn-changes-' + widget.ref.seq.toString()),
+                onPressed: source == null
+                    ? null
+                    : () => showTurnChangesSheet(
+                        context,
+                        ref: widget.ref,
+                        source: source,
+                      ),
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: const StadiumBorder(),
+                  foregroundColor: palette.inkSoft,
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 4, 8, 4),
+                child: DshSurface(
+                  kind: DshSurfaceKind.capsule,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -93,7 +92,10 @@ class _TurnChangesCapsuleState extends State<TurnChangesCapsule> {
                         key: ValueKey(
                           'turn-changes-label-' + widget.ref.seq.toString(),
                         ),
-                        style: TextStyle(fontSize: 12, color: palette.inkSoft),
+                        style: TextStyle(
+                          fontSize: DshTokens.of(context).text.meta,
+                          color: palette.inkSoft,
+                        ),
                       ),
                       if (live != null) ...[
                         const SizedBox(width: 6),
@@ -110,9 +112,9 @@ class _TurnChangesCapsuleState extends State<TurnChangesCapsule> {
                     ],
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
@@ -133,7 +135,7 @@ class _Counts extends StatelessWidget {
         Text(
           '+' + added.toString(),
           style: TextStyle(
-            fontSize: 12,
+            fontSize: DshTokens.of(context).text.meta,
             color: palette.good,
             fontFeatures: figures,
           ),
@@ -142,7 +144,7 @@ class _Counts extends StatelessWidget {
         Text(
           '−' + deleted.toString(),
           style: TextStyle(
-            fontSize: 12,
+            fontSize: DshTokens.of(context).text.meta,
             color: palette.bad,
             fontFeatures: figures,
           ),
@@ -157,15 +159,12 @@ Future<void> showTurnChangesSheet(
   required WorkspaceChangesRef ref,
   required TurnChangesSource source,
 }) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: DshPalette.of(context).paperDeep,
-    constraints: BoxConstraints(
-      maxHeight: MediaQuery.sizeOf(context).height * .88,
-    ),
-    builder: (_) => TurnChangesSheet(ref: ref, source: source),
+  // A diff is long reading: it opens tall, and can be dragged to full.
+  return showDshSheet<void>(
+    context,
+    title: '本回合改动',
+    initialSize: .75,
+    builder: (_, _) => TurnChangesSheet(ref: ref, source: source),
   );
 }
 
@@ -182,151 +181,140 @@ class TurnChangesSheet extends StatefulWidget {
 
 class _TurnChangesSheetState extends State<TurnChangesSheet> {
   late Future<TurnChangesView> _view = widget.source.load(widget.ref);
-  int? _open;
-  Future<FileComparison?>? _comparison;
 
-  void _select(int index) => setState(() {
-    _open = index;
-    _comparison = widget.source.compare(widget.ref, index);
-  });
+  void _select(BuildContext context, int index) =>
+      DshSheetPager.of(context).push(
+        _DiffPane(
+          file: _lastLive!.files[index],
+          comparison: widget.source.compare(widget.ref, index),
+          onBack: () => DshSheetPager.of(context).pop(),
+        ),
+      );
 
-  void _back() => setState(() {
-    _open = null;
-    _comparison = null;
-  });
+  /// The live list the file rows came from, so a pushed page names its file.
+  WorkspaceChangeSummary? _lastLive;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-      child: FutureBuilder<TurnChangesView>(
-        future: _view,
-        builder: (context, snapshot) {
-          final view = snapshot.data;
-          if (snapshot.hasError) {
-            return _Frame(
-              title: '本回合改动',
-              children: [
-                _Message(
-                  key: const ValueKey('turn-changes-error'),
-                  text: '读取改动失败',
-                  action: TextButton(
-                    onPressed: () => setState(() {
-                      _view = widget.source.load(widget.ref);
-                    }),
-                    child: const Text('重试'),
+    return DshSheetPager(
+      root: Builder(
+        builder: (context) => FutureBuilder<TurnChangesView>(
+          future: _view,
+          builder: (context, snapshot) {
+            final view = snapshot.data;
+            if (snapshot.hasError) {
+              return _Frame(
+                children: [
+                  _Message(
+                    key: const ValueKey('turn-changes-error'),
+                    text: '读取改动失败',
+                    action: TextButton(
+                      onPressed: () => setState(() {
+                        _view = widget.source.load(widget.ref);
+                      }),
+                      child: const Text('重试'),
+                    ),
                   ),
-                ),
-              ],
-            );
-          }
-          if (view == null) {
-            return const _Frame(
-              title: '本回合改动',
-              children: [
-                Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-              ],
-            );
-          }
-          final live = view.live;
-          final open = _open;
-          if (live != null && open != null && open < live.files.length) {
-            return _DiffPane(
-              file: live.files[open],
-              comparison: _comparison!,
-              onBack: _back,
-            );
-          }
-          if (live != null) {
-            return _Frame(
-              title: '本回合改动',
-              subtitle:
-                  '共 ' +
-                  live.total.toString() +
-                  ' 个文件 · +' +
-                  live.added.toString() +
-                  ' −' +
-                  live.deleted.toString(),
-              children: [
-                for (var i = 0; i < live.files.length; i++)
-                  _FileRow(
-                    key: ValueKey('turn-changes-file-' + i.toString()),
-                    path: live.files[i].display,
-                    trailing: live.files[i].binary
-                        ? _Tag('二进制')
-                        : live.files[i].oversized
-                        ? _Tag('过大')
-                        : _Counts(
-                            added: live.files[i].added,
-                            deleted: live.files[i].deleted,
-                          ),
-                    onTap: () => _select(i),
+                ],
+              );
+            }
+            if (view == null) {
+              return const _Frame(
+                children: [
+                  Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
                   ),
-                if (live.truncated)
+                ],
+              );
+            }
+            final live = view.live;
+            if (live != null) {
+              _lastLive = live;
+              return _Frame(
+                subtitle:
+                    '共 ' +
+                    live.total.toString() +
+                    ' 个文件 · +' +
+                    live.added.toString() +
+                    ' −' +
+                    live.deleted.toString(),
+                children: [
+                  for (var i = 0; i < live.files.length; i++)
+                    _FileRow(
+                      key: ValueKey('turn-changes-file-' + i.toString()),
+                      path: live.files[i].display,
+                      trailing: live.files[i].binary
+                          ? _Tag('二进制')
+                          : live.files[i].oversized
+                          ? _Tag('过大')
+                          : _Counts(
+                              added: live.files[i].added,
+                              deleted: live.files[i].deleted,
+                            ),
+                      onTap: () => _select(context, i),
+                    ),
+                  if (live.truncated)
+                    _Note(
+                      '另有 ' +
+                          (live.total - live.files.length).toString() +
+                          ' 个文件未列出',
+                    ),
+                ],
+              );
+            }
+            return _Frame(
+              subtitle: '逐行差异只在引擎本次运行期间保留',
+              children: [
+                if (view.recorded.isEmpty)
+                  const _Message(
+                    key: ValueKey('turn-changes-expired'),
+                    text: '这一回合的改动明细已不在引擎中，也没有撤回快照记录',
+                  )
+                else ...[
                   _Note(
-                    '另有 ' +
-                        (live.total - live.files.length).toString() +
-                        ' 个文件未列出',
+                    '以下是撤回快照记录的文件',
+                    key: const ValueKey('turn-changes-recorded'),
                   ),
+                  for (final file in view.recorded)
+                    _FileRow(
+                      key: ValueKey('turn-changes-recorded-' + file.path),
+                      path: file.path,
+                      trailing: _Tag(switch (file.status) {
+                        RecordedFileStatus.created => '新建',
+                        RecordedFileStatus.modified => '修改',
+                        RecordedFileStatus.deleted => '删除',
+                      }),
+                    ),
+                ],
               ],
             );
-          }
-          return _Frame(
-            title: '本回合改动',
-            subtitle: '逐行差异只在引擎本次运行期间保留',
-            children: [
-              if (view.recorded.isEmpty)
-                const _Message(
-                  key: ValueKey('turn-changes-expired'),
-                  text: '这一回合的改动明细已不在引擎中，也没有撤回快照记录',
-                )
-              else ...[
-                _Note(
-                  '以下是撤回快照记录的文件',
-                  key: const ValueKey('turn-changes-recorded'),
-                ),
-                for (final file in view.recorded)
-                  _FileRow(
-                    key: ValueKey('turn-changes-recorded-' + file.path),
-                    path: file.path,
-                    trailing: _Tag(switch (file.status) {
-                      RecordedFileStatus.created => '新建',
-                      RecordedFileStatus.modified => '修改',
-                      RecordedFileStatus.deleted => '删除',
-                    }),
-                  ),
-              ],
-            ],
-          );
-        },
+          },
+        ),
       ),
     );
   }
 }
 
+/// The page body: an optional one-line summary, then the rows. The sheet
+/// itself carries the title and the close button.
 class _Frame extends StatelessWidget {
-  const _Frame({required this.title, this.subtitle, required this.children});
+  const _Frame({this.subtitle, required this.children});
 
-  final String title;
   final String? subtitle;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SheetHeader(
-          title: title,
-          subtitle: subtitle,
-          onClose: () => Navigator.of(context).pop(),
-        ),
-        Flexible(child: ListView(shrinkWrap: true, children: children)),
-      ],
+    final subtitle = this.subtitle;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(
+        DshTokens.of(context).space.s12,
+        0,
+        DshTokens.of(context).space.s12,
+        DshTokens.of(context).space.s12,
+      ),
+      children: [if (subtitle != null) _Note(subtitle), ...children],
     );
   }
 }
@@ -347,7 +335,7 @@ class _FileRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = DshPalette.of(context);
     return InkWell(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
@@ -360,7 +348,7 @@ class _FileRow extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: palette.ink,
-                  fontSize: 13.5,
+                  fontSize: DshTokens.of(context).text.mono,
                   fontFamily: 'monospace',
                 ),
               ),
@@ -387,7 +375,13 @@ class _Tag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = DshPalette.of(context);
-    return Text(text, style: TextStyle(color: palette.inkSoft, fontSize: 12));
+    return Text(
+      text,
+      style: TextStyle(
+        color: palette.inkSoft,
+        fontSize: DshTokens.of(context).text.meta,
+      ),
+    );
   }
 }
 
@@ -402,7 +396,11 @@ class _Note extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
       child: Text(
         text,
-        style: TextStyle(color: palette.inkFaint, fontSize: 12, height: 1.4),
+        style: TextStyle(
+          color: palette.inkFaint,
+          fontSize: DshTokens.of(context).text.meta,
+          height: 1.4,
+        ),
       ),
     );
   }
@@ -423,7 +421,10 @@ class _Message extends StatelessWidget {
           Text(
             text,
             textAlign: TextAlign.center,
-            style: TextStyle(color: palette.inkSoft, fontSize: 13.5),
+            style: TextStyle(
+              color: palette.inkSoft,
+              fontSize: DshTokens.of(context).text.label,
+            ),
           ),
           ?action,
         ],
@@ -466,7 +467,7 @@ class _DiffPane extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: palette.ink,
-                  fontSize: 14.5,
+                  fontSize: DshTokens.of(context).text.mono,
                   fontWeight: FontWeight.w600,
                   fontFamily: 'monospace',
                 ),
@@ -530,7 +531,7 @@ class _Hunks extends StatelessWidget {
     ];
     final mono = TextStyle(
       fontFamily: 'monospace',
-      fontSize: 12,
+      fontSize: DshTokens.of(context).text.mono,
       height: 1.45,
       color: palette.ink,
     );
@@ -539,11 +540,11 @@ class _Hunks extends StatelessWidget {
       key: const ValueKey('turn-changes-diff'),
       decoration: BoxDecoration(
         color: palette.terminal.withValues(alpha: .08),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
         border: Border.all(color: palette.line),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
         child: ListView(
           shrinkWrap: true,
           padding: const EdgeInsets.symmetric(vertical: 6),

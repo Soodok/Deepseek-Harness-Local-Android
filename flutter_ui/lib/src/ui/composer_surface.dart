@@ -5,6 +5,7 @@ import '../theme/dsh_theme.dart';
 import '../theme/display_scale.dart';
 import 'chat_shell.dart' show ChatLayout;
 import 'glass_panel.dart';
+import '../theme/dsh_tokens.dart';
 
 /// Floating input geometry shared by every conversation, including short views.
 ///
@@ -197,7 +198,7 @@ class ComposerSurface extends StatelessWidget {
                     keyboardType: TextInputType.multiline,
                     cursorColor: DshPalette.of(context).ink,
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: DshTokens.of(context).text.cardTitle,
                       height: 1.4,
                       color: DshPalette.of(context).ink,
                     ),
@@ -434,7 +435,7 @@ class ComposerModelPill extends StatelessWidget {
                   applyHeightToLastDescent: true,
                 ),
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: DshTokens.of(context).text.label,
                   height: 1,
                   color: foreground,
                   fontWeight: FontWeight.w500,

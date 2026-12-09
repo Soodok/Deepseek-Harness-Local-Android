@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../bridge/host_bridge.dart';
 import '../model/tool_content.dart';
 import '../theme/dsh_theme.dart';
+import '../theme/dsh_tokens.dart';
 
 /// Ready-to-wire assistant Markdown renderer with explicit data charts.
 ///
@@ -496,7 +497,7 @@ class _TableView extends StatelessWidget {
           key: const ValueKey('assistant-markdown-table'),
           decoration: BoxDecoration(
             border: Border.all(color: colors.line),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
           ),
           child: Table(
             defaultColumnWidth: const IntrinsicColumnWidth(),
@@ -522,7 +523,7 @@ class _TableView extends StatelessWidget {
                               : '',
                           TextStyle(
                             color: colors.ink,
-                            fontSize: 14,
+                            fontSize: DshTokens.of(context).text.label,
                             fontWeight: row == 0
                                 ? FontWeight.w700
                                 : FontWeight.w400,
@@ -554,7 +555,7 @@ class _ChartView extends StatelessWidget {
         decoration: BoxDecoration(
           color: colors.surface.withValues(alpha: .7),
           border: Border.all(color: colors.line),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -570,12 +571,12 @@ class _ChartView extends StatelessWidget {
                       child: Text(
                         entry.key,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: colors.inkSoft, fontSize: 13),
+                        style: TextStyle(color: colors.inkSoft, fontSize: DshTokens.of(context).text.label),
                       ),
                     ),
                     Expanded(
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(3),
+                        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.xs),
                         child: LinearProgressIndicator(
                           value: max == 0 ? 0 : entry.value / max,
                           minHeight: 10,
@@ -591,7 +592,7 @@ class _ChartView extends StatelessWidget {
                       _number(entry.value),
                       style: TextStyle(
                         color: colors.ink,
-                        fontSize: 13,
+                        fontSize: DshTokens.of(context).text.label,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -621,7 +622,7 @@ class _CodeBlockView extends StatefulWidget {
 }
 
 class _CodeBlockViewState extends State<_CodeBlockView> {
-  static const _confirmTime = Duration(milliseconds: 1600);
+  static const _confirmTime = DshWaits.notice;
   Timer? _reset;
   bool _copied = false;
 
@@ -647,7 +648,7 @@ class _CodeBlockViewState extends State<_CodeBlockView> {
     final language = widget.block.language.trim();
     final meta = TextStyle(
       color: colors.inkFaint,
-      fontSize: 12,
+      fontSize: DshTokens.of(context).text.meta,
       height: 1.2,
       fontWeight: FontWeight.w500,
     );
@@ -658,7 +659,7 @@ class _CodeBlockViewState extends State<_CodeBlockView> {
           colors.ink.withValues(alpha: .035),
           colors.surface,
         ),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
         border: Border.all(color: colors.line.withValues(alpha: .7)),
       ),
       child: Column(
@@ -687,7 +688,7 @@ class _CodeBlockViewState extends State<_CodeBlockView> {
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       minimumSize: const Size(48, 36),
                       tapTargetSize: MaterialTapTargetSize.padded,
-                      textStyle: const TextStyle(fontSize: 12),
+                      textStyle: TextStyle(fontSize: DshTokens.of(context).text.meta),
                     ),
                     icon: Icon(
                       _copied ? Icons.check_rounded : Icons.copy_rounded,
@@ -711,7 +712,7 @@ class _CodeBlockViewState extends State<_CodeBlockView> {
               widget.block.code,
               style: TextStyle(
                 fontFamily: 'monospace',
-                fontSize: 13.5,
+                fontSize: DshTokens.of(context).text.mono,
                 height: 1.5,
                 color: colors.ink,
               ),

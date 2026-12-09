@@ -20,14 +20,16 @@ import 'interaction_haptics.dart';
 import 'floating_conversation_layout.dart';
 import 'overflow_title.dart';
 import 'sheet_chrome.dart';
+import 'design/dsh_floating_panel.dart';
+import '../theme/dsh_tokens.dart';
 
 TextStyle _meta(BuildContext context) => TextStyle(
   color: DshPalette.of(context).inkSoft,
-  fontSize: 12.5,
+  fontSize: DshTokens.of(context).text.meta,
   height: 1.4,
 );
 TextStyle _body(BuildContext context) =>
-    TextStyle(color: DshPalette.of(context).ink, fontSize: 15, height: 1.55);
+    TextStyle(color: DshPalette.of(context).ink, fontSize: DshTokens.of(context).text.body, height: 1.55);
 
 /// Opens the subagent catalog observed by the parent conversation.
 ///
@@ -40,12 +42,8 @@ Future<void> showSubagentPanel(
   required ChatController controller,
 }) {
   final navigator = Navigator.of(context);
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
-    constraints: FloatingSheetInsets.constraints,
+  return showDshBottomPanel<void>(
+    context,
     builder: (_) =>
         _SubagentSheet(controller: controller, parentNavigator: navigator),
   );
@@ -234,7 +232,7 @@ class _AgentRow extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   color: palette.ink,
-                                  fontSize: 15.5,
+                                  fontSize: DshTokens.of(context).text.body,
                                   fontWeight: FontWeight.w600,
                                   height: 1.35,
                                 ),
@@ -254,7 +252,7 @@ class _AgentRow extends StatelessWidget {
                             agent.task,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: _body(context).copyWith(fontSize: 14),
+                            style: _body(context).copyWith(fontSize: DshTokens.of(context).text.label),
                           ),
                         ),
                         if (agent.detail.isNotEmpty)
@@ -397,7 +395,7 @@ class _RiseIn extends StatelessWidget {
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: Duration(milliseconds: total),
-      curve: Interval(delay / total, 1, curve: Curves.easeOutCubic),
+      curve: Interval(delay / total, 1, curve: DshTokens.of(context).motion.enter),
       builder: (context, t, child) => Opacity(
         opacity: t,
         child: Transform.translate(
@@ -462,7 +460,7 @@ Widget _bar(
                     key: const ValueKey('subagent-title'),
                     text: title,
                     style: TextStyle(
-                      fontSize: 15.5,
+                      fontSize: DshTokens.of(context).text.body,
                       fontWeight: FontWeight.w600,
                       letterSpacing: -.1,
                       color: palette.ink,
@@ -562,7 +560,7 @@ class _ChildInfo extends StatelessWidget {
                     task,
                     maxLines: 4,
                     overflow: TextOverflow.ellipsis,
-                    style: _body(context).copyWith(fontSize: 14),
+                    style: _body(context).copyWith(fontSize: DshTokens.of(context).text.label),
                   ),
                 ),
               ],
@@ -866,7 +864,7 @@ class _SubagentChatPageState extends State<SubagentChatPage> {
                               child: Text(
                                 restriction ?? '子会话不可用。',
                                 style: _body(context).copyWith(
-                                  fontSize: 14,
+                                  fontSize: DshTokens.of(context).text.label,
                                   color: palette.inkSoft,
                                 ),
                               ),

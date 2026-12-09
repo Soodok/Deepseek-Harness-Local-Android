@@ -1,5 +1,6 @@
 import 'package:dsh_native_chat/src/bridge/host_bridge.dart';
 import 'package:dsh_native_chat/src/theme/dsh_theme.dart';
+import 'package:dsh_native_chat/src/theme/dsh_tokens.dart';
 import 'package:dsh_native_chat/src/ui/header_cards.dart';
 import 'package:dsh_native_chat/src/ui/header_popups.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,7 +68,9 @@ Future<void> _reveal(WidgetTester tester, Finder finder) async {
   final list = find
       .descendant(of: _key('header-editor'), matching: find.byType(Scrollable))
       .first;
-  await tester.drag(list, const Offset(0, 3000));
+  // Back to the top without a drag: dragging down at the top of a sheet's
+  // list pulls the sheet itself closed.
+  tester.widget<Scrollable>(list).controller!.jumpTo(0);
   await tester.pumpAndSettle();
   await tester.scrollUntilVisible(finder, 200, scrollable: list);
   // Built is not the same as on screen: a row can stop just past the
@@ -92,7 +95,7 @@ void main() {
       greaterThan(tester.getTopLeft(_key('header-row-new')).dy),
     );
     final top = tester.getTopLeft(_key('header-card-list')).dy;
-    expect(top, closeTo(_anchor.bottom + 6, 1));
+    expect(top, closeTo(_anchor.bottom + DshTokens.standard.motion.travel, 1));
     await tester.tap(_key('header-row-runtime'));
     await tester.pumpAndSettle();
     expect(await result, 'runtime');
@@ -239,15 +242,12 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    final fade = tester.widget<FadeTransition>(
+    final fade = tester.widget<Opacity>(
       find
-          .ancestor(
-            of: _key('header-card-list'),
-            matching: find.byType(FadeTransition),
-          )
+          .ancestor(of: _key('header-card-list'), matching: find.byType(Opacity))
           .first,
     );
-    expect(fade.opacity.value, 1);
+    expect(fade.opacity, 1);
   });
 
   testWidgets('the editor adds a settings page card', (tester) async {
@@ -303,11 +303,11 @@ void main() {
     await tester.tap(create);
     await tester.pumpAndSettle();
     final save = _key('header-prompt-save');
-    expect(tester.widget<TextButton>(save).onPressed, isNull);
+    expect(tester.widget<ButtonStyleButton>(save).onPressed, isNull);
     await tester.enterText(_key('header-prompt-title'), '总结');
     await tester.pump();
     // A name alone is not a prompt.
-    expect(tester.widget<TextButton>(save).onPressed, isNull);
+    expect(tester.widget<ButtonStyleButton>(save).onPressed, isNull);
     await tester.enterText(_key('header-prompt-text'), '总结这段对话的要点');
     await tester.pump();
     await tester.tap(save);

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../model/chat_model.dart';
 import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
+import '../theme/dsh_tokens.dart';
 
 /// The state a timeline node reports for one execution row.
 enum TimelineNode {
@@ -36,7 +37,7 @@ class TimelineRail extends StatefulWidget {
   static const double _nodeSize = 6;
 
   /// How long a settling node takes to swell and come back.
-  static const settle = Duration(milliseconds: 320);
+  static final settle = DshTokens.standard.motion.slow;
 
   final TimelineNode node;
   final Widget child;
@@ -74,14 +75,14 @@ class _TimelineRailState extends State<TimelineRail>
         tween: Tween<double>(
           begin: 1,
           end: 1.45,
-        ).chain(CurveTween(curve: Curves.easeOut)),
+        ).chain(CurveTween(curve: DshTokens.of(context).motion.enter)),
         weight: 40,
       ),
       TweenSequenceItem(
         tween: Tween<double>(
           begin: 1.45,
           end: 1,
-        ).chain(CurveTween(curve: Curves.easeIn)),
+        ).chain(CurveTween(curve: DshTokens.of(context).motion.exit)),
         weight: 60,
       ),
     ]),
@@ -202,7 +203,7 @@ class TurnTitleMeta extends StatelessWidget {
     final palette = DshPalette.of(context);
     final style = TextStyle(
       color: palette.inkFaint,
-      fontSize: 11.5,
+      fontSize: DshTokens.of(context).text.meta,
       height: 1.3,
       fontFeatures: const [FontFeature.tabularFigures()],
     );

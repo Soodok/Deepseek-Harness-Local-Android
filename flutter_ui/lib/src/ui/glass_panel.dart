@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/dsh_theme.dart';
+import '../theme/dsh_tokens.dart';
 
 /// Resolved glass material for one brightness. Values follow the same physical
 /// model as the reference (blurred backdrop → translucent fill → hairline +
@@ -117,8 +118,8 @@ class DshGlassStyle {
 }
 
 abstract final class DshPanelShape {
-  static const row = RoundedSuperellipseBorder(
-    borderRadius: BorderRadius.all(Radius.circular(16)),
+  static final row = RoundedSuperellipseBorder(
+    borderRadius: BorderRadius.all(Radius.circular(DshTokens.standard.radius.md)),
   );
 }
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import '../theme/dsh_tokens.dart';
 
 /// Brings a transcript row in: it fades up from a few pixels below. Only paint
 /// moves; the row's layout slot is final from the first frame, so scrolling,
@@ -21,7 +22,7 @@ class RowEntrance extends StatefulWidget {
   final Duration delay;
   final Widget child;
 
-  static const duration = Duration(milliseconds: 220);
+  static final duration = DshTokens.standard.motion.base;
   static const rise = 6.0;
 
   @override
@@ -37,7 +38,7 @@ class _RowEntranceState extends State<RowEntrance>
   );
   late final Animation<double> _curve = CurvedAnimation(
     parent: _controller,
-    curve: Curves.easeOutCubic,
+    curve: DshTokens.of(context).motion.enter,
   );
   bool _started = false;
   Timer? _wait;

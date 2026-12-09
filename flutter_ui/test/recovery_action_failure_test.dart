@@ -171,7 +171,7 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('turn-notice')));
-    await tester.pump();
+    await tester.pumpAndSettle();
     for (final label in ['重试', '复制诊断', '打开相关设置']) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
@@ -254,7 +254,7 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('turn-notice')));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('turn-notice-action-retry')));
     await tester.pump();
@@ -297,7 +297,7 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('turn-notice')));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('turn-notice-action-settings')));
     await tester.pump();
@@ -326,7 +326,7 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('turn-notice')));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     await tester.tap(
       find.byKey(const ValueKey('turn-notice-action-diagnostics')),

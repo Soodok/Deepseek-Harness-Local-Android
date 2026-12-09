@@ -150,6 +150,9 @@ void main() {
           )
           .first,
     );
+    // The editor opens at half height: built is not the same as on screen.
+    await tester.ensureVisible(create);
+    await _settle(tester);
     await tester.tap(create);
     await _settle(tester);
     await tester.enterText(_key('header-prompt-title'), '总结');

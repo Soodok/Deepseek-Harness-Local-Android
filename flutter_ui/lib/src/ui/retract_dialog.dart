@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../state/turn_plan.dart';
 import '../theme/dsh_theme.dart';
 import '../transport/native_action_transport.dart';
+import '../theme/dsh_tokens.dart';
+import 'design/dsh_confirm.dart';
 
 /// What a retraction or an edited send should do, chosen by the person.
 class RetractChoice {
@@ -33,13 +35,12 @@ Future<RetractChoice?> showRetractDialog(
   String title = '撤回这条消息？',
   String confirmLabel = '撤回',
 }) {
-  return showDialog<RetractChoice>(
-    context: context,
-    // The nearest Navigator, not the application root: this dialog belongs to
-    // the transcript that asked. When the host replaces that page (engine
-    // restart, Session switch) the question goes with it instead of hovering
-    // over a screen that no longer exists.
-    useRootNavigator: false,
+  // The nearest Navigator, not the application root: this dialog belongs to
+  // the transcript that asked. When the host replaces that page (engine
+  // restart, Session switch) the question goes with it instead of hovering
+  // over a screen that no longer exists.
+  return showDshDialog<RetractChoice>(
+    context,
     builder: (context) => _RetractDialog(
       plan: plan,
       hasDraft: hasDraft,
@@ -73,17 +74,16 @@ class _RetractDialogState extends State<_RetractDialog> {
   @override
   Widget build(BuildContext context) {
     final palette = DshPalette.of(context);
-    return AlertDialog(
-      title: Text(widget.title),
-      content: SingleChildScrollView(
-        child: Column(
+    return DshDialog(
+      title: widget.title,
+      body: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               describeChanges(widget.plan),
               key: const ValueKey('retract-summary'),
-              style: TextStyle(color: palette.inkSoft, fontSize: 13.5, height: 1.5),
+              style: TextStyle(color: palette.inkSoft, fontSize: DshTokens.of(context).text.label, height: 1.5),
             ),
             if (widget.plan.paths.isNotEmpty) ...[
               const SizedBox(height: 8),
@@ -100,14 +100,14 @@ class _RetractDialogState extends State<_RetractDialog> {
                 title: const Text('同时回滚文件改动'),
                 subtitle: Text(
                   '只恢复这一段记录里改过的文件；之后被外部改动的文件不会覆盖',
-                  style: TextStyle(color: palette.inkFaint, fontSize: 12),
+                  style: TextStyle(color: palette.inkFaint, fontSize: DshTokens.of(context).text.meta),
                 ),
               ),
             if (widget.hasDraft) ...[
               const SizedBox(height: 6),
               Text(
                 '输入框里已经有草稿',
-                style: TextStyle(color: palette.inkSoft, fontSize: 13),
+                style: TextStyle(color: palette.inkSoft, fontSize: DshTokens.of(context).text.label),
               ),
               _Choice(
                 choiceKey: const ValueKey('retract-draft-replace'),
@@ -124,19 +124,21 @@ class _RetractDialogState extends State<_RetractDialog> {
             ],
           ],
         ),
-      ),
       actions: [
         TextButton(
           key: const ValueKey('retract-cancel'),
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
-        FilledButton(
+        // Retracting removes messages and may roll files back.
+        dshDialogAction(
+          context,
           key: const ValueKey('retract-confirm'),
+          label: widget.confirmLabel,
+          destructive: true,
           onPressed: () => Navigator.of(context).pop(
             RetractChoice(includeFiles: _includeFiles, replaceDraft: _replaceDraft),
           ),
-          child: Text(widget.confirmLabel),
         ),
       ],
     );
@@ -165,7 +167,7 @@ class _FileList extends StatelessWidget {
     final rest = total - listed.length;
     final style = TextStyle(
       color: palette.inkSoft,
-      fontSize: 12.5,
+      fontSize: DshTokens.of(context).text.mono,
       height: 1.45,
       fontFamily: 'monospace',
     );
@@ -184,7 +186,7 @@ class _FileList extends StatelessWidget {
         if (rest > 0)
           Text(
             '另有 ' + rest.toString() + ' 个文件',
-            style: TextStyle(color: palette.inkFaint, fontSize: 12),
+            style: TextStyle(color: palette.inkFaint, fontSize: DshTokens.of(context).text.meta),
           ),
       ],
     );
@@ -211,7 +213,7 @@ class _Choice extends StatelessWidget {
     final palette = DshPalette.of(context);
     return InkWell(
       key: choiceKey,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
       onTap: onSelected,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
@@ -226,7 +228,7 @@ class _Choice extends StatelessWidget {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(label, style: TextStyle(color: palette.ink, fontSize: 13.5)),
+              child: Text(label, style: TextStyle(color: palette.ink, fontSize: DshTokens.of(context).text.label)),
             ),
           ],
         ),

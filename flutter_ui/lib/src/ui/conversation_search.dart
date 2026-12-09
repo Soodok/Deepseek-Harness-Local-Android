@@ -2,6 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../model/chat_model.dart';
 import '../theme/dsh_theme.dart';
+import 'design/dsh_transitions.dart';
+import 'glass_panel.dart';
+import '../theme/dsh_tokens.dart';
 
 /// Asks a transcript to open its search bar.
 ///
@@ -126,7 +129,9 @@ class ConversationSearchHighlight extends StatelessWidget {
               side: BorderSide(
                 color: colors.ice.withValues(alpha: active ? .8 : .25),
               ),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(
+                DshTokens.of(context).radius.sm,
+              ),
             ),
       child: Padding(
         padding: result == null ? EdgeInsets.zero : const EdgeInsets.all(6),
@@ -141,7 +146,7 @@ class ConversationSearchHighlight extends StatelessWidget {
                   TextSpan(children: spans),
                   style: TextStyle(
                     color: colors.inkSoft,
-                    fontSize: 13,
+                    fontSize: DshTokens.of(context).text.label,
                     height: 1.4,
                   ),
                 ),
@@ -180,93 +185,106 @@ class ConversationSearchBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = DshPalette.of(context);
-    return Material(
-      color: colors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colors.line),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.only(left: 12, right: 4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    key: const ValueKey('conversation-search-input'),
-                    controller: controller,
-                    autofocus: true,
-                    textInputAction: TextInputAction.search,
-                    onChanged: onChanged,
-                    onSubmitted: (_) => onNext(),
-                    decoration: const InputDecoration(
-                      hintText: '搜索此对话',
-                      filled: false,
-                      isDense: true,
-                      contentPadding: EdgeInsets.symmetric(vertical: 10),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
+    final t = DshTokens.of(context);
+    // A glass strip under the header, the same material as the header.
+    return GlassPanel(
+      radius: t.radius.lg,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 12, right: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('conversation-search-input'),
+                      controller: controller,
+                      autofocus: true,
+                      textInputAction: TextInputAction.search,
+                      onChanged: onChanged,
+                      onSubmitted: (_) => onNext(),
+                      decoration: const InputDecoration(
+                        hintText: '搜索此对话',
+                        filled: false,
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(vertical: 10),
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                      ),
                     ),
                   ),
-                ),
-                IconButton(
-                  key: const ValueKey('conversation-search-close'),
-                  constraints: const BoxConstraints(
-                    minWidth: 48,
-                    minHeight: 48,
+                  IconButton(
+                    key: const ValueKey('conversation-search-close'),
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    tooltip: '关闭搜索',
+                    onPressed: onClose,
+                    icon: const Icon(Icons.close),
                   ),
-                  tooltip: '关闭搜索',
-                  onPressed: onClose,
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '仅搜索当前加载的 $loadedCount 条消息',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: colors.inkSoft, fontSize: 11),
+                ],
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '仅搜索当前加载的 $loadedCount 条消息',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.inkSoft,
+                        fontSize: DshTokens.of(context).text.meta,
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 4),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    hitCount == 0 ? '0/0' : '${selectedIndex + 1}/$hitCount',
-                    style: TextStyle(color: colors.ink, fontSize: 12),
+                  const SizedBox(width: 4),
+                  Semantics(
+                    liveRegion: true,
+                    child: DshSwap(
+                      swapKey: '$hitCount:$selectedIndex',
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        hitCount == 0
+                            ? '0/0'
+                            : '${selectedIndex + 1}/$hitCount',
+                        style: TextStyle(
+                          color: colors.ink,
+                          fontSize: t.text.meta,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-                IconButton(
-                  key: const ValueKey('conversation-search-previous'),
-                  constraints: const BoxConstraints(
-                    minWidth: 48,
-                    minHeight: 48,
+                  IconButton(
+                    key: const ValueKey('conversation-search-previous'),
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    tooltip: '上一条命中',
+                    onPressed: hitCount == 0 ? null : onPrevious,
+                    icon: const Icon(Icons.keyboard_arrow_up),
                   ),
-                  tooltip: '上一条命中',
-                  onPressed: hitCount == 0 ? null : onPrevious,
-                  icon: const Icon(Icons.keyboard_arrow_up),
-                ),
-                IconButton(
-                  key: const ValueKey('conversation-search-next'),
-                  constraints: const BoxConstraints(
-                    minWidth: 48,
-                    minHeight: 48,
+                  IconButton(
+                    key: const ValueKey('conversation-search-next'),
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    tooltip: '下一条命中',
+                    onPressed: hitCount == 0 ? null : onNext,
+                    icon: const Icon(Icons.keyboard_arrow_down),
                   ),
-                  tooltip: '下一条命中',
-                  onPressed: hitCount == 0 ? null : onNext,
-                  icon: const Icon(Icons.keyboard_arrow_down),
-                ),
-              ],
-            ),
-            if (seeking)
-              LinearProgressIndicator(minHeight: 2, color: colors.ice),
-          ],
+                ],
+              ),
+              if (seeking)
+                LinearProgressIndicator(minHeight: 2, color: colors.ice),
+            ],
+          ),
         ),
       ),
     );

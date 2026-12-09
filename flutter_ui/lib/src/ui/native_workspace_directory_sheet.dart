@@ -1,13 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge/native_workspace_directories.dart';
+import '../theme/dsh_tokens.dart';
+import 'design/dsh_confirm.dart';
+import 'design/dsh_sheet.dart';
 
 /// Browse only the app-owned workspace root. It never opens arbitrary app data.
 Future<NativeWorkspaceDirectory?> showPrivateWorkspaceDirectorySheet(
   BuildContext context, NativeWorkspaceDirectories directories,
-) => showModalBottomSheet<NativeWorkspaceDirectory>(
-  context: context, isScrollControlled: true, useSafeArea: true,
-  builder: (_) => _PrivateDirectories(directories: directories),
+) => showDshSheet<NativeWorkspaceDirectory>(
+  context,
+  title: '应用私有工作区',
+  subtitle: '选用已有文件夹，或在这里新建。卸载应用会清除此处的文件。',
+  builder: (_, _) => _PrivateDirectories(directories: directories),
 );
 
 class _PrivateDirectories extends StatefulWidget {
@@ -52,14 +57,14 @@ class _PrivateDirectoriesState extends State<_PrivateDirectories> {
     final listing = _listing;
     if (_busy || listing == null) return;
     var draftName = '';
-    final name = await showDialog<String>(context: context, builder: (context) => AlertDialog(
-      title: const Text('新建私有文件夹'),
-      content: TextField(autofocus: true, maxLength: 128,
+    final name = await showDshDialog<String>(context, builder: (context) => DshDialog(
+      title: '新建私有文件夹',
+      body: TextField(autofocus: true, maxLength: 128,
         onChanged: (value) => draftName = value,
         decoration: const InputDecoration(labelText: '文件夹名称'),
         onSubmitted: (value) => Navigator.of(context).pop(value)),
       actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-        FilledButton(onPressed: () => Navigator.of(context).pop(draftName), child: const Text('新建'))],
+        dshDialogAction(context, label: '新建', onPressed: () => Navigator.of(context).pop(draftName))],
     ));
     if (!mounted || name == null) return;
     setState(() { _busy = true; _error = null; });
@@ -74,15 +79,13 @@ class _PrivateDirectoriesState extends State<_PrivateDirectories> {
   @override
   Widget build(BuildContext context) {
     final listing = _listing;
-    return SizedBox(height: MediaQuery.sizeOf(context).height * .72,
-      child: Padding(padding: const EdgeInsets.all(20), child: Column(
+    final t = DshTokens.of(context);
+    // The sheet's header carries the title and the explanation.
+    return Padding(padding: EdgeInsets.fromLTRB(t.space.s20, 0, t.space.s20, t.space.s20),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('应用私有工作区', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 8),
-          const Text('选用已有文件夹，或在这里新建。卸载应用会清除此处的文件。'),
           if (listing != null) ...[
-            const SizedBox(height: 12),
             Text(listing.path, maxLines: 3, overflow: TextOverflow.ellipsis),
             if (listing.path != listing.root)
               TextButton.icon(onPressed: _busy ? null : () {
@@ -109,7 +112,7 @@ class _PrivateDirectoriesState extends State<_PrivateDirectories> {
             FilledButton(onPressed: _busy || listing == null ? null : _select, child: const Text('使用此目录')),
           ]),
         ],
-      )),
+      ),
     );
   }
 }

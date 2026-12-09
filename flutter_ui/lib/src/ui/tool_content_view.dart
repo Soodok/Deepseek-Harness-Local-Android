@@ -6,6 +6,7 @@ import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
 import 'row_entrance.dart';
 import 'tool_motion.dart';
+import '../theme/dsh_tokens.dart';
 
 /// Presents only explicitly structured tool output; prose is never inspected.
 ///
@@ -26,7 +27,7 @@ class ToolContentView extends StatefulWidget {
   final Future<bool> Function(OutputResource)? onOpenResource;
 
   /// The wait between rows that arrive together.
-  static const stagger = Duration(milliseconds: 40);
+  static final stagger = DshTokens.standard.motion.stagger;
 
   @override
   State<ToolContentView> createState() => _ToolContentViewState();
@@ -79,15 +80,15 @@ class _ToolContentViewState extends State<ToolContentView> {
 
 TextStyle _titleStyle(BuildContext context) => TextStyle(
   color: DshPalette.of(context).ink,
-  fontSize: 13.5,
+  fontSize: DshTokens.of(context).text.label,
   fontWeight: FontWeight.w600,
   height: 1.5,
 );
 TextStyle _bodyStyle(BuildContext context) =>
-    TextStyle(color: DshPalette.of(context).inkSoft, fontSize: 13, height: 1.5);
+    TextStyle(color: DshPalette.of(context).inkSoft, fontSize: DshTokens.of(context).text.label, height: 1.5);
 TextStyle _metaStyle(BuildContext context) => TextStyle(
   color: DshPalette.of(context).inkFaint,
-  fontSize: 12,
+  fontSize: DshTokens.of(context).text.meta,
   height: 1.5,
 );
 
@@ -127,10 +128,10 @@ class _PlanView extends StatelessWidget {
             tween: Tween(end: completed / steps.length),
             duration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
-                : const Duration(milliseconds: 300),
-            curve: Curves.easeOutCubic,
+                : DshTokens.of(context).motion.slow,
+            curve: DshTokens.of(context).motion.enter,
             builder: (context, value, _) => ClipRRect(
-              borderRadius: BorderRadius.circular(2),
+              borderRadius: BorderRadius.circular(DshTokens.of(context).radius.xs),
               child: LinearProgressIndicator(
                 key: const ValueKey('tool-plan-progress'),
                 value: value,
@@ -474,7 +475,7 @@ Widget _action(
       minimumSize: DshDisplayScope.targetSize(context),
       padding: const EdgeInsets.symmetric(horizontal: 10),
       foregroundColor: DshPalette.of(context).inkSoft,
-      textStyle: const TextStyle(fontSize: 12.5),
+      textStyle: TextStyle(fontSize: DshTokens.of(context).text.meta),
     ),
     icon: Icon(icon, size: 16),
     label: Text(label),

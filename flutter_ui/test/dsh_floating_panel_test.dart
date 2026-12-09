@@ -197,4 +197,19 @@ void main() {
     expect(rect.left, header.left);
     expect(rect.width, header.width);
   });
+
+  testWidgets('row ink lands inside the glass, above its fill', (tester) async {
+    await tester.pumpWidget(_opener(_openBelow));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    // The nearest Material above the content is the one splashes paint on;
+    // outside the glass, the glass fill would cover them.
+    final material = find
+        .ancestor(of: find.text('panel'), matching: find.byType(Material))
+        .first;
+    expect(
+      find.descendant(of: find.byType(GlassPanel), matching: material),
+      findsOneWidget,
+    );
+  });
 }

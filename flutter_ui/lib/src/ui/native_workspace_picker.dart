@@ -6,6 +6,7 @@ import '../theme/dsh_theme.dart';
 import 'glass_panel.dart';
 import 'chat_strings.dart';
 import '../bridge/native_workspace_directories.dart';
+import '../theme/dsh_tokens.dart';
 
 enum _WorkspaceAction { home, privateDirectory, sharedDirectory }
 
@@ -211,7 +212,7 @@ class NativeWorkspacePicker extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         picker,
-        Text(status!, style: TextStyle(color: palette.inkSoft, fontSize: 12)),
+        Text(status!, style: TextStyle(color: palette.inkSoft, fontSize: DshTokens.of(context).text.meta)),
         if (onRetry != null)
           TextButton(
             key: const ValueKey('workspace-preference-retry'),

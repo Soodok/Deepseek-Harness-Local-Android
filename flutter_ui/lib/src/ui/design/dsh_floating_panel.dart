@@ -50,6 +50,54 @@ Future<T?> showDshFloatingPanel<T>(
   return navigator.push(route);
 }
 
+/// A glass panel resting at the bottom of the screen, for menus opened from
+/// the composer or another bottom control (attachments, model, permission,
+/// runtime, subagents). Same motion and rules as [showDshFloatingPanel]: it
+/// rises [DshMotion.travel] and grows in, an outside tap or back closes it,
+/// and only one panel floats at a time. [builder] returns the whole panel,
+/// usually a `FloatingSheetInsets` around a `GlassPanel`.
+Future<T?> showDshBottomPanel<T>(
+  BuildContext context, {
+  required WidgetBuilder builder,
+}) {
+  final navigator = Navigator.of(context);
+  final motion = DshTokens.of(context).motion;
+  final previous = _openPanel;
+  if (previous != null && previous.isActive) {
+    previous.navigator?.removeRoute(previous);
+  }
+  final route = DshPopupRoute<T>(
+    motion: motion,
+    pageBuilder: (context) => SafeArea(
+      bottom: false,
+      child: Padding(
+        // A field in the panel keeps it above the keyboard.
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: ConstrainedBox(
+            constraints: FloatingSheetInsets.constraints,
+            child: Material(
+              type: MaterialType.transparency,
+              child: builder(context),
+            ),
+          ),
+        ),
+      ),
+    ),
+    transition: (context, animation, child) => DshPopIn(
+      animation: animation,
+      travel: Offset(0, motion.travel),
+      alignment: Alignment.bottomCenter,
+      child: child,
+    ),
+  );
+  _openPanel = route;
+  return navigator.push(route);
+}
+
 class _PanelPlacement extends StatelessWidget {
   const _PanelPlacement({
     required this.anchor,
@@ -94,9 +142,13 @@ class _PanelPlacement extends StatelessWidget {
           bottom: below ? null : screen.height - anchor.top + gap,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: math.max(room, minHeight)),
-            child: Material(
-              type: MaterialType.transparency,
-              child: GlassPanel(radius: t.radius.lg, child: builder(context)),
+            // Ink lands on a Material inside the glass, above its fill.
+            child: GlassPanel(
+              radius: t.radius.lg,
+              child: Material(
+                type: MaterialType.transparency,
+                child: builder(context),
+              ),
             ),
           ),
         ),

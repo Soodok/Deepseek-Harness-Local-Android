@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:dsh_native_chat/src/theme/dsh_tokens.dart';
 import 'package:dsh_native_chat/src/model/chat_model.dart';
 import 'package:dsh_native_chat/src/model/tool_content.dart';
 import 'package:dsh_native_chat/src/theme/dsh_theme.dart';
@@ -289,7 +290,10 @@ void main() {
           theme: DshTheme.light(),
           home: Scaffold(
             body: DefaultTextStyle.merge(
-              style: const TextStyle(letterSpacing: 3),
+              // Any inherited spacing must be measured. The test font draws
+              // every glyph 1 em wide, so at the 13 px mono size a 324 px
+              // line holds '…/<last folder>' only with spacing 2, not 3.
+              style: const TextStyle(letterSpacing: 2),
               child: SingleChildScrollView(
                 child: ToolProcessCard(
                   compact: true,
@@ -1026,7 +1030,10 @@ void main() {
         ),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 240));
+    // Past the status swap: the token base duration plus one frame.
+    await tester.pump(
+      DshTokens.standard.motion.base + const Duration(milliseconds: 16),
+    );
     expect(find.text('失败'), findsOneWidget);
     expect(find.text('已完成'), findsNothing);
     expect(find.text('退出码 0'), findsOneWidget);

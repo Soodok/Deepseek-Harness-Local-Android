@@ -68,6 +68,15 @@ void main() {
     );
     expect(m.caretBlink, const Duration(milliseconds: 530));
     expect(m.shimmer, const Duration(milliseconds: 1400));
+    expect(m.breathe, const Duration(milliseconds: 1200));
+    expect(
+      [DshWaits.notice, DshWaits.stalledFrame, DshWaits.marqueePause],
+      const [
+        Duration(milliseconds: 1600),
+        Duration(milliseconds: 500),
+        Duration(milliseconds: 1500),
+      ],
+    );
     expect(
       [m.popFrom, m.pressScale, m.liftScale, m.rise, m.travel],
       [0.92, 0.975, 1.03, 6, 8],

@@ -6,6 +6,7 @@ import '../theme/dsh_theme.dart';
 import 'overflow_title.dart';
 import 'row_entrance.dart';
 import 'session_time.dart';
+import '../theme/dsh_tokens.dart';
 
 /// One line of the session list.
 @immutable
@@ -153,7 +154,7 @@ class SessionSectionHeading extends StatelessWidget {
         label,
         style: TextStyle(
           color: palette.inkFaint,
-          fontSize: 11.5,
+          fontSize: DshTokens.of(context).text.meta,
           fontWeight: FontWeight.w600,
           letterSpacing: .3,
         ),
@@ -189,7 +190,7 @@ class SessionWorkspaceHeading extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           key: ValueKey('workspace-collapse-$id'),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
           onTap: onToggle,
           child: Padding(
             padding: const EdgeInsets.only(left: 8),
@@ -218,7 +219,7 @@ class SessionWorkspaceHeading extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: palette.inkSoft,
-                            fontSize: 12.5,
+                            fontSize: DshTokens.of(context).text.meta,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -228,7 +229,7 @@ class SessionWorkspaceHeading extends StatelessWidget {
                         '${entry.count}',
                         style: TextStyle(
                           color: palette.inkFaint,
-                          fontSize: 11.5,
+                          fontSize: DshTokens.of(context).text.meta,
                         ),
                       ),
                     ],
@@ -248,8 +249,8 @@ class SessionWorkspaceHeading extends StatelessWidget {
                       turns: entry.collapsed ? -.25 : 0,
                       duration: calm
                           ? Duration.zero
-                          : const Duration(milliseconds: 200),
-                      curve: Curves.easeOutCubic,
+                          : DshTokens.of(context).motion.base,
+                      curve: DshTokens.of(context).motion.enter,
                       child: Icon(
                         Icons.expand_more_rounded,
                         size: 18,
@@ -318,18 +319,18 @@ class _SessionRowState extends State<SessionRow> {
       widget.now,
       withClock: widget.withClock,
     );
-    final faint = TextStyle(color: palette.inkFaint, fontSize: 11.5);
+    final faint = TextStyle(color: palette.inkFaint, fontSize: DshTokens.of(context).text.meta);
     // The … stays in place while an action runs elsewhere, only disabled.
     final hasMenu = widget.actions.isNotEmpty;
     final menu = hasMenu ? widget.onAction : null;
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: AnimatedContainer(
-        duration: calm ? Duration.zero : const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
+        duration: calm ? Duration.zero : DshTokens.of(context).motion.base,
+        curve: DshTokens.of(context).motion.enter,
         decoration: BoxDecoration(
           color: current ? palette.surface : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
         ),
         child: Material(
           color: Colors.transparent,
@@ -338,7 +339,7 @@ class _SessionRowState extends State<SessionRow> {
               Expanded(
                 child: InkWell(
                   key: ValueKey('session-row-${row.id}'),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
                   onTap: widget.onOpen,
                   onLongPress: menu == null
                       ? null
@@ -352,7 +353,7 @@ class _SessionRowState extends State<SessionRow> {
                         AnimatedOpacity(
                           duration: calm
                               ? Duration.zero
-                              : const Duration(milliseconds: 220),
+                              : DshTokens.of(context).motion.base,
                           opacity: current ? 1 : 0,
                           child: Container(
                             key: ValueKey('session-current-bar-${row.id}'),
@@ -360,7 +361,7 @@ class _SessionRowState extends State<SessionRow> {
                             height: 18,
                             decoration: BoxDecoration(
                               color: palette.sendBlue,
-                              borderRadius: BorderRadius.circular(2),
+                              borderRadius: BorderRadius.circular(DshTokens.of(context).radius.xs),
                             ),
                           ),
                         ),
@@ -378,7 +379,7 @@ class _SessionRowState extends State<SessionRow> {
                             text: widget.name,
                             style: TextStyle(
                               color: current ? palette.ink : palette.inkSoft,
-                              fontSize: 14,
+                              fontSize: DshTokens.of(context).text.label,
                               fontWeight: current
                                   ? FontWeight.w600
                                   : FontWeight.w400,
@@ -578,7 +579,7 @@ class _SessionListState extends State<SessionList> {
     padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
     child: Text(
       text,
-      style: TextStyle(color: DshPalette.of(context).inkFaint, fontSize: 12.5),
+      style: TextStyle(color: DshPalette.of(context).inkFaint, fontSize: DshTokens.of(context).text.meta),
     ),
   );
 
@@ -598,7 +599,7 @@ class _SessionListState extends State<SessionList> {
             Text(
               error,
               key: const ValueKey('sessions-error'),
-              style: TextStyle(color: palette.bad, fontSize: 12.5, height: 1.5),
+              style: TextStyle(color: palette.bad, fontSize: DshTokens.of(context).text.meta, height: 1.5),
             ),
             if (widget.onRetry != null)
               TextButton(
@@ -730,7 +731,7 @@ class _BreathingDotState extends State<BreathingDot>
     with SingleTickerProviderStateMixin {
   late final _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1200),
+    duration: DshTokens.of(context).motion.breathe,
     value: 1,
   );
 

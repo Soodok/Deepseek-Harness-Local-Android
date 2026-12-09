@@ -11,6 +11,7 @@ import '../theme/dsh_theme.dart';
 import 'action_cards.dart';
 import 'row_entrance.dart';
 import 'tool_motion.dart';
+import '../theme/dsh_tokens.dart';
 
 /// Active tasks and requests, kept outside the paged conversation list.
 class ComposerDock extends StatefulWidget {
@@ -31,7 +32,7 @@ class ComposerDock extends StatefulWidget {
 
 class _ComposerDockState extends State<ComposerDock> {
   static const _readingTime = Duration(seconds: 2);
-  static const _motionTime = Duration(milliseconds: 260);
+  static final _motionTime = DshTokens.standard.motion.base;
 
   Timer? _readingTimer;
   ToolRun? _plan;
@@ -257,7 +258,7 @@ class _ComposerDockState extends State<ComposerDock> {
       child: Material(
         key: const ValueKey('dock-plan'),
         color: DshPalette.of(context).surfaceRaised,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
         clipBehavior: Clip.antiAlias,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -338,7 +339,7 @@ class _DockHeader extends StatelessWidget {
     child: InkWell(
       key: toggleKey,
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
       child: SizedBox(
         height: DshDisplayScope.minTargetOf(context),
         child: Padding(
@@ -356,7 +357,7 @@ class _DockHeader extends StatelessWidget {
                   label,
                   style: TextStyle(
                     color: DshPalette.of(context).ink,
-                    fontSize: 13,
+                    fontSize: DshTokens.of(context).text.label,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -387,7 +388,7 @@ class _DockHeader extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: DshPalette.of(context).inkSoft,
-                    fontSize: 12,
+                    fontSize: DshTokens.of(context).text.meta,
                   ),
                 ),
               ),
@@ -419,7 +420,7 @@ class _ProgressMeter extends StatelessWidget {
     final v = value.clamp(0.0, 1.0);
     return ClipRRect(
       key: const ValueKey('dock-plan-progress'),
-      borderRadius: BorderRadius.circular(2),
+      borderRadius: BorderRadius.circular(DshTokens.of(context).radius.xs),
       child: SizedBox(
         width: 28,
         height: 3,
@@ -432,8 +433,8 @@ class _ProgressMeter extends StatelessWidget {
               tween: Tween(end: v),
               duration: MediaQuery.disableAnimationsOf(context)
                   ? Duration.zero
-                  : const Duration(milliseconds: 300),
-              curve: Curves.easeOutCubic,
+                  : DshTokens.of(context).motion.slow,
+              curve: DshTokens.of(context).motion.enter,
               builder: (context, width, _) => FractionallySizedBox(
                 alignment: Alignment.centerLeft,
                 widthFactor: width,
@@ -492,7 +493,7 @@ class _PlanRow extends StatelessWidget {
                         step.status == StepState.cancelled
                     ? DshPalette.of(context).inkSoft
                     : DshPalette.of(context).ink,
-                fontSize: 13,
+                fontSize: DshTokens.of(context).text.label,
                 height: 1.45,
                 fontWeight: step.status == StepState.running
                     ? FontWeight.w600
@@ -538,7 +539,7 @@ class _RequestDisclosureState extends State<_RequestDisclosure> {
   @override
   Widget build(BuildContext context) => Material(
     color: DshPalette.of(context).surface,
-    borderRadius: BorderRadius.circular(14),
+    borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
     clipBehavior: Clip.antiAlias,
     child: Column(
       mainAxisSize: MainAxisSize.min,
@@ -579,7 +580,7 @@ class _DisclosureBody extends StatelessWidget {
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
     tween: Tween<double>(begin: expanded ? 1 : 0, end: expanded ? 1 : 0),
     duration: duration,
-    curve: Curves.easeInOutCubic,
+    curve: DshTokens.of(context).motion.enter,
     child: child,
     builder: (context, factor, child) => ExcludeFocus(
       excluding: !expanded,

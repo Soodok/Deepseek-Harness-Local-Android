@@ -419,7 +419,7 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('turn-notice')));
-    await tester.pump();
+    await tester.pumpAndSettle();
     for (final id in ['retry', 'settings', 'diagnostics']) {
       expect(find.byKey(ValueKey('turn-notice-action-' + id)), findsOneWidget);
     }
@@ -513,7 +513,7 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('turn-notice')));
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(const ValueKey('turn-notice-action-diagnostics')),
     );
@@ -545,7 +545,7 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('turn-notice')));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(
       find.byWidgetPredicate(
         (widget) =>

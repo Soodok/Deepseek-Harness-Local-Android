@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/dsh_theme.dart';
+import '../theme/dsh_tokens.dart';
 
-/// The top of every picker sheet: a grab handle, a title with an optional
-/// one-line explanation under it, and a close button.
+/// The top of every glass panel with a title: the title (20) with an
+/// optional one-line explanation (13) under it, and a close button. Panels
+/// are not dragged, so there is no grab handle.
 class SheetHeader extends StatelessWidget {
   const SheetHeader({
     super.key,
@@ -22,17 +24,6 @@ class SheetHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Center(
-          child: Container(
-            width: 34,
-            height: 4,
-            margin: const EdgeInsets.only(top: 4, bottom: 10),
-            decoration: BoxDecoration(
-              color: palette.inkFaint.withValues(alpha: .6),
-              borderRadius: BorderRadius.circular(4),
-            ),
-          ),
-        ),
         Padding(
           padding: const EdgeInsets.only(left: 12, bottom: 12),
           child: Row(
@@ -45,8 +36,8 @@ class SheetHeader extends StatelessWidget {
                       title,
                       style: TextStyle(
                         color: palette.ink,
-                        fontSize: 19,
-                        fontWeight: FontWeight.w600,
+                        fontSize: DshTokens.of(context).text.panelTitle,
+                        fontWeight: DshTokens.of(context).text.strong,
                         height: 1.3,
                       ),
                     ),
@@ -56,7 +47,7 @@ class SheetHeader extends StatelessWidget {
                         text,
                         style: TextStyle(
                           color: palette.inkSoft,
-                          fontSize: 12.5,
+                          fontSize: DshTokens.of(context).text.label,
                           height: 1.45,
                         ),
                       ),
@@ -91,24 +82,24 @@ class StatusPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final calm = MediaQuery.disableAnimationsOf(context);
     return AnimatedContainer(
-      duration: calm ? Duration.zero : const Duration(milliseconds: 240),
-      curve: Curves.easeOutCubic,
+      duration: calm ? Duration.zero : DshTokens.of(context).motion.base,
+      curve: DshTokens.of(context).motion.enter,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: color.withValues(alpha: .12),
-        borderRadius: BorderRadius.circular(99),
+        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.pill),
       ),
       child: AnimatedSize(
-        duration: calm ? Duration.zero : const Duration(milliseconds: 200),
-        curve: Curves.easeOutCubic,
+        duration: calm ? Duration.zero : DshTokens.of(context).motion.base,
+        curve: DshTokens.of(context).motion.enter,
         child: AnimatedSwitcher(
-          duration: calm ? Duration.zero : const Duration(milliseconds: 200),
+          duration: calm ? Duration.zero : DshTokens.of(context).motion.base,
           child: Text(
             label,
             key: ValueKey(label),
             style: TextStyle(
               color: color,
-              fontSize: 11.5,
+              fontSize: DshTokens.of(context).text.meta,
               fontWeight: FontWeight.w600,
               height: 1.35,
             ),

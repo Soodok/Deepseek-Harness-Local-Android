@@ -11,17 +11,15 @@ import 'model_picker.dart';
 import 'permission_icon.dart';
 import 'sheet_chrome.dart';
 import 'staggered_reveal.dart';
+import 'design/dsh_floating_panel.dart';
+import '../theme/dsh_tokens.dart';
 
 Future<void> showAttachmentActions(
   BuildContext context, {
   required Future<void> Function() onPick,
   required Future<void> Function() onPickImages,
-}) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  backgroundColor: Colors.transparent,
-  constraints: FloatingSheetInsets.constraints,
+}) => showDshBottomPanel<void>(
+  context,
   builder: (sheetContext) => FloatingSheetInsets(
     child: GlassPanel(
       key: const ValueKey('composer-attachment-sheet'),
@@ -31,26 +29,15 @@ Future<void> showAttachmentActions(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(
-              child: Container(
-                width: 34,
-                height: 4,
-                margin: const EdgeInsets.only(top: 4, bottom: 8),
-                decoration: BoxDecoration(
-                  color: DshPalette.of(sheetContext).inkFaint,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-            ),
             Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Padding(
                     padding: EdgeInsets.only(left: 12),
                     child: Text(
                       '添加内容',
                       style: TextStyle(
-                        fontSize: 20,
+                        fontSize: DshTokens.of(context).text.panelTitle,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -86,10 +73,10 @@ Future<void> showAttachmentActions(
                       child: Material(
                         color: DshPalette.of(sheetContext).inkFaint
                             .withValues(alpha: .08),
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
                         child: InkWell(
                           key: ValueKey(action.key),
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
                           onTap: () async {
                             Navigator.of(sheetContext).pop();
                             await action.callback();
@@ -302,12 +289,8 @@ Future<void> _show(
       ),
     ),
   );
-  await showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
-    constraints: FloatingSheetInsets.constraints,
+  await showDshBottomPanel<void>(
+    context,
     builder: (sheetContext) => modelLoad == null
         ? content(sheetContext, false)
         : FutureBuilder<void>(
@@ -347,7 +330,7 @@ Widget _writeStatus(BuildContext context, ChatController controller) {
         writing ? '正在写入当前会话…' : error!,
         style: TextStyle(
           color: writing ? colors.inkSoft : colors.bad,
-          fontSize: 13,
+          fontSize: DshTokens.of(context).text.label,
           height: 1.5,
         ),
       ),

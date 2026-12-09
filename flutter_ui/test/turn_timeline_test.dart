@@ -274,8 +274,14 @@ void main() {
         ),
       );
       final palette = DshPalette.of(tester.element(find.byType(Scaffold)));
+      // The capsule is a DshSurface now; its painted box sits inside it.
       final capsule = tester.widget<DecoratedBox>(
-        find.byKey(const ValueKey('execution-capsule-g')),
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('execution-capsule-g')),
+              matching: find.byType(DecoratedBox),
+            )
+            .first,
       );
       final decoration = capsule.decoration as BoxDecoration;
       expect(decoration.color, palette.surface);

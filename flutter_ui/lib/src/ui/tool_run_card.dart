@@ -6,6 +6,7 @@ import '../theme/dsh_theme.dart';
 import '../bridge/host_bridge.dart';
 import 'tool_content_view.dart';
 import 'tool_process_card.dart';
+import '../theme/dsh_tokens.dart';
 
 class ToolRunCard extends StatefulWidget {
   const ToolRunCard({
@@ -93,7 +94,7 @@ class _ToolRunCardState extends State<ToolRunCard> {
         leading: AnimatedSwitcher(
           duration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
-              : const Duration(milliseconds: 200),
+              : DshTokens.of(context).motion.base,
           child: KeyedSubtree(
             key: ValueKey(tool.status),
             child: running
@@ -117,7 +118,7 @@ class _ToolRunCardState extends State<ToolRunCard> {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: DshPalette.of(context).inkSoft,
-                  fontSize: 12,
+                  fontSize: DshTokens.of(context).text.meta,
                   fontWeight: FontWeight.w400,
                 ),
               ),
@@ -128,7 +129,7 @@ class _ToolRunCardState extends State<ToolRunCard> {
               const SizedBox(width: 8),
               Text(
                 _statusLabel(tool.status),
-                style: TextStyle(color: color, fontSize: 12.5),
+                style: TextStyle(color: color, fontSize: DshTokens.of(context).text.meta),
               ),
             ],
           ],
@@ -141,7 +142,7 @@ class _ToolRunCardState extends State<ToolRunCard> {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: DshPalette.of(context).inkSoft,
-                  fontSize: 12,
+                  fontSize: DshTokens.of(context).text.meta,
                 ),
               ),
         trailing: hasDetailsMenu
@@ -188,7 +189,7 @@ class _ToolRunCardState extends State<ToolRunCard> {
                       maxLines: 12,
                       style: TextStyle(
                         color: DshPalette.of(context).inkSoft,
-                        fontSize: 13,
+                        fontSize: DshTokens.of(context).text.label,
                         height: 1.5,
                       ),
                     ),
@@ -223,7 +224,7 @@ class _ToolRunCardState extends State<ToolRunCard> {
                     running ? '等待结果…' : '没有附加输出',
                     style: TextStyle(
                       color: DshPalette.of(context).inkSoft,
-                      fontSize: 13,
+                      fontSize: DshTokens.of(context).text.label,
                     ),
                   ),
               ],

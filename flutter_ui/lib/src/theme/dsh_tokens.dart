@@ -77,6 +77,7 @@ class DshMotion {
     this.staggerMax = 6,
     this.caretBlink = const Duration(milliseconds: 530),
     this.shimmer = const Duration(milliseconds: 1400),
+    this.breathe = const Duration(milliseconds: 1200),
     this.popFrom = 0.92,
     this.pressScale = 0.975,
     this.liftScale = 1.03,
@@ -116,6 +117,7 @@ class DshMotion {
   /// Loop periods, kept as they are.
   final Duration caretBlink;
   final Duration shimmer;
+  final Duration breathe;
 
   /// Scale a panel or confirm box grows from.
   final double popFrom;
@@ -164,6 +166,7 @@ class DshMotion {
     staggerMax: staggerMax,
     caretBlink: caretBlink,
     shimmer: shimmer,
+    breathe: breathe,
     popFrom: popFrom,
     pressScale: pressScale,
     liftScale: liftScale,
@@ -171,6 +174,19 @@ class DshMotion {
     travel: travel,
     loops: false,
   );
+}
+
+/// Waits that are not motion: how long a confirmation stays, how long to
+/// wait before acting. They do not change with reduced motion.
+abstract final class DshWaits {
+  /// A transient confirmation such as "copied" before it reverts.
+  static const notice = Duration(milliseconds: 1600);
+
+  /// A frame that has not arrived after this long counts as stalled.
+  static const stalledFrame = Duration(milliseconds: 500);
+
+  /// A long title rests this long before it starts to pan.
+  static const marqueePause = Duration(milliseconds: 1500);
 }
 
 /// The design tokens of the native conversation UI, registered on the theme

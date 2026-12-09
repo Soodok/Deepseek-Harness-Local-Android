@@ -8,9 +8,10 @@ import '../model/tool_content.dart';
 import '../state/chat_controller.dart';
 import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
+import 'design/dsh_transitions.dart';
 import 'header_popups.dart';
-import 'model_picker.dart' show motion;
 import 'sheet_chrome.dart';
+import '../theme/dsh_tokens.dart';
 
 /// The plan the AI is following now: the steps of its latest `todo/write`.
 /// Empty when it has written none this turn.
@@ -32,7 +33,8 @@ String planCardLabel(List<PlanStep> steps) {
   return done ? '计划完成 ${planProgress(steps)}' : '计划 ${planProgress(steps)}';
 }
 
-/// The box every header card panel sits in, the same as the card list's.
+/// The content of every header card panel: a panel title over the body. The
+/// glass itself comes from the floating panel it opens in.
 class _PanelBox extends StatelessWidget {
   const _PanelBox({
     required super.key,
@@ -47,45 +49,39 @@ class _PanelBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = DshTokens.of(context);
     final palette = DshPalette.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: palette.surfaceRaised,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: palette.line),
-      ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: palette.ink,
-                    ),
+    return SingleChildScrollView(
+      padding: EdgeInsets.all(t.space.s16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: t.text.panelTitle,
+                    fontWeight: t.text.strong,
+                    color: palette.ink,
                   ),
                 ),
-                ?trailing,
-              ],
-            ),
-            const SizedBox(height: 10),
-            child,
-          ],
-        ),
+              ),
+              ?trailing,
+            ],
+          ),
+          SizedBox(height: t.space.s12),
+          child,
+        ],
       ),
     );
   }
 }
 
-/// Fades and lifts a row in, each later row a little later, so a list reads
-/// top to bottom as it opens. Paint only: the row's height never changes.
+/// Brings a row in on the token stagger, each later row a little later, so a
+/// list reads top to bottom as it opens. Paint only.
 class _RiseIn extends StatelessWidget {
   const _RiseIn({required this.order, required this.child});
 
@@ -93,25 +89,10 @@ class _RiseIn extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final delay = order.clamp(0, 6) * 40;
-    final total = motion(context, Duration(milliseconds: 220 + delay));
-    if (total == Duration.zero) return child;
-    final start = delay / (220 + delay);
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: total,
-      curve: Interval(start, 1, curve: Curves.easeOutCubic),
-      builder: (context, t, child) => Opacity(
-        opacity: t,
-        child: Transform.translate(
-          offset: Offset(0, 8 * (1 - t)),
-          child: child,
-        ),
-      ),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) => DshEnter(
+    delay: DshTokens.of(context).motion.staggerDelay(order),
+    child: child,
+  );
 }
 
 // ───────────────────────────── Plan ─────────────────────────────
@@ -156,20 +137,22 @@ class PlanPanel extends StatelessWidget {
       child: total == 0
           ? Text(
               'AI 当前没有制定计划。',
-              style: TextStyle(fontSize: 13, color: palette.inkSoft),
+              style: TextStyle(
+                fontSize: DshTokens.of(context).text.label,
+                color: palette.inkSoft,
+              ),
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(99),
+                  borderRadius: BorderRadius.circular(
+                    DshTokens.of(context).radius.pill,
+                  ),
                   child: TweenAnimationBuilder<double>(
                     tween: Tween(end: done / total),
-                    duration: motion(
-                      context,
-                      const Duration(milliseconds: 320),
-                    ),
-                    curve: Curves.easeOutCubic,
+                    duration: DshTokens.of(context).motion.slow,
+                    curve: DshTokens.of(context).motion.enter,
                     builder: (context, value, _) => LinearProgressIndicator(
                       key: const ValueKey('plan-progress'),
                       value: value,
@@ -219,7 +202,7 @@ class _PlanRow extends StatelessWidget {
             child: Text(
               '$index',
               style: TextStyle(
-                fontSize: 13,
+                fontSize: DshTokens.of(context).text.label,
                 color: palette.inkFaint,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
@@ -229,7 +212,7 @@ class _PlanRow extends StatelessWidget {
             child: Text(
               step.title,
               style: TextStyle(
-                fontSize: 13.5,
+                fontSize: DshTokens.of(context).text.label,
                 height: 1.4,
                 color: settled ? palette.inkSoft : palette.ink,
               ),
@@ -317,7 +300,10 @@ class _CompactPanelState extends State<CompactPanel> {
               const SizedBox(width: 8),
               Text(
                 '正在整理较早的对话…',
-                style: TextStyle(fontSize: 13, color: palette.inkSoft),
+                style: TextStyle(
+                  fontSize: DshTokens.of(context).text.label,
+                  color: palette.inkSoft,
+                ),
               ),
             ],
           );
@@ -338,7 +324,10 @@ class _CompactPanelState extends State<CompactPanel> {
                 child: Text(
                   result.message,
                   key: const ValueKey('compact-message'),
-                  style: TextStyle(fontSize: 13, color: palette.ink),
+                  style: TextStyle(
+                    fontSize: DshTokens.of(context).text.label,
+                    color: palette.ink,
+                  ),
                 ),
               ),
             ],
@@ -347,7 +336,10 @@ class _CompactPanelState extends State<CompactPanel> {
           status = Text(
             'AI 正在运行，结束后才能压缩。',
             key: const ValueKey('compact-busy'),
-            style: TextStyle(fontSize: 13, color: palette.warn),
+            style: TextStyle(
+              fontSize: DshTokens.of(context).text.label,
+              color: palette.warn,
+            ),
           );
         } else {
           status = const SizedBox(key: ValueKey('compact-idle'));
@@ -361,22 +353,20 @@ class _CompactPanelState extends State<CompactPanel> {
               Text(
                 '把较早的对话整理成一段摘要，为后续对话腾出上下文空间；最近的内容保持原样。',
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: DshTokens.of(context).text.label,
                   height: 1.5,
                   color: palette.inkSoft,
                 ),
               ),
-              AnimatedSize(
-                duration: motion(context, const Duration(milliseconds: 200)),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topCenter,
-                child: AnimatedSwitcher(
-                  duration: motion(context, const Duration(milliseconds: 200)),
-                  child: Padding(
-                    key: ValueKey(status.key),
-                    padding: EdgeInsets.only(top: status is SizedBox ? 0 : 10),
-                    child: status,
+              DshSwap(
+                swapKey: status.key!,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    top: status is SizedBox
+                        ? 0
+                        : DshTokens.of(context).space.s12,
                   ),
+                  child: status,
                 ),
               ),
               const SizedBox(height: 12),
@@ -479,7 +469,10 @@ class _JobsPanelState extends State<JobsPanel> {
       body = Text(
         '无法读取后台命令：$_error',
         key: const ValueKey('jobs-error'),
-        style: TextStyle(fontSize: 13, color: palette.warn),
+        style: TextStyle(
+          fontSize: DshTokens.of(context).text.label,
+          color: palette.warn,
+        ),
       );
     } else if (_jobs == null) {
       body = Row(
@@ -493,14 +486,24 @@ class _JobsPanelState extends State<JobsPanel> {
             ),
           ),
           const SizedBox(width: 8),
-          Text('正在读取…', style: TextStyle(fontSize: 13, color: palette.inkSoft)),
+          Text(
+            '正在读取…',
+            style: TextStyle(
+              fontSize: DshTokens.of(context).text.label,
+              color: palette.inkSoft,
+            ),
+          ),
         ],
       );
     } else if (jobs.isEmpty) {
       body = Text(
         '当前没有后台命令。AI 让命令在后台运行时，会出现在这里。',
         key: const ValueKey('jobs-empty'),
-        style: TextStyle(fontSize: 13, height: 1.5, color: palette.inkSoft),
+        style: TextStyle(
+          fontSize: DshTokens.of(context).text.label,
+          height: 1.5,
+          color: palette.inkSoft,
+        ),
       );
     } else {
       body = Column(
@@ -629,8 +632,10 @@ class _JobRowState extends State<_JobRow> {
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Material(
         color: palette.paper.withValues(alpha: .5),
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(12)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(
+            Radius.circular(DshTokens.of(context).radius.sm),
+          ),
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
@@ -654,7 +659,7 @@ class _JobRowState extends State<_JobRow> {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontFamily: 'monospace',
-                              fontSize: 12.5,
+                              fontSize: DshTokens.of(context).text.mono,
                               color: palette.ink,
                             ),
                           ),
@@ -672,7 +677,7 @@ class _JobRowState extends State<_JobRow> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 12,
+                                    fontSize: DshTokens.of(context).text.meta,
                                     color: palette.inkFaint,
                                   ),
                                 ),
@@ -684,10 +689,7 @@ class _JobRowState extends State<_JobRow> {
                     ),
                     AnimatedRotation(
                       turns: widget.open ? .5 : 0,
-                      duration: motion(
-                        context,
-                        const Duration(milliseconds: 200),
-                      ),
+                      duration: DshTokens.of(context).motion.base,
                       child: Icon(
                         Icons.keyboard_arrow_down_rounded,
                         color: palette.inkFaint,
@@ -698,8 +700,8 @@ class _JobRowState extends State<_JobRow> {
               ),
             ),
             AnimatedSize(
-              duration: motion(context, const Duration(milliseconds: 220)),
-              curve: Curves.easeOutCubic,
+              duration: DshTokens.of(context).motion.base,
+              curve: DshTokens.of(context).motion.enter,
               alignment: Alignment.topCenter,
               child: !widget.open
                   ? const SizedBox(width: double.infinity)
@@ -715,7 +717,7 @@ class _JobRowState extends State<_JobRow> {
                               child: Text(
                                 note,
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: DshTokens.of(context).text.meta,
                                   color: palette.warn,
                                 ),
                               ),
@@ -823,7 +825,7 @@ class _JobOutputState extends State<_JobOutput> {
       constraints: const BoxConstraints(maxHeight: 180),
       decoration: BoxDecoration(
         color: palette.paperDeep,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
       ),
       child: SingleChildScrollView(
         reverse: true,
@@ -836,7 +838,7 @@ class _JobOutputState extends State<_JobOutput> {
               : text,
           style: TextStyle(
             fontFamily: 'monospace',
-            fontSize: 11.5,
+            fontSize: DshTokens.of(context).text.mono,
             height: 1.45,
             color: empty || _error != null ? palette.inkFaint : palette.ink,
           ),
@@ -868,7 +870,13 @@ class StylePanel extends StatelessWidget {
     final brightness = Theme.of(context).brightness;
     Widget caption(String text) => Padding(
       padding: const EdgeInsets.only(top: 4, bottom: 6),
-      child: Text(text, style: TextStyle(fontSize: 12, color: palette.inkSoft)),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: DshTokens.of(context).text.meta,
+          color: palette.inkSoft,
+        ),
+      ),
     );
     return _PanelBox(
       key: const ValueKey('style-panel'),
@@ -921,7 +929,10 @@ class StylePanel extends StatelessWidget {
               padding: const EdgeInsets.only(top: 8),
               child: Text(
                 '当前环境不支持在这里更改外观。',
-                style: TextStyle(fontSize: 12, color: palette.inkFaint),
+                style: TextStyle(
+                  fontSize: DshTokens.of(context).text.meta,
+                  color: palette.inkFaint,
+                ),
               ),
             ),
         ],
@@ -955,7 +966,7 @@ class _Segments<T> extends StatelessWidget {
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: palette.ink.withValues(alpha: .06),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
       ),
       child: Row(
         children: [
@@ -968,15 +979,17 @@ class _Segments<T> extends StatelessWidget {
                     ? null
                     : () => onTap!(value),
                 child: AnimatedContainer(
-                  duration: motion(context, const Duration(milliseconds: 200)),
-                  curve: Curves.easeOutCubic,
+                  duration: DshTokens.of(context).motion.base,
+                  curve: DshTokens.of(context).motion.enter,
                   height: 34,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: value == selected
                         ? palette.surfaceRaised
                         : Colors.transparent,
-                    borderRadius: BorderRadius.circular(9),
+                    borderRadius: BorderRadius.circular(
+                      DshTokens.of(context).radius.sm,
+                    ),
                     border: Border.all(
                       color: value == selected
                           ? palette.line
@@ -986,7 +999,7 @@ class _Segments<T> extends StatelessWidget {
                   child: Text(
                     label(value),
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: DshTokens.of(context).text.label,
                       fontWeight: value == selected
                           ? FontWeight.w600
                           : FontWeight.w400,
@@ -1029,7 +1042,7 @@ class _MoodSwatch extends StatelessWidget {
         child: Column(
           children: [
             AnimatedContainer(
-              duration: motion(context, const Duration(milliseconds: 200)),
+              duration: DshTokens.of(context).motion.base,
               width: 36,
               height: 36,
               padding: const EdgeInsets.all(3),
@@ -1093,7 +1106,7 @@ class _MoodSwatch extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 11,
+                fontSize: DshTokens.of(context).text.meta,
                 color: selected ? palette.ink : palette.inkSoft,
               ),
             ),

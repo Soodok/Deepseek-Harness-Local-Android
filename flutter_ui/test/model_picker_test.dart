@@ -283,15 +283,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('model-option-b-one')));
     await tester.pump();
     await tester.pump();
-    final opacity = tester.widget<FadeTransition>(
+    // The floating panel fades in with an Opacity, at full on frame one.
+    final opacity = tester.widget<Opacity>(
       find
           .ancestor(
             of: find.byKey(const ValueKey('effort-sheet')),
-            matching: find.byType(FadeTransition),
+            matching: find.byType(Opacity),
           )
           .first,
     );
-    expect(opacity.opacity.value, 1);
+    expect(opacity.opacity, 1);
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
   });

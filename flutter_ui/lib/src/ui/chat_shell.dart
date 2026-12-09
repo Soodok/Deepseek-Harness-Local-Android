@@ -49,6 +49,7 @@ import 'session_drawer.dart';
 import '../transport/fixture_transport.dart';
 import '../transport/native_file_delivery_service.dart';
 import '../transport/turn_changes_service.dart';
+import '../theme/dsh_tokens.dart';
 
 /// Horizontal geometry shared by the message column and the composer so the
 /// reading edge and the input edge line up at every width.
@@ -1495,7 +1496,7 @@ class _TopBar extends StatelessWidget {
                           key: const ValueKey('conversation-title'),
                           text: title,
                           style: TextStyle(
-                            fontSize: 15.5,
+                            fontSize: DshTokens.of(context).text.body,
                             fontWeight: FontWeight.w600,
                             letterSpacing: -.1,
                             color: palette.ink,
@@ -1510,7 +1511,7 @@ class _TopBar extends StatelessWidget {
                             child: Text(
                               '演示',
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: DshTokens.of(context).text.meta,
                                 color: palette.inkFaint,
                               ),
                             ),
@@ -1690,7 +1691,7 @@ class _ConnectionBannerState extends State<_ConnectionBanner> {
         padding: const EdgeInsets.fromLTRB(12, 8, 4, 4),
         decoration: BoxDecoration(
           color: tone.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
           border: Border.all(color: tone.withValues(alpha: 0.45)),
         ),
         child: Column(
@@ -1729,7 +1730,7 @@ class _ConnectionBannerState extends State<_ConnectionBanner> {
                             : '连接已中断',
                         style: TextStyle(
                           color: palette.ink,
-                          fontSize: 13,
+                          fontSize: DshTokens.of(context).text.label,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -1740,7 +1741,7 @@ class _ConnectionBannerState extends State<_ConnectionBanner> {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: palette.inkSoft,
-                            fontSize: 12,
+                            fontSize: DshTokens.of(context).text.meta,
                           ),
                         ),
                     ],
@@ -1806,7 +1807,7 @@ class _ConnectionBannerState extends State<_ConnectionBanner> {
                   line,
                   style: TextStyle(
                     color: _feedbackOk ? palette.inkSoft : palette.bad,
-                    fontSize: 12,
+                    fontSize: DshTokens.of(context).text.meta,
                     height: 1.35,
                   ),
                 ),
@@ -1845,7 +1846,7 @@ class _RecoveredDraftBanner extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(12, 6, 4, 4),
         decoration: BoxDecoration(
           color: palette.ice.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
           border: Border.all(color: palette.ice.withValues(alpha: 0.40)),
         ),
         child: Column(
@@ -1863,7 +1864,7 @@ class _RecoveredDraftBanner extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: palette.ink,
-                fontSize: 12.5,
+                fontSize: DshTokens.of(context).text.meta,
                 height: 1.35,
               ),
             ),

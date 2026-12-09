@@ -23,6 +23,8 @@ import 'turn_changes_card.dart';
 import 'row_entrance.dart';
 import 'turn_timeline.dart';
 import 'assistant_rich_text.dart';
+import 'design/dsh_transitions.dart';
+import '../theme/dsh_tokens.dart';
 
 /// The same lazy message and execution flow for parent and child conversations.
 /// [conversationIdentity] resets disclosure only when the actual source changes.
@@ -231,8 +233,8 @@ class _ConversationFlowState extends State<ConversationFlow> {
       unawaited(
         position.animateTo(
           target,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
+          duration: DshTokens.of(context).motion.base,
+          curve: DshTokens.of(context).motion.enter,
         ),
       );
     }
@@ -469,8 +471,8 @@ class _ConversationFlowState extends State<ConversationFlow> {
         } else if ((target - position.pixels).abs() >= .5) {
           await position.animateTo(
             target,
-            duration: const Duration(milliseconds: 320),
-            curve: Curves.easeOutCubic,
+            duration: DshTokens.of(context).motion.slow,
+            curve: DshTokens.of(context).motion.enter,
           );
         }
         return;
@@ -1177,8 +1179,15 @@ class _ConversationFlowState extends State<ConversationFlow> {
     // transcript rows, and short screens scroll the bar inside that strip.
     return Column(
       children: [
-        if (_searchOpen)
-          Padding(
+        // The search strip opens and folds away with the design swap: its
+        // height eases and it fades, so the transcript glides instead of
+        // jumping.
+        DshSwap(
+          swapKey: _searchOpen,
+          alignment: Alignment.topCenter,
+          child: !_searchOpen
+              ? const SizedBox(width: double.infinity)
+              : Padding(
             padding: EdgeInsets.fromLTRB(
               gutter,
               (widget.padding?.top ?? 0) + 4,
@@ -1212,6 +1221,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
               ),
             ),
           ),
+        ),
         Expanded(
           key: const ValueKey('conversation-transcript'),
           child: Stack(fit: StackFit.expand, children: overlay),
@@ -1286,7 +1296,7 @@ class ConversationMessage extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 9),
       decoration: BoxDecoration(
         color: palette.userWash.withValues(alpha: .55),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
         border: Border(left: BorderSide(color: palette.sendBlue, width: 3)),
       ),
       child: Column(
@@ -1300,7 +1310,7 @@ class ConversationMessage extends StatelessWidget {
                 '插话',
                 style: TextStyle(
                   color: palette.sendBlue,
-                  fontSize: 11.5,
+                  fontSize: DshTokens.of(context).text.meta,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1309,7 +1319,7 @@ class ConversationMessage extends StatelessWidget {
           const SizedBox(height: 3),
           SelectableText(
             message.text,
-            style: TextStyle(color: palette.ink, fontSize: 15, height: 1.5),
+            style: TextStyle(color: palette.ink, fontSize: DshTokens.of(context).text.body, height: 1.5),
           ),
         ],
       ),
@@ -1333,7 +1343,7 @@ class ConversationMessage extends StatelessWidget {
           : EdgeInsets.zero,
       decoration: BoxDecoration(
         color: editing ? palette.userWash.withValues(alpha: .55) : null,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
         border: editing
             ? Border.all(color: palette.ice.withValues(alpha: .55))
             : null,
@@ -1342,7 +1352,7 @@ class ConversationMessage extends StatelessWidget {
         message.text,
         style: TextStyle(
           color: palette.ink,
-          fontSize: 16.5,
+          fontSize: DshTokens.of(context).text.cardTitle,
           fontWeight: FontWeight.w600,
           height: 1.5,
         ),
@@ -1707,7 +1717,7 @@ class _MessageBlockState extends State<_MessageBlock> {
                     part.label!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13),
+                    style: TextStyle(fontSize: DshTokens.of(context).text.label),
                   ),
                 ),
               ),
@@ -1735,7 +1745,7 @@ class _MessageBlockState extends State<_MessageBlock> {
                   style: TextStyle(
                     color: colors.inkSoft,
                     fontFamily: 'monospace',
-                    fontSize: 13,
+                    fontSize: DshTokens.of(context).text.mono,
                     height: 1.45,
                   ),
                 ),
@@ -1822,7 +1832,7 @@ class _MessageBlockState extends State<_MessageBlock> {
                           part.label!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12),
+                          style: TextStyle(fontSize: DshTokens.of(context).text.meta),
                         ),
                       ),
                       if (!_expanded) ...[
@@ -1833,7 +1843,7 @@ class _MessageBlockState extends State<_MessageBlock> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: DshTokens.of(context).text.meta,
                               color: colors.inkFaint,
                             ),
                           ),
@@ -1931,7 +1941,7 @@ class _ReasoningViewportState extends State<_ReasoningViewport> {
   @override
   Widget build(BuildContext context) {
     final colors = DshPalette.of(context);
-    final style = TextStyle(color: colors.inkSoft, fontSize: 12, height: 1.3);
+    final style = TextStyle(color: colors.inkSoft, fontSize: DshTokens.of(context).text.meta, height: 1.3);
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: (MediaQuery.sizeOf(context).height * .3).clamp(96, 192),
@@ -1939,7 +1949,7 @@ class _ReasoningViewportState extends State<_ReasoningViewport> {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: colors.surfaceRaised.withValues(alpha: .45),
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(DshTokens.of(context).radius.xs),
         ),
         child: Scrollbar(
           controller: _scroll,
@@ -1997,9 +2007,9 @@ class _MessageContentPage extends StatelessWidget {
             end--;
           return SelectableText(
             part.text.substring(start, end),
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: 'monospace',
-              fontSize: 13,
+              fontSize: DshTokens.of(context).text.mono,
               height: 1.5,
             ),
           );

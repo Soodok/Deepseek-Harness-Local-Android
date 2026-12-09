@@ -17,6 +17,10 @@ import 'composer_share_inbox.dart';
 import 'interaction_haptics.dart';
 import 'composer_dock.dart';
 import 'permission_icon.dart';
+import 'design/dsh_floating_panel.dart';
+import 'design/dsh_transitions.dart';
+import 'glass_panel.dart';
+import '../theme/dsh_tokens.dart';
 
 class Composer extends StatefulWidget {
   const Composer({
@@ -115,13 +119,18 @@ class _ComposerState extends State<Composer> {
   /// Lets the reader pick how a message sent during a running turn arrives.
   Future<void> _chooseDelivery() async {
     InteractionHaptics.deliveryChoiceOpened();
-    final steer = await showModalBottomSheet<bool>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
+    // A quick choice: a glass panel at the bottom, rows entering in turn.
+    final steer = await showDshBottomPanel<bool>(
+      context,
+      builder: (context) => FloatingSheetInsets(
+        child: GlassPanel(
+          child: Material(
+          type: MaterialType.transparency,
+          child: Padding(
+          padding: EdgeInsets.symmetric(vertical: DshTokens.of(context).space.s8),
+          child: Column(
           mainAxisSize: MainAxisSize.min,
-          children: [
+          children: dshStaggered(context, [
             ListTile(
               key: const ValueKey('send-mode-steer'),
               leading: const Icon(Icons.bolt_rounded),
@@ -136,7 +145,10 @@ class _ComposerState extends State<Composer> {
               subtitle: const Text('等这一轮结束后再发送'),
               onTap: () => Navigator.pop(context, false),
             ),
-          ],
+          ]),
+        ),
+        ),
+        ),
         ),
       ),
     );
@@ -320,7 +332,7 @@ class _ComposerState extends State<Composer> {
                               decoration: BoxDecoration(
                                 color: DshPalette.of(context).paperDeep
                                     .withValues(alpha: .65),
-                                borderRadius: BorderRadius.circular(14),
+                                borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
                                 border: Border.all(
                                   color: DshPalette.of(context).line,
                                 ),
@@ -343,7 +355,7 @@ class _ComposerState extends State<Composer> {
                                         file.name,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(fontSize: 13),
+                                        style: TextStyle(fontSize: DshTokens.of(context).text.label),
                                       ),
                                     ),
                                   ),
@@ -506,7 +518,7 @@ class _QueueTray extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
       decoration: BoxDecoration(
         color: DshPalette.of(context).paperDeep,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(DshTokens.of(context).radius.md)),
         border: Border(
           top: BorderSide(color: DshPalette.of(context).line),
           left: BorderSide(color: DshPalette.of(context).line),
@@ -524,7 +536,7 @@ class _QueueTray extends StatelessWidget {
                   '排队中 ' + prompts.length.toString() + ' 条',
                   style: TextStyle(
                     color: DshPalette.of(context).inkSoft,
-                    fontSize: 12,
+                    fontSize: DshTokens.of(context).text.meta,
                     fontWeight: FontWeight.w600,
                     letterSpacing: 0.2,
                   ),
@@ -539,7 +551,7 @@ class _QueueTray extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: DshPalette.of(context).ink,
-                        fontSize: 13.5,
+                        fontSize: DshTokens.of(context).text.label,
                         height: 1.35,
                       ),
                     ),
@@ -549,7 +561,7 @@ class _QueueTray extends StatelessWidget {
                     error!,
                     style: TextStyle(
                       color: DshPalette.of(context).bad,
-                      fontSize: 12,
+                      fontSize: DshTokens.of(context).text.meta,
                     ),
                   ),
                 if (hidden > 0)
@@ -559,7 +571,7 @@ class _QueueTray extends StatelessWidget {
                       '另有 ' + hidden.toString() + ' 条',
                       style: TextStyle(
                         color: DshPalette.of(context).inkFaint,
-                        fontSize: 12,
+                        fontSize: DshTokens.of(context).text.meta,
                       ),
                     ),
                   ),

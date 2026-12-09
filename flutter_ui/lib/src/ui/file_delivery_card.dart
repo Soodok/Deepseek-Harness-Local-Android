@@ -3,6 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
 import 'staggered_reveal.dart';
+import 'design/dsh_surface.dart';
+import 'design/dsh_transitions.dart';
+import 'design/dsh_floating_panel.dart';
+import 'glass_panel.dart';
+import '../theme/dsh_tokens.dart';
 
 class FileDelivery {
   const FileDelivery({required this.displayName, required this.target});
@@ -94,86 +99,86 @@ class FileDeliveryCard extends StatelessWidget {
   final FileDeliveryShare? onFileShare;
 
   Future<void> _showActions(BuildContext context) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
+    // A quick choice: a glass panel at the bottom, like the composer menus.
+    await showDshBottomPanel<void>(
+      context,
       builder: (sheetContext) {
         final palette = DshPalette.of(sheetContext);
-        return Material(
-          color: palette.paper,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          clipBehavior: Clip.antiAlias,
-          child: SafeArea(
-            top: false,
-            child: SingleChildScrollView(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
-                      ),
-                      child: Text(
-                        file.displayName,
-                        style: TextStyle(
-                          color: palette.ink,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
+        return FloatingSheetInsets(
+          child: GlassPanel(
+            child: Material(
+              type: MaterialType.transparency,
+              child: SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
+                        child: Text(
+                          file.displayName,
+                          style: TextStyle(
+                            color: palette.ink,
+                            fontSize: DshTokens.of(context).text.cardTitle,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    ),
-                    StaggeredReveal(
-                      children: [
-                        ListTile(
-                          key: const ValueKey('file-delivery-preview'),
-                          leading: const Icon(Icons.visibility_outlined),
-                          title: const Text('在 DSH 中预览'),
-                          onTap: onFileTap == null
-                              ? null
-                              : () {
-                                  Navigator.of(sheetContext).pop();
-                                  onFileTap!(file, FileDeliveryAction.preview);
-                                },
-                        ),
-                        ListTile(
-                          key: const ValueKey('file-delivery-open-external'),
-                          leading: const Icon(Icons.open_in_new_rounded),
-                          title: const Text('用其他应用打开'),
-                          onTap: onFileTap == null
-                              ? null
-                              : () {
-                                  Navigator.of(sheetContext).pop();
-                                  onFileTap!(
-                                    file,
-                                    FileDeliveryAction.openExternal,
-                                  );
-                                },
-                        ),
-                        ListTile(
-                          key: const ValueKey('file-delivery-share'),
-                          leading: const Icon(Icons.share_outlined),
-                          title: const Text('分享文件'),
-                          onTap: onFileShare == null
-                              ? null
-                              : () {
-                                  Navigator.of(sheetContext).pop();
-                                  onFileShare!(file);
-                                },
-                        ),
-                      ],
-                    ),
-                    TextButton(
-                      key: const ValueKey('file-delivery-cancel'),
-                      onPressed: () => Navigator.of(sheetContext).pop(),
-                      child: const Text('取消'),
-                    ),
-                  ],
+                      StaggeredReveal(
+                        children: [
+                          ListTile(
+                            key: const ValueKey('file-delivery-preview'),
+                            leading: const Icon(Icons.visibility_outlined),
+                            title: const Text('在 DSH 中预览'),
+                            onTap: onFileTap == null
+                                ? null
+                                : () {
+                                    Navigator.of(sheetContext).pop();
+                                    onFileTap!(
+                                      file,
+                                      FileDeliveryAction.preview,
+                                    );
+                                  },
+                          ),
+                          ListTile(
+                            key: const ValueKey('file-delivery-open-external'),
+                            leading: const Icon(Icons.open_in_new_rounded),
+                            title: const Text('用其他应用打开'),
+                            onTap: onFileTap == null
+                                ? null
+                                : () {
+                                    Navigator.of(sheetContext).pop();
+                                    onFileTap!(
+                                      file,
+                                      FileDeliveryAction.openExternal,
+                                    );
+                                  },
+                          ),
+                          ListTile(
+                            key: const ValueKey('file-delivery-share'),
+                            leading: const Icon(Icons.share_outlined),
+                            title: const Text('分享文件'),
+                            onTap: onFileShare == null
+                                ? null
+                                : () {
+                                    Navigator.of(sheetContext).pop();
+                                    onFileShare!(file);
+                                  },
+                          ),
+                        ],
+                      ),
+                      TextButton(
+                        key: const ValueKey('file-delivery-cancel'),
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                        child: const Text('取消'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -186,62 +191,53 @@ class FileDeliveryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = DshPalette.of(context);
-    return Material(
-      color: palette.paperDeep,
-      shape: RoundedRectangleBorder(
-        side: BorderSide(color: palette.line),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
+    return DshEnter(
+      child: DshSurface(
         key: ValueKey('file-delivery-open-${file.target}'),
+        compact: true,
         onTap: () => _showActions(context),
         child: ConstrainedBox(
           constraints: BoxConstraints(
             minHeight: DshDisplayScope.minTargetOf(context),
           ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.insert_drive_file_outlined,
-                  size: 20,
-                  color: palette.inkSoft,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        file.displayName,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: palette.ink,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.insert_drive_file_outlined,
+                size: 20,
+                color: palette.inkSoft,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      file.displayName,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.ink,
+                        fontSize: DshTokens.of(context).text.label,
+                        fontWeight: FontWeight.w600,
                       ),
-                      Text(
-                        '${file.type} · 打开选项',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: palette.inkSoft, fontSize: 12),
+                    ),
+                    Text(
+                      '${file.type} · 打开选项',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.inkSoft,
+                        fontSize: DshTokens.of(context).text.meta,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                Icon(
-                  Icons.more_horiz_rounded,
-                  size: 20,
-                  color: palette.inkSoft,
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 8),
+              Icon(Icons.more_horiz_rounded, size: 20, color: palette.inkSoft),
+            ],
           ),
         ),
       ),

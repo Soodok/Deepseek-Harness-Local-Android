@@ -24,6 +24,8 @@ class DshSurface extends StatefulWidget {
     this.kind = DshSurfaceKind.card,
     this.tone = DshTone.neutral,
     this.compact = false,
+    this.padding,
+    this.height,
     this.onTap,
     required this.child,
   });
@@ -38,6 +40,8 @@ class DshSurface extends StatefulWidget {
     this.onTap,
   }) : kind = DshSurfaceKind.capsule,
        compact = false,
+       padding = null,
+       height = null,
        child = _CapsuleRow(icon: icon, label: label, trailing: trailing);
 
   static const capsuleHeight = 36.0;
@@ -51,6 +55,14 @@ class DshSurface extends StatefulWidget {
 
   /// Cards only: 12 padding instead of 16.
   final bool compact;
+
+  /// Replaces the padding the kind would give, for a card whose first row
+  /// carries its own spacing (a header with a trailing action).
+  final EdgeInsetsGeometry? padding;
+
+  /// Capsules only: a row that sits in a denser rhythm than the 36 default
+  /// (the transcript's execution rows) passes its own height.
+  final double? height;
   final VoidCallback? onTap;
   final Widget child;
 
@@ -81,13 +93,17 @@ class _DshSurfaceState extends State<DshSurface> {
       DshSurfaceKind.capsule => t.radius.pill,
       DshSurfaceKind.inset => t.radius.sm,
     };
-    final padding = switch (widget.kind) {
-      DshSurfaceKind.card => EdgeInsets.all(
-        widget.compact ? t.space.cardPaddingCompact : t.space.cardPadding,
-      ),
-      DshSurfaceKind.capsule => EdgeInsets.symmetric(horizontal: t.space.s12),
-      DshSurfaceKind.inset => EdgeInsets.all(t.space.s12),
-    };
+    final padding =
+        widget.padding ??
+        switch (widget.kind) {
+          DshSurfaceKind.card => EdgeInsets.all(
+            widget.compact ? t.space.cardPaddingCompact : t.space.cardPadding,
+          ),
+          DshSurfaceKind.capsule => EdgeInsets.symmetric(
+            horizontal: t.space.s12,
+          ),
+          DshSurfaceKind.inset => EdgeInsets.all(t.space.s12),
+        };
     Widget surface = DecoratedBox(
       decoration: BoxDecoration(
         color: inset ? p.paperDeep : p.surface,
@@ -118,23 +134,29 @@ class _DshSurfaceState extends State<DshSurface> {
       ),
     );
     if (widget.kind == DshSurfaceKind.capsule) {
-      surface = SizedBox(height: DshSurface.capsuleHeight, child: surface);
+      surface = SizedBox(
+        height: widget.height ?? DshSurface.capsuleHeight,
+        child: surface,
+      );
     }
     final onTap = widget.onTap;
     if (onTap == null) return surface;
-    return Semantics(
-      button: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => _press(true),
-        onTapUp: (_) => _press(false),
-        onTapCancel: () => _press(false),
-        onTap: onTap,
-        child: AnimatedScale(
-          scale: _pressed ? t.motion.pressScale : 1,
-          duration: t.motion.fast,
-          curve: t.motion.enter,
-          child: surface,
+    // One button for the reader, named by everything written inside it.
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => _press(true),
+          onTapUp: (_) => _press(false),
+          onTapCancel: () => _press(false),
+          onTap: onTap,
+          child: AnimatedScale(
+            scale: _pressed ? t.motion.pressScale : 1,
+            duration: t.motion.fast,
+            curve: t.motion.enter,
+            child: surface,
+          ),
         ),
       ),
     );

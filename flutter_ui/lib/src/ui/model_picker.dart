@@ -7,6 +7,8 @@ import '../theme/dsh_theme.dart';
 import 'glass_panel.dart';
 import 'interaction_haptics.dart';
 import 'sheet_chrome.dart';
+import 'design/dsh_floating_panel.dart';
+import '../theme/dsh_tokens.dart';
 
 /// The engine's model catalog, one collapsible section per provider group.
 ///
@@ -84,10 +86,10 @@ class _ModelGroupListState extends State<ModelGroupList> {
           // The rows unfold from under their header and fade in; closing
           // folds them back. The old rows leave the tree once folded.
           AnimatedSwitcher(
-            duration: motion(context, const Duration(milliseconds: 260)),
-            reverseDuration: motion(context, const Duration(milliseconds: 180)),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
+            duration: DshTokens.of(context).motion.base,
+            reverseDuration: DshTokens.of(context).motion.fast,
+            switchInCurve: DshTokens.of(context).motion.enter,
+            switchOutCurve: DshTokens.of(context).motion.exit,
             transitionBuilder: (child, animation) => SizeTransition(
               sizeFactor: animation,
               alignment: Alignment.topCenter,
@@ -186,7 +188,7 @@ class _GroupHeader extends StatelessWidget {
     final palette = DshPalette.of(context);
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
       child: ConstrainedBox(
         constraints: BoxConstraints(
           minHeight: DshDisplayScope.targetSize(context).height,
@@ -203,13 +205,16 @@ class _GroupHeader extends StatelessWidget {
                         text: name,
                         style: TextStyle(
                           color: palette.ink,
-                          fontSize: 15,
+                          fontSize: DshTokens.of(context).text.body,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       TextSpan(
                         text: '  ' + count.toString() + ' 个模型',
-                        style: TextStyle(color: palette.inkFaint, fontSize: 12),
+                        style: TextStyle(
+                          color: palette.inkFaint,
+                          fontSize: DshTokens.of(context).text.meta,
+                        ),
                       ),
                     ],
                   ),
@@ -223,14 +228,14 @@ class _GroupHeader extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: palette.sendBlue,
-                      fontSize: 12.5,
+                      fontSize: DshTokens.of(context).text.meta,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
               AnimatedRotation(
                 turns: open ? .5 : 0,
-                duration: const Duration(milliseconds: 200),
+                duration: DshTokens.of(context).motion.base,
                 child: Icon(Icons.expand_more_rounded, color: palette.inkSoft),
               ),
             ],
@@ -289,12 +294,12 @@ class _SheetChoiceState extends State<SheetChoice> {
         onPointerCancel: (_) => _press(false),
         child: AnimatedScale(
           scale: _pressed ? .975 : 1,
-          duration: motion(context, const Duration(milliseconds: 120)),
-          curve: Curves.easeOutCubic,
+          duration: DshTokens.of(context).motion.fast,
+          curve: DshTokens.of(context).motion.enter,
           child: TweenAnimationBuilder<double>(
             tween: Tween(end: selected ? 1 : 0),
-            duration: motion(context, const Duration(milliseconds: 220)),
-            curve: Curves.easeOutCubic,
+            duration: DshTokens.of(context).motion.base,
+            curve: DshTokens.of(context).motion.enter,
             builder: (context, t, child) => Material(
               color: Color.lerp(
                 palette.ink.withValues(alpha: .03),
@@ -322,7 +327,7 @@ class _SheetChoiceState extends State<SheetChoice> {
               title: Text(
                 title,
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: DshTokens.of(context).text.cardTitle,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                   color: palette.ink,
                 ),
@@ -335,7 +340,7 @@ class _SheetChoiceState extends State<SheetChoice> {
                         detail,
                         style: TextStyle(
                           color: palette.inkSoft,
-                          fontSize: 13,
+                          fontSize: DshTokens.of(context).text.label,
                           height: 1.5,
                         ),
                       ),
@@ -402,80 +407,36 @@ Future<void> showEffortSheet(
 }) {
   final screen = MediaQuery.sizeOf(anchor);
   final box = anchor.findRenderObject();
-  var bottom = 112.0;
+  // Above the composer when it is known; otherwise above the bottom edge.
+  var rect = Rect.fromLTWH(12, screen.height - 104, screen.width - 24, 0);
   if (box is RenderBox && box.hasSize && box.attached) {
-    final top = box.localToGlobal(Offset.zero).dy;
-    if (top > screen.height * .4) bottom = screen.height - top + 8;
+    final origin = box.localToGlobal(Offset.zero);
+    if (origin.dy > screen.height * .4) rect = origin & box.size;
   }
-  return showGeneralDialog<void>(
-    context: anchor,
-    barrierDismissible: true,
-    barrierLabel: '关闭推理强度',
-    barrierColor: Colors.black.withValues(alpha: .08),
-    transitionDuration: motion(anchor, const Duration(milliseconds: 260)),
-    pageBuilder: (dialogContext, _, _) => SafeArea(
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(12, 0, 12, bottom),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: GlassPanel(
-              key: const ValueKey('effort-sheet'),
-              child: Material(
-                type: MaterialType.transparency,
-                child: AnimatedBuilder(
-                  animation: controller,
-                  builder: (context, _) => EffortSlider(
-                    model: model,
-                    chosen: controller.selectedModelId == model.id
-                        ? controller.selectedReasoningEffort
-                        : null,
-                    onChanged: (id) =>
-                        controller.selectModel(model.id, reasoningEffort: id),
-                    onModels: onModels == null
-                        ? null
-                        : () {
-                            Navigator.of(dialogContext).pop();
-                            onModels();
-                          },
-                  ),
-                ),
-              ),
-            ),
-          ),
+  return showDshFloatingPanel<void>(
+    anchor,
+    anchor: rect,
+    side: DshPanelSide.above,
+    builder: (dialogContext) => KeyedSubtree(
+      key: const ValueKey('effort-sheet'),
+      child: AnimatedBuilder(
+        animation: controller,
+        builder: (context, _) => EffortSlider(
+          model: model,
+          chosen: controller.selectedModelId == model.id
+              ? controller.selectedReasoningEffort
+              : null,
+          onChanged: (id) =>
+              controller.selectModel(model.id, reasoningEffort: id),
+          onModels: onModels == null
+              ? null
+              : () {
+                  Navigator.of(dialogContext).pop();
+                  onModels();
+                },
         ),
       ),
     ),
-    // The card grows out of the composer: it rises a little, scales up
-    // from its bottom edge with a slight overshoot, and fades in; leaving
-    // reverses it without the overshoot.
-    transitionBuilder: (context, animation, _, child) {
-      final fade = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOut,
-        reverseCurve: Curves.easeIn,
-      );
-      final grow = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutBack,
-        reverseCurve: Curves.easeInCubic,
-      );
-      return FadeTransition(
-        opacity: fade,
-        child: SlideTransition(
-          position: Tween(
-            begin: const Offset(0, .04),
-            end: Offset.zero,
-          ).animate(grow),
-          child: ScaleTransition(
-            alignment: Alignment.bottomCenter,
-            scale: Tween(begin: .92, end: 1.0).animate(grow),
-            child: child,
-          ),
-        ),
-      );
-    },
   );
 }
 
@@ -516,8 +477,8 @@ class EffortSlider extends StatelessWidget {
     // The level colour glides from one level to the next instead of snapping.
     return TweenAnimationBuilder<Color?>(
       tween: ColorTween(end: target),
-      duration: motion(context, const Duration(milliseconds: 240)),
-      curve: Curves.easeOutCubic,
+      duration: DshTokens.of(context).motion.base,
+      curve: DshTokens.of(context).motion.enter,
       builder: (context, animated, _) => _body(
         context,
         palette,
@@ -551,7 +512,9 @@ class EffortSlider extends StatelessWidget {
           InkWell(
             key: const ValueKey('effort-models'),
             onTap: onModels,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(
+              DshTokens.of(context).radius.sm,
+            ),
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 minHeight: DshDisplayScope.targetSize(context).height,
@@ -569,30 +532,29 @@ class EffortSlider extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: base.copyWith(
                               color: palette.ink,
-                              fontSize: 16,
+                              fontSize: DshTokens.of(context).text.cardTitle,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
+                          duration: DshTokens.of(context).motion.fast,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 9,
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
                             color: color.withValues(alpha: .14),
-                            borderRadius: BorderRadius.circular(99),
+                            borderRadius: BorderRadius.circular(
+                              DshTokens.of(context).radius.pill,
+                            ),
                           ),
                           // The new level name pops in over the old one.
                           child: AnimatedSwitcher(
-                            duration: motion(
-                              context,
-                              const Duration(milliseconds: 200),
-                            ),
-                            switchInCurve: Curves.easeOutBack,
-                            switchOutCurve: Curves.easeIn,
+                            duration: DshTokens.of(context).motion.base,
+                            switchInCurve: DshTokens.of(context).motion.settle,
+                            switchOutCurve: DshTokens.of(context).motion.exit,
                             transitionBuilder: (child, animation) =>
                                 FadeTransition(
                                   opacity: animation,
@@ -611,7 +573,7 @@ class EffortSlider extends StatelessWidget {
                                 key: const ValueKey('effort-current'),
                                 style: base.copyWith(
                                   color: color,
-                                  fontSize: 13,
+                                  fontSize: DshTokens.of(context).text.label,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -624,7 +586,7 @@ class EffortSlider extends StatelessWidget {
                             '引擎默认',
                             style: base.copyWith(
                               color: palette.inkFaint,
-                              fontSize: 12,
+                              fontSize: DshTokens.of(context).text.meta,
                             ),
                           ),
                         ],
@@ -660,7 +622,7 @@ class EffortSlider extends StatelessWidget {
                 valueIndicatorColor: color,
                 valueIndicatorTextStyle: base.copyWith(
                   color: Colors.white,
-                  fontSize: 12,
+                  fontSize: DshTokens.of(context).text.meta,
                   fontWeight: FontWeight.w700,
                 ),
                 showValueIndicator: ShowValueIndicator.onDrag,
@@ -684,7 +646,7 @@ class EffortSlider extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(left: 2, right: 6),
             child: AnimatedSwitcher(
-              duration: motion(context, const Duration(milliseconds: 220)),
+              duration: DshTokens.of(context).motion.base,
               layoutBuilder: (current, previous) => Stack(
                 alignment: Alignment.centerLeft,
                 children: [...previous, ?current],
@@ -704,7 +666,7 @@ class EffortSlider extends StatelessWidget {
                 key: ValueKey('effort-hint-' + hint),
                 style: base.copyWith(
                   color: palette.inkSoft,
-                  fontSize: 12.5,
+                  fontSize: DshTokens.of(context).text.meta,
                   height: 1.4,
                 ),
               ),

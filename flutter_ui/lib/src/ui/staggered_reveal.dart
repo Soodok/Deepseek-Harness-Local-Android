@@ -1,20 +1,33 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/dsh_tokens.dart';
+
+/// Brings [children] in one after another, by the design tokens: each
+/// waits one stagger step longer, up to the stagger limit, then rises over
+/// the base duration. Paint only; layout is final from the first frame.
 class StaggeredReveal extends StatefulWidget {
   const StaggeredReveal({
     super.key,
     required this.children,
-    this.duration = const Duration(milliseconds: 170),
-    this.interval = const Duration(milliseconds: 34),
-    this.offset = 7,
-    this.maxDelay = const Duration(milliseconds: 150),
+    this.duration,
+    this.interval,
+    this.offset,
+    this.maxDelay,
   });
 
   final List<Widget> children;
-  final Duration duration;
-  final Duration interval;
-  final double offset;
-  final Duration maxDelay;
+
+  /// Each child's own rise; the token base duration when null.
+  final Duration? duration;
+
+  /// The step between children; the token stagger when null.
+  final Duration? interval;
+
+  /// How far a child rises; the token rise when null.
+  final double? offset;
+
+  /// The longest wait; the token stagger limit when null.
+  final Duration? maxDelay;
 
   @override
   State<StaggeredReveal> createState() => _StaggeredRevealState();
@@ -28,15 +41,32 @@ class _StaggeredRevealState extends State<StaggeredReveal>
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(vsync: this, duration: _totalDuration);
+    _controller = AnimationController(vsync: this);
     _childSignature = _signature(widget.children);
   }
 
   bool _started = false;
+  DshMotion _motion = DshTokens.standard.motion;
+
+  Duration get _duration => widget.duration ?? _motion.base;
+  Duration get _interval => widget.interval ?? _motion.stagger;
+  double get _offset => widget.offset ?? _motion.rise;
+  Duration get _maxDelay =>
+      widget.maxDelay ?? _motion.staggerDelay(_motion.staggerMax);
+
+  /// The whole group never takes longer than the token stagger limit plus
+  /// one base rise, however it is configured.
+  Duration get _groupLimit =>
+      _motion.staggerDelay(_motion.staggerMax) + _motion.base;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Durations come from the theme's tokens, not reduced ones: reduced
+    // motion is handled below by settling at once.
+    _motion =
+        (Theme.of(context).extension<DshTokens>() ?? DshTokens.standard).motion;
+    _controller.duration = _totalDuration;
     if (!_started) {
       _started = true;
       _startIfAllowed();
@@ -45,10 +75,8 @@ class _StaggeredRevealState extends State<StaggeredReveal>
     }
   }
 
-  static const _groupLimit = Duration(milliseconds: 320);
-
   Duration get _totalDuration {
-    final requested = widget.maxDelay + widget.duration;
+    final requested = _maxDelay + _duration;
     return requested > _groupLimit ? _groupLimit : requested;
   }
 
@@ -106,22 +134,19 @@ class _StaggeredRevealState extends State<StaggeredReveal>
 
   Widget _buildChild(int index) {
     final delay = Duration(
-      milliseconds: (widget.interval.inMilliseconds * index).clamp(
+      milliseconds: (_interval.inMilliseconds * index).clamp(
         0,
-        widget.maxDelay.inMilliseconds,
+        _maxDelay.inMilliseconds,
       ),
     );
     final start = delay.inMicroseconds / _totalDuration.inMicroseconds;
     final end =
-        (delay + widget.duration).inMicroseconds /
-        _totalDuration.inMicroseconds;
+        (delay + _duration).inMicroseconds / _totalDuration.inMicroseconds;
     final span = (end - start).clamp(0.000001, 1.0);
     final raw = _controller.isCompleted
         ? 1.0
         : ((_controller.value - start) / span).clamp(0.0, 1.0);
-    final progress = raw == 0 || raw == 1
-        ? raw
-        : Curves.easeOutCubic.transform(raw);
+    final progress = raw == 0 || raw == 1 ? raw : _motion.enter.transform(raw);
     return Opacity(
       key: ValueKey('staggered-reveal-opacity-$index'),
       opacity: progress,
@@ -130,7 +155,7 @@ class _StaggeredRevealState extends State<StaggeredReveal>
         child: IgnorePointer(
           ignoring: progress == 0,
           child: Transform.translate(
-            offset: Offset(0, widget.offset * (1 - progress)),
+            offset: Offset(0, _offset * (1 - progress)),
             child: widget.children[index],
           ),
         ),

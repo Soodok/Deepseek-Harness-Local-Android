@@ -38,6 +38,16 @@ void main() {
       expect(_dyOf(tester, 'a'), 0);
     });
 
+    testWidgets('a row still fading in is already readable', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        designHost(const DshEnter(child: Text('fresh card'))),
+      );
+      expect(_opacityOf(tester, 'fresh card'), 0);
+      expect(find.bySemanticsLabel('fresh card'), findsOneWidget);
+      semantics.dispose();
+    });
+
     testWidgets('a settled row does not move', (tester) async {
       // Negative control for the test above.
       await tester.pumpWidget(

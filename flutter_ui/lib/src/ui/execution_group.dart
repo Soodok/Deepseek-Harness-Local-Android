@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../model/chat_model.dart';
 import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
+import 'design/dsh_surface.dart';
+import '../theme/dsh_tokens.dart';
 
 /// One disclosure for a contiguous set of tool records belonging to a message.
 /// Rows are inserted into the parent ListView so long traces remain lazy.
@@ -81,77 +83,76 @@ class ExecutionGroupHeader extends StatelessWidget {
           onPressed: onToggle,
           style: TextButton.styleFrom(
             alignment: Alignment.centerLeft,
-            padding: const EdgeInsets.symmetric(vertical: 2),
+            padding: EdgeInsets.zero,
             minimumSize: Size(0, DshDisplayScope.executionRowHeightOf(context)),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             visualDensity: VisualDensity.standard,
             foregroundColor: palette.inkSoft,
             shape: const StadiumBorder(),
           ),
-          child: DecoratedBox(
+          // The capsule surface: full round, a failed group tints the border.
+          child: DshSurface(
             key: ValueKey('execution-capsule-' + groupId),
-            decoration: BoxDecoration(
-              color: palette.surface,
-              borderRadius: BorderRadius.circular(15),
-              border: Border.all(color: palette.line),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 4, 8, 4),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AnimatedSwitcher(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 200),
-                    child: KeyedSubtree(
-                      key: ValueKey(
-                        running ? 'running' : (failed ? 'failed' : 'done'),
-                      ),
-                      child: status,
+            kind: DshSurfaceKind.capsule,
+            height: DshDisplayScope.executionRowHeightOf(context),
+            tone: failed ? DshTone.bad : DshTone.neutral,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedSwitcher(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : DshTokens.of(context).motion.base,
+                  child: KeyedSubtree(
+                    key: ValueKey(
+                      running ? 'running' : (failed ? 'failed' : 'done'),
                     ),
+                    child: status,
                   ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      _summary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w400,
-                        color: tone,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    ' · ',
-                    style: TextStyle(fontSize: 12, color: palette.inkFaint),
-                  ),
-                  Text(
-                    _steps,
-                    key: ValueKey('execution-steps-' + groupId),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    _summary,
                     maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12,
-                      color: palette.inkFaint,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                      fontSize: DshTokens.of(context).text.meta,
+                      fontWeight: FontWeight.w400,
+                      color: tone,
                     ),
                   ),
-                  const SizedBox(width: 2),
-                  AnimatedRotation(
-                    turns: expanded ? .25 : 0,
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 180),
-                    child: Icon(
-                      Icons.chevron_right_rounded,
-                      size: 16,
-                      color: palette.inkFaint,
-                    ),
+                ),
+                Text(
+                  ' · ',
+                  style: TextStyle(
+                    fontSize: DshTokens.of(context).text.meta,
+                    color: palette.inkFaint,
                   ),
-                ],
-              ),
+                ),
+                Text(
+                  _steps,
+                  key: ValueKey('execution-steps-' + groupId),
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: DshTokens.of(context).text.meta,
+                    color: palette.inkFaint,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(width: 2),
+                AnimatedRotation(
+                  turns: expanded ? .25 : 0,
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : DshTokens.of(context).motion.fast,
+                  child: Icon(
+                    Icons.chevron_right_rounded,
+                    size: 16,
+                    color: palette.inkFaint,
+                  ),
+                ),
+              ],
             ),
           ),
         ),

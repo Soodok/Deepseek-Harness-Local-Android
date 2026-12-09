@@ -8,21 +8,22 @@ import '../model/tool_content.dart';
 import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
 import 'tool_motion.dart';
+import '../theme/dsh_tokens.dart';
 
 Duration _motionFor(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context)
     ? Duration.zero
-    : const Duration(milliseconds: 200);
+    : DshTokens.of(context).motion.base;
 
 TextStyle _bodyStyle(BuildContext context) => TextStyle(
   color: DshPalette.of(context).inkSoft,
-  fontSize: 13,
+  fontSize: DshTokens.of(context).text.label,
   height: 1.55,
 );
 TextStyle _codeStyle(BuildContext context) => TextStyle(
   color: DshPalette.of(context).ink,
   fontFamily: 'monospace',
-  fontSize: 13,
+  fontSize: DshTokens.of(context).text.mono,
   height: 1.55,
 );
 
@@ -114,7 +115,7 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
             child: AnimatedSwitcher(
               duration: MediaQuery.disableAnimationsOf(context)
                   ? Duration.zero
-                  : const Duration(milliseconds: 200),
+                  : DshTokens.of(context).motion.base,
               child: KeyedSubtree(
                 key: ValueKey((tool.status, showExit)),
                 child: running
@@ -161,7 +162,7 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: DshPalette.of(context).ink,
-                      fontSize: 12,
+                      fontSize: DshTokens.of(context).text.meta,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -176,7 +177,7 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
                   child: Text(
                     statusLabel,
                     key: ValueKey(tool.status),
-                    style: TextStyle(color: statusColor, fontSize: 12.5),
+                    style: TextStyle(color: statusColor, fontSize: DshTokens.of(context).text.meta),
                   ),
                 ),
                 if (tool.elapsedMs != null) ...[
@@ -188,7 +189,7 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
                         ' 秒',
                     style: TextStyle(
                       color: DshPalette.of(context).inkFaint,
-                      fontSize: 12.5,
+                      fontSize: DshTokens.of(context).text.meta,
                     ),
                   ),
                 ],
@@ -606,7 +607,7 @@ class _ProcessSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final labelStyle = TextStyle(
       color: DshPalette.of(context).inkSoft,
-      fontSize: 12,
+      fontSize: DshTokens.of(context).text.meta,
       fontWeight: FontWeight.w500,
     );
     return Column(
@@ -624,7 +625,7 @@ class _ProcessSection extends StatelessWidget {
                   child: InkWell(
                     key: headerKey,
                     onTap: onToggle,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
                         minHeight: compact
@@ -674,7 +675,7 @@ class _ProcessSection extends StatelessWidget {
                                           color: DshPalette.of(context)
                                               .inkFaint,
                                           fontFamily: 'monospace',
-                                          fontSize: 12,
+                                          fontSize: DshTokens.of(context).text.mono,
                                         ),
                                       ),
                                     ),
@@ -712,7 +713,7 @@ class _ProcessSection extends StatelessWidget {
         ),
         AnimatedSize(
           duration: _motionFor(context),
-          curve: Curves.easeOutCubic,
+          curve: DshTokens.of(context).motion.enter,
           alignment: Alignment.topLeft,
           child: !expanded
               ? const SizedBox.shrink()
@@ -827,7 +828,7 @@ class _TextOutputState extends State<_TextOutput> {
             maxLines: compact ? (compactMaxLines ?? (monospace ? 2 : 4)) : 60,
             maxCharacters: compact ? (monospace ? 240 : 280) : 1600,
           );
-    final heading = Text(label, style: TextStyle(color: accent, fontSize: 12));
+    final heading = Text(label, style: TextStyle(color: accent, fontSize: DshTokens.of(context).text.meta));
     final body = RepaintBoundary(
       key: ValueKey('process-preview-boundary-' + id),
       child: inline
@@ -839,13 +840,13 @@ class _TextOutputState extends State<_TextOutput> {
               maxLines: compactMaxLines ?? (monospace ? 1 : 4),
               overflow: TextOverflow.ellipsis,
               style: (monospace ? _codeStyle(context) : _bodyStyle(context))
-                  .copyWith(fontSize: 12, height: 1.3),
+                  .copyWith(fontSize: DshTokens.of(context).text.meta, height: 1.3),
             )
           : SelectableText(
               preview,
               key: ValueKey('process-output-' + id),
               style: (monospace ? _codeStyle(context) : _bodyStyle(context))
-                  .copyWith(fontSize: 13, height: null),
+                  .copyWith(fontSize: DshTokens.of(context).text.label, height: null),
             ),
     );
     final copy = showCopy
@@ -960,7 +961,7 @@ class _ToolInlineOutputState extends State<ToolInlineOutput> {
   Widget build(BuildContext context) {
     final slices = _slices;
     final style = (widget.monospace ? _codeStyle(context) : _bodyStyle(context))
-        .copyWith(fontSize: 12, height: 1.3)
+        .copyWith(fontSize: DshTokens.of(context).text.meta, height: 1.3)
         .merge(widget.style);
     return ConstrainedBox(
       key: ValueKey('process-inline-scroll-' + widget.id),
@@ -994,7 +995,7 @@ ButtonStyle _actionStyle(BuildContext context) => TextButton.styleFrom(
   minimumSize: DshDisplayScope.targetSize(context),
   padding: const EdgeInsets.symmetric(horizontal: 8),
   foregroundColor: DshPalette.of(context).inkSoft,
-  textStyle: const TextStyle(fontSize: 12.5),
+  textStyle: TextStyle(fontSize: DshTokens.of(context).text.meta),
 );
 
 /// Compact fields stay text-only; their actions live in the section header
@@ -1052,7 +1053,7 @@ class _ProcessMenu extends StatelessWidget {
             PopupMenuItem<String>(
               value: entry.value,
               height: size,
-              child: Text(entry.label, style: const TextStyle(fontSize: 13)),
+              child: Text(entry.label, style: TextStyle(fontSize: DshTokens.of(context).text.label)),
             ),
         ],
         icon: const Icon(Icons.more_horiz_rounded, size: 18),
@@ -1472,7 +1473,7 @@ class _CommandConsole extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = DshPalette.of(context);
     final hasOutput = command.stdout.isNotEmpty || command.stderr.isNotEmpty;
-    final mono = TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.3);
+    final mono = TextStyle(fontFamily: 'monospace', fontSize: DshTokens.of(context).text.mono, height: 1.3);
     return DecoratedBox(
       key: ValueKey('command-console-' + tool.id),
       decoration: BoxDecoration(
@@ -1480,7 +1481,7 @@ class _CommandConsole extends StatelessWidget {
           palette.ink.withValues(alpha: .035),
           palette.surface,
         ),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
         border: Border.all(color: palette.line.withValues(alpha: .7)),
       ),
       child: Padding(
@@ -1671,7 +1672,7 @@ class _ExitCodeBadge extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: tone.withValues(alpha: .12),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.xs),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
@@ -1679,7 +1680,7 @@ class _ExitCodeBadge extends StatelessWidget {
           '退出码 ' + code.toString(),
           style: TextStyle(
             color: tone,
-            fontSize: 12,
+            fontSize: DshTokens.of(context).text.meta,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -1847,7 +1848,7 @@ class _ToolFullOutputPageState extends State<ToolFullOutputPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text(widget.title, style: const TextStyle(fontSize: 16)),
+      title: Text(widget.title, style: TextStyle(fontSize: DshTokens.of(context).text.cardTitle)),
       actions: [_CopyAction(id: 'full-' + widget.id, text: widget.text)],
     ),
     body: Column(
@@ -1963,7 +1964,7 @@ class _EditSectionState extends State<_EditSection> {
                   animate: widget.live,
                   style: TextStyle(
                     color: DshPalette.of(context).good,
-                    fontSize: 12.5,
+                    fontSize: DshTokens.of(context).text.meta,
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -1973,7 +1974,7 @@ class _EditSectionState extends State<_EditSection> {
                   animate: widget.live,
                   style: TextStyle(
                     color: DshPalette.of(context).bad,
-                    fontSize: 12.5,
+                    fontSize: DshTokens.of(context).text.meta,
                   ),
                 ),
               ],
@@ -2290,7 +2291,7 @@ class _FullDiffPageState extends State<_FullDiffPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('完整改动', style: TextStyle(fontSize: 16))),
+    appBar: AppBar(title: Text('完整改动', style: TextStyle(fontSize: DshTokens.of(context).text.cardTitle))),
     body: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

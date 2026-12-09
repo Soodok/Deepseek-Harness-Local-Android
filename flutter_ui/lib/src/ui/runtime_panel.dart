@@ -6,8 +6,10 @@ import 'glass_panel.dart';
 import 'interaction_haptics.dart';
 import 'manual_ssh_page.dart';
 import 'settings/settings_detail_pages.dart';
-import 'settings/settings_page.dart';
 import 'settings/system_permissions_page.dart';
+import 'design/dsh_confirm.dart';
+import 'design/dsh_floating_panel.dart';
+import '../theme/dsh_tokens.dart';
 
 Future<void> showRuntimePanel(
   BuildContext context, {
@@ -15,12 +17,8 @@ Future<void> showRuntimePanel(
   required bool isFixture,
   bool Function()? isConversationBusy,
   VoidCallback? onOpenWebFallback,
-}) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  backgroundColor: Colors.transparent,
-  constraints: FloatingSheetInsets.constraints,
+}) => showDshBottomPanel<void>(
+  context,
   builder: (context) => _RuntimePanel(
     host: hostInfo ?? HostInfo.preview,
     isFixture: isFixture,
@@ -174,14 +172,13 @@ class _RuntimePanelState extends State<_RuntimePanel> {
   Future<void> _restart() async {
     if (_actionInProgress || !_restartPending) return;
     if (widget.isConversationBusy?.call() ?? false) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (_) => const SettingsConfirmDialog(
-          title: '对话仍在运行',
-          message: '重启引擎会中断正在执行的任务，是否继续？',
-          confirmKey: ValueKey('confirm-runtime-restart'),
-          confirmLabel: '继续重启',
-        ),
+      final confirmed = await showDshConfirm(
+        context,
+        title: '对话仍在运行',
+        message: '重启引擎会中断正在执行的任务，是否继续？',
+        confirmKey: const ValueKey('confirm-runtime-restart'),
+        confirmLabel: '继续重启',
+        destructive: true,
       );
       if (!mounted ||
           confirmed != true ||
@@ -318,26 +315,15 @@ class _RuntimePanelState extends State<_RuntimePanel> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Center(
-                    child: Container(
-                      width: 34,
-                      height: 4,
-                      margin: const EdgeInsets.only(top: 4, bottom: 8),
-                      decoration: BoxDecoration(
-                        color: DshPalette.of(context).inkFaint,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                  ),
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Padding(
                           padding: EdgeInsets.only(left: 10),
                           child: Text(
                             '运行环境',
                             style: TextStyle(
-                              fontSize: 21,
+                              fontSize: DshTokens.of(context).text.panelTitle,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -358,7 +344,7 @@ class _RuntimePanelState extends State<_RuntimePanel> {
                           (widget.isFixture ? ' · 对话演示' : ''),
                       style: TextStyle(
                         color: DshPalette.of(context).inkSoft,
-                        fontSize: 13,
+                        fontSize: DshTokens.of(context).text.label,
                       ),
                     ),
                   ),
@@ -371,7 +357,7 @@ class _RuntimePanelState extends State<_RuntimePanel> {
                             : '兼容模式 · ' + host.runtimeReason,
                         style: TextStyle(
                           color: DshPalette.of(context).inkSoft,
-                          fontSize: 13,
+                          fontSize: DshTokens.of(context).text.label,
                         ),
                       ),
                     ),
@@ -391,7 +377,7 @@ class _RuntimePanelState extends State<_RuntimePanel> {
                                   color: _restartError == null
                                       ? DshPalette.of(context).warn
                                       : DshPalette.of(context).bad,
-                                  fontSize: 13,
+                                  fontSize: DshTokens.of(context).text.label,
                                 ),
                               ),
                             ),
@@ -484,7 +470,7 @@ class _RuntimePanelState extends State<_RuntimePanel> {
                           color: _failed
                               ? DshPalette.of(context).bad
                               : DshPalette.of(context).inkSoft,
-                          fontSize: 13,
+                          fontSize: DshTokens.of(context).text.label,
                         ),
                       ),
                     ),
@@ -540,13 +526,16 @@ class _RuntimePanelState extends State<_RuntimePanel> {
         leading: Icon(icon, size: 22, color: DshPalette.of(context).inkSoft),
         title: Text(
           title,
-          style: TextStyle(fontSize: 16, color: DshPalette.of(context).ink),
+          style: TextStyle(
+            fontSize: DshTokens.of(context).text.cardTitle,
+            color: DshPalette.of(context).ink,
+          ),
         ),
         subtitle: Text(
           pending ? '切换中…' : detail,
           key: ValueKey(key + '-detail'),
           style: TextStyle(
-            fontSize: 12,
+            fontSize: DshTokens.of(context).text.meta,
             color: pending
                 ? DshPalette.of(context).inkFaint
                 : DshPalette.of(context).inkSoft,
@@ -580,7 +569,10 @@ class _Section extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
     child: Text(
       label,
-      style: TextStyle(color: DshPalette.of(context).inkFaint, fontSize: 12),
+      style: TextStyle(
+        color: DshPalette.of(context).inkFaint,
+        fontSize: DshTokens.of(context).text.meta,
+      ),
     ),
   );
 }

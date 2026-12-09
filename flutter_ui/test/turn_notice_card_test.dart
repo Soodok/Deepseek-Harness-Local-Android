@@ -2,6 +2,7 @@ import 'package:dsh_native_chat/src/model/chat_model.dart';
 import 'package:dsh_native_chat/src/model/turn_notice.dart';
 import 'package:dsh_native_chat/src/theme/dsh_theme.dart';
 import 'package:dsh_native_chat/src/ui/conversation_flow.dart';
+import 'package:dsh_native_chat/src/ui/turn_notice_card.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -36,10 +37,52 @@ Future<void> _expand(WidgetTester tester) async {
     return;
   }
   await tester.tap(find.byKey(const ValueKey('turn-notice')));
-  await tester.pump();
+  await tester.pumpAndSettle();
 }
 
 void main() {
+  testWidgets('a notice settles into view, and its expansion eases', (
+    tester,
+  ) async {
+    final notice = _notice(
+      const TurnNotice(
+        kind: TurnNoticeKind.failed,
+        message: '请求失败',
+        detail: '详细原因',
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DshTheme.light(),
+        home: Scaffold(body: TurnNoticeCard(notice: notice.notice!)),
+      ),
+    );
+    double opacity() => tester
+        .widget<Opacity>(
+          find
+              .ancestor(
+                of: find.byKey(const ValueKey('turn-notice')),
+                matching: find.byType(Opacity),
+              )
+              .first,
+        )
+        .opacity;
+    // First frame: not yet visible; it rises and fades in.
+    expect(opacity(), 0);
+    await tester.pumpAndSettle();
+    expect(opacity(), 1);
+    // Opening it: both states are on screen part-way, and the height eases.
+    final before = tester.getSize(find.byKey(const ValueKey('turn-notice'))).height;
+    await tester.tap(find.byKey(const ValueKey('turn-notice')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    final mid = tester.getSize(find.byKey(const ValueKey('turn-notice'))).height;
+    await tester.pumpAndSettle();
+    final after = tester.getSize(find.byKey(const ValueKey('turn-notice'))).height;
+    expect(after, greaterThan(before));
+    expect(mid, inExclusiveRange(before, after));
+  });
+
   testWidgets('error disclosure confines its ink to the notice surface', (tester) async {
     await _pump(tester, [
       _notice(const TurnNotice(kind: TurnNoticeKind.failed, message: '请求失败', detail: '详细原因')),
@@ -92,7 +135,7 @@ void main() {
     expect(find.byType(SelectableText), findsNothing);
     expect(find.byKey(const ValueKey('turn-notice-detail')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('turn-notice')));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('turn-notice-code')), findsOneWidget);
     expect(find.byKey(const ValueKey('turn-notice-detail')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('turn-notice-copy')));
@@ -120,7 +163,7 @@ void main() {
     );
     expect(find.byIcon(Icons.error_outline_rounded), findsNothing);
     await tester.tap(find.byKey(const ValueKey('turn-notice')));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('任务已停止'), findsOneWidget);
   });
 

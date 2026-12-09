@@ -178,6 +178,27 @@ void main() {
     );
   });
 
+  testWidgets('a tappable surface is named by what it says', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      designHost(
+        Center(
+          child: DshSurface(
+            onTap: () {},
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [Text('report.pdf'), Text('打开选项')],
+            ),
+          ),
+        ),
+      ),
+    );
+    final label = tester.getSemantics(find.byType(DshSurface)).label;
+    expect(label, contains('report.pdf'));
+    expect(label, contains('打开选项'));
+    semantics.dispose();
+  });
+
   testWidgets('plain text in a card reads as body text in ink', (tester) async {
     await tester.pumpWidget(designHost(const DshSurface(child: Text('c'))));
     final style = DefaultTextStyle.of(tester.element(find.text('c'))).style;
@@ -199,6 +220,35 @@ void main() {
     expect(
       DefaultTextStyle.of(tester.element(find.text('c'))).style.fontFamily,
       isNot(DshSurface.monoFamily),
+    );
+  });
+
+  testWidgets('a capsule in a denser rhythm takes its own height', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      designHost(
+        const Center(
+          child: DshSurface(
+            kind: DshSurfaceKind.capsule,
+            height: 32,
+            child: Text('row'),
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(DshSurface)).height, 32);
+    // Negative control: without it a capsule is the 36 default.
+    await tester.pumpWidget(
+      designHost(
+        const Center(
+          child: DshSurface(kind: DshSurfaceKind.capsule, child: Text('row')),
+        ),
+      ),
+    );
+    expect(
+      tester.getSize(find.byType(DshSurface)).height,
+      DshSurface.capsuleHeight,
     );
   });
 }

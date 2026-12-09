@@ -10,6 +10,7 @@ Future<T?> showDshSheet<T>(
   BuildContext context, {
   required String title,
   String? subtitle,
+  double initialSize = DshSheet.half,
   required Widget Function(BuildContext context, ScrollController controller)
   builder,
 }) {
@@ -27,8 +28,12 @@ Future<T?> showDshSheet<T>(
             curve: m.enter,
             reverseCurve: m.exitReverse,
           ),
-    builder: (context) =>
-        _DshSheetFrame(title: title, subtitle: subtitle, builder: builder),
+    builder: (context) => _DshSheetFrame(
+      title: title,
+      subtitle: subtitle,
+      initialSize: initialSize,
+      builder: builder,
+    ),
   );
 }
 
@@ -36,11 +41,13 @@ class _DshSheetFrame extends StatefulWidget {
   const _DshSheetFrame({
     required this.title,
     required this.subtitle,
+    required this.initialSize,
     required this.builder,
   });
 
   final String title;
   final String? subtitle;
+  final double initialSize;
   final Widget Function(BuildContext, ScrollController) builder;
 
   @override
@@ -60,11 +67,11 @@ class _DshSheetFrameState extends State<_DshSheetFrame> {
   Widget build(BuildContext context) => DraggableScrollableSheet(
     controller: _size,
     expand: false,
-    initialChildSize: DshSheet.half,
+    initialChildSize: widget.initialSize,
     minChildSize: DshSheet.closeAt,
     maxChildSize: 1,
     snap: true,
-    snapSizes: const [DshSheet.half],
+    snapSizes: {DshSheet.half, widget.initialSize}.toList()..sort(),
     builder: (context, scroll) => DshSheet(
       title: widget.title,
       subtitle: widget.subtitle,

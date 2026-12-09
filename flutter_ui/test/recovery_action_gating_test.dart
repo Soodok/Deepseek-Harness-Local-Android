@@ -203,7 +203,7 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('turn-notice')));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('turn-notice-action-retry')),
       findsNothing,
@@ -241,7 +241,7 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('turn-notice')));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('turn-notice-action-retry')),
       findsOneWidget,
@@ -265,7 +265,7 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('turn-notice')));
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('turn-notice-action-retry')));
     await tester.pump();
     await tester.pump();
@@ -325,7 +325,7 @@ void main() {
     await tester.ensureVisible(find.byKey(const ValueKey('turn-notice')));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('turn-notice')));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('turn-notice-action-retry')),
       findsNothing,

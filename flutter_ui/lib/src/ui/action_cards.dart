@@ -4,6 +4,8 @@ import '../model/chat_model.dart';
 import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
 import 'chat_strings.dart';
+import 'design/dsh_surface.dart';
+import '../theme/dsh_tokens.dart';
 
 class ApprovalCard extends StatelessWidget {
   const ApprovalCard({
@@ -23,12 +25,13 @@ class ApprovalCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return DshSurface(
       key: const ValueKey('approval-card'),
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
-      decoration: BoxDecoration(
-        color: DshPalette.of(context).surface,
-        borderRadius: BorderRadius.circular(14),
+      padding: EdgeInsets.fromLTRB(
+        DshTokens.of(context).space.s16,
+        DshTokens.of(context).space.s8,
+        DshTokens.of(context).space.s16,
+        DshTokens.of(context).space.s12,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -38,7 +41,7 @@ class ApprovalCard extends StatelessWidget {
             DshChatStrings.of(context).approvalTitle,
             style: TextStyle(
               color: DshPalette.of(context).ice,
-              fontSize: 12,
+              fontSize: DshTokens.of(context).text.meta,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.6,
             ),
@@ -48,7 +51,7 @@ class ApprovalCard extends StatelessWidget {
             request.title,
             style: TextStyle(
               color: DshPalette.of(context).ink,
-              fontSize: 14.5,
+              fontSize: DshTokens.of(context).text.body,
               fontWeight: FontWeight.w600,
               height: 1.35,
             ),
@@ -59,7 +62,7 @@ class ApprovalCard extends StatelessWidget {
               request.detail,
               style: TextStyle(
                 color: DshPalette.of(context).inkSoft,
-                fontSize: 13,
+                fontSize: DshTokens.of(context).text.label,
                 height: 1.45,
               ),
             ),
@@ -254,7 +257,9 @@ class _QuestionCardState extends State<QuestionCard>
                     : DshPalette.of(context).line,
               ),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(
+                  DshTokens.of(context).radius.sm,
+                ),
               ),
             ),
             child: Row(
@@ -282,17 +287,13 @@ class _QuestionCardState extends State<QuestionCard>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return Container(
+    return DshSurface(
       key: const ValueKey('question-card'),
       padding: EdgeInsets.fromLTRB(
-        14,
-        widget.onStructuredSubmit != null ? 0 : 10,
-        14,
-        12,
-      ),
-      decoration: BoxDecoration(
-        color: DshPalette.of(context).surface,
-        borderRadius: BorderRadius.circular(14),
+        DshTokens.of(context).space.s16,
+        widget.onStructuredSubmit != null ? 0 : DshTokens.of(context).space.s12,
+        DshTokens.of(context).space.s16,
+        DshTokens.of(context).space.s12,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -312,7 +313,7 @@ class _QuestionCardState extends State<QuestionCard>
                       : '想确认一下',
                   style: TextStyle(
                     color: DshPalette.of(context).ice,
-                    fontSize: 12,
+                    fontSize: DshTokens.of(context).text.meta,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.6,
                   ),
@@ -341,7 +342,7 @@ class _QuestionCardState extends State<QuestionCard>
             widget.request.title,
             style: TextStyle(
               color: DshPalette.of(context).ink,
-              fontSize: 14.5,
+              fontSize: DshTokens.of(context).text.body,
               fontWeight: FontWeight.w600,
               height: 1.35,
             ),
@@ -352,7 +353,7 @@ class _QuestionCardState extends State<QuestionCard>
               widget.request.detail,
               style: TextStyle(
                 color: DshPalette.of(context).inkSoft,
-                fontSize: 13,
+                fontSize: DshTokens.of(context).text.label,
                 height: 1.45,
               ),
             ),
@@ -376,7 +377,7 @@ class _QuestionCardState extends State<QuestionCard>
                     maxLines: 3,
                     cursorColor: DshPalette.of(context).ice,
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: DshTokens.of(context).text.body,
                       color: DshPalette.of(context).ink,
                     ),
                     decoration: InputDecoration(

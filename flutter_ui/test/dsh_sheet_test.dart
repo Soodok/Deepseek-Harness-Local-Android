@@ -59,6 +59,34 @@ void main() {
     );
   });
 
+  testWidgets('a long-reading sheet opens taller, and still drags to full', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      designHost(
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showDshSheet<void>(
+              context,
+              title: '改动',
+              initialSize: .75,
+              builder: (context, c) => ListView(controller: c),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(_sheetHeight(tester), closeTo(_screen(tester) * .75, 1));
+    await tester.drag(find.text('改动'), Offset(0, -_screen(tester) * .3));
+    await tester.pumpAndSettle();
+    expect(_sheetHeight(tester), closeTo(_screen(tester), 1));
+    // Negative control: the default opens at half, shorter than .75.
+    expect(DshSheet.half, lessThan(.75));
+  });
+
   testWidgets('the title size comes from the theme', (tester) async {
     // Negative control for the size assertion above.
     await _open(

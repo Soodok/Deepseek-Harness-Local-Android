@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../theme/dsh_tokens.dart';
 
 /// A block cursor that blinks while a command runs. Reduced motion keeps it
 /// steady and fully visible.
@@ -7,7 +8,7 @@ class BlinkingCursor extends StatefulWidget {
 
   final Color color;
 
-  static const period = Duration(milliseconds: 530);
+  static final period = DshTokens.standard.motion.caretBlink;
 
   @override
   State<BlinkingCursor> createState() => _BlinkingCursorState();
@@ -68,7 +69,7 @@ class CountUpText extends StatelessWidget {
   final String prefix;
   final TextStyle? style;
 
-  static const duration = Duration(milliseconds: 420);
+  static final duration = DshTokens.standard.motion.slow;
 
   @override
   Widget build(BuildContext context) {
@@ -79,7 +80,7 @@ class CountUpText extends StatelessWidget {
         end: value.toDouble(),
       ),
       duration: calm ? Duration.zero : duration,
-      curve: Curves.easeOutCubic,
+      curve: DshTokens.of(context).motion.enter,
       builder: (context, v, _) => Text('$prefix${v.round()}', style: style),
     );
   }
@@ -104,7 +105,7 @@ class ShimmerLabel extends StatefulWidget {
   final int? maxLines;
   final TextOverflow? overflow;
 
-  static const period = Duration(milliseconds: 1400);
+  static final period = DshTokens.standard.motion.shimmer;
 
   @override
   State<ShimmerLabel> createState() => _ShimmerLabelState();
@@ -191,7 +192,7 @@ class CompletionPop extends StatefulWidget {
   final bool completed;
   final Widget child;
 
-  static const duration = Duration(milliseconds: 260);
+  static final duration = DshTokens.standard.motion.base;
 
   @override
   State<CompletionPop> createState() => _CompletionPopState();
@@ -208,7 +209,7 @@ class _CompletionPopState extends State<CompletionPop>
     Tween<double>(
       begin: .6,
       end: 1,
-    ).chain(CurveTween(curve: Curves.easeOutBack)),
+    ).chain(CurveTween(curve: DshTokens.of(context).motion.settle)),
   );
 
   @override

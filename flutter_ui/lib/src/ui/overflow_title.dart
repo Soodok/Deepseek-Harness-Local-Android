@@ -1,11 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import '../theme/dsh_tokens.dart';
 
 const double _scrollSpeed = 28;
 
 /// The wait before the first pass, so the beginning can be read in place.
-const Duration _pause = Duration(milliseconds: 1500);
+const Duration _pause = DshWaits.marqueePause;
 
 /// The rest after every completed pass, back at the beginning.
 const Duration _loopPause = Duration(seconds: 4);

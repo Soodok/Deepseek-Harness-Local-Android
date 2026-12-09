@@ -1,7 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:dsh_native_chat/src/theme/dsh_tokens.dart';
 import 'package:dsh_native_chat/src/ui/staggered_reveal.dart';
+
+/// The longest a reveal group may take: the token stagger limit plus one
+/// base rise (440 ms with the standard tokens; it was a fixed 320 ms).
+final _groupLimit =
+    DshTokens.standard.motion.staggerDelay(
+      DshTokens.standard.motion.staggerMax,
+    ) +
+    DshTokens.standard.motion.base;
 
 void main() {
   testWidgets('reveal exposes deterministic stagger timing', (tester) async {
@@ -94,12 +103,12 @@ void main() {
     expect(node.hasFocus, isFalse);
     await tester.tap(find.text('late'), warnIfMissed: false);
     expect(taps, 0);
-    await tester.pump(const Duration(milliseconds: 320));
+    await tester.pump(_groupLimit);
     await tester.tap(find.text('late'));
     expect(taps, 1);
   });
 
-  testWidgets('caps custom timing at 320ms and settles every child', (
+  testWidgets('caps custom timing at the group limit and settles every child', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -115,7 +124,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 321));
+    await tester.pump(_groupLimit + const Duration(milliseconds: 1));
     for (var i = 0; i < 8; i++) {
       expect(
         tester
@@ -128,7 +137,7 @@ void main() {
     }
   });
 
-  testWidgets('rebuild does not replay and long tail settles by 320ms', (
+  testWidgets('rebuild does not replay and long tail settles by the limit', (
     tester,
   ) async {
     Widget app() => MaterialApp(
@@ -140,7 +149,7 @@ void main() {
     );
     await tester.pumpWidget(app());
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 320));
+    await tester.pump(_groupLimit);
     expect(
       tester
           .widget<Opacity>(

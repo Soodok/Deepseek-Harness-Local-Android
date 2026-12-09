@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/dsh_theme.dart';
 import '../transport/native_file_delivery_service.dart';
+import '../theme/dsh_tokens.dart';
+import 'design/dsh_sheet.dart';
 
 Future<void> showFilePreviewSheet(
   BuildContext context,
@@ -10,139 +12,100 @@ Future<void> showFilePreviewSheet(
   required VoidCallback onShare,
   VoidCallback? onEdit,
 }) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: DshPalette.of(context).paperDeep,
-    constraints: BoxConstraints(
-      maxHeight: MediaQuery.sizeOf(context).height * .88,
-    ),
-    builder: (sheetContext) {
+  // Long reading: a tall sheet with the file name as its title. The file's
+  // own actions sit in a row at the top of the content.
+  return showDshSheet<void>(
+    context,
+    title: data.displayName,
+    subtitle: data.truncated ? 'DSH 预览 · 已截取安全范围' : 'DSH 预览',
+    initialSize: .75,
+    builder: (sheetContext, _) {
       final palette = DshPalette.of(sheetContext);
-      return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: palette.inkFaint,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
+      final t = DshTokens.of(sheetContext);
+      return Padding(
+        padding: EdgeInsets.fromLTRB(t.space.s20, 0, t.space.s20, t.space.s16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                IconButton(
+                  key: const ValueKey('file-preview-open'),
+                  tooltip: '用其他应用打开',
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop();
+                    onOpen();
+                  },
+                  icon: const Icon(Icons.open_in_new_rounded),
                 ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Icon(
-                    data.isImage
-                        ? Icons.image_outlined
-                        : Icons.description_outlined,
-                    color: palette.ice,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          data.displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: palette.ink,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          data.truncated ? 'DSH 预览 · 已截取安全范围' : 'DSH 预览',
-                          style: TextStyle(
-                            color: palette.inkSoft,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                if (onEdit != null && data.isText)
                   IconButton(
-                    key: const ValueKey('file-preview-open'),
-                    tooltip: '用其他应用打开',
+                    key: const ValueKey('file-preview-edit'),
+                    tooltip: '编辑文件',
                     onPressed: () {
                       Navigator.of(sheetContext).pop();
-                      onOpen();
+                      onEdit();
                     },
-                    icon: const Icon(Icons.open_in_new_rounded),
+                    icon: const Icon(Icons.edit_outlined),
                   ),
-                  if (onEdit != null && data.isText)
-                    IconButton(
-                      key: const ValueKey('file-preview-edit'),
-                      tooltip: '编辑文件',
-                      onPressed: () {
-                        Navigator.of(sheetContext).pop();
-                        onEdit();
-                      },
-                      icon: const Icon(Icons.edit_outlined),
-                    ),
-                  IconButton(
-                    key: const ValueKey('file-preview-share'),
-                    tooltip: '分享文件',
-                    onPressed: () {
-                      Navigator.of(sheetContext).pop();
-                      onShare();
-                    },
-                    icon: const Icon(Icons.ios_share_rounded),
+                IconButton(
+                  key: const ValueKey('file-preview-share'),
+                  tooltip: '分享文件',
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop();
+                    onShare();
+                  },
+                  icon: const Icon(Icons.ios_share_rounded),
+                ),
+              ],
+            ),
+            SizedBox(height: t.space.s12),
+            Expanded(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: palette.terminal.withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(
+                    DshTokens.of(context).radius.md,
                   ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Flexible(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: palette.terminal.withValues(alpha: .12),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: palette.line),
+                  border: Border.all(color: palette.line),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(
+                    DshTokens.of(context).radius.md,
                   ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: data.isImage
-                        ? InteractiveViewer(
-                            minScale: .8,
-                            maxScale: 4,
-                            child: Image.memory(
-                              data.bytes!,
-                              key: const ValueKey('file-preview-image'),
-                              fit: BoxFit.contain,
-                              width: double.infinity,
-                              errorBuilder: (_, _, _) =>
-                                  const Center(child: Text('图片无法解码')),
-                            ),
-                          )
-                        : SingleChildScrollView(
-                            padding: const EdgeInsets.all(14),
-                            child: SelectionArea(
-                              child: Text.rich(
-                                _highlight(data.text ?? '', palette),
-                                key: const ValueKey('file-preview-text'),
-                                style: TextStyle(
-                                  color: palette.ink,
-                                  fontFamily: 'monospace',
-                                  fontSize: 12.5,
-                                  height: 1.55,
-                                ),
+                  child: data.isImage
+                      ? InteractiveViewer(
+                          minScale: .8,
+                          maxScale: 4,
+                          child: Image.memory(
+                            data.bytes!,
+                            key: const ValueKey('file-preview-image'),
+                            fit: BoxFit.contain,
+                            width: double.infinity,
+                            errorBuilder: (_, _, _) =>
+                                const Center(child: Text('图片无法解码')),
+                          ),
+                        )
+                      : SingleChildScrollView(
+                          padding: const EdgeInsets.all(14),
+                          child: SelectionArea(
+                            child: Text.rich(
+                              _highlight(data.text ?? '', palette),
+                              key: const ValueKey('file-preview-text'),
+                              style: TextStyle(
+                                color: palette.ink,
+                                fontFamily: 'monospace',
+                                fontSize: DshTokens.of(context).text.mono,
+                                height: 1.55,
                               ),
                             ),
                           ),
-                  ),
+                        ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
     },
