@@ -5,6 +5,21 @@
 #   C) init 崩溃重启（R165，间隔<5s）
 PKG=app.dsh.runtime
 run-as $PKG mkdir -p files 2>/dev/null
+
+# ★ 前置自检（R171 踩过：上轮清理删了 files/dsh_*，第一个断言才报错，白跑一轮）
+MISSING=0
+for f in dsh_br dsh_srv dsh_cli dsh_shim.so egl gpur shmf rl swr miniinit crash.sh r165.rc; do
+  run-as $PKG test -e files/$f 2>/dev/null || { echo "PRECHECK_MISSING files/$f"; MISSING=1; }
+done
+for f in /data/local/tmp/r171.sh /data/local/tmp/r203.sh; do
+  [ -e $f ] || { echo "PRECHECK_MISSING $f"; MISSING=1; }
+done
+if [ "$MISSING" = "1" ]; then
+  echo 'PRECHECK_FAIL — 先补齐上述文件再跑（不要在缺件时判定能力退化）'
+  echo 'DELIVERABLE_GATE=PRECHECK_FAIL'
+  exit 2
+fi
+echo 'PRECHECK_OK'
 echo '===== A: binder (r171) ====='
 A=$(sh /data/local/tmp/r171.sh 2>&1 | /system/bin/grep '^R171 PASS')
 echo "$A"
