@@ -67,6 +67,19 @@ zygote fork ✅
 **结论**：无 root 不可解。唯一出路是改 sepolicy（`allow system_server dsh_broker_socket:sock_file write` + `unix_socket_connect`），
 与「普通 App 免 root」直接矛盾——这是 R186 已否掉的**路线 A**。
 
+## 三·补、R8 的 fd 边界问题：**已修复**（不再是不可行项）
+
+2026-12-09 用 **SCM_RIGHTS** 修掉了「fd 不过 cleaner 边界」的协议级缺陷：
+
+| | 旧 loader | 新 loader |
+|---|---|---|
+| 子进程 fd 列表 | 0 1 14 2 3 4 5（无 9/10/11）| 0 1 10 14 2 23 3 4 5 9 |
+| cleaner 日志 | 无 | CLEANER_SEND_FDS n=3 / CLEANER_FDS got=3 placed=3 |
+
+**剩下的是另一件事**：端到端启动 tombstoned 仍受阻于
+`run-as ... ls /system/bin/tombstoned` → Permission denied（R85 同类 MAC 拦截）。
+详见 `2026-12-09-r8-fd-scope-fixed.md`。
+
 ## 四、多 Activity：Activity **能创建**，但窗口上不了屏
 
 **涉及**：R233（部分）
