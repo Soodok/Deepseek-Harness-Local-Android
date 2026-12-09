@@ -76,7 +76,12 @@ zygote fork ✅
 | 子进程 fd 列表 | 0 1 14 2 3 4 5（无 9/10/11）| 0 1 10 14 2 23 3 4 5 9 |
 | cleaner 日志 | 无 | CLEANER_SEND_FDS n=3 / CLEANER_FDS got=3 placed=3 |
 
-**剩下的是另一件事**：端到端启动 tombstoned 仍受阻于
+★**2026-12-09 更新：端到端也达成了** —— tombstoned 在容器里真的跑起来（`successfully initialized` + 存活）。
+关键在于 socket 路径必须严格等于 `/dev/socket/<name>`（不能带 `.sock` 后缀、不能在 `/tmp`），
+且需要 4 个 socket（`tombstoned` / `_crash` / `_intercept` / `_java_trace`）。
+见 `2026-12-09-r8-tombstoned-achieved.md`，门禁 `scripts/probes/r8_tombstoned_gate.sh`（12 项）。
+
+原以为的另一件事：端到端启动 tombstoned 曾受阻于
 `run-as ... ls /system/bin/tombstoned` → Permission denied（R85 同类 MAC 拦截）。
 详见 `2026-12-09-r8-fd-scope-fixed.md`。
 
