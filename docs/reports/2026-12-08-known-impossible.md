@@ -80,6 +80,9 @@ zygote fork ✅
 `run-as ... ls /system/bin/tombstoned` → Permission denied（R85 同类 MAC 拦截）。
 详见 `2026-12-09-r8-fd-scope-fixed.md`。
 
+**现在有常驻门禁了**：`scripts/probes/r8_fdpass_gate.sh`（10 项，`R8_GATE PASS=10`），
+并已并入交付总门禁 D 组。见 `2026-12-09-r8-gate.md`。
+
 ## 四、多 Activity：Activity **能创建**，但窗口上不了屏
 
 **涉及**：R233（部分）
