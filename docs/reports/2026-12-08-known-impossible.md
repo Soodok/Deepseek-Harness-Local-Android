@@ -44,6 +44,8 @@
 
 ## 三、system_server：两堵墙串联
 
+> **先跑诊断**：`scripts/probes/ss_diag.sh` 用 6 个检查点逐层定位你卡在哪一层（见 `2026-12-08-ss-diag-matrix.md`）。
+
 **涉及**：R149–R162、R164、R166–R168（共 18 轮）
 
 | 墙 | 内容 |
