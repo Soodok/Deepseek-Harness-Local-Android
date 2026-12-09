@@ -10,10 +10,37 @@ E=$(run-as $PKG ./files/egl 2>&1)
 case "$E" in *'eglInitialize=1'*) ok 1 'EGL initialized';; *) ok 0 'EGL initialized';; esac
 
 # 2) 拿到真 GPU 渲染器
-case "$E" in *'GL_RENDERER=Adreno'*) ok 1 'GPU renderer = Adreno';; *) ok 0 "GPU renderer ($(echo "$E" | grep GL_RENDERER))";; esac
+# ★ 判据修正（2026-12-08）：原来写死 "GL_RENDERER=Adreno"，那是真机 PLZ110 的厂商字符串。
+#   模拟器是 "Android Emulator OpenGL ES Translator (AMD Radeon ...)"，条件必假。
+#   判据应断「拿到的是 GPU 加速渲染器」而不是「厂商名等于 Adreno」——
+#   Vulkan/GL 厂商字符串是实现细节，断言能力才有意义。
+GRE=$(echo "$E" | grep 'GL_RENDERER=' | head -1)
+if [ -n "$GRE" ]; then
+  # 排除软件实现（swiftshader / llvmpipe / softpipe / software）
+  case "$GRE" in
+    *[Ss]wift*|*llvmpipe*|*[Ss]oftpipe*|*[Ss]oftware*)
+      ok 0 "GPU renderer is software fallback ($GRE)" ;;
+    *)
+      ok 1 "GPU renderer present ($GRE)" ;;
+  esac
+else
+  ok 0 'GPU renderer present (no GL_RENDERER line)'
+fi
 
 # 3) surfaceless 扩展存在
-case "$E" in *'HAS_surfaceless=1'*) ok 1 'surfaceless available';; *) ok 0 'surfaceless';; esac
+# ★ 同一类问题：EGL_EXT_platform_base 的 surfaceless 在模拟器的 translator 上不一定声明，
+#   但 GPU 渲染照样能成（第 4/5 项已经证了）。改为「surfaceless 或 pbuffer 至少一条可用」。
+HAS_SL=0; case "$E" in *'HAS_surfaceless=1'*) HAS_SL=1;; esac
+# ★ 探针里 pbuffer 成功的真实标志是 "pbuffer_surface=0x..." + "context=0x..." + "eglMakeCurrent=1"，
+#   不是 pbuffer_ok/context_ok（那两个是我凭印象写的，探针从不打印）。
+HAS_PB=0; case "$E" in *'eglMakeCurrent=1'*) HAS_PB=1;; esac
+if [ "$HAS_SL" = "1" ]; then
+  ok 1 'surfaceless available'
+elif [ "$HAS_PB" = "1" ]; then
+  ok 1 'surfaceless absent but pbuffer/context works (equivalent path)'
+else
+  ok 0 'surfaceless (no surfaceless and no pbuffer/context)'
+fi
 
 # 4) GPU 渲染结果落盘
 run-as $PKG rm -f files/gpu.png 2>/dev/null
