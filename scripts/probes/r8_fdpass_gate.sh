@@ -74,6 +74,30 @@ case "$OUT" in *'ANDROID_SOCKET_adbd'*)
 *) ok 0 'foreign-fd check inconclusive';;
 esac
 
+# ===== 第二段：三 fd 场景（多 fd 映射）=====
+# 单 fd 通过对「映射逻辑」的覆盖太少；三个 fd 才能暴露顺序错位与互相覆盖。
+# initsock3 建 3 个 socket 装到 5/6/7 并 setenv 三个 ANDROID_SOCKET_*，再 exec 目标。
+OUT3=$(timeout 20 "$LOADER" -m /system:/system "$R/rootfs/alpine" /lib/ld-musl-x86_64.so.1 /tmp/initsock3 /tmp/sp2 2>&1)
+case "$OUT3" in *'CLEANER_SEND_FDS n=3'*) ok 1 '3 fds sent via SCM_RIGHTS';; *) ok 0 '3 fds sent via SCM_RIGHTS';; esac
+
+# 逐号比对三个映射（不是「出现了 5/6/7」这种弱断言）
+for pair in '5 5' '6 6' '7 7'; do
+  W=${pair%% *}; G=${pair##* }
+  if echo "$OUT3" | grep -q "CLEANER_GOT fd=$G want=$W"; then
+    ok 1 "3-fd mapping $G -> $W exact"
+  else
+    ok 0 "3-fd mapping $G -> $W exact"
+  fi
+done
+
+# 三个都装成功（而不是只装了第一个）
+case "$OUT3" in *'CLEANER_FDS got=3 placed=3'*) ok 1 'all 3 fds placed';; *) ok 0 'all 3 fds placed';; esac
+
+# 三个 fd 在 exec 前都有效（CLOEXEC 都清了）
+NAFTER=$(echo "$OUT3" | grep -c 'CLEANER_AFTER fd=' )
+NOK=$(echo "$OUT3" | grep 'CLEANER_AFTER fd=' | grep -c 'getfd=0')
+ok "$( [ "$NOK" = '3' ] && echo 1 || echo 0 )" "all 3 fds valid before exec (got $NOK/$NAFTER)"
+
 echo '===== SUMMARY ====='
 T=$((PASS+FAIL))
 echo "R8_GATE PASS=$PASS FAIL=$FAIL TOTAL=$T"
