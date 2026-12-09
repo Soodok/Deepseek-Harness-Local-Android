@@ -43,6 +43,17 @@
 | 多 Activity | R233 | 需真实 AMS 的 IBinder token |
 | 判据失效 | R7、R85 | `service check` 恒真；`storaged` 非 root 不可 stat |
 
+### 已知不可行清单（详细版见 `docs/reports/2026-12-08-known-impossible.md`）
+
+| 组 | 轮次 | 一句话 |
+|---|---|---|
+| 上屏 | R198/R199/R211 | 能离屏画（Adreno 840 / 389fps）但**不能上屏**，缺 `SurfaceControl`→SF；`fb0` 节点不存在、`dri/card0` 的 master 被 SF 占用 |
+| 输入 | R196/R197/R200/R212 | SELinux `neverallow base_typeattr_265 input_device`，`265=(and (appdomain)(not (shell)))`；DAC 上 gid 1004 本应允许，**审计日志静默** |
+| system_server | R149–R168（18 轮）| 两堵墙：ART `clns-1` 命名空间 + SELinux `sock_file` 域；唯一出路是改 sepolicy（= R186 已否的路线 A）|
+| 多 Activity | R233（部分）| token 墙已推倒（自造 Binder 可行），事务投递成功、Looper 在跑、无异常，但 `mActivities=0` |
+| 稳定性 | R130（未达成）| 对象是 system_server，每 2–4s 重启；**同判据换假 AMS 则达成**（780s / RSS 恒定）|
+| 判据失效 | R7/R85 | `service check storaged` 恒为 found（宿主本身有），零区分度 |
+| 协议级 | R8 | 需 SCM_RIGHTS 传 fd（bionic 程序由 cleaner 进程执行，调用方 fd 未传递）|
 ### 关键边界（写给后来者，别再踩）
 
 1. **`R189` 的「M6 整线 deferred」是错的**，已推翻：`EGL` surfaceless 不需要 SurfaceFlinger，
