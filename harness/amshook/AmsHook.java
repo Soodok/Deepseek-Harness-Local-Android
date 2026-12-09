@@ -47,6 +47,39 @@ public class AmsHook {
                 if (c != null) System.out.println("  mu cause " + c);
             }
         });
+        // IWindowManager_PATCHED: Activity.onCreate 会调用 IWindowManager.hasNavigationBar(int)，
+        // 假 AMS 进程里它为 null 会 NPE。用动态 Proxy 给一个「无害默认值」。
+        try {
+            Class<?> wmgC = Class.forName("android.view.WindowManagerGlobal");
+            java.lang.reflect.Field swm = null;
+            for (java.lang.reflect.Field f : wmgC.getDeclaredFields()) {
+                if (f.getName().equals("sWindowManagerService")) { swm = f; break; }
+            }
+            if (swm != null) {
+                swm.setAccessible(true);
+                Class<?> iwmC = Class.forName("android.view.IWindowManager");
+                Object proxy = java.lang.reflect.Proxy.newProxyInstance(
+                        AmsHook.class.getClassLoader(), new Class<?>[]{ iwmC },
+                        new java.lang.reflect.InvocationHandler() {
+                            public Object invoke(Object p0, java.lang.reflect.Method m, Object[] a) {
+                                Class<?> rt = m.getReturnType();
+                                System.out.println("WM_CALL " + m.getName() + " params=" + m.getParameterCount());
+                                if (rt == boolean.class) return Boolean.FALSE;
+                                if (rt == int.class) return Integer.valueOf(0);
+                                if (rt == long.class) return Long.valueOf(0L);
+                                if (rt == float.class) return Float.valueOf(0f);
+                                if (rt == void.class) return null;
+                                return null;
+                            }
+                        });
+                swm.set(null, proxy);
+                System.out.println("WM_PROXY installed proxy=" + proxy);
+            } else {
+                System.out.println("WM_PROXY sWindowManager field not found");
+            }
+        } catch (Throwable twm) {
+            System.out.println("WM_PROXY ERR " + twm);
+        }
         System.out.println("MAIN calling ActivityThread.main");
         Class<?> at = Class.forName("android.app.ActivityThread");
         Method m = at.getMethod("main", String[].class);
