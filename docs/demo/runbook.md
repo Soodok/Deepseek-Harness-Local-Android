@@ -25,6 +25,16 @@
 
 ## 二、演示顺序（约 5 分钟）
 
+### 0. 环境自举（约 3 分钟，只在换设备/改源码后需要）
+
+```bash
+sh scripts/bootstrap_device.sh              # 真机 arm64
+ABI=x86_64 SERIAL=emulator-5570 sh scripts/bootstrap_device.sh   # 模拟器
+```
+
+十三件产物的 sha256 逐个校验，末行 `BOOTSTRAP_RESULT=PASS`。
+**换设备或改了源码后先跑这一步**——否则门禁红了也分不清是「能力退化」还是「设备上的二进制过期」。
+
 ### 1. 全链路（约 25 秒）
 
 ```bash

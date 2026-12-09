@@ -96,6 +96,8 @@
 | 文档总装（三张架构图 + 接口表）| `2026-12-07-docs-assembly.md` |
 | 演示 runbook | `../demo/runbook.md` |
 | **system_server 失败矩阵诊断** | `2026-12-08-ss-diag-matrix.md`（`scripts/probes/ss_diag.sh`）|
+| **交付门禁的前置自检** | `2026-12-08-gate-precheck.md`（PRECHECK / exit 2 语义）|
+| **设备自举（源码→推送→校验）** | `2026-12-08-bootstrap-device.md`（`scripts/bootstrap_device.sh`）|
 
 ### 三条「教训类」文档（最值钱）
 
