@@ -563,3 +563,5 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r8_tombstoned_gate.sh
 !/scripts/probes/r7_storaged_gate.sh
 !/harness/m7/execstub.c
+!/scripts/probes/r167_cgroup_gate.sh
+!/scripts/probes/r168_data_gate.sh
