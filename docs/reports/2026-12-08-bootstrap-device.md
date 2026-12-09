@@ -125,3 +125,43 @@ adb shell 'sh /data/local/tmp/deliverable_gate.sh'
 - 脚本假设 `dsh-android` 与 `dsh-linux-runtime` 同级（`RT=../dsh-linux-runtime`，可用 `RT=` 覆盖）；
 - 需要 Android SDK（platforms/android-36、build-tools/36.0.0）与 NDK 28.2；
 - 只推 13 个门禁产物 + 4 个脚本，不推 rootfs（rootfs 单独用 `fetch-runtime.sh` 下载）。
+## 十、2026-12-09 补充：loader 纳入自举（1b/5）
+
+原先清单只有 13 项，**不含 loader** —— 于是门禁一直跑设备上的旧 `libld.so`（协议 v1），
+表现为「fd 装错号」，被误判成能力退化。
+
+改了三处：
+
+| 位置 | 改动 |
+|---|---|
+| 新增 `1b/5` 步 | 从 `dsh-linux-runtime/build/libdsh_alpine-$ABI.so` 复制到 `$OUT/libld5.so` |
+| `declare_manifest()` | 加 `add libld5.so "$1/libld5.so"` |
+| 门禁脚本清单 | 加 `r8_fdpass_gate.sh`，push 为 `/data/local/tmp/r8gate.sh` |
+
+### 一个险些漏掉的坑
+
+第一次把 `add` 写在了 `declare_manifest` **外面**，参数顺序也反了，清单里没有 `libld5.so`：
+
+```
+$ grep libld5 manifest.sha256
+（空）
+```
+
+而脚本仍打印 `OK libld5.so` —— 那是**复制步**的输出，不是**推送校验步**的输出。
+**两个不同的「OK」被我当成了同一件事。**
+
+### 负对照
+
+把设备上的 `libld5.so` 换成旧 `libld.so`（协议 v1）：
+
+```
+PRECHECK_OK                          ← 存在性检查通过（文件在，只是旧）
+R8_GATE PASS=2 FAIL=8 TOTAL=10       ← ★ D 组抓到
+D=FAIL
+DELIVERABLE_GATE=FAIL
+```
+
+关键：**PRECHECK 只查文件存不存在，查不了内容新鲜度**。
+过期二进制必须靠 D 组那条 `loader speaks protocol v2` 才拦得住。
+
+详见 `2026-12-09-bootstrap-loader.md`。
