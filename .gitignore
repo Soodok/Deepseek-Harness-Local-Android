@@ -561,3 +561,5 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r8_fdpass_gate.sh
 !/scripts/probes/r8_tombstoned_gate.sh
 !/scripts/probes/r8_tombstoned_gate.sh
+!/scripts/probes/r7_storaged_gate.sh
+!/harness/m7/execstub.c
