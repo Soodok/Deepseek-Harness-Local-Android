@@ -57,6 +57,9 @@ declare_manifest() {
   add crash.sh    "$1/crash.sh"
   add r165.rc     "$1/r165.rc"
   add amshook.dex "$1/amshook.dex"
+  # ★loader 也要推：之前漏了它，门禁一直跑设备上的旧 libld.so（协议 v1），
+  #   症状是「fd 装错号」，被误判成能力退化（本轮踩过）。
+  add libld5.so   "$1/libld5.so"
 }
 
 if [ "$MODE" != "--verify" ]; then
@@ -72,6 +75,15 @@ if [ "$MODE" != "--verify" ]; then
   "$CC_ABI" -O2 -Wall -Wextra -o "$OUT/miniinit" "$RT/src/usbinder/miniinit.c" \
     || fail 'miniinit build failed'
   chmod +x "$OUT/dsh_br" "$OUT/dsh_srv" "$OUT/dsh_cli" "$OUT/miniinit"
+
+  step '1b/5 复制 loader（协议 v2）'
+  # loader 由 dsh-linux-runtime 构建，这里只搬运 + 记录哈希
+  RT_LD="$RT/build/libdsh_alpine-$ABI.so"
+  if [ -f "$RT_LD" ]; then
+    cp "$RT_LD" "$OUT/libld5.so" && echo "  OK   libld5.so ($(stat -c %s "$OUT/libld5.so" 2>/dev/null || echo ?) 字节)"
+  else
+    fail "loader 未构建：$RT_LD（先在 dsh-linux-runtime 跑 build/build.sh $ABI）"
+  fi
 
   step '2/5 交叉编译渲染探针（静态链接 shmf/rl/swr，动态 egl/gpur）'
   # ★ clang.cmd 是 Windows 程序，不认 /e/... 的 MSYS 路径，必须转成 E:/... 形式
@@ -146,7 +158,7 @@ while read -r NAME SRC; do
 done < "$MANIFEST"
 
 step '门禁脚本'
-for s in r171_m5_matrix.sh r203_m6_matrix.sh deliverable_gate.sh ss_diag.sh; do
+for s in r171_m5_matrix.sh r203_m6_matrix.sh deliverable_gate.sh ss_diag.sh r8_fdpass_gate.sh; do
   SRC="$(pwd)/scripts/probes/$s"
   [ -f "$SRC" ] || { echo "  MISS $s"; continue; }
   WSRC="$(cygpath -m "$SRC")"
@@ -154,6 +166,7 @@ for s in r171_m5_matrix.sh r203_m6_matrix.sh deliverable_gate.sh ss_diag.sh; do
 done
 A push "$(cygpath -m "$(pwd)")/scripts/probes/r171_m5_matrix.sh" /data/local/tmp/r171.sh >/dev/null 2>&1 < /dev/null
 A push "$(cygpath -m "$(pwd)")/scripts/probes/r203_m6_matrix.sh" /data/local/tmp/r203.sh >/dev/null 2>&1 < /dev/null
+A push "$(cygpath -m "$(pwd)")/scripts/probes/r8_fdpass_gate.sh" /data/local/tmp/r8gate.sh >/dev/null 2>&1 < /dev/null
 
 if [ "$BAD" = "1" ]; then
   echo 'BOOTSTRAP_RESULT=FAIL'
