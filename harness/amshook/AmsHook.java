@@ -409,6 +409,7 @@ public class AmsHook {
                                         .newInstance(binderObj);
                                 // token 用我们自己的 Binder —— 正面应对「没有 AMS 给的 IBinder token」那堵墙
                                 android.os.IBinder token = new android.os.Binder();
+                                TOKEN = token;
                                 System.out.println("LAUNCH tx=" + tx + " token=" + token);
                                 Object item = buildLaunchItem(token);
                                 if (item != null) {
@@ -508,6 +509,104 @@ public class AmsHook {
                                                                             android.content.Intent.makeMainActivity(
                                                                                     new android.content.ComponentName(fpkg, factCls)));
                                                                     System.out.println("LAUNCH_NEWACT ok " + act + " class=" + (act != null ? act.getClass().getName() : "null"));
+                                                                    // 直接反射调 handleLaunchActivity，绕开 TransactionExecutor
+                                                                    try {
+                                                                        Class<?> atx = Class.forName("android.app.ActivityThread");
+                                                                        Class<?> recC = Class.forName("android.app.ActivityThread$ActivityClientRecord");
+                                                                        Object rec = recC.getDeclaredConstructor().newInstance();
+                                                                        java.lang.reflect.Field ftok = recC.getDeclaredField("token");
+                                                                        ftok.setAccessible(true);
+                                                                        ftok.set(rec, TOKEN);
+                                                                        // intent 是 package-private（探针实测），getField 只找 public → NoSuchFieldException
+                                                                        java.lang.reflect.Field fint = recC.getDeclaredField("intent");
+                                                                        fint.setAccessible(true);
+                                                                        fint.set(rec, android.content.Intent.makeMainActivity(
+                                                                                new android.content.ComponentName(fpkg, factCls)));
+                                                                        java.lang.reflect.Field finf = recC.getDeclaredField("activityInfo");
+                                                                        finf.setAccessible(true);
+                                                                        android.content.pm.ActivityInfo ai2 = new android.content.pm.ActivityInfo();
+                                                                        ai2.packageName = fpkg;
+                                                                        ai2.name = factCls;
+                                                                        ai2.applicationInfo = new android.content.pm.ApplicationInfo();
+                                                                        ai2.applicationInfo.packageName = fpkg;
+                                                                        ai2.applicationInfo.sourceDir = "/system/app/EasterEgg/EasterEgg.apk";
+                                                                        ai2.applicationInfo.publicSourceDir = "/system/app/EasterEgg/EasterEgg.apk";
+                                                                        finf.set(rec, ai2);
+                                                                        java.lang.reflect.Field fpkg2 = recC.getDeclaredField("packageInfo");
+                                                                        fpkg2.setAccessible(true);
+                                                                        try {
+                                                                            java.lang.reflect.Field fpk3 = at2.getDeclaredField("mPackages");
+                                                                            fpk3.setAccessible(true);
+                                                                            Object mk = fpk3.get(cur2);
+                                                                            if (mk instanceof java.util.Map) {
+                                                                                Object v3 = ((java.util.Map<?,?>) mk).get(fpkg);
+                                                                                Object real3 = (v3 instanceof java.lang.ref.WeakReference) ? ((java.lang.ref.WeakReference<?>) v3).get() : v3;
+                                                                                fpkg2.set(rec, real3);
+                                                                            }
+                                                                        } catch (Throwable ig3) { System.out.println("HLA_PKG_ERR " + ig3); }
+                                                                        // ★ mPackages 里只有 dreams.basic，没有 egg → rec.packageInfo 为 null。
+                                                                        //   performLaunchActivity 需要一个「类加载器能装 APK」的 LoadedApk，这里直接造一个。
+                                                                        try {
+                                                                            Class<?> lapkC = Class.forName("android.app.LoadedApk");
+                                                                            Class<?> compatC2 = Class.forName("android.content.res.CompatibilityInfo");
+                                                                            Object compat2 = compatC2.getField("DEFAULT_COMPATIBILITY_INFO").get(null);
+                                                                            android.content.pm.ApplicationInfo aiE = ai2.applicationInfo;
+                                                                            aiE.dataDir = "/data/local/tmp";
+                                                                            aiE.nativeLibraryDir = "/system/lib64";
+                                                                            aiE.flags |= 0x4;
+                                                                            ClassLoader clE = new dalvik.system.PathClassLoader(
+                                                                                    "/system/app/EasterEgg/EasterEgg.apk",
+                                                                                    ClassLoader.getSystemClassLoader());
+                                                                            java.lang.reflect.Constructor<?> cE = lapkC.getConstructor(
+                                                                                    Class.forName("android.app.ActivityThread"),
+                                                                                    android.content.pm.ApplicationInfo.class, compatC2,
+                                                                                    ClassLoader.class, boolean.class, boolean.class, boolean.class);
+                                                                            Object lapE = cE.newInstance(cur2, aiE, compat2, clE,
+                                                                                    Boolean.FALSE, Boolean.TRUE, Boolean.FALSE);
+                                                                            fpkg2.set(rec, lapE);
+                                                                            System.out.println("HLA rec.packageInfo SET " + lapE);
+                                                                        } catch (Throwable ig4) { System.out.println("HLA_PKG_SET_ERR " + ig4); }
+                                                                        System.out.println("HLA rec.packageInfo=" + fpkg2.get(rec));
+                                                                        System.out.println("HLA record=" + rec);
+                                                                        Method hla = null;
+                                                                        for (Method mm2 : atx.getDeclaredMethods()) {
+                                                                            if (mm2.getName().equals("handleLaunchActivity")) { hla = mm2; break; }
+                                                                        }
+                                                                        if (hla == null) { System.out.println("HLA_MISSING"); }
+                                                                        else {
+                                                                            // 探针实测：SDK36 是 4 参
+                                                                            // handleLaunchActivity(ActivityClientRecord, PendingTransactionActions, int, Intent)
+                                                                            Object pta = null;
+                                                                            Class<?> ptaC = Class.forName("android.app.servertransaction.PendingTransactionActions");
+                                                                            try { pta = ptaC.getConstructor().newInstance(); } catch (Throwable ig2) { }
+                                                                            final int n = hla.getParameterCount();
+                                                                            Object[] aa = new Object[n];
+                                                                            Class<?>[] pp = hla.getParameterTypes();
+                                                                            aa[0] = rec;
+                                                                            for (int k = 1; k < n; k++) {
+                                                                                if (pp[k] == ptaC) aa[k] = pta;
+                                                                                else if (pp[k] == int.class) aa[k] = Integer.valueOf(0);
+                                                                                else if (pp[k] == android.content.Intent.class)
+                                                                                    aa[k] = android.content.Intent.makeMainActivity(
+                                                                                            new android.content.ComponentName(fpkg, factCls));
+                                                                                else if (pp[k].getName().equals("android.app.ActivityThread")) aa[k] = cur2;
+                                                                            }
+                                                                            System.out.println("HLA sig n=" + n);
+                                                                            hla.setAccessible(true);
+                                                                            hla.invoke(cur2, aa);
+                                                                            System.out.println("HLA returned normally");
+                                                                        }
+                                                                        java.lang.reflect.Field fam = atx.getDeclaredField("mActivities");
+                                                                        fam.setAccessible(true);
+                                                                        Object mm3 = fam.get(cur2);
+                                                                        System.out.println("HLA mActivities=" + mm3);
+                                                                    } catch (Throwable t14) {
+                                                                        Throwable cx3 = (t14 instanceof java.lang.reflect.InvocationTargetException)
+                                                                                ? ((java.lang.reflect.InvocationTargetException) t14).getTargetException() : t14;
+                                                                        System.out.println("HLA_ERR " + cx3);
+                                                                        StackTraceElement[] s3 = cx3.getStackTrace();
+                                                                        for (int k2 = 0; k2 < s3.length && k2 < 8; k2++) System.out.println("  hla at " + s3[k2]);
+                                                                    }
                                                                 } catch (Throwable tt) {
                                                                     Throwable cx2 = (tt instanceof java.lang.reflect.InvocationTargetException)
                                                                             ? ((java.lang.reflect.InvocationTargetException) tt).getTargetException() : tt;
@@ -601,6 +700,8 @@ public class AmsHook {
             }
         }
 
+        static android.os.IBinder TOKEN;
+
         static void injectLoadedApk(Object[] argv, Class<?>[] pt) {
             try {
                 android.content.pm.ApplicationInfo ai = null;
@@ -617,7 +718,14 @@ public class AmsHook {
                 java.lang.reflect.Constructor<?> ctor = lapk.getConstructor(at,
                         android.content.pm.ApplicationInfo.class, compatC, ClassLoader.class,
                         boolean.class, boolean.class, boolean.class);
-                Object loaded = ctor.newInstance(cur, ai, compat, AmsHook.class.getClassLoader(),
+                // ★ 关键：baseLoader 必须是「能加载目标 APK 的 PathClassLoader」。
+                //   用 AmsHook.class.getClassLoader() 会得到空 DexPathList → performLaunchActivity 报
+                //   ClassNotFoundException: Didn't find class "…" on path: DexPathList[[]]。
+                String apkForLoader = System.getenv("HAPP_ACT_APK") != null
+                        ? System.getenv("HAPP_ACT_APK") : "/system/app/BasicDreams/BasicDreams.apk";
+                ClassLoader apkLoader = new dalvik.system.PathClassLoader(apkForLoader,
+                        ClassLoader.getSystemClassLoader());
+                Object loaded = ctor.newInstance(cur, ai, compat, apkLoader,
                         Boolean.FALSE, Boolean.TRUE, Boolean.FALSE);
                 Field mp = at.getDeclaredField("mPackages");
                 mp.setAccessible(true);
