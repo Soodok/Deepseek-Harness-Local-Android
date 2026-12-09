@@ -2,6 +2,7 @@ import 'package:dsh_native_chat/src/model/chat_model.dart';
 import 'package:dsh_native_chat/src/model/subagent_model.dart';
 import 'package:dsh_native_chat/src/model/tool_content.dart';
 import 'package:dsh_native_chat/src/model/turn_notice.dart';
+import 'package:dsh_native_chat/src/model/workspace_changes.dart';
 import 'package:dsh_native_chat/src/state/chat_reducer.dart';
 import 'package:dsh_native_chat/src/state/chat_state.dart';
 import 'package:dsh_native_chat/src/transport/dsh_rpc_connection.dart';
@@ -916,6 +917,91 @@ void main() {
         state.messages.where((m) => m.text.contains('{')),
         isEmpty,
       );
+    });
+  });
+
+  group('provider refusal', () {
+    // DSH 0.2.2-rc.3 reports a provider's content refusal as CONTENT_REFUSED
+    // (it was MALFORMED_RESPONSE before); its upgrade guide asks clients to
+    // say the provider refused. The message is the adapter's English text,
+    // with the provider's explanation after the colon when there is one.
+    String refusalCard(String message) {
+      apply(
+        projection.accept(
+          snapshot(2, [
+            record(0, 'turn/start', {'turn': 1}),
+            user(1, '问'),
+            record(2, 'turn/end', {
+              'turn': 1,
+              'reason': {
+                'kind': 'error',
+                'error': {'message': message, 'code': 'CONTENT_REFUSED'},
+              },
+            }),
+          ]),
+        ),
+      );
+      return state.messages
+          .singleWhere((m) => m.role == ChatRole.notice)
+          .text;
+    }
+
+    test('a content refusal is named as the provider refusing', () {
+      expect(
+        refusalCard(
+          'DeepSeek refused to answer under its content safety review',
+        ),
+        '模型提供方拒绝回答：请求未通过内容安全审查。',
+      );
+    });
+
+    test('a content refusal keeps the provider explanation', () {
+      expect(
+        refusalCard(
+          'DeepSeek refused to answer under its content safety review: '
+          'image blocked',
+        ),
+        '模型提供方拒绝回答：请求未通过内容安全审查（image blocked）。',
+      );
+    });
+  });
+
+  group('workspace changes', () {
+    // Order as recorded on the emulator: the Host announces the turn's
+    // changes after the last step, just before the turn ends.
+    List<Map<String, Object?>> changedTurn() => [
+      record(0, 'turn/start', {'turn': 1}),
+      user(1, 'WRITE b.txt'),
+      assistant(2, '完成。'),
+      record(3, 'workspace/changes', {'turn': 1}),
+      record(4, 'turn/end', {
+        'turn': 1,
+        'reason': {'kind': 'completed'},
+      }),
+    ];
+
+    test('the announcement becomes one row that points at the record', () {
+      apply(projection.accept(snapshot(4, changedTurn())));
+      final rows = state.messages.where((m) => m.changes != null).toList();
+      expect(rows, hasLength(1));
+      expect(rows.single.role, ChatRole.system);
+      expect(rows.single.changes, const WorkspaceChangesRef(seq: 3, turn: 1));
+      expect(rows.single.seq, 3);
+      // It closes the turn: after the answer, before anything else.
+      expect(state.messages.last, same(rows.single));
+      // The answer is still the turn's final answer.
+      expect(
+        state.messages.singleWhere((m) => m.role == ChatRole.assistant)
+            .isFinalAnswer,
+        isTrue,
+      );
+    });
+
+    test('a malformed announcement adds nothing', () {
+      final records = changedTurn();
+      records[3] = record(3, 'workspace/changes', {'turn': 'five'});
+      apply(projection.accept(snapshot(4, records)));
+      expect(state.messages.where((m) => m.changes != null), isEmpty);
     });
   });
 

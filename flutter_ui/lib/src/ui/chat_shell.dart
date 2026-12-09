@@ -48,6 +48,7 @@ import 'message_list.dart';
 import 'session_drawer.dart';
 import '../transport/fixture_transport.dart';
 import '../transport/native_file_delivery_service.dart';
+import '../transport/turn_changes_service.dart';
 
 /// Horizontal geometry shared by the message column and the composer so the
 /// reading edge and the input edge line up at every width.
@@ -82,6 +83,7 @@ class ChatShell extends StatefulWidget {
     this.disposeController = false,
     this.actions,
     this.fileDelivery,
+    this.turnChanges,
     this.onOpenForkSession,
     this.draft,
     this.sessionTitle,
@@ -120,6 +122,9 @@ class ChatShell extends StatefulWidget {
   /// DSH-backed file access for assistant delivery links. Null keeps a preview
   /// or fixture surface honest and leaves the card actions disabled.
   final NativeFileDeliveryService? fileDelivery;
+
+  /// Reads the files each turn changed. Null on a preview or fixture.
+  final TurnChangesSource? turnChanges;
 
   /// Opens the Session a rewind produced and, when not empty, sends [prompt]
   /// there once it can accept one.
@@ -1309,6 +1314,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
                         onFileShare: widget.fileDelivery == null
                             ? null
                             : (file) => unawaited(_shareFile(file)),
+                        turnChanges: widget.turnChanges,
                         editingMessageId: _actions?.editing?.messageId,
                         padding: insets,
                         edgeBlurInsets: insets,

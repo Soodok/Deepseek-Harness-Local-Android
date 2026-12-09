@@ -1,5 +1,6 @@
 import 'tool_content.dart';
 import 'turn_notice.dart';
+import 'workspace_changes.dart';
 
 /// [notice] is a device-rendered turn card, not model output: the text of such
 /// a row is never shown as speech.
@@ -50,6 +51,7 @@ class ChatMessage {
     this.seq,
     this.messageId,
     this.isFinalAnswer = false,
+    this.changes,
   });
 
   final String id;
@@ -73,6 +75,10 @@ class ChatMessage {
   /// carry one; the label behind it comes from durable journal metadata.
   final TurnNotice? notice;
 
+  /// The files this turn changed, as the Host announced them. Only the
+  /// [ChatRole.system] row a `workspace/changes` event produced carries one.
+  final WorkspaceChangesRef? changes;
+
   ChatMessage copyWith({
     String? text,
     String? reasoning,
@@ -88,6 +94,7 @@ class ChatMessage {
     seq: seq,
     messageId: messageId,
     isFinalAnswer: isFinalAnswer ?? this.isFinalAnswer,
+    changes: changes,
   );
 
   @override
@@ -101,7 +108,8 @@ class ChatMessage {
       other.notice == notice &&
       other.seq == seq &&
       other.messageId == messageId &&
-      other.isFinalAnswer == isFinalAnswer;
+      other.isFinalAnswer == isFinalAnswer &&
+      other.changes == changes;
 
   @override
   int get hashCode => Object.hash(
@@ -114,6 +122,7 @@ class ChatMessage {
     seq,
     messageId,
     isFinalAnswer,
+    changes,
   );
 }
 

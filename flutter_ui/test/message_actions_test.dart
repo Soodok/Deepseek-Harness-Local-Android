@@ -857,6 +857,140 @@ void main() {
     expect(choice!.replaceDraft, isFalse);
   });
 
+  test('the Host list names each recorded file with its status', () {
+    final row = TurnChangeSummary.fromJson({
+      'turn': 3,
+      'startSeq': 7,
+      'files': 3,
+      'created': 1,
+      'modified': 1,
+      'deleted': 1,
+      'paths': [
+        {'path': 'a.txt', 'status': 'created'},
+        {'path': 'b.txt', 'status': 'modified', 'incomplete': true},
+        {'path': 'c.txt', 'status': 'deleted'},
+        {'path': '', 'status': 'created'},
+        {'path': 'd.txt', 'status': 'renamed'},
+        'e.txt',
+      ],
+    })!;
+    expect(row.paths.map((f) => (f.path, f.status, f.incomplete)), [
+      ('a.txt', RecordedFileStatus.created, false),
+      ('b.txt', RecordedFileStatus.modified, true),
+      ('c.txt', RecordedFileStatus.deleted, false),
+    ]);
+    // A Host without the list still parses, with no names.
+    expect(TurnChangeSummary.fromJson({'turn': 1})!.paths, isEmpty);
+  });
+
+  test('a plan names the files from the addressed turn on, earliest first', () {
+    TurnChangeSummary row(int turn, int startSeq, List<RecordedFile> paths) =>
+        TurnChangeSummary(
+          turn: turn,
+          startSeq: startSeq,
+          files: paths.length,
+          created: 0,
+          modified: 0,
+          deleted: 0,
+          incomplete: false,
+          truncated: false,
+          paths: paths,
+        );
+    const before = RecordedFile('old.txt', RecordedFileStatus.modified);
+    const made = RecordedFile('a.txt', RecordedFileStatus.created);
+    const later = RecordedFile('a.txt', RecordedFileStatus.modified);
+    const gone = RecordedFile('b.txt', RecordedFileStatus.deleted);
+    final plan = planForSeq([
+      row(0, 1, [before]),
+      row(1, 5, [made]),
+      row(2, 9, [later, gone]),
+    ], 6);
+    expect(plan.turn, 1);
+    // A file the turn created is removed by the restore, whatever came later.
+    expect(plan.paths, [made, gone]);
+  });
+
+  testWidgets('the retract dialog lists what happens to each file', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DshTheme.light(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => showRetractDialog(
+                  context,
+                  plan: const TurnPlan(
+                    turn: 0,
+                    files: 3,
+                    incomplete: false,
+                    paths: [
+                      RecordedFile('src/a.txt', RecordedFileStatus.created),
+                      RecordedFile('b.txt', RecordedFileStatus.modified),
+                      RecordedFile('c.txt', RecordedFileStatus.deleted),
+                    ],
+                  ),
+                  hasDraft: false,
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    final list = find.byKey(const ValueKey('retract-files'));
+    expect(list, findsOneWidget);
+    String row(String path) => tester
+        .widget<Text>(find.byKey(ValueKey('retract-file-' + path)))
+        .data!;
+    expect(row('src/a.txt'), '删除  src/a.txt');
+    expect(row('b.txt'), '还原  b.txt');
+    expect(row('c.txt'), '恢复  c.txt');
+  });
+
+  testWidgets('a long file list shows a few and counts the rest', (
+    tester,
+  ) async {
+    final paths = [
+      for (var i = 0; i < 9; i++)
+        RecordedFile('f' + i.toString(), RecordedFileStatus.modified),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DshTheme.light(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => showRetractDialog(
+                  context,
+                  plan: TurnPlan(
+                    turn: 0,
+                    files: 12,
+                    incomplete: false,
+                    paths: paths,
+                  ),
+                  hasDraft: false,
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('retract-file-f5')), findsOneWidget);
+    expect(find.byKey(const ValueKey('retract-file-f6')), findsNothing);
+    expect(find.text('另有 6 个文件'), findsOneWidget);
+  });
+
   testWidgets('a turn without a snapshot offers no file rollback at all', (
     tester,
   ) async {

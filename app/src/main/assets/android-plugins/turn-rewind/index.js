@@ -31,7 +31,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   BlobStore, DEFAULT_LIMITS, captureBaseline, detectConflicts, diffTurn,
   forkBoundaryFor, planRewind, readManifests, referencedBlobs, restoreFile, rewindForkFirst,
-  writeManifest,
+  turnRow, writeManifest,
 } from "./core.js";
 
 /** Cordis 插件名。 */
@@ -344,19 +344,7 @@ export async function apply(ctx) {
     const anchors = turnAnchors(events);
     const turns = [];
     for (const [turn, startSeq] of [...anchors.entries()].sort((a, b) => a[0] - b[0])) {
-      const manifest = manifests.get(turn);
-      const files = manifest === undefined ? [] : (manifest.files ?? []);
-      turns.push({
-        turn: turn,
-        startSeq: startSeq,
-        files: files.length,
-        created: files.filter((f) => f.status === "created").length,
-        modified: files.filter((f) => f.status === "modified").length,
-        deleted: files.filter((f) => f.status === "deleted").length,
-        incomplete: files.some((f) => f.incomplete === true),
-        truncated: manifest !== undefined && manifest.truncated === true,
-        snapshot: manifest !== undefined,
-      });
+      turns.push(turnRow(turn, startSeq, manifests.get(turn)));
     }
     return success({
       sessionId: sessionId,

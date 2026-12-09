@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../model/chat_model.dart';
 import '../model/tool_content.dart';
 import '../model/turn_notice.dart';
+import '../model/workspace_changes.dart';
 import 'dsh_rpc_connection.dart';
 
 /// Pure adapter from an addressed DSH journal to the existing immutable UI model.
@@ -504,6 +505,21 @@ class DshSessionProjection {
                 notice: notice,
               ),
             );
+        case 'workspace/changes':
+          // The Host announces what this turn changed on disk. The event
+          // carries only the turn; the files and their comparison are read
+          // from the Host by this event's seq when the reader asks.
+          final turn = data['turn'];
+          if (turn is int)
+            messages.add(
+              ChatMessage(
+                id: id,
+                role: ChatRole.system,
+                text: '本回合改动了文件',
+                seq: seq,
+                changes: WorkspaceChangesRef(seq: seq, turn: turn),
+              ),
+            );
         case 'llm/retry':
           // The engine announced a scheduled retry: one request failed and the
           // next is queued. This is durable progress, so it stays visible as its
@@ -927,6 +943,14 @@ String _failureText(Map<String, Object?> failure) {
     case 'MODEL_UNSUPPORTED':
     case 'UNKNOWN_MODEL':
       return '模型不可用：' + (message ?? '请重新选择模型后重试。');
+    case 'CONTENT_REFUSED':
+      // The adapter's English sentence carries the provider's explanation,
+      // if any, after its first colon.
+      final colon = message?.indexOf(': ') ?? -1;
+      final explanation = colon < 0 ? '' : message!.substring(colon + 2).trim();
+      return '模型提供方拒绝回答：请求未通过内容安全审查' +
+          (explanation.isEmpty ? '' : '（' + explanation + '）') +
+          '。';
   }
   final readable = message == null ? null : _providerMessage(message);
   if (code == null) return readable ?? jsonEncode(failure);

@@ -1,5 +1,6 @@
 import 'package:dsh_native_chat/src/model/chat_model.dart';
 import 'package:dsh_native_chat/src/model/tool_content.dart';
+import 'package:dsh_native_chat/src/model/workspace_changes.dart';
 import 'package:dsh_native_chat/src/state/chat_controller.dart';
 import 'package:dsh_native_chat/src/state/chat_state.dart';
 import 'package:dsh_native_chat/src/theme/dsh_theme.dart';
@@ -9,6 +10,7 @@ import 'package:dsh_native_chat/src/ui/composer_surface.dart';
 import 'package:dsh_native_chat/src/ui/conversation_flow.dart';
 import 'package:dsh_native_chat/src/ui/message_list.dart';
 import 'package:dsh_native_chat/src/ui/tool_run_card.dart';
+import 'package:dsh_native_chat/src/ui/turn_changes_card.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide StepState;
@@ -75,6 +77,34 @@ void main() {
       expect(older, findsNothing);
     },
   );
+
+  testWidgets('a turn that changed files closes with its change line', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        const ConversationFlow(
+          conversationIdentity: 'changes',
+          messages: [
+            ChatMessage(id: 'ask', role: ChatRole.user, text: '写个文件', seq: 1),
+            ChatMessage(id: 'done', role: ChatRole.assistant, text: '完成。'),
+            ChatMessage(
+              id: 'changes',
+              role: ChatRole.system,
+              text: '本回合改动了文件',
+              seq: 3,
+              changes: WorkspaceChangesRef(seq: 3, turn: 1),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(TurnChangesCapsule), findsOneWidget);
+    expect(find.byKey(const ValueKey('turn-changes-3')), findsOneWidget);
+    // The row is the line, not a paragraph of body text as well.
+    expect(find.text('本回合改动了文件'), findsOneWidget);
+  });
 
   testWidgets(
     'structured assistant content starts collapsed and copies exactly',

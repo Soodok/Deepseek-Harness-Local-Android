@@ -10,7 +10,7 @@ import path from "node:path";
 import {
   BlobStore, captureBaseline, detectConflicts, diffTurn, planRewind,
   readManifests, restoreFile, rewindForkFirst, scanTree, writeManifest, sha256, looksBinary,
-  forkBoundaryFor,
+  forkBoundaryFor, turnRow, LIST_PATH_LIMIT,
 } from "../../../app/src/main/assets/android-plugins/turn-rewind/core.js";
 
 /** 建一个临时工作区。 */
@@ -319,4 +319,41 @@ test("回合前没有可保留的前缀时退回原来的切法，不产生负�
     { seq: 2, type: "user/message", surfaceOp: "append", data: { source: { kind: "user" } } },
   ];
   assert.equal(forkBoundaryFor(events, 2), 1);
+});
+
+test("列表行带出每个文件的路径与状态，供撤回预览和改动回看", () => {
+  const manifest = {
+    turn: 3,
+    files: [
+      { path: "a.txt", status: "created", before: null, after: { blob: "x", size: 1 } },
+      { path: "b.txt", status: "modified", before: { blob: "y" }, after: { unavailable: "oversized" }, incomplete: true },
+      { path: "c.txt", status: "deleted", before: { blob: "z" }, after: null },
+    ],
+  };
+  const row = turnRow(3, 7, manifest);
+  assert.deepEqual(
+    { files: row.files, created: row.created, modified: row.modified, deleted: row.deleted, incomplete: row.incomplete, snapshot: row.snapshot },
+    { files: 3, created: 1, modified: 1, deleted: 1, incomplete: true, snapshot: true },
+  );
+  assert.deepEqual(row.paths, [
+    { path: "a.txt", status: "created" },
+    { path: "b.txt", status: "modified", incomplete: true },
+    { path: "c.txt", status: "deleted" },
+  ]);
+  // 只带路径与状态，不外泄快照内部的 blob 标识。
+  assert.equal(JSON.stringify(row).includes("blob"), false);
+});
+
+test("没有快照的回合如实报空，路径列表也为空", () => {
+  const row = turnRow(2, 4, undefined);
+  assert.equal(row.snapshot, false);
+  assert.equal(row.files, 0);
+  assert.deepEqual(row.paths, []);
+});
+
+test("路径列表有上限，计数仍是全部文件", () => {
+  const files = Array.from({ length: LIST_PATH_LIMIT + 5 }, (_, i) => ({ path: "f" + i, status: "modified" }));
+  const row = turnRow(1, 0, { turn: 1, files });
+  assert.equal(row.files, LIST_PATH_LIMIT + 5);
+  assert.equal(row.paths.length, LIST_PATH_LIMIT);
 });

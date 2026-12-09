@@ -350,6 +350,36 @@ export async function diffTurn(input) {
   return { files, skipped, truncated: baseline.truncated || current.truncated };
 }
 
+/** 列表行里随带的文件路径上限；计数始终是全部文件。 */
+export const LIST_PATH_LIMIT = 200;
+
+/**
+ * 一个回合在 turnRewind/list 里的行：计数，加上前 LIST_PATH_LIMIT 个文件的
+ * 路径与状态，供撤回前预览和引擎重启后的改动回看。只带路径与状态，不带快照
+ * 内部的 blob 标识。
+ * @param {number} turn - 回合号。
+ * @param {number} startSeq - 回合开场输入的 seq。
+ * @param {object|undefined} manifest - 该回合的 manifest；没有快照时为 undefined。
+ * @returns {object} 列表行。
+ */
+export function turnRow(turn, startSeq, manifest) {
+  const files = manifest === undefined ? [] : (manifest.files ?? []);
+  return {
+    turn: turn,
+    startSeq: startSeq,
+    files: files.length,
+    created: files.filter((f) => f.status === "created").length,
+    modified: files.filter((f) => f.status === "modified").length,
+    deleted: files.filter((f) => f.status === "deleted").length,
+    incomplete: files.some((f) => f.incomplete === true),
+    truncated: manifest !== undefined && manifest.truncated === true,
+    snapshot: manifest !== undefined,
+    paths: files.slice(0, LIST_PATH_LIMIT).map((f) => (f.incomplete === true
+      ? { path: f.path, status: f.status, incomplete: true }
+      : { path: f.path, status: f.status })),
+  };
+}
+
 /**
  * 把清单写成一个回合的 manifest（原子写）。
  * @param {string} sessionDir - 会话快照根目录。

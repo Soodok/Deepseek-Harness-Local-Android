@@ -15,6 +15,7 @@ import '../transport/dsh_rpc_connection.dart';
 import '../transport/native_action_transport.dart';
 import '../transport/native_file_delivery_service.dart';
 import '../transport/native_session_transport.dart';
+import '../transport/turn_changes_service.dart';
 import '../ui/chat_shell.dart';
 import '../ui/native_workspace_directory_sheet.dart';
 import '../ui/session_drawer.dart';
@@ -278,6 +279,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
   DshRpcConnection? _chatRpc;
   NativeConversationActions? _actions;
   NativeFileDeliveryService? _fileDelivery;
+  NativeTurnChanges? _turnChanges;
   final _queues = <String, SessionPromptQueue>{};
   final _pendingReceiptIds = Expando<String>();
 
@@ -413,6 +415,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
   void _closeChatPeer() {
     _actions = null;
     _fileDelivery = null;
+    _turnChanges = null;
     final peer = _chatRpc;
     _chatRpc = null;
     if (peer != null) {
@@ -1106,6 +1109,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       sessionId: row.id,
       workspaceRoot: workspaceRoot,
     );
+    _turnChanges = NativeTurnChanges(rpc: rpc, sessionId: row.id);
     final actions = NativeConversationActions(
       transport: NativeMessageActions(rpc, sessionId: row.id),
       openForkHandler: _openFork,
@@ -1338,6 +1342,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
               : null,
           actions: _actions,
           fileDelivery: _fileDelivery,
+          turnChanges: _turnChanges,
           draft: _draft,
           onOpenForkSession: _openFork,
           onOpenWebFallback: () => openSettingsWeb(context),

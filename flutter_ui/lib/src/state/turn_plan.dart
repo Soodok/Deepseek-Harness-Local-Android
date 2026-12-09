@@ -6,7 +6,12 @@ import '../transport/native_action_transport.dart';
 /// The Host records one row per Turn; a message addresses a Turn by its seq.
 /// Keeping this arithmetic out of the widget layer makes it checkable.
 class TurnPlan {
-  const TurnPlan({required this.turn, required this.files, required this.incomplete});
+  const TurnPlan({
+    required this.turn,
+    required this.files,
+    required this.incomplete,
+    this.paths = const [],
+  });
 
   /// The Turn that owns the addressed message, or null when the Host has no
   /// record of it (a Turn older than the snapshot store).
@@ -19,6 +24,11 @@ class TurnPlan {
   /// At least one of those Turns has an incomplete snapshot, so a restore may
   /// not cover every file. The UI says so instead of promising a full rollback.
   final bool incomplete;
+
+  /// Those files by name, each once, with the status it had in the earliest
+  /// of those Turns: that is what the restore undoes. A file the first Turn
+  /// created is removed, whatever happened to it later.
+  final List<RecordedFile> paths;
 
   bool get hasSnapshot => turn != null;
   bool get canRestoreFiles => files > 0;
@@ -41,12 +51,21 @@ TurnPlan planForSeq(List<TurnChangeSummary> turns, int seq) {
   }
   var files = 0;
   var incomplete = false;
+  final paths = <String, RecordedFile>{};
   for (final row in turns) {
     if (row.turn < owner) continue;
     files += row.files;
     incomplete = incomplete || row.incomplete || row.truncated;
+    for (final file in row.paths) {
+      paths.putIfAbsent(file.path, () => file);
+    }
   }
-  return TurnPlan(turn: owner, files: files, incomplete: incomplete);
+  return TurnPlan(
+    turn: owner,
+    files: files,
+    incomplete: incomplete,
+    paths: List.unmodifiable(paths.values),
+  );
 }
 
 /// The first user-message seq of [turn], or null when it was not recorded.

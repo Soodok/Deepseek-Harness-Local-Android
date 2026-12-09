@@ -24,6 +24,8 @@ class LoopbackDshHost {
   late final HttpServer server;
   final requests = <RpcRequest>[];
   final uploads = <UploadRequest>[];
+  final gets = <({Uri uri, String? cookie})>[];
+  (int, Object?) Function(Uri)? onGet;
   final exchanges = <Uri>[];
   final upgrades = <({Uri uri, String? cookie})>[];
   final sockets = <WebSocket>[];
@@ -79,6 +81,22 @@ class LoopbackDshHost {
           if (!_arrivals.isClosed) _arrivals.add(frame);
           onFrame?.call(frame);
         }, onError: (Object _) {});
+        return;
+      }
+      if (request.method == 'GET' &&
+          request.uri.path.startsWith('/mount/api/') &&
+          !WebSocketTransformer.isUpgradeRequest(request)) {
+        gets.add((
+          uri: request.uri,
+          cookie: request.headers.value(HttpHeaders.cookieHeader),
+        ));
+        final (status, body) = onGet?.call(request.uri) ?? (404, null);
+        request.response.statusCode = status;
+        if (body != null) {
+          request.response.headers.contentType = ContentType.json;
+          request.response.write(jsonEncode(body));
+        }
+        await request.response.close();
         return;
       }
       if (request.method == 'POST' &&
@@ -217,6 +235,39 @@ void main() {
     expect(upload.contentType, 'application/octet-stream');
     expect(upload.bytes, orderedEquals(bytes));
     expect(host.requests, isEmpty);
+  });
+
+  test('reads a Host JSON route with the Peer Cookie and its query', () async {
+    host.onGet = (uri) => (200, {'turn': 5, 'path': uri.path});
+    expect(
+      await rpc.getJson('changes.summary', {'sessionId': 's 1', 'seq': '98'}),
+      {'turn': 5, 'path': '/mount/api/changes.summary'},
+    );
+    final get = host.gets.single;
+    expect(get.uri.queryParameters, {'sessionId': 's 1', 'seq': '98'});
+    expect(get.cookie, 'dsh-peer=peer-1');
+    expect(host.requests, isEmpty);
+  });
+
+  test('a Host route that no longer serves the record reads as null', () async {
+    host.onGet = (_) => (404, null);
+    expect(await rpc.getJson('changes.summary', {'seq': '1'}), isNull);
+  });
+
+  test('any other Host route failure is an error, not an empty answer', () async {
+    host.onGet = (_) => (500, null);
+    await expectLater(
+      rpc.getJson('changes.diff', {'seq': '1'}),
+      throwsA(isA<DshRpcException>().having(
+        (e) => e.code, 'code', 'connection/http',
+      )),
+    );
+    await expectLater(
+      rpc.getJson('../connect', const {}),
+      throwsA(isA<DshRpcException>().having(
+        (e) => e.code, 'code', 'connection/invalid-endpoint',
+      )),
+    );
   });
 
   test('rejects malformed upload success without a receipt', () async {

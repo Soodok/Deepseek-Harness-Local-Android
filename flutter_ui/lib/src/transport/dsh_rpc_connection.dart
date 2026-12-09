@@ -429,6 +429,69 @@ class DshRpcConnection {
     }
   }
 
+  /// Reads one of the Host's authenticated JSON routes (for example
+  /// `changes.summary`). A 404 means the Host no longer serves that record
+  /// and reads as null; every other failure is an error.
+  Future<Object?> getJson(String route, Map<String, String> query) async {
+    _validateEndpoint(route);
+    await connect();
+    final generation = _generation;
+    final client = _http!;
+    final target = _base.resolve('api/' + route).replace(
+      queryParameters: query.isEmpty ? null : query,
+    );
+    HttpClientRequest? request;
+    var timedOut = false;
+    try {
+      final operation = () async {
+        final get = await client.getUrl(target);
+        request = get;
+        if (timedOut) {
+          get.abort();
+          return null;
+        }
+        _check(generation);
+        get.followRedirects = false;
+        get.headers.set(HttpHeaders.cookieHeader, _cookie!);
+        final response = await get.close();
+        _check(generation);
+        final body = await _readBody(response);
+        _check(generation);
+        if (response.statusCode == HttpStatus.notFound) return null;
+        if (response.statusCode != HttpStatus.ok) {
+          throw DshRpcException(
+            'connection/http',
+            'Engine returned HTTP ' + response.statusCode.toString(),
+          );
+        }
+        return jsonDecode(utf8.decode(body));
+      }();
+      return await operation.timeout(
+        _timeout,
+        onTimeout: () {
+          timedOut = true;
+          request?.abort();
+          throw const DshRpcException(
+            'connection/timeout',
+            'Engine request timed out',
+          );
+        },
+      );
+    } on DshRpcException {
+      rethrow;
+    } on FormatException {
+      throw _protocolError;
+    } on Object {
+      if (_closed) throw _closedError;
+      throw const DshRpcException(
+        'connection/unavailable',
+        'Engine request is unavailable',
+      );
+    } finally {
+      request?.abort();
+    }
+  }
+
   Stream<Map<String, Object?>> follow(
     String endpoint,
     Map<String, Object?> args,

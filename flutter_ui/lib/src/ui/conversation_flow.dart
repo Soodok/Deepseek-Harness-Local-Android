@@ -9,6 +9,7 @@ import '../theme/display_scale.dart';
 
 import '../model/chat_model.dart';
 import '../state/message_actions.dart';
+import '../transport/turn_changes_service.dart';
 import '../theme/dsh_theme.dart';
 import 'message_action_bar.dart';
 import 'chat_shell.dart' show ChatLayout;
@@ -18,6 +19,7 @@ import 'conversation_edge_blur.dart';
 import 'file_delivery_card.dart';
 import 'tool_run_card.dart';
 import 'turn_notice_card.dart';
+import 'turn_changes_card.dart';
 import 'row_entrance.dart';
 import 'turn_timeline.dart';
 import 'assistant_rich_text.dart';
@@ -39,6 +41,7 @@ class ConversationFlow extends StatefulWidget {
     this.editingMessageId,
     this.onFileTap,
     this.onFileShare,
+    this.turnChanges,
     this.padding,
     this.edgeBlurInsets,
     this.historyPageSize,
@@ -63,6 +66,9 @@ class ConversationFlow extends StatefulWidget {
   final MessageActionBindings? actions;
   final FileDeliveryTap? onFileTap;
   final FileDeliveryShare? onFileShare;
+
+  /// Reads the files a turn changed; null on a surface with no Host.
+  final TurnChangesSource? turnChanges;
 
   /// The message currently open for editing, so exactly one bubble is marked.
   final String? editingMessageId;
@@ -821,6 +827,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
               actions: widget.actions,
               onFileTap: widget.onFileTap,
               onFileShare: widget.onFileShare,
+              turnChanges: widget.turnChanges,
               editing: widget.editingMessageId == message.id,
               compactExecution: compactExecution,
               afterExecution: afterExecution,
@@ -1221,6 +1228,7 @@ class ConversationMessage extends StatelessWidget {
     this.actions,
     this.onFileTap,
     this.onFileShare,
+    this.turnChanges,
     this.editing = false,
     this.compactExecution = false,
     this.afterExecution = false,
@@ -1234,6 +1242,7 @@ class ConversationMessage extends StatelessWidget {
   final MessageActionBindings? actions;
   final FileDeliveryTap? onFileTap;
   final FileDeliveryShare? onFileShare;
+  final TurnChangesSource? turnChanges;
 
   /// True for the message currently opened in the composer.
   final bool editing;
@@ -1256,6 +1265,10 @@ class ConversationMessage extends StatelessWidget {
     final notice = message.notice;
     if (message.role == ChatRole.notice && notice != null) {
       return TurnNoticeCard(notice: notice);
+    }
+    final changes = message.changes;
+    if (changes != null) {
+      return TurnChangesCapsule(ref: changes, source: turnChanges);
     }
     if (message.role == ChatRole.user) return _userBubble(context);
     if (message.role == ChatRole.steering) return _steering(context);

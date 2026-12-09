@@ -7,6 +7,45 @@ import 'dsh_rpc_connection.dart';
 ///
 /// Counts come from the Host's own manifest; a Turn recorded before the plugin
 /// was enabled simply has no row, which is different from "changed nothing".
+enum RecordedFileStatus { created, modified, deleted }
+
+/// One file a Turn changed, as the Host's snapshot recorded it.
+class RecordedFile {
+  const RecordedFile(this.path, this.status, {this.incomplete = false});
+
+  /// Workspace-relative POSIX path.
+  final String path;
+  final RecordedFileStatus status;
+
+  /// One side of the snapshot was not kept (for example oversized), so a
+  /// restore may not bring this file back exactly.
+  final bool incomplete;
+
+  static RecordedFile? fromJson(Object? value) {
+    if (value is! Map) return null;
+    final path = value['path'];
+    if (path is! String || path.isEmpty) return null;
+    final status = switch (value['status']) {
+      'created' => RecordedFileStatus.created,
+      'modified' => RecordedFileStatus.modified,
+      'deleted' => RecordedFileStatus.deleted,
+      _ => null,
+    };
+    if (status == null) return null;
+    return RecordedFile(path, status, incomplete: value['incomplete'] == true);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is RecordedFile &&
+      other.path == path &&
+      other.status == status &&
+      other.incomplete == incomplete;
+
+  @override
+  int get hashCode => Object.hash(path, status, incomplete);
+}
+
 class TurnChangeSummary {
   const TurnChangeSummary({
     required this.turn,
@@ -17,6 +56,7 @@ class TurnChangeSummary {
     required this.incomplete,
     required this.truncated,
     this.startSeq,
+    this.paths = const [],
   });
 
   final int turn;
@@ -26,6 +66,10 @@ class TurnChangeSummary {
   final int? startSeq;
   final int files, created, modified, deleted;
   final bool incomplete, truncated;
+
+  /// The recorded files by name, capped by the Host; [files] counts them all.
+  /// Empty when the Host's list carries no names.
+  final List<RecordedFile> paths;
 
   bool get hasChanges => files > 0;
 
@@ -41,6 +85,13 @@ class TurnChangeSummary {
       deleted: count('deleted'),
       incomplete: value['incomplete'] == true,
       truncated: value['truncated'] == true,
+      paths: value['paths'] is List
+          ? List.unmodifiable(
+              (value['paths'] as List)
+                  .map(RecordedFile.fromJson)
+                  .whereType<RecordedFile>(),
+            )
+          : const [],
     );
   }
 }

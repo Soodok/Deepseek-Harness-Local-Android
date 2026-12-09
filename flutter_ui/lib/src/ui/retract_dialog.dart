@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../state/turn_plan.dart';
 import '../theme/dsh_theme.dart';
+import '../transport/native_action_transport.dart';
 
 /// What a retraction or an edited send should do, chosen by the person.
 class RetractChoice {
@@ -84,6 +85,10 @@ class _RetractDialogState extends State<_RetractDialog> {
               key: const ValueKey('retract-summary'),
               style: TextStyle(color: palette.inkSoft, fontSize: 13.5, height: 1.5),
             ),
+            if (widget.plan.paths.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              _FileList(plan: widget.plan),
+            ],
             const SizedBox(height: 12),
             if (widget.plan.canRestoreFiles)
               CheckboxListTile(
@@ -137,6 +142,55 @@ class _RetractDialogState extends State<_RetractDialog> {
     );
   }
 }
+/// The files a restore would touch, each with what happens to it, so the
+/// person sees the names before agreeing. A few are listed; the rest counted.
+class _FileList extends StatelessWidget {
+  const _FileList({required this.plan});
+
+  static const shown = 6;
+
+  final TurnPlan plan;
+
+  static String _verb(RecordedFileStatus status) => switch (status) {
+    RecordedFileStatus.created => '删除',
+    RecordedFileStatus.modified => '还原',
+    RecordedFileStatus.deleted => '恢复',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = DshPalette.of(context);
+    final listed = plan.paths.take(shown).toList();
+    final total = plan.files > plan.paths.length ? plan.files : plan.paths.length;
+    final rest = total - listed.length;
+    final style = TextStyle(
+      color: palette.inkSoft,
+      fontSize: 12.5,
+      height: 1.45,
+      fontFamily: 'monospace',
+    );
+    return Column(
+      key: const ValueKey('retract-files'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final file in listed)
+          Text(
+            _verb(file.status) + '  ' + file.path,
+            key: ValueKey('retract-file-' + file.path),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+          ),
+        if (rest > 0)
+          Text(
+            '另有 ' + rest.toString() + ' 个文件',
+            style: TextStyle(color: palette.inkFaint, fontSize: 12),
+          ),
+      ],
+    );
+  }
+}
+
 /// One exclusive choice in the dialog. A plain row keeps the current Flutter
 /// release free of the deprecated Radio group API while staying a real target.
 class _Choice extends StatelessWidget {

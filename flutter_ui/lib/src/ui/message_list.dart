@@ -8,6 +8,7 @@ import '../model/engine_workspace.dart';
 import 'native_workspace_picker.dart';
 import '../state/chat_controller.dart';
 import '../state/message_actions.dart';
+import '../transport/turn_changes_service.dart';
 import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
 import 'action_cards.dart';
@@ -37,6 +38,7 @@ class MessageList extends StatelessWidget {
     this.editingMessageId,
     this.onFileTap,
     this.onFileShare,
+    this.turnChanges,
     this.padding,
     this.edgeBlurInsets,
     this.onStarter,
@@ -59,6 +61,9 @@ class MessageList extends StatelessWidget {
   final String? editingMessageId;
   final FileDeliveryTap? onFileTap;
   final FileDeliveryShare? onFileShare;
+
+  /// Reads the files a turn changed; null on a surface with no Host.
+  final TurnChangesSource? turnChanges;
 
   /// Room reserved for floating chrome; forwarded straight to the list.
   final EdgeInsets? padding;
@@ -100,6 +105,7 @@ class MessageList extends StatelessWidget {
       editingMessageId: editingMessageId,
       onFileTap: onFileTap,
       onFileShare: onFileShare,
+      turnChanges: turnChanges,
       padding: padding,
       edgeBlurInsets: edgeBlurInsets,
       searchRequest: searchRequest,
