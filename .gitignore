@@ -569,3 +569,6 @@ docs/ui-preview/.preview-server.json
 !/harness/m7/execstub.c
 !/scripts/probes/r167_cgroup_gate.sh
 !/scripts/probes/r168_data_gate.sh
+!/scripts/probes/r153_sm_gate.sh
+!/scripts/probes/r154_r162_criteria.sh
+!/scripts/probes/r154_159_gate.sh
