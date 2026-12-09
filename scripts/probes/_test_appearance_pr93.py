@@ -72,9 +72,10 @@ check(
 # ── 5. 引导页的状态与监听（原有约束，防回退） ────────────────────────────
 ob = read(APP / "OnboardingActivity.kt")
 check(
-    "onboarding saves current wizard state and persists dynamic color separately",
-    all(k in ob for k in ("KEY_PAGE", "KEY_LANG", "KEY_ORIENTATION", "KEY_THEME", "KEY_PRIV"))
-    and "ThemeAccent.setSelected" in ob,
+    # 引导 v3 去掉了语言/方向/主题/配色页，这些只在设置页里改；引导只保存自己的状态。
+    "onboarding saves current wizard state",
+    all(k in ob for k in ("KEY_PAGE", "KEY_PRIV", "KEY_PREFER_NATIVE"))
+    and "ThemeAccent.setSelected" not in ob,
 )
 check(
     "onboarding pairs the Shizuku listener",

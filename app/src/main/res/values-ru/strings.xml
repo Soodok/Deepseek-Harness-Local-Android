@@ -1368,6 +1368,22 @@
     <string name="ob_done_cta_failed">Войти и повторить в «Обслуживании»</string>
     <string name="ob_done_cta_lite">Войти · скачать позже</string>
     <string name="ob_done_browse">Сначала осмотреться</string>
+    <!-- 引导 v3：权限 / 模型与 API / 选择界面 -->
+    <string name="ob_perm_title">Разрешения</string>
+    <string name="ob_perm_desc">Выберите, насколько глубоко ИИ может проникать в систему. Обычного режима хватает большинству; изменить можно в любой момент в настройках.</string>
+    <string name="ob_perm_more">Отдельные возможности включаются в Настройки → Разрешения.</string>
+    <string name="ob_model_title">Модель и API-ключ</string>
+    <string name="ob_model_desc">Для чата нужны провайдер модели и API-ключ. Они хранятся в движке, который запускается после настройки, поэтому вводятся уже в приложении.</string>
+    <string name="ob_model_now">Настроить сразу после этого</string>
+    <string name="ob_model_now_desc">Откроет настройки модели, как только движок будет готов</string>
+    <string name="ob_model_later">Позже</string>
+    <string name="ob_model_later_desc">В любой момент: Настройки → Модели</string>
+    <string name="ob_ui_title">Выберите интерфейс</string>
+    <string name="ob_ui_desc">Оба используют один движок и одни и те же беседы; переключиться можно одним касанием.</string>
+    <string name="ob_ui_native">Нативный интерфейс</string>
+    <string name="ob_ui_native_desc">Рекомендуется · сделан для телефона, работает плавнее</string>
+    <string name="ob_ui_web">Веб-интерфейс</string>
+    <string name="ob_ui_web_desc">Полная настольная WebUI со всеми функциями</string>
     <string name="sensitive_kind_calendar">календарь</string>
     <string name="sensitive_kind_contacts">контакты</string>
     <string name="sensitive_kind_sms">текстовые сообщения</string>

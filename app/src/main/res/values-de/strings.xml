@@ -1374,6 +1374,22 @@
     <string name="ob_done_cta_failed">Rein und unter Wartung wiederholen</string>
     <string name="ob_done_cta_lite">App öffnen · später laden</string>
     <string name="ob_done_browse">Erst umsehen</string>
+    <!-- 引导 v3：权限 / 模型与 API / 选择界面 -->
+    <string name="ob_perm_title">Berechtigungen</string>
+    <string name="ob_perm_desc">Lege fest, wie tief die KI ins System greifen darf. Normal passt für die meisten; du kannst es jederzeit in den Einstellungen ändern.</string>
+    <string name="ob_perm_more">Einzelne Fähigkeiten schaltest du unter Einstellungen → Berechtigungen.</string>
+    <string name="ob_model_title">Modell &amp; API-Schlüssel</string>
+    <string name="ob_model_desc">Zum Chatten brauchst du einen Modellanbieter und einen API-Schlüssel. Sie werden in der Engine gespeichert, die erst nach der Einrichtung startet – darum trägst du sie dort ein.</string>
+    <string name="ob_model_now">Direkt danach einrichten</string>
+    <string name="ob_model_now_desc">Öffnet die Modelleinstellungen, sobald die Engine bereit ist</string>
+    <string name="ob_model_later">Später</string>
+    <string name="ob_model_later_desc">Jederzeit unter Einstellungen → Modelle</string>
+    <string name="ob_ui_title">Oberfläche wählen</string>
+    <string name="ob_ui_desc">Beide nutzen dieselbe Engine und dieselben Unterhaltungen; du wechselst mit einem Tipp.</string>
+    <string name="ob_ui_native">Native Oberfläche</string>
+    <string name="ob_ui_native_desc">Empfohlen · fürs Handy gebaut, flüssiger zu bedienen</string>
+    <string name="ob_ui_web">Web-Oberfläche</string>
+    <string name="ob_ui_web_desc">Die vollständige Desktop-WebUI mit allen Funktionen</string>
     <string name="sensitive_kind_calendar">Kalender</string>
     <string name="sensitive_kind_contacts">Kontakte</string>
     <string name="sensitive_kind_sms">SMS</string>

@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""引导页 v3（封面 + 三步：权限 / 模型与 API / 选择界面）回归门禁。
+
+取代 v2 的九页探针。和 v2 一样不测「长什么样」，只测**改了会静默坏掉的行为**：
+
+1. 四页顺序与页面 View 一一对应（少一个就会漏页且不报错）；
+2. 进度与步数不计封面；
+3. 首页「上一步」用 GONE 而不是 INVISIBLE（否则按钮偏右）；
+4. 返回键在封面仍走完成出口（历史 bug：卡死出不去）；
+5. 所有出口都过 finishOnboarding，Root 要两次确认；
+6. su 探测在后台线程（主线程同步跑会 ANR）；
+7. 推荐能力不含高危项；
+8. 三个选择在 commit 里真的落库，MainActivity 在引擎就绪后按它分流且只分流一次；
+9. 不写死字号、圆角、动画时长与色值；关闭动画时时长归零。
+
+## 反向验证
+已验证会变红：
+  · 把 btnBack 的 GONE 改回 INVISIBLE               → check 3 红
+  · 在 RECOMMENDED_CAPS 里加入 NOTIFY_READ           → check 7 红
+  · 把 motionMs 里的 areAnimatorsEnabled 判断删掉    → check 9 红
+  · 把 maybeRouteAfterLaunch 里的 isReady 判断删掉   → check 8 红
+"""
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+APP = os.path.join(ROOT, "app", "src", "main")
+KT = os.path.join(APP, "java", "app", "dsh", "mobile")
+ACT = os.path.join(KT, "OnboardingActivity.kt")
+MAIN = os.path.join(KT, "MainActivity.kt")
+CHOICES = os.path.join(KT, "OnboardingChoices.kt")
+LAYOUT = os.path.join(APP, "res", "layout", "activity_onboarding.xml")
+
+checks = []
+
+
+def read(p):
+    with open(p, encoding="utf-8") as f:
+        return f.read()
+
+
+def check(name, ok, detail=""):
+    checks.append(ok)
+    print(("  ok    " if ok else "  FAIL  ") + name + (("\n         -> " + detail) if not ok and detail else ""))
+
+
+def strip_comments(src):
+    src = re.sub(r"/\*[\s\S]*?\*/", "", src)
+    return re.sub(r"//[^\n]*", "", src)
+
+
+def fn_body(src, signature):
+    """从签名取到配对右花括号；找不到返回空串。"""
+    start = src.find(signature)
+    if start < 0:
+        return ""
+    brace = src.find("{", start)
+    if brace < 0:
+        return ""
+    depth = 0
+    for i in range(brace, len(src)):
+        if src[i] == "{":
+            depth += 1
+        elif src[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return src[start:i + 1]
+    return ""
+
+
+act = read(ACT)
+code = strip_comments(act)
+layout = read(LAYOUT)
+main = read(MAIN)
+choices = read(CHOICES)
+
+print("onboarding v3")
+
+# 1. 四页顺序
+expected = ("pageWelcome", "pagePermissions", "pageModel", "pageInterface")
+block = re.search(r"private val pageIds = listOf\(([\s\S]*?)\)", act)
+ids = tuple(re.findall(r"R\.id\.(\w+)", block.group(1))) if block else ()
+check("four pages are bound in order", ids == expected, "found: %r" % (ids,))
+for pid in expected:
+    check("layout declares %s" % pid, '@+id/%s"' % pid in layout)
+layout_order = [m for m in re.findall(r'android:id="@\+id/(page\w+)"', layout) if m != "pageHost"]
+check("layout stacks the pages in the same order", tuple(layout_order) == expected, "found: %r" % (layout_order,))
+
+# 2. 进度不计封面
+check("progress max excludes the cover", "progress.max = pages.size - 1" in code)
+goto = fn_body(code, "private fun goTo(")
+check("step hint counts from one and skips the cover",
+      "ob_wizard_step_fmt, index, stepCount" in goto and "if (index != 0)" in goto)
+
+# 3. 首页上一步用 GONE
+check("back button is GONE on the cover",
+      "btnBack.visibility = if (index == 0) View.GONE else View.VISIBLE" in goto)
+
+# 4. 返回键
+back = fn_body(code, "override fun onBackPressed()")
+check("back on the cover finishes onboarding", "finishOnboarding()" in back and "goTo(page - 1)" in back)
+
+# 5. 出口与 Root 双确认
+check("commitNow is only reached via finishOnboarding or the root dialogs",
+      code.count("commitNow()") == 5, "found %d calls" % code.count("commitNow()"))
+fin = fn_body(code, "private fun finishOnboarding()")
+check("root needs two confirmations", "warnRoot {" in fin and "warnRootAgain {" in fin)
+check("root dialogs guard against a second commit", "if (rootConfirmPending) return" in fin)
+
+# 6. su 探测在后台
+probe = fn_body(code, "private fun probeCapabilities()")
+check("su probe runs on a background thread", "Thread(" in probe and "runOnUiThread" in probe)
+check("no requestedOrientation is set", "requestedOrientation" not in code)
+
+# 7. 推荐能力
+rec = re.search(r"val RECOMMENDED_CAPS = listOf\(([\s\S]*?)\)", act)
+check("recommended caps list is parseable", rec is not None)
+if rec:
+    for banned in ("NOTIFY_READ", "NOTIFY_ACTION", "PERSONAL_SMS", "PERSONAL_CALLS",
+                   "INPUTWATCH", "KEYWATCH", "APPDATA", "ROOT"):
+        check("recommended caps exclude %s" % banned, "CapabilityGate.%s" % banned not in rec.group(1))
+
+# 8. 选择落库与分流
+commit = fn_body(code, "private fun commitNow()")
+check("privilege mode is saved", "Privilege.setMode(this, selectedPriv)" in commit)
+check("recommended caps are applied only when chosen",
+      "if (enableRecommended)" in commit and "CapabilityGate.setEnabled(this, it, true)" in commit)
+check("interface choice is saved", "OnboardingChoices.setPreferNativeUi(this, preferNative)" in commit)
+check("model choice is saved", "OnboardingChoices.setOpenModelsOnce(this, openModelsAfter)" in commit)
+check("onboarded flag is set", "Privilege.markOnboarded(this)" in commit)
+check("open-models flag is consumed once", "remove(KEY_OPEN_MODELS)" in fn_body(choices, "fun consumeOpenModels("))
+route = fn_body(main, "private fun maybeRouteAfterLaunch(")
+check("MainActivity routes only when the engine is ready",
+      "!launchRoutePending || !coldEntryCoordinator.isReady(snapshot)" in route)
+check("MainActivity opens model settings from the flag",
+      "OnboardingChoices.consumeOpenModels(this)" in route and 'settingsIntent(this, "models")' in route)
+check("MainActivity enters native UI through the cold-entry coordinator",
+      "OnboardingChoices.preferNativeUi(this)" in route and "coldEntryCoordinator.request()" in route)
+check("routing happens once per fresh launch",
+      "launchRoutePending = savedInstanceState == null" in main)
+for key in ("KEY_PAGE", "KEY_PRIV", "KEY_RECOMMENDED", "KEY_OPEN_MODELS", "KEY_PREFER_NATIVE"):
+    check("%s survives recreate" % key, ("putInt(%s" % key in code or "putString(%s" % key in code
+                                          or "putBoolean(%s" % key in code))
+
+# 9. 令牌
+check("no hard-coded text sizes in the activity", re.search(r"\btextSize\s*=", code) is None)
+check("no hard-coded corner radii in the activity", re.search(r"cornerRadius\s*=", code) is None)
+check("no literal animation durations", re.search(r"setDuration\(\s*\d", code) is None
+      and re.search(r"duration\s*=\s*\d", code) is None)
+check("no colour literals in the activity", re.search(r"0x[0-9A-Fa-f]{8}|Color\.parseColor", code) is None)
+motion = fn_body(code, "private fun motionMs(")
+check("durations come from theme motion attributes",
+      "MotionUtils.resolveThemeDuration" in motion and "motionDuration" in code)
+check("durations drop to zero when animations are off", "ValueAnimator.areAnimatorsEnabled()" in motion)
+check("layout has no textSize literals", "android:textSize=" not in layout)
+check("layout has no colour literals", re.search(r'"#[0-9A-Fa-f]{6,8}"', layout) is None)
+check("layout cards take the card radius token",
+      "dshCardRadius" in layout and re.search(r'cardCornerRadius="\d', layout) is None)
+
+print()
+if all(checks):
+    print("All onboarding v3 checks passed (%d checks)." % len(checks))
+    sys.exit(0)
+print("FAILED: %d of %d checks." % (checks.count(False), len(checks)))
+sys.exit(1)

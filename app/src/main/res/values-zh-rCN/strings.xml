@@ -1369,6 +1369,22 @@
     <string name="ob_done_cta_failed">进入维护里重试</string>
     <string name="ob_done_cta_lite">进入应用 · 需要时下载</string>
     <string name="ob_done_browse">先浏览应用</string>
+    <!-- 引导 v3：权限 / 模型与 API / 选择界面 -->
+    <string name="ob_perm_title">权限</string>
+    <string name="ob_perm_desc">决定 AI 能深入系统到什么程度。大多数人选普通就够了，之后随时可以在设置里改。</string>
+    <string name="ob_perm_more">逐项的能力开关在 设置 → 权限管理 里。</string>
+    <string name="ob_model_title">模型与 API Key</string>
+    <string name="ob_model_desc">对话需要先配置模型服务商和 API Key。它们保存在引擎里，引擎在引导结束后才启动，所以要进应用后再填。</string>
+    <string name="ob_model_now">引导结束后马上去配置</string>
+    <string name="ob_model_now_desc">引擎就绪后自动打开模型配置页</string>
+    <string name="ob_model_later">以后再说</string>
+    <string name="ob_model_later_desc">随时可以在 设置 → 模型配置 里找到</string>
+    <string name="ob_ui_title">选择界面</string>
+    <string name="ob_ui_desc">两种界面用的是同一个引擎、同一份对话，随时可以一键切换。</string>
+    <string name="ob_ui_native">原生界面</string>
+    <string name="ob_ui_native_desc">推荐 · 为手机设计，操作更顺滑</string>
+    <string name="ob_ui_web">网页界面</string>
+    <string name="ob_ui_web_desc">完整的桌面版 WebUI，功能最全</string>
     <string name="sensitive_kind_calendar">日历</string>
     <string name="sensitive_kind_contacts">联系人</string>
     <string name="sensitive_kind_sms">短信</string>

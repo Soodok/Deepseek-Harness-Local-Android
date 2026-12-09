@@ -188,6 +188,11 @@ class MainActivity : ThemedActivity() {
     private var splashDismissed = false
     private var startupWebReady = false
     private var forwardedShare: String? = null
+    /**
+     * 本次冷启动还要不要按引导里的选择分流（打开模型配置 / 进原生界面）。
+     * 只在全新启动时做一次：转屏重建、从原生界面返回、分享拉起都不再触发。
+     */
+    private var launchRoutePending = false
     private var splashMinMs = 700L
     /** 当前 Activity 已应用的主题；从设置页返回时检测变化并 recreate。 */
     private var appliedTheme: ThemeMode? = null
@@ -227,6 +232,8 @@ class MainActivity : ThemedActivity() {
             finish()
             return
         }
+        launchRoutePending = savedInstanceState == null &&
+            intent?.action != NativeChatActivity.ACTION_SHARED_DRAFT
         setContentView(R.layout.activity_main)
 
         // 记录本页生效的语言（onResume 里比对，设置页改过就重建本页）
@@ -314,6 +321,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         uiScope.launch {
             app.supervisor.state.collectLatest {
                 coldEntryCoordinator.onHostChanged(it.coldEntrySnapshot())
+                maybeRouteAfterLaunch(it.coldEntrySnapshot())
                 render(it)
             }
         }
@@ -473,6 +481,26 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             NativeEntryProcess.ids,
             NATIVE_ENTRY_PREPARATION_TIMEOUT_MS,
         )
+    }
+
+    /**
+     * 按引导里的选择分流，引擎就绪后执行一次（见 [OnboardingChoices]）。
+     *
+     * 等就绪再做：原生界面和模型配置都要读引擎，没起来时进去只会看到空页。
+     * 入口被拒（还没 onResume、已有一次进入在途）就留着，等下一次状态变化或 onResume 再试。
+     */
+    private fun maybeRouteAfterLaunch(snapshot: HostSnapshot) {
+        if (!launchRoutePending || !coldEntryCoordinator.isReady(snapshot)) return
+        if (OnboardingChoices.consumeOpenModels(this)) {
+            launchRoutePending = false
+            startActivity(NativeChatActivity.settingsIntent(this, "models"))
+            return
+        }
+        if (!OnboardingChoices.preferNativeUi(this)) {
+            launchRoutePending = false
+            return
+        }
+        if (coldEntryCoordinator.request() == EntryDecision.Accepted) launchRoutePending = false
     }
 
     private fun requestNativeChat() {
@@ -681,6 +709,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         }
         sessionHandoff.resume()
         coldEntryCoordinator.onResume()
+        lastRenderedState?.let { maybeRouteAfterLaunch(it.coldEntrySnapshot()) }
         if (intent?.action == NativeChatActivity.ACTION_SHARED_DRAFT) {
             if (RuntimeInstaller(this).needsRuntimeDownload()) return
             val batch = intent.getStringExtra(NativeChatActivity.EXTRA_SHARE_BATCH) ?: return

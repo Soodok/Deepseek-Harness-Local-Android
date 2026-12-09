@@ -186,7 +186,8 @@ class ColdEntryCoordinator(
         return EntryDecision.Accepted
     }
 
-    private fun isReady(snapshot: HostSnapshot): Boolean =
+    /** 引擎是否已到可以进原生界面的状态；MainActivity 的启动分流也用这一条判据。 */
+    fun isReady(snapshot: HostSnapshot): Boolean =
         !snapshot.epoch.isNullOrBlank() && snapshot.hasLoadableUrl && (snapshot.phase == HostPhase.Healthy || snapshot.phase == HostPhase.SafeMode)
 
     /** Every async continuation checks ownership before touching any current request. */

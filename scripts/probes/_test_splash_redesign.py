@@ -203,8 +203,9 @@ for qualifier in ("values", "values-night"):
 # 要落在五种光晕上 —— 这里必须按每种强调色各算一遍，只看纯背景是不够的。
 _LAYOUT_ONB = read(os.path.join(
     ROOT, "app/src/main/res/layout/activity_onboarding.xml"))
+# 引导 v3 去掉了完成页（doneLogo + 光晕），鲸鱼只剩欢迎页这一只，落在 colorSurface 上。
 check("onboarding logo is tinted",
-      re.search(r'android:id="@\+id/doneLogo"[^>]*android:tint=', _LAYOUT_ONB, re.S)
+      re.search(r'android:src="@drawable/ic_launcher_foreground"\s*android:tint=', _LAYOUT_ONB)
       is not None)
 check("onboarding logo tint does not reuse the splash tint",
       "@color/onboarding_logo_tint" in _LAYOUT_ONB

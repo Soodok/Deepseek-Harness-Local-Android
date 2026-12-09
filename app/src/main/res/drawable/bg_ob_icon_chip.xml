@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 引导页欢迎页能力行的图标底：强调色浅底 + 图标格圆角令牌。
+     颜色与圆角都取主题属性，换配色、换风格时自动跟着变，不在代码里重涂。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="?attr/dshAccentSoft" />
+    <corners android:radius="?attr/dshIconChipRadius" />
+</shape>

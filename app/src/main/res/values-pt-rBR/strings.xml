@@ -1328,6 +1328,22 @@
     <string name="ob_done_cta_failed">Entrar e tentar em Manutenção</string>
     <string name="ob_done_cta_lite">Entrar · baixar depois</string>
     <string name="ob_done_browse">Ver primeiro</string>
+    <!-- 引导 v3：权限 / 模型与 API / 选择界面 -->
+    <string name="ob_perm_title">Permissões</string>
+    <string name="ob_perm_desc">Escolha até onde a IA pode chegar no sistema. Normal atende a maioria; dá para mudar a qualquer momento nas Configurações.</string>
+    <string name="ob_perm_more">As chaves de cada recurso ficam em Configurações → Permissões.</string>
+    <string name="ob_model_title">Modelo e chave de API</string>
+    <string name="ob_model_desc">Para conversar é preciso um provedor de modelo e uma chave de API. Eles ficam salvos no motor, que só inicia depois da configuração, então você os preenche lá dentro.</string>
+    <string name="ob_model_now">Configurar logo em seguida</string>
+    <string name="ob_model_now_desc">Abre as configurações de modelo assim que o motor estiver pronto</string>
+    <string name="ob_model_later">Depois</string>
+    <string name="ob_model_later_desc">Disponível a qualquer momento em Configurações → Modelos</string>
+    <string name="ob_ui_title">Escolha a interface</string>
+    <string name="ob_ui_desc">As duas usam o mesmo motor e as mesmas conversas, e você troca de uma para a outra com um toque.</string>
+    <string name="ob_ui_native">Interface nativa</string>
+    <string name="ob_ui_native_desc">Recomendada · feita para o celular, mais fluida</string>
+    <string name="ob_ui_web">Interface web</string>
+    <string name="ob_ui_web_desc">A WebUI completa do desktop, com todos os recursos</string>
     <string name="sensitive_kind_calendar">calendário</string>
     <string name="sensitive_kind_contacts">contatos</string>
     <string name="sensitive_kind_sms">SMS</string>

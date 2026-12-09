@@ -1317,6 +1317,22 @@
     <string name="ob_done_cta_failed">เข้าแล้วลองใหม่ในส่วนบำรุงรักษา</string>
     <string name="ob_done_cta_lite">เข้าแอป · ดาวน์โหลดภายหลัง</string>
     <string name="ob_done_browse">ดูก่อน</string>
+    <!-- 引导 v3：权限 / 模型与 API / 选择界面 -->
+    <string name="ob_perm_title">สิทธิ์</string>
+    <string name="ob_perm_desc">เลือกว่า AI จะเข้าถึงระบบได้ลึกแค่ไหน โหมดปกติเหมาะกับคนส่วนใหญ่ และเปลี่ยนได้ทุกเมื่อในการตั้งค่า</string>
+    <string name="ob_perm_more">สวิตช์ความสามารถแต่ละรายการอยู่ที่ การตั้งค่า → สิทธิ์</string>
+    <string name="ob_model_title">โมเดลและ API key</string>
+    <string name="ob_model_desc">การแชตต้องมีผู้ให้บริการโมเดลและ API key ซึ่งจะบันทึกไว้ในเอนจิน เอนจินเริ่มทำงานหลังตั้งค่าเสร็จ จึงต้องกรอกในแอป</string>
+    <string name="ob_model_now">ตั้งค่าทันทีหลังจากนี้</string>
+    <string name="ob_model_now_desc">เปิดหน้าตั้งค่าโมเดลเมื่อเอนจินพร้อม</string>
+    <string name="ob_model_later">ไว้ทีหลัง</string>
+    <string name="ob_model_later_desc">หาได้ทุกเมื่อที่ การตั้งค่า → โมเดล</string>
+    <string name="ob_ui_title">เลือกอินเทอร์เฟซ</string>
+    <string name="ob_ui_desc">ทั้งสองแบบใช้เอนจินและบทสนทนาเดียวกัน สลับกันได้ในแตะเดียว</string>
+    <string name="ob_ui_native">อินเทอร์เฟซเนทีฟ</string>
+    <string name="ob_ui_native_desc">แนะนำ · ออกแบบมาสำหรับมือถือ ใช้งานลื่นกว่า</string>
+    <string name="ob_ui_web">อินเทอร์เฟซเว็บ</string>
+    <string name="ob_ui_web_desc">WebUI เวอร์ชันเดสก์ท็อปครบทุกฟีเจอร์</string>
     <string name="sensitive_kind_calendar">ปฏิทิน</string>
     <string name="sensitive_kind_contacts">รายชื่อ</string>
     <string name="sensitive_kind_sms">ข้อความ SMS</string>

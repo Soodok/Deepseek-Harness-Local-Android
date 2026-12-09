@@ -1370,6 +1370,22 @@
     <string name="ob_done_cta_failed">Enter and retry in Maintenance</string>
     <string name="ob_done_cta_lite">Enter app · download later</string>
     <string name="ob_done_browse">Look around first</string>
+    <!-- 引导 v3：权限 / 模型与 API / 选择界面 -->
+    <string name="ob_perm_title">Permissions</string>
+    <string name="ob_perm_desc">Choose how deep the AI may reach into the system. Normal suits most people; you can change it anytime in Settings.</string>
+    <string name="ob_perm_more">Per-capability switches live in Settings → Permissions.</string>
+    <string name="ob_model_title">Model &amp; API key</string>
+    <string name="ob_model_desc">Chatting needs a model provider and an API key. They are saved inside the engine, which starts once setup is done, so you fill them in there.</string>
+    <string name="ob_model_now">Set it up right after this</string>
+    <string name="ob_model_now_desc">Opens model settings as soon as the engine is ready</string>
+    <string name="ob_model_later">Later</string>
+    <string name="ob_model_later_desc">Find it anytime in Settings → Models</string>
+    <string name="ob_ui_title">Choose your interface</string>
+    <string name="ob_ui_desc">Both use the same engine and the same conversations, and each is one tap away from the other.</string>
+    <string name="ob_ui_native">Native interface</string>
+    <string name="ob_ui_native_desc">Recommended · built for the phone, smoother to use</string>
+    <string name="ob_ui_web">Web interface</string>
+    <string name="ob_ui_web_desc">The full desktop WebUI with every feature</string>
     <string name="sensitive_kind_calendar">calendar</string>
     <string name="sensitive_kind_contacts">contacts</string>
     <string name="sensitive_kind_sms">text messages</string>
