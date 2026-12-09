@@ -92,6 +92,16 @@ NullPointerException: Attempt to invoke interface method
 'boolean android.view.IWindowManager.hasNavigationBar(int)' on a null object reference
 ```
 
+### 4.0b 第六层与对照实验（2026-12-08 晚）
+
+| 层 | 卡点 | 解法 / 结果 |
+|---|---|---|
+| 6 | `IWindowManager.hasNavigationBar()` 为 null（NPE）| ✅ 注入动态 Proxy（字段真名 **`sWindowManagerService`**，不是 `sWindowManager`）|
+| 7 | **PMS 拒绝改组件状态**（`Attempt to change component state`）| ❌ 真实系统权限检查，代理绕不过 |
+| 对照 | 换 `CaptivePortalLoginActivity` | PMS 过了，但撞 `IContentProvider` 为 null |
+
+**结论：卡点不是「所有 Activity 都不行」，而是「取决于它 `onCreate` 里做什么」。**
+每换一个就往下一层撞新的真实系统依赖（PMS 权限 → ContentProvider → …）。
 ### 4.1 原以为的障碍（均已推翻，保留供参考）
 
 已经推倒的墙：
