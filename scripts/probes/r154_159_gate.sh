@@ -12,8 +12,8 @@ echo PRECHECK_OK
 
 cp $BAK $CFG
 # ---- 负对照 1：基线时 power/display 必须不存在（证明判据有区分度）----
-B_PW=$(service check power 2>/dev/null | grep -c 'not found')
-B_DP=$(service check display 2>/dev/null | grep -c 'not found')
+B_PW=$(service check power 2>/dev/null | grep -c '^Service power: not found')
+B_DP=$(service check display 2>/dev/null | grep -c '^Service display: not found')
 echo "baseline power_notfound=$B_PW display_notfound=$B_DP"
 [ "$B_PW" -ge 1 ] && ok 1 "baseline: power absent (discrimination)" || ok 0 "baseline: power absent"
 [ "$B_DP" -ge 1 ] && ok 1 "baseline: display absent (discrimination)" || ok 0 "baseline: display absent"
@@ -42,7 +42,7 @@ i=0
 while [ -d /proc/$BG ] && [ $i -lt 400 ]; do
   for n in activity package window power display input; do
     R=$(service check $n 2>/dev/null | tr -d '\r')
-    case "$R" in *found*) echo "$n" >> /data/local/tmp/six2.txt;; esac
+    case "$R" in *": found"*) echo "$n" >> /data/local/tmp/six2.txt;; esac
   done
   i=$((i+1))
 done
@@ -60,8 +60,8 @@ done
 sleep 2
 kill $BG 2>/dev/null
 sleep 3
-A_PW=$(service check power 2>/dev/null | grep -c 'not found')
-A_DP=$(service check display 2>/dev/null | grep -c 'not found')
+A_PW=$(service check power 2>/dev/null | grep -c '^Service power: not found')
+A_DP=$(service check display 2>/dev/null | grep -c '^Service display: not found')
 echo "after power_notfound=$A_PW display_notfound=$A_DP"
 [ "$A_PW" -ge 1 ] && ok 1 "power gone after our process dies" || ok 0 "power gone after exit"
 [ "$A_DP" -ge 1 ] && ok 1 "display gone after our process dies" || ok 0 "display gone after exit"
