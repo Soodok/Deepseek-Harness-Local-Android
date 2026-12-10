@@ -75,9 +75,9 @@ ck err_enotdir     "$o4" 'Not a directory'
 ck err_enotempty   "$o4" 'Directory not empty'
 
 echo '== 只读与挂载（R38/R54）'
-o5=$(G 'bb=/bin/busybox; $bb touch /system/zz 2>&1; echo EROFS_RC=$?; $bb ls /system | $bb head -3; /system/bin/toybox echo BIONIC_OK')
+o5=$(G 'bb=/bin/busybox; $bb touch /system/zz 2>&1; echo EROFS_RC=$?; echo "SYS_LS:$($bb ls /system | $bb head -3 | $bb tr "\n" ",")"; /system/bin/toybox echo BIONIC_OK')
 ck system_erofs    "$o5" 'Read-only file system'
-ck system_mounted  "$o5" 'apex'
+ck system_mounted  "$o5" 'SYS_LS:.*apex'
 ck bionic_exec     "$o5" 'BIONIC_OK'
 
 echo '== 工具链（R-D1/R231/R232）'

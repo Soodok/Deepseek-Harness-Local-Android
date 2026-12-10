@@ -63,3 +63,27 @@ echo "SYSC:$($bb ls /sys/class | $bb head -2 | $bb tr "\n" ",")"
 43 条断言里 5 条（约 12%）是「永远成立」的。
 这类断言不会让门禁变红，只会让门禁**失去发现问题的能力**——
 比红更危险，因为没人会去查一个一直是绿的项。
+
+## 追加：最后一条 `system_mounted` 也已修（同一轮内）
+
+原来：`ck system_mounted "$o5" 'apex'`（裸词，`ls: /apex: No such file` 也会命中）。
+
+改法：采集侧输出 `SYS_LS:<前 3 项逗号连接>`，断言只认 `SYS_LS:.*apex`。
+
+### 中间踩了一个 BRE 坑
+
+第一版写 `'SYS_LS:.*(apex|bin)'`，正例直接 FAIL。
+原因：`ck` 用的是 `grep -q`，走 **BRE**——裸 `(...)` 是字面量，分组要写 `\(...\)`、或 `\|`。
+改成不带分组的 `'SYS_LS:.*apex'` 后正常。
+
+### 三态
+
+| 状态 | 结果 |
+|---|---|
+| 正常 | `MATRIX PASS=42 FAIL=0 TOTAL=42`（×3），`SKIP gcc_present` |
+| 负对照：去掉 `-m /system:/system` | `FAIL system_erofs`、`FAIL system_mounted` → `PASS=39 FAIL=3` |
+
+## 最终：本机 m2 门禁审计完成
+
+6 条断言（`gcc_present` / `root_bin` / `root_usr` / `dev_random` / `devsocket_nonzero` / `sys_class` / `system_mounted`）
+从「裸词匹配」改为「标记 + 内容」，且每条都有正例与负对照实测。
