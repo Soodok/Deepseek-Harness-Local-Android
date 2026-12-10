@@ -50,7 +50,7 @@ import com.google.android.material.textview.MaterialTextView
  *
  * ## 为什么模型页不直接填 API Key
  *  Key 存在引擎里，引导阶段引擎还没启动，存不进去。所以这一步只记下用户的选择，
- *  引擎就绪后由 MainActivity 打开原生设置的「模型配置」页（见 [OnboardingChoices]）。
+ *  引擎就绪后由 MainActivity 打开原生设置首页（「登录 DeepSeek」在那里；见 [OnboardingChoices]）。
  *
  * ## 保留下来的既有行为（不要退化）
  *  · Root 双警告：选 Root 后两次确认才落库；任一取消都回落普通并完成引导；

@@ -1385,7 +1385,7 @@
     <string name="ob_model_title">模型与 API Key</string>
     <string name="ob_model_desc">对话需要先配置模型服务商和 API Key。它们保存在引擎里，引擎在引导结束后才启动，所以要进应用后再填。</string>
     <string name="ob_model_now">引导结束后马上去配置</string>
-    <string name="ob_model_now_desc">引擎就绪后自动打开模型配置页</string>
+    <string name="ob_model_now_desc">引擎就绪后打开设置，在那里登录 DeepSeek 即可开始对话</string>
     <string name="ob_model_later">以后再说</string>
     <string name="ob_model_later_desc">随时可以在 设置 → 模型配置 里找到</string>
     <string name="ob_ui_title">选择界面</string>
@@ -1902,7 +1902,8 @@
     <string name="linux_workbench_image_not_installed">未安装</string>
     <string name="linux_workbench_image_unavailable">本机不支持</string>
     <string name="linux_workbench_setup_title">首次配置</string>
-    <string name="linux_workbench_setup_sub">3 步，完成后即可使用</string>
+    <string name="linux_workbench_setup_sub">每一步做完会自动进入下一步，可以离开本页，进度不会丢。</string>
+    <string name="linux_workbench_setup_remaining">还差 %1$d 步就能用</string>
     <string name="linux_workbench_step_choose">选择系统镜像</string>
     <string name="linux_workbench_step_choose_sub">体积最小的镜像解压即可用</string>
     <string name="linux_workbench_step_unpack">解压到私有目录</string>

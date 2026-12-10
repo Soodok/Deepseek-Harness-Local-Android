@@ -1333,7 +1333,7 @@
     <string name="ob_model_title">โมเดลและ API key</string>
     <string name="ob_model_desc">การแชตต้องมีผู้ให้บริการโมเดลและ API key ซึ่งจะบันทึกไว้ในเอนจิน เอนจินเริ่มทำงานหลังตั้งค่าเสร็จ จึงต้องกรอกในแอป</string>
     <string name="ob_model_now">ตั้งค่าทันทีหลังจากนี้</string>
-    <string name="ob_model_now_desc">เปิดหน้าตั้งค่าโมเดลเมื่อเอนจินพร้อม</string>
+    <string name="ob_model_now_desc">เปิดการตั้งค่าเมื่อเอนจินพร้อม แล้วลงชื่อเข้าใช้ DeepSeek ที่นั่น</string>
     <string name="ob_model_later">ไว้ทีหลัง</string>
     <string name="ob_model_later_desc">หาได้ทุกเมื่อที่ การตั้งค่า → โมเดล</string>
     <string name="ob_ui_title">เลือกอินเทอร์เฟซ</string>
@@ -1847,7 +1847,8 @@
     <string name="linux_workbench_image_not_installed">Not installed</string>
     <string name="linux_workbench_image_unavailable">Unsupported on this device</string>
     <string name="linux_workbench_setup_title">First-run setup</string>
-    <string name="linux_workbench_setup_sub">3 steps to a working environment</string>
+    <string name="linux_workbench_setup_sub">แต่ละขั้นตอนจะไปต่อเอง ออกจากหน้านี้ได้ ความคืบหน้าไม่หาย</string>
+    <string name="linux_workbench_setup_remaining">เหลืออีก %1$d ขั้นตอน</string>
     <string name="linux_workbench_step_choose">Choose a system image</string>
     <string name="linux_workbench_step_choose_sub">The smallest image unpacks ready to use</string>
     <string name="linux_workbench_step_unpack">Unpack to private storage</string>

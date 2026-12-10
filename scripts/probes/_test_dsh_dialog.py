@@ -12,7 +12,8 @@
 5. 工作目录行：路径在标题列里当副标题、从中间省略，不再放在行尾挤掉标题；
 6. 引导动效：关闭动画时光晕呼吸不启动、完成时刻不播（直接进入应用）；
 7. 设置体系整理：选择类弹窗统一、语言副标题真的刷新、下载代理挪到升级页、维护页分三组、
-   两个「状态」行不同名、语音测试只在语音页、能力磁贴各有图标且同排等高、缺权限显示「去授权」。
+   两个「状态」行不同名、语音测试只在语音页、能力磁贴各有图标且同排等高、缺权限显示「去授权」；
+8. Linux 工作台 B 版：配色取主题角色、步骤时间线在最前、当前步是卡片、标题显示剩余步数。
 
 ## 反向验证
 已验证会变红：
@@ -193,6 +194,32 @@ a11y = strip_comments(read(KT, "A11ySettingsActivity.kt"))
 check("overlay row shows its precondition instead of toasting",
       "SettingUi.setRowAvailable(findViewById(R.id.rowA11yOverlay), svcOn)" in a11y
       and "toast(getString(R.string.a11y_overlay_need_service))" not in a11y)
+
+# 8. Linux 工作台 B 版（2026-12 用户选定：步骤引导优先 + 原生化配色）
+pal = strip_comments(read(KT, "LinuxWorkbenchPalette.kt"))
+check("workbench neutrals come from Material theme roles",
+      all(r in pal for r in ("attr.colorSurface", "attr.colorSurfaceContainer", "attr.colorOutlineVariant",
+                             "attr.colorOnSurface", "attr.colorOnSurfaceVariant")))
+check("workbench accent follows the theme primary when the container runs", "HeroTone.ACTIVE -> primary" in pal)
+wbv = strip_comments(read(KT, "LinuxWorkbenchView.kt"))
+build = fn_body(wbv, "fun build(): View")
+order = [build.find(x) for x in ("buildSetup()", "buildBanner()", "buildHero()", "buildImages()")]
+check("B layout: step timeline comes first, then banner, then hero",
+      all(i >= 0 for i in order) and order == sorted(order))
+check("workbench decides dark from the theme surface, not system uiMode",
+      "UI_MODE_NIGHT_MASK" not in build and "isColorLight" in build)
+step = fn_body(wbv, "private fun stepRow(")
+check("timeline step has a dot and a connector", "connector" in step and "STEP_DOT" in step)
+render = fn_body(wbv, "fun render(")
+check("timeline headline counts the remaining steps", "linux_workbench_setup_remaining" in render)
+check("current step is drawn as a card, others as light rows",
+      "mark == StepMark.CURRENT" in render and "row.content.background = null" in render)
+for loc in ("values", "values-zh-rCN", "values-de", "values-pt-rBR", "values-th", "values-ru"):
+    check("%s has the remaining-steps headline" % loc,
+          '<string name="linux_workbench_setup_remaining">' in read(RES, loc, "strings.xml"))
+la = strip_comments(read(KT, "LinuxActivity.kt"))
+check("Linux activity no longer paints with static text colours",
+      "getColor(R.color.text_primary)" not in la and "getColor(R.color.text_secondary)" not in la)
 
 print()
 if all(checks):

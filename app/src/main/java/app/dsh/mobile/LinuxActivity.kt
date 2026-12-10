@@ -251,7 +251,10 @@ class LinuxActivity : ThemedActivity() {
     private fun buildRoot(): View {
         scrollView = ScrollView(this).apply {
             isFillViewport = true
-            setBackgroundColor(getColor(R.color.wb_bg))
+            // 页面底跟主题走（B 版原生化）：与卡面、文字同一套 Material 角色
+            setBackgroundColor(com.google.android.material.color.MaterialColors.getColor(
+                this@LinuxActivity, com.google.android.material.R.attr.colorSurface, getColor(R.color.wb_bg),
+            ))
         }
         wb = LinuxWorkbenchView(this) { action -> onWorkbenchAction(action) }
         val root = wb.build() as LinearLayout
@@ -283,7 +286,7 @@ class LinuxActivity : ThemedActivity() {
     private fun legacyRoot(): View {
         val scroll = ScrollView(this).apply {
             isFillViewport = true
-            setBackgroundColor(getColor(R.color.bg))
+            setBackgroundColor(dshColor(R.attr.dshBg, R.color.bg))
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -382,7 +385,7 @@ class LinuxActivity : ThemedActivity() {
         addView(TextView(this@LinuxActivity).apply {
             text = getString(R.string.linux_screen_hint)
             textSize = 12f
-            setTextColor(getColor(R.color.text_secondary))
+            setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
             setPadding(0, dp(8), 0, dp(6))
         })
         addView(actionRow(
@@ -816,7 +819,7 @@ class LinuxActivity : ThemedActivity() {
             text = getString(R.string.linux_title)
             textSize = 20f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(getColor(R.color.text_primary))
+            setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
             setPadding(dp(10), 0, 0, 0)
         })
         setPadding(0, 0, 0, dp(12))
@@ -923,11 +926,11 @@ class LinuxActivity : ThemedActivity() {
         col.addView(TextView(this).apply {
             text = getString(R.string.linux_engine_mode)
             textSize = 15f
-            setTextColor(getColor(R.color.text_primary))
+            setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
         })
         modeStatus = TextView(this).apply {
             textSize = 12f
-            setTextColor(getColor(R.color.text_secondary))
+            setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
             setPadding(0, dp(2), 0, 0)
         }
         col.addView(modeStatus)
@@ -953,7 +956,7 @@ class LinuxActivity : ThemedActivity() {
             else -> getString(R.string.linux_mode_fallback, reason.ifBlank { "unknown" })
         }
         val active = running == app.dsh.mobile.engine.EngineModeSelector.Mode.LINUX
-        modeStatus?.setTextColor(getColor(if (active) R.color.success else R.color.text_secondary))
+        modeStatus?.setTextColor(if (active) dshColor(R.attr.dshSuccess, R.color.success) else dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
     }
 
     private fun toggleEngineMode() {
@@ -1007,18 +1010,18 @@ class LinuxActivity : ThemedActivity() {
                 addView(TextView(this@LinuxActivity).apply {
                     text = title
                     textSize = 15f
-                    setTextColor(getColor(R.color.text_primary))
+                    setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
                 })
                 addView(TextView(this@LinuxActivity).apply {
                     text = sub
                     textSize = 12f
-                    setTextColor(getColor(R.color.text_secondary))
+                    setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
                     setPadding(0, dp(2), 0, 0)
                 })
             })
             addView(ImageView(this@LinuxActivity).apply {
                 setImageResource(R.drawable.ic_chevron)
-                setColorFilter(getColor(R.color.text_secondary))
+                setColorFilter(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
                 layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
             })
             setOnClickListener { onTap() }
@@ -1029,7 +1032,7 @@ class LinuxActivity : ThemedActivity() {
             text = getString(R.string.linux_console_hint)
             textSize = 12f
             typeface = Typeface.MONOSPACE
-            setTextColor(getColor(R.color.text_secondary))
+            setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
             setPadding(0, 0, 0, dp(8))
             setTextIsSelectable(true)
         }
@@ -1049,8 +1052,8 @@ class LinuxActivity : ThemedActivity() {
             hint = getString(R.string.linux_console_placeholder)
             textSize = 13f
             typeface = Typeface.MONOSPACE
-            setTextColor(getColor(R.color.text_primary))
-            setHintTextColor(getColor(R.color.text_secondary))
+            setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
+            setHintTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             background = null
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1158,13 +1161,13 @@ class LinuxActivity : ThemedActivity() {
                     text = getString(title)
                     textSize = 15f
                     setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(getColor(R.color.text_primary))
+                    setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 })
                 addView(TextView(this@LinuxActivity).apply {
                     text = getString(R.string.linux_guide_hide)
                     textSize = 12f
-                    setTextColor(getColor(R.color.text_secondary))
+                    setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
                     setPadding(dp(8), dp(4), 0, dp(4))
                     isClickable = true
                     setOnClickListener {
@@ -1176,7 +1179,7 @@ class LinuxActivity : ThemedActivity() {
             addView(TextView(this@LinuxActivity).apply {
                 text = body
                 textSize = 12.5f
-                setTextColor(getColor(R.color.text_secondary))
+                setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
                 setPadding(0, dp(6), 0, 0)
                 setLineSpacing(dp(3).toFloat(), 1f)
             })
@@ -1194,7 +1197,7 @@ class LinuxActivity : ThemedActivity() {
                     text = getString(R.string.linux_next_steps)
                     textSize = 12f
                     setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(getColor(R.color.text_primary))
+                    setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
                     setPadding(0, dp(10), 0, dp(2))
                 })
                 addView(actionRow(
@@ -1373,7 +1376,7 @@ class LinuxActivity : ThemedActivity() {
             addView(TextView(this@LinuxActivity).apply {
                 text = getString(R.string.linux_distro_sub)
                 textSize = 12f
-                setTextColor(getColor(R.color.text_secondary))
+                setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
                 setPadding(0, 0, 0, dp(2))
             })
 
@@ -1434,7 +1437,7 @@ class LinuxActivity : ThemedActivity() {
             addView(TextView(this@LinuxActivity).apply {
                 text = getString(R.string.linux_distro_engine_note)
                 textSize = 11f
-                setTextColor(getColor(R.color.text_secondary))
+                setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
                 setPadding(0, dp(10), 0, 0)
             })
         })
@@ -1473,7 +1476,7 @@ class LinuxActivity : ThemedActivity() {
         addView(TextView(this@LinuxActivity).apply {
             text = sub
             textSize = 11.5f
-            setTextColor(getColor(R.color.text_secondary))
+            setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
             setPadding(0, dp(2), 0, 0)
         })
     }
@@ -1510,19 +1513,19 @@ class LinuxActivity : ThemedActivity() {
                     if (opt.flavor == LinuxRootfsCatalog.Flavor.BASE) ""
                     else " · ${opt.flavor.label}"
                 textSize = 15f
-                setTextColor(getColor(R.color.text_primary))
+                setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
             })
             addView(TextView(this@LinuxActivity).apply {
                 // libc 是这个选项的技术分水岭，必须显示：musl 跑不了 glibc 程序
                 text = "${opt.libc} · ${opt.installCommand}"
                 textSize = 12f
-                setTextColor(getColor(R.color.text_secondary))
+                setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
                 setPadding(0, dp(2), 0, 0)
             })
             addView(TextView(this@LinuxActivity).apply {
                 text = sizeLine(opt, installed)
                 textSize = 12f
-                setTextColor(getColor(R.color.text_secondary))
+                setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
                 setPadding(0, dp(2), 0, 0)
             })
             // ★「装完能干什么」—— 三个形态共享同一份 rootfs，体积行几乎一样，
@@ -1548,15 +1551,13 @@ class LinuxActivity : ThemedActivity() {
             textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(
-                getColor(
-                    when {
-                        !usable -> R.color.text_secondary
-                        isActive && extrasReady -> R.color.success
-                        installed && !extrasReady -> R.color.warning
-                        installed -> R.color.text_secondary
-                        else -> R.color.warning
-                    }
-                )
+                when {
+                    !usable -> dshColor(R.attr.dshTextSecondary, R.color.text_secondary)
+                    isActive && extrasReady -> dshColor(R.attr.dshSuccess, R.color.success)
+                    installed && !extrasReady -> dshColor(R.attr.dshWarning, R.color.warning)
+                    installed -> dshColor(R.attr.dshTextSecondary, R.color.text_secondary)
+                    else -> dshColor(R.attr.dshWarning, R.color.warning)
+                }
             )
         })
 
@@ -1711,7 +1712,7 @@ class LinuxActivity : ThemedActivity() {
             text = "..."
             textSize = 13f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(getColor(if (ok) R.color.success else R.color.warning))
+            setTextColor(if (ok) dshColor(R.attr.dshSuccess, R.color.success) else dshColor(R.attr.dshWarning, R.color.warning))
         }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1720,7 +1721,7 @@ class LinuxActivity : ThemedActivity() {
             addView(TextView(this@LinuxActivity).apply {
                 text = label
                 textSize = 13f
-                setTextColor(getColor(R.color.text_secondary))
+                setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             addView(value)
@@ -1736,14 +1737,14 @@ class LinuxActivity : ThemedActivity() {
             addView(TextView(this@LinuxActivity).apply {
                 text = label
                 textSize = 13f
-                setTextColor(getColor(R.color.text_secondary))
+                setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             addView(TextView(this@LinuxActivity).apply {
                 text = value
                 textSize = 13f
                 setTypeface(typeface, Typeface.BOLD)
-                setTextColor(getColor(if (ok) R.color.success else R.color.warning))
+                setTextColor(if (ok) dshColor(R.attr.dshSuccess, R.color.success) else dshColor(R.attr.dshWarning, R.color.warning))
             })
         }
 
@@ -2613,7 +2614,7 @@ class LinuxActivity : ThemedActivity() {
         val cur = outputView.text?.toString().orEmpty()
         val merged = if (cur == getString(R.string.linux_console_hint) || cur.isEmpty()) text else "$cur\n$text"
         outputView.text = merged
-        outputView.setTextColor(getColor(R.color.text_primary))
+        outputView.setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
     }
 
     // ================= 工作台数据装配 =================

@@ -495,7 +495,10 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         if (!launchRoutePending || !coldEntryCoordinator.isReady(snapshot)) return
         if (OnboardingChoices.consumeOpenModels(this)) {
             launchRoutePending = false
-            startActivity(NativeChatActivity.settingsIntent(this, "models"))
+            // 落到原生设置首页而不是「模型配置」：DeepSeek 官方是首页的「登录 DeepSeek」账号入口，
+            // 「模型配置」页只管自定义服务商 —— 新用户被带到那里只看到一个空的「添加服务提供商」
+            // （模拟器实测），以为要从零自己配。
+            startActivity(NativeChatActivity.settingsIntent(this, "home"))
             return
         }
         if (!OnboardingChoices.preferNativeUi(this)) {

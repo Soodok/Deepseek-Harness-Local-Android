@@ -3,6 +3,7 @@ package app.dsh.mobile
 import android.content.Context
 import android.graphics.Color
 import androidx.core.content.ContextCompat
+import com.google.android.material.color.MaterialColors
 import androidx.core.graphics.ColorUtils
 
 /**
@@ -13,7 +14,11 @@ import androidx.core.graphics.ColorUtils
  * 换主题时会把「容器绿」改成用户选的颜色，语义就没了。
  * 资源改用全局静态 success / warning / danger，让状态色同源且保持三种语义可区分。
  *
- * 深浅两套通过 values-night 覆盖同名资源实现，不在代码里判断主题。
+ * ## 2026-12 原生化（B 版）
+ * 中性色（页面底、卡面、描边、文字、分隔线）改从 **Material 3 主题角色**取：
+ * 跟随应用的深浅色、配色方案与动态取色，和设置页、引导页是同一张脸 ——
+ * 原来的 wb_* 石墨色是独立一套，进这一页像换了个 App（用户反馈「风格统一」）。
+ * 语义色仍区分：容器在跑 = 主色、原生模式 / 缺依赖 = 警告色、故障 = 错误色。
  *
  * 层次模型（2026-11-12 视觉重做）：页面底 → 卡面 → 卡内小件，三层各差一档明度；
  * 每一层都是「上亮下暗」的一对颜色（*Hi / 无后缀），由视图层连成渐变。
@@ -55,26 +60,30 @@ data class WorkbenchPalette(
 )
 
 fun workbenchPalette(context: Context, tone: HeroTone, dark: Boolean): WorkbenchPalette {
-    val ok = ContextCompat.getColor(context, R.color.wb_accent_linux)
-    val native = ContextCompat.getColor(context, R.color.wb_accent_native)
-    val fault = ContextCompat.getColor(context, R.color.wb_fault)
+    fun role(attr: Int, fallbackRes: Int): Int =
+        MaterialColors.getColor(context, attr, ContextCompat.getColor(context, fallbackRes))
+    val primary = role(androidx.appcompat.R.attr.colorPrimary, R.color.wb_accent_linux)
+    val native = context.dshColor(R.attr.dshWarning, R.color.wb_accent_native)
+    val fault = role(androidx.appcompat.R.attr.colorError, R.color.wb_fault)
     val accent = when (tone) {
         HeroTone.NATIVE -> native
         HeroTone.MISSING -> native
         HeroTone.FAULT -> fault
-        HeroTone.ACTIVE -> ok
-        HeroTone.IDLE -> ContextCompat.getColor(context, R.color.wb_idle)
+        HeroTone.ACTIVE -> primary
+        HeroTone.IDLE -> primary
     }
-    val surface = ContextCompat.getColor(context, R.color.wb_surface)
-    val surfaceHi = ContextCompat.getColor(context, R.color.wb_surface_hi)
-    val stroke = ContextCompat.getColor(context, R.color.wb_stroke)
-    val strokeHi = ContextCompat.getColor(context, R.color.wb_stroke_hi)
-    val textPrimary = ContextCompat.getColor(context, R.color.wb_text)
-    val textSecondary = ContextCompat.getColor(context, R.color.wb_text_secondary)
+    val bg = role(com.google.android.material.R.attr.colorSurface, R.color.wb_bg)
+    val surface = role(com.google.android.material.R.attr.colorSurfaceContainer, R.color.wb_surface)
+    val surfaceHi = role(com.google.android.material.R.attr.colorSurfaceContainerHigh, R.color.wb_surface_hi)
+    val stroke = role(com.google.android.material.R.attr.colorOutlineVariant, R.color.wb_stroke)
+    val strokeHi = blend(stroke, role(com.google.android.material.R.attr.colorOnSurface, R.color.wb_text), if (dark) 0.10f else 0.04f)
+    val textPrimary = role(com.google.android.material.R.attr.colorOnSurface, R.color.wb_text)
+    val textSecondary = role(com.google.android.material.R.attr.colorOnSurfaceVariant, R.color.wb_text_secondary)
 
     return WorkbenchPalette(
-        bg = ContextCompat.getColor(context, R.color.wb_bg),
-        bgTop = ContextCompat.getColor(context, R.color.wb_bg_top),
+        bg = bg,
+        // 页首受光色：主题底色里掺一点主色浅底，和引导页顶部的氛围渐变是同一个做法
+        bgTop = blend(bg, role(com.google.android.material.R.attr.colorPrimaryContainer, R.color.wb_bg_top), if (dark) 0.35f else 0.45f),
         surface = surface,
         surfaceHi = surfaceHi,
         stroke = stroke,
@@ -89,7 +98,11 @@ fun workbenchPalette(context: Context, tone: HeroTone, dark: Boolean): Workbench
         // 语义色改用全局 success / warning / danger 后，软底减量，避免另造一套高饱和色块。
         accentSoft = blend(surface, accent, if (dark) 0.12f else 0.08f),
         // 全局语义色浅色较深、深色较亮：保留按亮度取白字 / 深墨，覆盖按钮与步骤序号。
-        onAccent = readableOn(accent, ContextCompat.getColor(context, R.color.wb_ink)),
+        onAccent = if (tone == HeroTone.ACTIVE || tone == HeroTone.IDLE) {
+            role(com.google.android.material.R.attr.colorOnPrimary, R.color.wb_ink)
+        } else {
+            readableOn(accent, ContextCompat.getColor(context, R.color.wb_ink))
+        },
         // 主卡以全局石板灰为主，只在受光端留少量语义色；保留两端明度差，避免回到平涂。
         // 深色 3% / 1%、浅色 2% / 0.5%，让容器绿与原生黄主要由状态点和描边传达。
         heroTop = blend(surfaceHi, accent, if (dark) 0.03f else 0.02f),

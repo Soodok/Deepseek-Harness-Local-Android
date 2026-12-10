@@ -1390,7 +1390,7 @@
     <string name="ob_model_title">Modell &amp; API-Schlüssel</string>
     <string name="ob_model_desc">Zum Chatten brauchst du einen Modellanbieter und einen API-Schlüssel. Sie werden in der Engine gespeichert, die erst nach der Einrichtung startet – darum trägst du sie dort ein.</string>
     <string name="ob_model_now">Direkt danach einrichten</string>
-    <string name="ob_model_now_desc">Öffnet die Modelleinstellungen, sobald die Engine bereit ist</string>
+    <string name="ob_model_now_desc">Öffnet die Einstellungen, sobald die Engine bereit ist – dort bei DeepSeek anmelden</string>
     <string name="ob_model_later">Später</string>
     <string name="ob_model_later_desc">Jederzeit unter Einstellungen → Modelle</string>
     <string name="ob_ui_title">Oberfläche wählen</string>
@@ -1903,7 +1903,8 @@
     <string name="linux_workbench_image_not_installed">Not installed</string>
     <string name="linux_workbench_image_unavailable">Unsupported on this device</string>
     <string name="linux_workbench_setup_title">First-run setup</string>
-    <string name="linux_workbench_setup_sub">3 steps to a working environment</string>
+    <string name="linux_workbench_setup_sub">Jeder Schritt geht von selbst weiter. Du kannst die Seite verlassen, der Fortschritt bleibt erhalten.</string>
+    <string name="linux_workbench_setup_remaining">Noch %1$d Schritte</string>
     <string name="linux_workbench_step_choose">Choose a system image</string>
     <string name="linux_workbench_step_choose_sub">The smallest image unpacks ready to use</string>
     <string name="linux_workbench_step_unpack">Unpack to private storage</string>

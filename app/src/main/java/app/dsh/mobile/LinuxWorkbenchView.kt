@@ -153,6 +153,8 @@ class LinuxWorkbenchView(
     private lateinit var imagesHead: View
     private lateinit var imagesHint: TextView
     private lateinit var setupCard: LinearLayout
+    /** 时间线标题：随剩余步数变（「还差 2 步就能用」） */
+    private lateinit var setupHeadline: TextView
     private val setupSteps = mutableListOf<StepRow>()
     /** 每张镜像卡的安装进度条（key = family:flavor），Activity 通过 [imageBars] 接管 */
     private val cardBars = mutableMapOf<String, ProgressBar>()
@@ -205,12 +207,18 @@ class LinuxWorkbenchView(
     /** 实心语义色上的深色字（亮绿 / 亮黄底上白字读不出来） */
     private val ink: Int get() = ContextCompat.getColor(context, R.color.wb_ink)
 
-    private val green: Int get() = ContextCompat.getColor(context, R.color.wb_accent_linux)
+    /** 「正向」强调色：B 版原生化后取主题主色（镜像选中、推荐、开始按钮），不再是独立的一套绿 */
+    private val green: Int get() = com.google.android.material.color.MaterialColors.getColor(
+        context, androidx.appcompat.R.attr.colorPrimary, ContextCompat.getColor(context, R.color.wb_accent_linux),
+    )
 
     fun build(): View {
-        dark = (context.resources.configuration.uiMode and
-            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        // 深浅按应用主题实际的表面色判：本应用深浅色由 ThemeManager 管，不一定跟系统 uiMode 一致
+        dark = !com.google.android.material.color.MaterialColors.isColorLight(
+            com.google.android.material.color.MaterialColors.getColor(
+                context, com.google.android.material.R.attr.colorSurface, Color.BLACK,
+            ),
+        )
         base = workbenchPalette(context, HeroTone.IDLE, dark)
         root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -226,12 +234,14 @@ class LinuxWorkbenchView(
             setPadding(px(2), px(16), px(2), px(16))
         })
 
-        buildHero()
+        // B 版（2026-12 用户选定）：还没装好时，最先看到的是「还差几步」的时间线；
+        // 状态横幅（带进度）紧跟其后，主卡与其余信息往下排。就绪后时间线整块隐藏，主卡回到最上面。
+        buildSetup()
         buildBanner()
+        buildHero()
         buildFailure()
         buildInfo()
         buildImages()
-        buildSetup()
         buildTools()
         buildActions()
 
@@ -439,6 +449,8 @@ class LinuxWorkbenchView(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
             )
             lp.topMargin = px(GAP)
+            // B 版横幅下面紧跟主卡（旧版在主卡下面），不留下边距两者会贴在一起
+            lp.bottomMargin = px(GAP)
             layoutParams = lp
             isFocusable = true
         }
@@ -903,28 +915,23 @@ class LinuxWorkbenchView(
 
     // ---------- 首次配置引导 ----------
     private fun buildSetup() {
+        // 时间线本身不套卡片：只有「当前这一步」是一张卡（见 render），其余步骤是轻量的行，
+        // 一眼就知道现在卡在哪一步。旧版三步都装在一张大卡里、靠发丝线隔开，当前步不突出。
         setupCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = cardPlate()
-            setPadding(px(CARD_PADDING), px(CARD_PADDING), px(CARD_PADDING), px(CARD_PADDING))
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            lp.topMargin = px(GAP)
+            lp.topMargin = px(4)
             layoutParams = lp
         }
-        // 标题与副标题按基线对齐（横向 LinearLayout 的默认行为），不再按盒子居中 ——
-        // 16sp 与 12sp 按盒子居中时小字会比大字「浮」起来一点。
-        val head = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, px(4))
-        }
-        head.addView(label(TypeScale.SECTION, base.textPrimary).apply {
+        setupHeadline = label(TypeScale.HEADLINE, base.textPrimary).apply {
             text = context.getString(R.string.linux_workbench_setup_title)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        head.addView(label(TypeScale.CAPTION, base.textSecondary).apply {
+            setPadding(px(2), 0, px(2), 0)
+        }
+        setupCard.addView(setupHeadline)
+        setupCard.addView(label(TypeScale.BODY, base.textSecondary).apply {
             text = context.getString(R.string.linux_workbench_setup_sub)
+            setPadding(px(2), px(STACK), px(2), px(16))
         })
-        setupCard.addView(head)
 
         setupSteps.clear()
         // 「开始」跟着当前步骤走，一步一个：选镜像 → 部署当前选中的镜像；解压没有按钮（它是部署的一部分）；
@@ -941,44 +948,51 @@ class LinuxWorkbenchView(
         root.addView(setupCard)
     }
 
+    /**
+     * 时间线的一步：左边是序号圆 + 向下的连接线，右边是内容；当前步的内容区在 render 里铺成一张卡。
+     * 连接线用一条 2dp 的竖条撑满整行高度：已完成的段着语义色，没到的段是描边色。
+     */
     private fun stepRow(titleRes: Int, subRes: Int, action: WorkbenchAction?): StepRow {
-        // 步骤之间用发丝线分开（第一步上面不画）：三行都是「序号 + 两行字」，
-        // 只靠间距时相邻两步的副行与标题会读成一组。
-        if (setupSteps.isNotEmpty()) {
-            setupCard.addView(divider(), LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, hairline,
-            ).apply { marginStart = px(36) })
-        }
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, px(12), 0, px(12))
         }
-        val index = label(TypeScale.CAPTION, base.textSecondary, medium = true).apply {
+        val rail = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        val index = label(TypeScale.TITLE, base.textSecondary, medium = true).apply {
             gravity = Gravity.CENTER
             background = pill(base.chipBg, base.chipStroke)
         }
-        box.addView(index, LinearLayout.LayoutParams(px(24), px(24)))
-        val col = LinearLayout(context).apply {
+        rail.addView(index, LinearLayout.LayoutParams(px(STEP_DOT), px(STEP_DOT)))
+        val connector = View(context).apply { setBackgroundColor(base.stroke) }
+        rail.addView(connector, LinearLayout.LayoutParams(px(2), 0, 1f).apply {
+            topMargin = px(4)
+            bottomMargin = px(4)
+        })
+        box.addView(rail, LinearLayout.LayoutParams(px(STEP_DOT), LinearLayout.LayoutParams.MATCH_PARENT))
+
+        val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(12), 0, px(8), 0)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = px(14)
+                bottomMargin = px(14)
+            }
         }
-        val title = label(TypeScale.TITLE, base.textSecondary).apply {
+        val title = label(TypeScale.SECTION, base.textSecondary).apply {
             text = context.getString(titleRes)
         }
         val desc = label(TypeScale.CAPTION, base.textSecondary).apply {
             text = context.getString(subRes)
             setPadding(0, px(2), 0, 0)
         }
-        col.addView(title)
-        col.addView(desc)
-        box.addView(col)
-        val btn = label(TypeScale.CAPTION, readableOn(green, ink), medium = true).apply {
+        content.addView(title)
+        content.addView(desc)
+        val btn = label(TypeScale.TITLE, readableOn(green, ink), medium = true).apply {
             text = context.getString(R.string.linux_workbench_setup_start)
             gravity = Gravity.CENTER
-            minimumHeight = px(36)
-            setPadding(px(14), 0, px(14), 0)
+            minimumHeight = px(44)
+            setPadding(px(20), 0, px(20), 0)
             background = pill(green)
             isClickable = true
             isFocusable = true
@@ -987,10 +1001,13 @@ class LinuxWorkbenchView(
         if (action != null) {
             // ★这个按钮之前只建了、没挂点击：第 3 步的「开始」点下去什么都不会发生
             btn.setOnClickListener { onAction(action) }
-            box.addView(btn)
+            content.addView(btn, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = px(12) })
         }
+        box.addView(content)
         setupCard.addView(box)
-        return StepRow(box, index, title, desc, btn, action != null)
+        return StepRow(box, index, title, desc, btn, action != null, connector, content)
     }
 
     data class StepRow(
@@ -1000,6 +1017,8 @@ class LinuxWorkbenchView(
         val desc: TextView,
         val btn: TextView,
         val hasButton: Boolean,
+        val connector: View,
+        val content: LinearLayout,
     )
 
     // ---------- 已装工具 chips ----------
@@ -1388,8 +1407,23 @@ class LinuxWorkbenchView(
         // 引导：读盘中没有可信的「当前第几步」，整块先不出，避免把三步全画成已完成
         setupCard.visibility =
             if (state.phase == Phase.READY || state.phase == Phase.LOADING) View.GONE else View.VISIBLE
+        val remaining = setupSteps.indices.count { state.stepState(it) != StepMark.DONE }
+        setupHeadline.text = context.getString(R.string.linux_workbench_setup_remaining, remaining)
+        setupHeadline.setTextColor(pal.textPrimary)
         setupSteps.forEachIndexed { index, row ->
             val mark = state.stepState(index)
+            val last = index == setupSteps.lastIndex
+            // 连接线：这一步做完了，通往下一步的那段才着色；最后一步没有下一段
+            row.connector.visibility = if (last) View.INVISIBLE else View.VISIBLE
+            row.connector.setBackgroundColor(if (mark == StepMark.DONE) accent else pal.stroke)
+            // 当前步的内容铺成一张带语义色描边的卡，进度和「开始」都在这张卡里
+            if (mark == StepMark.CURRENT) {
+                row.content.background = plate(pal.surfaceHi, pal.surface, blend(pal.strokeHi, accent, 0.55f), blend(pal.stroke, accent, 0.35f))
+                row.content.setPadding(px(CARD_PADDING), px(14), px(CARD_PADDING), px(CARD_PADDING))
+            } else {
+                row.content.background = null
+                row.content.setPadding(0, px(5), 0, 0)
+            }
             row.index.text = if (mark == StepMark.DONE) "\u2713" else (index + 1).toString()
             val current = mark == StepMark.CURRENT
             row.index.background = when {
@@ -1594,6 +1628,8 @@ class LinuxWorkbenchView(
         )
 
     private companion object {
+        /** 时间线序号圆的直径 */
+        const val STEP_DOT = 32
         /** 全页唯一的卡片圆角。旧版 22 / 21 / 20 三种混用，相邻两张卡的角不一样圆 */
         const val CARD_RADIUS = 22
         /** 页边距 */

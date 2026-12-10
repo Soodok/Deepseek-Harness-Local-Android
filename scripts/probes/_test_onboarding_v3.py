@@ -140,8 +140,8 @@ check("open-models flag is consumed once", "remove(KEY_OPEN_MODELS)" in fn_body(
 route = fn_body(main, "private fun maybeRouteAfterLaunch(")
 check("MainActivity routes only when the engine is ready",
       "!launchRoutePending || !coldEntryCoordinator.isReady(snapshot)" in route)
-check("MainActivity opens model settings from the flag",
-      "OnboardingChoices.consumeOpenModels(this)" in route and 'settingsIntent(this, "models")' in route)
+check("MainActivity opens the settings home (DeepSeek sign-in) from the flag",
+      "OnboardingChoices.consumeOpenModels(this)" in route and 'settingsIntent(this, "home")' in route)
 check("MainActivity enters native UI through the cold-entry coordinator",
       "OnboardingChoices.preferNativeUi(this)" in route and "coldEntryCoordinator.request()" in route)
 check("routing happens once per fresh launch",

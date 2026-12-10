@@ -21,7 +21,7 @@ object OnboardingChoices {
         prefs(ctx).edit().putBoolean(KEY_PREFER_NATIVE, on).apply()
     }
 
-    /** 引导结束后第一次引擎就绪时，打开一次模型配置页。 */
+    /** 引导结束后第一次引擎就绪时，打开一次原生设置首页（DeepSeek 登录入口在那里）。 */
     fun setOpenModelsOnce(ctx: Context, on: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_OPEN_MODELS, on).apply()
     }
