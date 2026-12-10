@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# check-assertion-quality.sh —— 宿主侧门禁：检查常驻门禁脚本的断言质量。
+#
+# 把「弱断言审计」变成可回归的检查：常驻门禁里出现新的裸词断言就退出非零。
+# 允许清单见 ALLOW（每条都要写清为什么合理）。
+#
+# 用法：bash scripts/check-assertion-quality.sh
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(dirname "$HERE")"
+AUDIT="$HERE/probes/gate_assert_audit.sh"
+
+GATES=(m2_matrix.sh m3_matrix.sh m7_matrix.sh r171_m5_matrix.sh r203_m6_matrix.sh r8_fdpass_gate.sh deliverable_gate.sh)
+
+# 允许保留的候选（每条都要写清「除被测对象还有谁产生该串」的答案）：
+#   r8_fdpass_gate.sh:67  负对照——要求别人那条 ANDROID_SOCKET_adbd 映射成 fdc=-1，
+#                         case 只筛相关行，真正判据是内层 fdc=-1
+#   m2_matrix.sh:41,60    "Linux version" 内核串，只来自 /proc/version
+#   m2_matrix.sh:42,61    "processor"     同上 /proc/cpuinfo
+#   m2_matrix.sh:45       "3\.20"         Alpine 版本号
+#   m2_matrix.sh:49       "00 00 00 00"    /dev/zero 真实字节
+#   m2_matrix.sh:58       "/bin/busybox"   readlink 目标
+#   m2_matrix.sh:71-75    5 条 errno 文案  被测对象本身就是该字符串
+#   m2_matrix.sh:79       "Read-only file system" 同上（EROFS）
+#   m2_matrix.sh:81,110,112  BIONIC_OK / PROXY_INSTALLED / BIND returned OK
+#                         程序自打印 token，错误信息不会含
+#   m2_matrix.sh:114      "Basic Daydreams"  资源字符串值
+ALLOW="r8_fdpass_gate.sh:67 m2_matrix.sh:41 m2_matrix.sh:42 m2_matrix.sh:45 m2_matrix.sh:49 m2_matrix.sh:58 m2_matrix.sh:60 m2_matrix.sh:61 m2_matrix.sh:71 m2_matrix.sh:72 m2_matrix.sh:73 m2_matrix.sh:74 m2_matrix.sh:75 m2_matrix.sh:79 m2_matrix.sh:81 m2_matrix.sh:110 m2_matrix.sh:112 m2_matrix.sh:114"
+
+fail=0
+PATHS=()
+for f in "${GATES[@]}"; do PATHS+=("$HERE/probes/$f"); done
+OUT=$(sh "$AUDIT" "${PATHS[@]}" 2>&1)
+COUNT=$(echo "$OUT" | grep -c '^REVIEW' || true)
+echo "ASSERT_AUDIT candidates=$COUNT"
+
+while IFS= read -r line; do
+  case "$line" in REVIEW*) ;; *) continue;; esac
+  # REVIEW path:line  tag=[pat]
+  loc=$(echo "$line" | sed 's/^REVIEW //; s/  .*//')
+  file=$(basename "${loc%%:*}")
+  key="$file:${loc##*:}"
+  case "$ALLOW" in
+    *"$key"*) echo "  ALLOWED  $key  $(echo "$line" | sed 's/.*=//')" ;;
+    *) echo "  UNEXPECTED  $key  $(echo "$line" | sed 's/.*=//')"; fail=$((fail+1)) ;;
+  esac
+done <<EOF
+$OUT
+EOF
+
+if [ "$fail" -gt 0 ]; then
+  echo "ASSERT_QUALITY=FAIL unexpected=$fail"
+  exit 1
+fi
+echo "ASSERT_QUALITY=PASS"
+exit 0

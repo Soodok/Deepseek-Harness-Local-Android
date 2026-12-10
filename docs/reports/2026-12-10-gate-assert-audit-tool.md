@@ -122,3 +122,38 @@ case "$OUT" in *'ANDROID_SOCKET_adbd'*)
 
 **常驻门禁上没有待修的弱断言了。** 剩余 27 条都在一次性探针脚本里（各轮次专项验证），
 这些脚本跑完即留证，不再作为回归保护使用，优先级低。
+
+## 第三轮：把审计变成可回归的宿主侧门禁
+
+审计工具本身不会自动跑——「跑的时候才发现」还是靠人记得。
+于是加了 `scripts/check-assertion-quality.sh`（宿主侧，不走 adb）：
+
+```sh
+bash scripts/check-assertion-quality.sh
+# ASSERT_AUDIT candidates=18
+#   ALLOWED  m2_matrix.sh:71  [No such file or directory]
+#   …
+# ASSERT_QUALITY=PASS
+```
+
+它扫 7 个常驻门禁脚本（m2/m3/m7/r171/r203/r8/deliverable），
+把每条候选和 `ALLOW` 清单比对：不在清单里就 `UNEXPECTED` 并 `exit 1`。
+
+`ALLOW` 里每条都写了「除被测对象还有谁会产生该串」的答案（内核串、errno 文案、程序 token、readlink 目标），
+下次有人想往里加一条，必须先回答这个问题。
+
+### 三态
+
+| 状态 | 结果 |
+|---|---|
+| 正常 | `ASSERT_AUDIT candidates=18`、全部 ALLOWED、`ASSERT_QUALITY=PASS` |
+| 负对照：往 m2 末尾注一条 `ck demo_bare "$o1" 'apex'` | `candidates=19`、`UNEXPECTED m2_matrix.sh:120 [apex]`、`ASSERT_QUALITY=FAIL unexpected=1` |
+| 还原 | `PASS`，`git diff --stat` 无输出 |
+
+### 两个踩坑
+
+1. **工作区路径带空格**（`E:/Deepeek harness`）：审计脚本原来用 `for f in $FILES` 会按空格切开，
+   导致传进去的绝对路径全变成 `SKIP … (missing)`，候选数恒 0、门禁假绿。
+   改成 `for f in "$@"` 后正常。**这个坑的表现是「数字变好看」，很容易被当成通过。**
+2. 负对照第一版注入时用了双引号 `"apex"`，而 awk 只解析单引号包裹的模式 → 没被检出、仍是 PASS。
+   改成单引号后才真红。**注入的负对照必须和被检出的写法同构。**

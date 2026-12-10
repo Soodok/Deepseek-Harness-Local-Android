@@ -5,9 +5,11 @@
 # 用法：sh scripts/probes/gate_assert_audit.sh [文件...]
 DIR=${PROBES:-scripts/probes}
 AWK=$DIR/gate_assert_audit.awk
-FILES="$@"
-[ -z "$FILES" ] && FILES="$DIR/m2_matrix.sh $DIR/m3_matrix.sh $DIR/m7_matrix.sh"
-for f in $FILES; do
+# 用 "$@" 逐个取，路径里可能有空格（Windows 工作区名）
+if [ $# -eq 0 ]; then
+  set -- "$DIR/m2_matrix.sh" "$DIR/m3_matrix.sh" "$DIR/m7_matrix.sh"
+fi
+for f in "$@"; do
     [ -f "$f" ] || { echo "SKIP $f (missing)"; continue; }
     awk -f "$AWK" "$f"
 done
