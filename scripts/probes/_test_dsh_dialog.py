@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""统一玻璃弹窗（DshDialog）+ 设置页图标 / 工作目录行 + 引导动效降级 回归门禁。
+
+只测「改了会静默坏掉」的行为，不测长什么样：
+
+1. 弹窗令牌：dshDialogRadius / dshDialogBlur 在 attrs 与日夜两套主题里都有定义；
+2. DshDialog 的降级集中在一处：关动画 / API<31 / 系统禁用跨窗口模糊 → 不开模糊、面板不透明；
+   玻璃态不叠阴影（半透明面板会透出阴影内框）；
+3. 首批弹窗已迁移：MainActivity 不再用系统 AlertDialog；引导与权限中心的 Root 双确认走 DshDialog；
+   开关类确认框取消时会把开关拨回去（onCancel）；
+4. 设置图标块：ShapeableImageView 不能用 padding / contentPadding 留白（形状会缩成 24dp 小块）；
+5. 工作目录行：路径在标题列里当副标题、从中间省略，不再放在行尾挤掉标题；
+6. 引导动效：关闭动画时光晕呼吸不启动、完成时刻不播（直接进入应用）。
+
+## 反向验证
+已验证会变红：
+  · 删掉 glassAvailable 里的 areAnimatorsEnabled 判断        → check 2 红
+  · 把 restyleIcon 改回 setContentPadding(inset, …)          → check 4 红
+"""
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+APP = os.path.join(ROOT, "app", "src", "main")
+KT = os.path.join(APP, "java", "app", "dsh", "mobile")
+RES = os.path.join(APP, "res")
+
+checks = []
+
+
+def read(*parts):
+    with open(os.path.join(*parts), encoding="utf-8") as f:
+        return f.read()
+
+
+def check(name, ok, detail=""):
+    checks.append(ok)
+    print(("  ok    " if ok else "  FAIL  ") + name + (("\n         -> " + detail) if not ok and detail else ""))
+
+
+def strip_comments(src):
+    src = re.sub(r"/\*[\s\S]*?\*/", "", src)
+    return re.sub(r"//[^\n]*", "", src)
+
+
+def fn_body(src, signature):
+    start = src.find(signature)
+    if start < 0:
+        return ""
+    brace = src.find("{", start)
+    depth = 0
+    for i in range(brace, len(src)):
+        if src[i] == "{":
+            depth += 1
+        elif src[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return src[start:i + 1]
+    return ""
+
+
+print("dsh dialog / settings / onboarding motion")
+
+# 1. 令牌
+attrs = read(RES, "values", "attrs_style.xml")
+for tok in ("dshDialogRadius", "dshDialogBlur"):
+    check("attr %s is declared" % tok, '<attr name="%s"' % tok in attrs)
+    for theme in ("values", "values-night"):
+        check("%s defines %s" % (theme, tok), '<item name="%s">' % tok in read(RES, theme, "themes.xml"))
+
+# 2. DshDialog 降级
+dlg = strip_comments(read(KT, "ui", "DshDialog.kt"))
+glass = fn_body(dlg, "fun glassAvailable(")
+check("glass is off when animations are off", "ValueAnimator.areAnimatorsEnabled()" in glass)
+check("glass needs API 31", "Build.VERSION_CODES.S" in glass)
+check("glass respects the system cross-window blur switch", "isCrossWindowBlurEnabled" in glass)
+check("blur is only requested in glass mode",
+      re.search(r"if \(glass && Build\.VERSION\.SDK_INT >= Build\.VERSION_CODES\.S\)[\s\S]{0,200}FLAG_BLUR_BEHIND", dlg)
+      is not None)
+check("panel is opaque without glass",
+      re.search(r"if \(glass\) ColorUtils\.setAlphaComponent\(opaque,[\s\S]{0,80}?\) else opaque,", dlg) is not None)
+check("no shadow under a translucent panel", "cardElevation = if (glass) 0f else" in dlg)
+check("panel radius comes from the dialog radius token", "R.attr.dshDialogRadius" in dlg)
+check("no colour literals in DshDialog", re.search(r"0x[0-9A-Fa-f]{8}|Color\.parseColor", dlg) is None)
+
+# 3. 迁移
+main = strip_comments(read(KT, "MainActivity.kt"))
+check("MainActivity no longer builds framework AlertDialogs", "AlertDialog.Builder(" not in main)
+check("runtime setup dialog cannot be dismissed", re.search(
+    r"fun showRuntimeSetupDialog\(\)[\s\S]*?\.cancelable\(false\)", main) is not None)
+ob = strip_comments(read(KT, "OnboardingActivity.kt"))
+for fn in ("private fun warnRoot(", "private fun warnRootAgain("):
+    body = fn_body(ob, fn)
+    check("%s uses DshDialog with a destructive continue" % fn.split()[-1].rstrip("("),
+          "DshDialog(this)" in body and "destructive = true" in body and ".cancelable(false)" in body)
+check("onboarding has no Material alert dialogs left", "MaterialAlertDialogBuilder" not in ob)
+pc = strip_comments(read(KT, "PermissionCenterActivity.kt"))
+check("permission centre root confirmations use DshDialog",
+      fn_body(pc, "private fun warnRootSwitch(").count("DshDialog(this)") == 2)
+st = strip_comments(read(KT, "SettingsActivity.kt"))
+check("remote access consent flips the switch back on cancel", ".onCancel { swRemote.isChecked = false }" in st)
+check("LAN consent flips the switch back on cancel", ".onCancel { swLan.isChecked = false }" in st)
+
+# 4. 设置图标块
+su = strip_comments(read(KT, "SettingUi.kt"))
+icon = fn_body(su, "private fun restyleIcon(")
+check("ShapeableImageView icons clear content padding", "setContentPadding(0, 0, 0, 0)" in icon)
+check("ShapeableImageView icons are inset on the drawable", "InsetDrawable(it, inset)" in icon)
+check("icon chip radius comes from the token", "R.attr.dshIconChipRadius" in fn_body(su, "private fun chipRadius("))
+check("trailing values are width-capped and single-line",
+      all(x in fn_body(su, "private fun restyleTrailingValue(") for x in ("maxWidth", "maxLines = 1", "TruncateAt.END")))
+
+# 5. 工作目录行
+lay = read(RES, "layout", "activity_settings.xml")
+row = lay[lay.index('android:id="@+id/rowFilesDir"'):]
+row = row[:row.index('android:src="@drawable/ic_chevron"')]
+col_end = row.index("</LinearLayout>")
+check("files dir path sits inside the title column", 0 <= row.find('@+id/valFilesDir"') < col_end)
+check("files dir path is middle-ellipsized on one line",
+      'android:ellipsize="middle"' in row and 'android:singleLine="true"' in row)
+
+# 6. 引导动效降级
+breath = fn_body(ob, "private fun startGlowBreath(")
+check("glow breath does not start when animations are off",
+      "motionMs(" in breath and "if (base == 0L) return" in breath)
+done = fn_body(ob, "private fun playCompletion(")
+check("completion moment is skipped when animations are off",
+      re.search(r"if \(fadeMs == 0L\) \{\s*enter\(\)\s*return", done) is not None)
+check("preferences are saved before the completion moment plays",
+      fn_body(ob, "private fun commitNow()").find("Privilege.markOnboarded(this)")
+      < fn_body(ob, "private fun commitNow()").find("playCompletion"))
+
+print()
+if all(checks):
+    print("All dsh dialog checks passed (%d checks)." % len(checks))
+    sys.exit(0)
+print("FAILED: %d of %d checks." % (checks.count(False), len(checks)))
+sys.exit(1)

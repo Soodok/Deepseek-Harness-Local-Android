@@ -123,7 +123,7 @@
                 android:layout_width="@dimen/md3_icon_chip"
                 android:layout_height="@dimen/md3_icon_chip"
                 android:padding="9dp"
-                android:src="@drawable/ic_display"
+                android:src="@drawable/ic_palette"
                 android:background="@drawable/bg_md3_icon_chip"
                 android:tint="?attr/colorPrimary" />
 
@@ -253,7 +253,7 @@
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
                         android:padding="9dp"
-                        android:src="@drawable/ic_display"
+                        android:src="@drawable/ic_island_dot"
                         android:background="@drawable/bg_md3_icon_chip"
                         android:tint="?attr/colorPrimary" />
 
@@ -406,7 +406,7 @@
                 android:layout_width="@dimen/md3_icon_chip"
                 android:layout_height="@dimen/md3_icon_chip"
                 android:padding="9dp"
-                android:src="@drawable/ic_rotate"
+                android:src="@drawable/ic_settings"
                 android:background="@drawable/bg_md3_icon_chip"
                 android:tint="?attr/colorPrimary" />
 
@@ -460,7 +460,7 @@
                 android:layout_width="@dimen/md3_icon_chip"
                 android:layout_height="@dimen/md3_icon_chip"
                 android:padding="9dp"
-                android:src="@drawable/ic_display"
+                android:src="@drawable/ic_status_bar"
                 android:background="@drawable/bg_md3_icon_chip"
                 android:tint="?attr/colorPrimary" />
 
@@ -512,7 +512,7 @@
                 android:layout_width="@dimen/md3_icon_chip"
                 android:layout_height="@dimen/md3_icon_chip"
                 android:padding="9dp"
-                android:src="@drawable/ic_display"
+                android:src="@drawable/ic_bottom_home"
                 android:background="@drawable/bg_md3_icon_chip"
                 android:tint="?attr/dshAccent" />
 
@@ -656,7 +656,7 @@
                 android:layout_width="@dimen/md3_icon_chip"
                 android:layout_height="@dimen/md3_icon_chip"
                 android:padding="9dp"
-                android:src="@drawable/ic_display"
+                android:src="@drawable/ic_puzzle"
                 android:background="@drawable/bg_md3_icon_chip"
                 android:tint="?attr/colorPrimary" />
 

@@ -816,15 +816,19 @@
                             android:textAppearance="?attr/textAppearanceBodyLarge"
                             android:textColor="?attr/colorOnSurface" />
 
-                    </LinearLayout>
+                        <!-- 路径放在标题下当副标题、从中间省略：原来放在行尾，长路径把标题列
+                             挤成 0 宽，整行只剩一段被右边截断的路径（模拟器实测）。 -->
+                        <TextView
+                            android:id="@+id/valFilesDir"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="middle"
+                            android:singleLine="true"
+                            android:textAppearance="?attr/textAppearanceBodyMedium"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
 
-                    <TextView
-                        android:id="@+id/valFilesDir"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:textAppearance="?attr/textAppearanceBodyMedium"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
 
                     <ImageView
                         android:layout_width="20dp"
