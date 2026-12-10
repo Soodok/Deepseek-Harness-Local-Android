@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 引导页选项卡的「推荐」角标：主色实心胶囊。
+     选中卡片的底是强调色浅底，角标若也用浅底会糊进背景里（真机截图实测），
+     所以用主色实心，选中与否都看得清。圆角取按钮圆角令牌，角标高度不到它的两倍，自然成胶囊。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="?attr/colorPrimary" />
+    <corners android:radius="?attr/dshButtonRadius" />
+</shape>

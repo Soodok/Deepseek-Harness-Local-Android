@@ -55,8 +55,8 @@ import com.google.android.material.textview.MaterialTextView
  *  · 不设 requestedOrientation（会落在正在销毁的窗口上被丢弃）。
  *
  * ## 视觉
- *  每页页头一个浅底圆形大图标；选项卡选中时描边加粗、铺强调色浅底，
- *  推荐项带「推荐」角标。界面的默认选择之后可在 设置 → 个性化 里改。
+ *  每页页头一个浅底圆形大图标；选项卡选中时描边加粗、铺强调色浅底、
+ *  图标块换主色实心；推荐项在标题上方带主色「推荐」角标。界面的默认选择之后可在 设置 → 个性化 里改。
  *
  * ## 设计令牌
  *  字号、颜色、圆角全部走主题属性（布局里的 ?attr/textAppearance*、?attr/dsh*）；
@@ -318,31 +318,26 @@ class OnboardingActivity : ThemedActivity() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val titleRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        titleRow.addView(MaterialTextView(this).apply {
-            text = title
-            setTextAppearance(themeStyle(com.google.android.material.R.attr.textAppearanceTitleMedium))
-            setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
-            // 标题吃掉剩余宽度、角标靠右：长标题（德语、俄语）会换行而不是把角标挤没
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
+        // 「推荐」角标放在标题上方单独一行：放在标题右侧时会抢标题的宽度，
+        // 模拟器实测「Set it up right after this」被挤成两行。
         if (recommended) {
-            titleRow.addView(MaterialTextView(this).apply {
+            textCol.addView(MaterialTextView(this).apply {
                 text = getString(R.string.ob_badge_recommended)
-                setBackgroundResource(R.drawable.bg_ob_pill)
+                setBackgroundResource(R.drawable.bg_ob_badge)
                 setPaddingRelative(dp(8), dp(2), dp(8), dp(2))
                 setTextAppearance(themeStyle(com.google.android.material.R.attr.textAppearanceLabelSmall))
-                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnPrimaryContainer))
+                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnPrimary))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                ).apply { marginStart = dp(8) }
+                ).apply { bottomMargin = dp(4) }
             })
         }
-        textCol.addView(titleRow)
+        textCol.addView(MaterialTextView(this).apply {
+            text = title
+            setTextAppearance(themeStyle(com.google.android.material.R.attr.textAppearanceTitleMedium))
+            setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
+        })
         if (!subtitle.isNullOrBlank()) {
             textCol.addView(MaterialTextView(this).apply {
                 text = subtitle
@@ -382,18 +377,20 @@ class OnboardingActivity : ThemedActivity() {
             else MaterialColors.getColor(card, com.google.android.material.R.attr.colorSurfaceContainerLow),
         )
         card.findViewWithTag<MaterialRadioButton>(TAG_RADIO)?.isChecked = active
+        // 图标块：未选中是浅底 + 浅底上的字色；选中后卡片本身已是浅底，
+        // 图标块换成主色实心 + 主色上的字色，才不会和卡片糊成一片。
+        // （曾用 colorSurface 区分，深色主题下成了突兀的黑块，模拟器实测后改掉）
         card.findViewWithTag<ImageView>(TAG_ICON)?.setColorFilter(
             MaterialColors.getColor(
                 card,
-                if (active) androidx.appcompat.R.attr.colorPrimary
-                else com.google.android.material.R.attr.colorOnSurfaceVariant,
+                if (active) com.google.android.material.R.attr.colorOnPrimary
+                else com.google.android.material.R.attr.colorOnPrimaryContainer,
             ),
         )
-        // 选中后图标底块与卡片同为浅底，会糊成一片：改成卡片面色，让图标块仍然看得出来
         card.findViewWithTag<View>(TAG_ICON_BOX)?.background?.mutate()?.let { bg ->
             if (bg is android.graphics.drawable.GradientDrawable) {
                 bg.setColor(
-                    if (active) MaterialColors.getColor(card, com.google.android.material.R.attr.colorSurface)
+                    if (active) MaterialColors.getColor(card, androidx.appcompat.R.attr.colorPrimary)
                     else dshColor(R.attr.dshAccentSoft, R.color.accent_soft),
                 )
             }
