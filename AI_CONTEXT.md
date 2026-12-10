@@ -24,7 +24,8 @@
 
 ### 设备状态
 
-- `emulator-5570`（dsh34 / Android 16 / SDK 36）在线，`boot_completed=1`，ld.config md5 `8408fd3451449ca082decbaeff95833c` 已还原
+- `emulator-5570`（**dsh34 / Android 14 / SDK 34**，此前误记为 SDK 36）在线，`boot_completed=1`，ld.config md5 `8408fd3451449ca082decbaeff95833c` 已还原
+- 三台 AVD 均已实测：`dsh34`(android-34/SDK34)、`dsh36`(android-36/SDK36) 的 `app_process` 直启进程 **Typeface 五字段全 null**（逐字相同），属直启路径共性而非单机缺陷
 - 重启命令：`cd "/e/Deepeek harness" && nohup /e/Android/Sdk/emulator/emulator.exe -avd dsh34 -port 5570 -no-snapshot-load -no-boot-anim > ./emu_start.log 2>&1 &`
 - 真机 `192.168.101.21:9000` 持续离线（ping 100% loss，9000/5555 均 10060），待用户侧确认网络/无线调试端口
 
@@ -32,3 +33,65 @@
 
 1. 真机恢复 → 跑 R233 第二次跳转（代码已就绪，ff0caac8）
 2. 若要继续 R164/R160–R162 → 只剩 zygote fork（R122 已证明可行，需 root + `--seinfo=platform` + `--setuid=1000`）
+
+## 第一百六十七章（v1.8.x · 2026-12-07）上游引擎移植 0.2.2-rc.3 → 0.2.2-rc.5
+
+**触发**：功能开发前先对齐上游，以便提前暴露接口变化。`bash scripts/check-upstream-dsh.sh`
+给出 npm latest = next = 0.2.2-rc.5，桌面 nightly feed 也是 rc.5；本仓钉位 rc.3 落后。
+dsh-base 另有 0.2.3-alpha.4（12-05）的 alpha 标签，未采用。
+
+### 一、差异规模
+- 依赖清单不变：dsh 元包 91 项依赖逐项相同，`@deepseek-ai` 下仍为 338 包。
+- 以 npm registry 的 `unpackedSize/fileCount` 粗筛、再对可疑包 `npm pack` 逐文件比对：
+  327 个 rc.5 版本包里只有 14 个内容变化（dsh、dsh-base、dsh-web、dsh-llm、dsh-llm-deepseek、
+  dsh-tool-web、dsh-tool-cordis、dsh-web-search-deepseek、dsh-web-deepseek-api、
+  dsh-client-ui-settings-web-search、dsh-session-persistence-jsonl、dsh-repeat-tool-reminder、
+  dsh-tmux-context、dsh-experimental-liveshare）。
+- 官方升级指南两份（`dsh/docs/upgrade-guide/`）：
+  1. v0.2.2-rc.3 `deepseek-refusal-code`：DeepSeek 以 `stop_reason: "refusal"` 结束时，
+     错误码由 `MALFORMED_RESPONSE` 改为 `CONTENT_REFUSED`，客户端应向用户说明提供方拒答。
+  2. v0.2.2-rc.4 `web-search-deepseek-model-default`：dsh-base 不再固定
+     `web.searchProvider`；DeepSeek 模型路由上的搜索改走旧版 Messages 搜索，并在会话日志追加
+     `web/deepseek-search-llm-request` 事件。本仓未设置 searchProvider，按新默认值走。
+
+### 二、锚点与补丁实打
+- 14 个锚点文件中仅两份字节变化：`dsh-session-persistence-jsonl/lib/worker.cjs`（错误码表多一项
+  CONTENT_REFUSED）与 `dsh-llm-deepseek/lib/index.js`（新增 refusal 分支）。其余与 rc.3 相同。
+- 在**未打补丁的 rc.5 副本**上逐个实打：llm-deepseek-transport（五项）、fs-local-android、
+  steer-android（index.js + client.js 三处）、plugin-build-approval、ptc-runtime-android、
+  agent-preset-fallback、attachment-local（五项校验）均命中；collect 内联四处
+  （session-persistence import、worker.cjs link 属性、fs-local linkFile、
+  node-addon-require-builtin）锚点仍在。
+- `node-addon-require-builtin` 0.1.9 → 0.1.10，导出面不变（requireBuiltin /
+  isAllowedInternalId / getBindingInfo / default），兼容层照旧适用。
+
+### 三、客户端接口
+原生客户端依赖的包（api-session-controller、workspace-changes、client-ui-deliverables、
+session-turn-outline、api-workspace-files、schedule、goal、session-reference、
+api-terminal-controller、session-query(-sqlite)、session-stats、message-feedback、
+session-log-export、web-app）rc.3 → rc.5 逐文件零差异；与 rc.2 相比仅 session-controller 的
+错误详情表多一项 `deepseekChatImport/owner-only`。
+
+### 四、改动
+- 九处钉位（同第一百一十二章清单）改为 0.2.2-rc.5；README 中文版已无版本钉。
+- `collect-termux-runtime.sh` 顶部版本注释追加 rc.5 实打结论。
+
+### 五、验证
+- 门禁 `bash scripts/gate-memory.sh static`：JVM 2509 / 0，py 探针 183 / 0，i18n 0，GATE PASS。
+  新 worktree 首跑三项红（runtime_chain、steer_patch、steer_patch_behavior）均因缺 gitignore 的
+  `_runtime_bak/rt-x86_64-current.zip`，从主检出复制该产物后全过，与钉位无关。
+- 模拟器（emulator-5570 / x86_64 / Android 14）：本机 rc.5 树按 collect 第 190–694 行的
+  Android 补丁处理后替换 `files/engine/lib/node_modules`（旧树留作 `node_modules.rc2`），
+  插件健康 `ok=true`；原生会话中写文件回合正常结束，`workspace/changes` 摘要与逐行差异可读。
+
+### 六、坑
+1. Windows 上 Python 默认 cp1252 输出，补丁脚本打印中文即崩，须 `PYTHONIOENCODING=utf-8`。
+   崩溃发生在写盘之后，第二次运行会显示「已是补丁形态」——判断命中要看未打补丁副本上的首次运行。
+2. 推设备时按名字排除 win32 包，**不能**排除 `@deepseek-ai/dsh-win32-process`：
+   dsh-subprocess-local 静态 import 它，缺失即 subprocess 失败、7 个插件 pending。
+3. `restorecon` 给出的是不带 MLS 类别的 `app_data_file:s0`，需按旧树的上下文 `chcon -R`。
+4. collect 的 ripgrep 注入在 Windows 上 `test -x` 恒假，本机复演时跳过该段，平台包从设备旧树取。
+
+### 七、未做
+- CI `runtime.zip` 未重建（需推分支并触发 upstream-staging / runtime-build）。
+- 分支 `feat/upstream-rc5`（worktree `E:/tmp/wt-rc5`）未提交、未推。
