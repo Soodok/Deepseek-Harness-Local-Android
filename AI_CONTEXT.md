@@ -1,3 +1,49 @@
+<!-- R164 final 2026-12-10 -->
+## R164 最终结论（2026-12-10 收尾）
+
+### 卡点是什么（一句话）
+
+`app_process` 直启 system_server 时，`System.loadLibrary("android_servers")` 会在 **clns-1 命名空间**再加载一份
+`libandroid_runtime.so` + `libbinder.so`，第二份的 `gBinderOffsets` 从未被 ART 初始化；
+`libandroid_servers.so` 的 `nativeGetPhysicalDisplayToken` 用的正是这份空的 → `mid == null` → abort。
+
+### 完整证据链（都可复现）
+
+| 步骤 | 证据 |
+|---|---|
+| JNI 注册是完成的 | `Binder.getCallingUid/getCallingPid/clearCallingIdentity` 全 OK |
+| `javaObjectForIBinder` 启动早期正常 | `BEFORE_MAIN binder=android.os.BinderProxy` |
+| 一直正常到 805ms | `POLL 1/202/403/604/805ms ok`（20ms 轮询无一次 FAIL） |
+| 加载 android_servers 后库变两份 | 进程内读 `/proc/self/maps`：4 行 → 8 行 |
+| 第二份与 android_servers 同地址区 | 第二份 `7567…` vs 第一份 `756a…` |
+| 换 boot 命名空间会撞类可见性 | `Unable to find class com/android/server/broadcastradio/hal1/Convert` |
+| 命令行传不了 `-Xbootclasspath` | 三种写法，两种空输出、一种无效 |
+
+### 为什么命令行层不可解
+
+- clns-1：类可见 ✅ / 库两份 ❌
+- boot：库一份 ✅ / 类不可见 ❌
+
+两条路缺项互补，`app_process [java-options]` 不接受 `-Xbootclasspath`，zygote `--runtime-flags` 需要 root。
+
+### 什么不受影响
+
+M7（APK 路径）不碰 `android_servers`，走真实 PackageManager 提供类可见性，**完全不受这个两难影响**。
+R186 路线 B 不变。
+
+### 关键工具（可复用）
+
+- `harness/svcprobe/LibProbe.java` —— 加载前后数 `/proc/self/maps` 行数，定位「哪个 loadLibrary 引入第二份」
+- `harness/svcprobe/LibProbe2.java` —— dump 相关库地址，靠**地址邻接**判断命名空间归属
+- `harness/svcprobe/SsHook5.java` —— 20ms 轮询 + 绝对时间戳，给失败时刻夹窗
+- `harness/svcprobe/Sleeper.java` —— 最小长存活对照（证明不是所有 app_process 都双份）
+
+### 之后若还要碰 R164
+
+必须先拿到 root，然后二选一：
+1. zygote fork（R122/R142 已证明可行，`--seinfo=platform --setuid=1000`）
+2. 用 `--runtime-flags` 给 VM 传 `-Xbootclasspath`，让 boot CL 看到 services.jar
+
 <!-- R164/R233 2026-12-10 -->
 ## 2026-12-10 收口：12 项非 done 全部在目标域复核完毕
 
