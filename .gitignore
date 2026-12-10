@@ -574,3 +574,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r154_159_gate.sh
 !/scripts/probes/r164_ss_stability.sh
 !/scripts/probes/r166_selinux_label.sh
+!/scripts/probes/r196_input_synth.sh
