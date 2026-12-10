@@ -573,3 +573,4 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/r154_r162_criteria.sh
 !/scripts/probes/r154_159_gate.sh
 !/scripts/probes/r164_ss_stability.sh
+!/scripts/probes/r166_selinux_label.sh
