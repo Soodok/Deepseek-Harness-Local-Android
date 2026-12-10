@@ -157,3 +157,22 @@ bash scripts/check-assertion-quality.sh
    改成 `for f in "$@"` 后正常。**这个坑的表现是「数字变好看」，很容易被当成通过。**
 2. 负对照第一版注入时用了双引号 `"apex"`，而 awk 只解析单引号包裹的模式 → 没被检出、仍是 PASS。
    改成单引号后才真红。**注入的负对照必须和被检出的写法同构。**
+
+## 第四轮：接进 CI（否则门禁没人跑）
+
+宿主侧脚本只有「人记得敲」才生效。新增 `.github/workflows/probe-assertions.yml`：
+
+```yaml
+- name: Audit gate assertions
+  run: bash scripts/check-assertion-quality.sh
+```
+
+触发：`pull_request` / `push(任意分支)` / 手动 dispatch。纯文本分析，不需要 Android SDK 与设备。
+**裸词断言进主干即红。**
+
+### 一个诚实的不确定项
+
+本地验证跑在 Git Bash（bash）上；GitHub runner 的 `/bin/sh` 是 dash，
+而审计脚本是按设备侧习惯用 `sh` 调用的（`sh "$AUDIT"`）。
+脚本里只用了 POSIX 构造（`for f in "$@"`、`[ $# -eq 0 ]`、`awk -f`），预期兼容，
+但**首次 dash 实跑要等 CI 触发后才算验证**。若失败，改法是把它换成 `bash` 调用。
