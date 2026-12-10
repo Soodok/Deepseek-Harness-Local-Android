@@ -93,6 +93,10 @@ scripts/probes/*.bin
 # M3E 设置体系一致性探针（v1.9.0）：守「主题族是 M3E、设置页共用同一外观入口、
 # 分段列表用官方形状表、间隙 2dp/行高 56-72dp/图标底座 40dp」等跨页面契约。
 !/scripts/probes/_test_m3e_settings_consistency.py
+# 设置页扩展计数代次守卫（2026-12-09，取自主线 0519bdf7）：守
+# 自增早于后台线程、守卫早于回填赋值。全局匹配 Thread({ 会误指
+# 到 lan-stop，故锚定在 refreshExtEntry 的花括号范围内。
+!/scripts/probes/_test_ext_count_generation.py
 !/scripts/probes/_test_linux_chroot_sandbox.py
 !/scripts/probes/_test_linux_workbench.py
 !/scripts/probes/_test_linux_jobs.py
