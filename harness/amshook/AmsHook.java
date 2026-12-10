@@ -443,6 +443,7 @@ public class AmsHook {
                                 // token 用我们自己的 Binder —— 正面应对「没有 AMS 给的 IBinder token」那堵墙
                                 android.os.IBinder token = new android.os.Binder();
                                 TOKEN = token;
+                                TOKEN2 = new android.os.Binder();
                                 System.out.println("LAUNCH tx=" + tx + " token=" + token);
                                 Object item = buildLaunchItem(token);
                                 if (item != null) {
@@ -542,11 +543,12 @@ public class AmsHook {
                                                         android.os.Handler mh2 = new android.os.Handler(android.os.Looper.getMainLooper());
                                                         mh2.post(new Runnable() {
                                                             public void run() {
+                                                                for (int li = 0; li < 2; li++) {
                                                                 try {
                                                                     Object act = mA.invoke(inst, fcl, factCls,
                                                                             android.content.Intent.makeMainActivity(
                                                                                     new android.content.ComponentName(fpkg, factCls)));
-                                                                    System.out.println("LAUNCH_NEWACT ok " + act + " class=" + (act != null ? act.getClass().getName() : "null"));
+                                                                    System.out.println("LAUNCH_NEWACT" + li + " ok " + act + " class=" + (act != null ? act.getClass().getName() : "null"));
                                                                     // 直接反射调 handleLaunchActivity，绕开 TransactionExecutor
                                                                     try {
                                                                         Class<?> atx = Class.forName("android.app.ActivityThread");
@@ -554,7 +556,7 @@ public class AmsHook {
                                                                         Object rec = recC.getDeclaredConstructor().newInstance();
                                                                         java.lang.reflect.Field ftok = recC.getDeclaredField("token");
                                                                         ftok.setAccessible(true);
-                                                                        ftok.set(rec, TOKEN);
+                                                                        ftok.set(rec, (li == 0) ? TOKEN : TOKEN2);
                                                                         // intent 是 package-private（探针实测），getField 只找 public → NoSuchFieldException
                                                                         java.lang.reflect.Field fint = recC.getDeclaredField("intent");
                                                                         fint.setAccessible(true);
@@ -656,6 +658,7 @@ public class AmsHook {
                                                                             ? ((java.lang.reflect.InvocationTargetException) tt).getTargetException() : tt;
                                                                     System.out.println("LAUNCH_NEWACT_ERR " + cx2);
                                                                 }
+                                                                }
                                                                 l2.countDown();
                                                             }
                                                         });
@@ -745,6 +748,7 @@ public class AmsHook {
         }
 
         static android.os.IBinder TOKEN;
+        static android.os.IBinder TOKEN2;
 
         static void injectLoadedApk(Object[] argv, Class<?>[] pt) {
             try {
