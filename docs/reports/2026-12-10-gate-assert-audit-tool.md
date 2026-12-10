@@ -170,9 +170,20 @@ bash scripts/check-assertion-quality.sh
 触发：`pull_request` / `push(任意分支)` / 手动 dispatch。纯文本分析，不需要 Android SDK 与设备。
 **裸词断言进主干即红。**
 
-### 一个诚实的不确定项
+### dash 兼容性：已在本地用真 dash 验证
 
-本地验证跑在 Git Bash（bash）上；GitHub runner 的 `/bin/sh` 是 dash，
-而审计脚本是按设备侧习惯用 `sh` 调用的（`sh "$AUDIT"`）。
-脚本里只用了 POSIX 构造（`for f in "$@"`、`[ $# -eq 0 ]`、`awk -f`），预期兼容，
-但**首次 dash 实跑要等 CI 触发后才算验证**。若失败，改法是把它换成 `bash` 调用。
+GitHub runner 的 `/bin/sh` 是 dash，而审计脚本按设备侧习惯用 `sh` 调用。
+本机 Git Bash 里**正好有 `/usr/bin/dash`**，于是用 PATH 垫片把 `sh` 换成真 dash 复现 CI 环境：
+
+```sh
+mkdir -p /tmp/shshim && cp /usr/bin/dash /tmp/shshim/sh
+PATH="/tmp/shshim:$PATH" bash scripts/check-assertion-quality.sh
+```
+
+| 状态 | 结果 |
+|---|---|
+| 正常 | `ASSERT_QUALITY=PASS`（18 条候选全 ALLOWED） |
+| 负对照（注入 `ck demo_bare "$o1" 'apex'`） | `UNEXPECTED m2_matrix.sh:120 [apex]`、`FAIL unexpected=1` |
+| 还原 | `PASS`，`git diff --stat` 无输出 |
+
+即 **dash 下正例与负对照都与 bash 一致**，CI 预期可跑通（真正跑通仍以 CI 首次结果为最终证据）。
