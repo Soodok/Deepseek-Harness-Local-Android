@@ -72,3 +72,60 @@ javaObjectForIBinder     ⚠️ 启动早期 OK，SystemServer 启动后 mid 变
 3. 若落在某个 `System.loadLibrary` 之后，再对照该库的命名空间
 
 第 2 条最有价值：它不需要 root，也不依赖 maps，直接看毫秒级的可用性变化。
+
+## 实验三：轮询定位失效时刻（`harness/svcprobe/SsHook4.java`）
+
+后台 daemon 线程每 200ms 调一次 `ServiceManager.getService("activity")`，主线程同时启动 SystemServer：
+
+```
+SS4 start
+SS4_PROXY_INSTALLED
+SS4 calling SystemServer.main at 1ms
+POLL 1ms ok
+POLL 202ms ok
+POLL 403ms ok
+POLL 604ms ok
+POLL 805ms ok
+(进程 abort, rc=134)
+```
+
+**这条路径一直好到 805ms，之后进程就死了。**
+
+所以 `mid == null` 不是启动前就坏，也不是全程坏，而是**落在 805ms 之后、abort 之前那不到 200ms 的窗口里**。
+
+## ★ 又一次自我更正：`bionic` 那条路径不是空指向
+
+上一节我写「`/apex/com.android.runtime/${LIB}/bionic` 是空指向」，**这是错的**——我只查了 `libandroid_runtime.so`，没查目录里有什么。
+
+实测：
+
+```
+ls /apex/com.android.runtime/lib64/bionic/
+  libc.so  libdl.so  libdl_android.so  libm.so
+```
+
+**目录里有 `libdl_android.so`（4264 字节）**，而 `libandroid_runtime.so` 确实不在——它是 `/system/lib64` 里的那份。
+
+证据强度：把这条 search 路径去掉重跑，立刻变成
+
+```
+UnsatisfiedLinkError: dlopen failed: library "libdl_android.so" needed or dlopened by
+  "/system/lib64/libandroid_runtime.so" is not accessible for the namespace "clns-1"
+```
+
+**所以这四条 search 路径都是必需的**：adbd、statsd、i18n，以及 runtime/bionic（给 `libdl_android.so`）。
+
+## 现在的位置
+
+| 事实 | 证据 |
+|---|---|
+| JNI 注册完成 | `getCallingUid/Pid/clearCallingIdentity` 全 OK |
+| `javaObjectForIBinder` 启动早期正常 | `BEFORE_MAIN binder=android.os.BinderProxy` |
+| 一直正常到 805ms | 五条 `POLL … ok` |
+| 之后 ~200ms 内失效并 abort | `rc=134`，栈指向 `javaObjectForIBinder` mid null |
+| 不是双份库 | apex/bionic 下没有第二份 libandroid_runtime.so |
+
+## 下一步（最有价值的一条）
+
+把轮询间隔从 200ms 压到 20ms，并在 SystemServer 的各个 `SystemServerTiming` 阶段打点，
+对齐「最后一次 ok」与「哪个 Start* 阶段」，就能定位到具体是哪个 `System.loadLibrary` 或阶段破坏了它。
