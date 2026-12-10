@@ -112,3 +112,30 @@ app_process --runtime-args -Xbootclasspath:/system/framework/services.jar \
 记在这里，避免下次再当成结论。
 
 对照组（不加该参数）仍是 `Unable to find class com/android/server/broadcastradio/hal1/Convert`，与之前一致。
+
+## 候选 A 的三种参数写法全部行不通（负结果）
+
+`app_process` 的用法是 `app_process [java-options] cmd-dir start-class-name [options]`，
+但 `-Xbootclasspath:` 不属于它认的 `java-options`。三种写法实测：
+
+| 写法 | 输出 |
+|---|---|
+| `app_process -Xbootclasspath:… -Djava.class.path=… /system/bin LibProbe3` | **空**，什么都不打印 |
+| `app_process … /system/bin LibProbe3 --runtime-args -Xbootclasspath:…` | 正常跑，但仍是 `Unable to find class …Convert`（参数没生效） |
+| `app_process --runtime-args -Xbootclasspath:… -- /system/bin LibProbe3` | **空** |
+
+结论：**通过 `app_process` 命令行无法把 `-Xbootclasspath` 交给 VM**。
+要改 boot classpath，只能从 zygote 的 `--runtime-flags` 或 `BOOTCLASSPATH` 走，而那两条都需要 root（R136 已测过环境变量无效）。
+
+## 到此为止的判断
+
+`app_process` 直启 system_server 卡在两难上：
+
+- clns-1：类可见 ✅ / 库两份 ❌ → `gBinderOffsets` 空 → abort
+- boot：库一份 ✅ / 类不可见 ❌ → `JNI_OnLoad` 失败
+
+**两条路的缺项互补，命令行层面无法调和。**
+这与 R186 定的路线 B（无 root 单应用虚拟化）一致：M7 的 M7 走 APK 路径（有 PackageManager 提供的真实类可见性），
+根本不碰 `android_servers`，所以不受这个两难影响。
+
+**R164 的结论应从「未达成」稳定为「部分：链路推进到 android_servers 加载，卡在命名空间双份库，命令行无解」。**
