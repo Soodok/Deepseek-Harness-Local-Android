@@ -81,10 +81,15 @@ ck system_mounted  "$o5" 'apex'
 ck bionic_exec     "$o5" 'BIONIC_OK'
 
 echo '== 工具链（R-D1/R231/R232）'
-o6=$(G 'bb=/bin/busybox; /usr/bin/gcc --version 2>&1 | $bb head -1; /usr/bin/sqlite3 /tmp/m.db "create table if not exists t(a); delete from t; insert into t values(1),(2); select count(*) from t;"; /tmp/netprobe')
-ck gcc_present     "$o6" 'gcc'
-# sqlite3 是后装的（apk add sqlite），精简 rootfs 默认没有 → 缺失时记 SKIP 不记 FAIL
-if echo "$o6" | grep -q "not found"; then
+o6=$(G 'bb=/bin/busybox; if G=$(/usr/bin/gcc --version 2>/dev/null | $bb head -1); then [ -n "$G" ] && echo "GCC_OK:$G" || echo NO_GCC; else echo NO_GCC; fi; if S=$(/usr/bin/sqlite3 --version 2>/dev/null | $bb head -1); then echo "SQLITE_OK:$S"; /usr/bin/sqlite3 /tmp/m.db "create table if not exists t(a); delete from t; insert into t values(1),(2); select count(*) from t;"; else echo NO_SQLITE; fi; /tmp/netprobe')
+# gcc 未安装（精简 rootfs 默认没有）记 SKIP；装了但跑不起来会让断言真红
+if echo "$o6" | grep -q "NO_GCC"; then
+    echo "  SKIP gcc_present (gcc not installed in this rootfs)"
+else
+    ck gcc_present    "$o6" 'GCC_OK:gcc'
+fi
+# sqlite3 后装（apk add sqlite），缺失记 SKIP 不记 FAIL
+if echo "$o6" | grep -q "NO_SQLITE"; then
     echo "  SKIP sqlite_count (sqlite3 not installed in this rootfs)"
 else
 ck sqlite_count    "$o6" '^2$'
