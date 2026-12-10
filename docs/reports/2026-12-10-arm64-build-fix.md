@@ -95,7 +95,21 @@ fatal_signals=0
 2. R247 的 13 项（含自造 Application 的 ctor/onCreate、App Context 资源解析）在新 loader 上依然是全绿，**说明改动没有破坏 M7 路径**。
 3. 这也解释了此前 `build/` 只有 x86_64 产物的原因：不是「没编」，是「编不过」。
 
-## 遗留
+## 遗留（已在同一轮解决）
 
-`scripts/bootstrap_device.sh` 的「门禁脚本」段只推 5 个脚本，不含 `r247_m7_nk.sh`；真机上要手动 push。
-要么把它加进清单，要么在 R247 文档里写清「需手动推送」——本轮先记录，下一轮决定。
+`scripts/bootstrap_device.sh` 的「门禁脚本」段原来只推 5 个脚本，不含 `r247_m7_nk.sh`，真机上要手动 push。
+
+已把它加进清单：
+
+```sh
+for s in r171_m5_matrix.sh r203_m6_matrix.sh deliverable_gate.sh ss_diag.sh r8_fdpass_gate.sh r247_m7_nk.sh; do
+```
+
+真机重跑 bootstrap 后输出 `OK r247_m7_nk.sh`，内容一致：
+
+```
+本地 77e43385cc88acaaa722fbab51b8fdd7
+真机 77e43385cc88acaaa722fbab51b8fdd7
+```
+
+注意：`adb push` 会保留源文件 mtime，所以设备上显示 12-09 不代表没更新 —— **判新鲜度要看哈希，不看时间**。
