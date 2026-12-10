@@ -49,8 +49,8 @@ OUT=$($INIT $RC --check 2>&1)
 case "$OUT" in *"2 services"*) ok 1 'parse service count';; *) ok 0 'parse service count';; esac
 case "$OUT" in *"0 sockets"*)  ok 1 'parse socket count';;  *) ok 0 'parse socket count';; esac
 case "$OUT" in *"2 actions"*)  ok 1 'parse action count';;  *) ok 0 'parse action count';; esac
-case "$OUT" in *oneshot*)      ok 1 'oneshot flag';;        *) ok 0 'oneshot flag';; esac
-case "$OUT" in *disabled*)     ok 1 'disabled flag';;       *) ok 0 'disabled flag';; esac
+if echo "$OUT" | grep -q 'svc s_once .*oneshot'; then ok 1 'oneshot flag'; else ok 0 'oneshot flag'; fi
+if echo "$OUT" | grep -q 'svc s_once .*disabled'; then ok 1 'disabled flag'; else ok 0 'disabled flag'; fi
 # 6) --check 不启动服务
 case "$OUT" in *"start "*) ok 0 'check does not start';; *) ok 1 'check does not start';; esac
 
