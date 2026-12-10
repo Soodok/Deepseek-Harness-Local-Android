@@ -1,6 +1,6 @@
 # R233 执行域判定：模拟器 Typeface 在 native 层就不可用
 
-日期：2026-12-10　设备：emulator-5570（Android 16 / SDK 36 / dsh34 AVD）
+日期：2026-12-10　设备：emulator-5570（Android 14 / SDK 34 / dsh34 AVD）
 
 ## 探针 `harness/svcprobe/TfProbe.java`
 

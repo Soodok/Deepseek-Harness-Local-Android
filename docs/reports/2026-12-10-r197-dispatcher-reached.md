@@ -1,6 +1,6 @@
 # R197 改判：事件已进入 InputDispatcher，卡在「无可接收窗口」
 
-日期：2026-12-10　设备：emulator-5570（Android 16 / SDK 36 / dsh34 AVD）
+日期：2026-12-10　设备：emulator-5570（Android 14 / SDK 34 / dsh34 AVD）
 
 ## ★ 推翻上一轮的 blocked 理由
 

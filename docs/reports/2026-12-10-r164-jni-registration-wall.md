@@ -1,6 +1,6 @@
 # R164 二次推进：AMS 代理生效，卡点降到 JNI 注册层
 
-日期：2026-12-10　设备：emulator-5570（Android 16 / SDK 36 / dsh34 AVD）
+日期：2026-12-10　设备：emulator-5570（Android 14 / SDK 34 / dsh34 AVD）
 
 ## 实验：把 M7 的 AMS 代理装进 SystemServer 进程
 
