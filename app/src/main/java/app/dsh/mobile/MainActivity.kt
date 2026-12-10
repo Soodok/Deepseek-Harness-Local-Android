@@ -33,6 +33,7 @@ import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import app.dsh.mobile.engine.DeepSeekSignIn
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.dsh.mobile.coldentry.*
@@ -493,19 +494,65 @@ runCatching { (application as DshApp).supervisor.webUrl() }
      */
     private fun maybeRouteAfterLaunch(snapshot: HostSnapshot) {
         if (!launchRoutePending || !coldEntryCoordinator.isReady(snapshot)) return
-        if (OnboardingChoices.consumeOpenModels(this)) {
-            launchRoutePending = false
-            // 落到原生设置首页而不是「模型配置」：DeepSeek 官方是首页的「登录 DeepSeek」账号入口，
-            // 「模型配置」页只管自定义服务商 —— 新用户被带到那里只看到一个空的「添加服务提供商」
-            // （模拟器实测），以为要从零自己配。
-            startActivity(NativeChatActivity.settingsIntent(this, "home"))
-            return
+        when (OnboardingChoices.consumeModelSetup(this)) {
+            // 一键登录：后台调引擎登录接口拿到官网授权地址，直接开浏览器；不进任何设置页 ——
+            // 用网页界面的用户被带进原生设置页既突兀、登完也回不到原处。正常分流照常往下走。
+            OnboardingChoices.ModelSetup.LOGIN -> startDeepSeekSignIn()
+            OnboardingChoices.ModelSetup.OTHER -> {
+                if (OnboardingChoices.preferNativeUi(this)) {
+                    launchRoutePending = false
+                    startActivity(NativeChatActivity.settingsIntent(this, "models"))
+                    return
+                }
+                // 网页界面的设置没有可直达的地址：告诉用户去哪儿加，比把人塞进原生页好
+                app.dsh.mobile.ui.DshDialog(this)
+                    .icon(R.drawable.ic_key)
+                    .title(R.string.ob_other_provider_hint_title)
+                    .message(R.string.ob_other_provider_hint_web)
+                    .positive(R.string.ob_got_it)
+                    .show()
+            }
+            // KEY 已在引擎启动前写进凭据库（PendingCredential），LATER 什么都不做
+            OnboardingChoices.ModelSetup.KEY, OnboardingChoices.ModelSetup.LATER, null -> Unit
         }
         if (!OnboardingChoices.preferNativeUi(this)) {
             launchRoutePending = false
             return
         }
         if (coldEntryCoordinator.request() == EntryDecision.Accepted) launchRoutePending = false
+    }
+
+    /**
+     * 引导选了「登录 DeepSeek」：引擎就绪后一键发起官方登录（见 [app.dsh.mobile.engine.DeepSeekSignIn]）。
+     * 放在进程级作用域：主界面随后可能被原生对话盖住甚至回收，登录发起不该跟着被取消。
+     */
+    private fun startDeepSeekSignIn() {
+        val appCtx = applicationContext
+        val webUrl = (application as DshApp).supervisor.webUrl()
+        if (webUrl.isEmpty()) return
+        (application as DshApp).appScope.launch {
+            val outcome = DeepSeekSignIn.begin(
+                webUrl, LocaleHelper.get(appCtx),
+                runCatching { appCtx.packageManager.getPackageInfo(appCtx.packageName, 0).versionName }.getOrNull() ?: "0",
+            )
+            launch(Dispatchers.Main) {
+                when (outcome) {
+                    is DeepSeekSignIn.Outcome.OpenBrowser -> {
+                        val opened = runCatching {
+                            appCtx.startActivity(
+                                Intent(Intent.ACTION_VIEW, outcome.url)
+                                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }.isSuccess
+                        if (!opened) Toast.makeText(appCtx, R.string.ob_signin_failed, Toast.LENGTH_LONG).show()
+                    }
+                    DeepSeekSignIn.Outcome.AlreadySignedIn -> Unit
+                    is DeepSeekSignIn.Outcome.Failed ->
+                        Toast.makeText(appCtx, R.string.ob_signin_failed, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     private fun requestNativeChat() {

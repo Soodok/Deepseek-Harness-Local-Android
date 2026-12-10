@@ -134,19 +134,25 @@ check("privilege mode is saved", "Privilege.setMode(this, selectedPriv)" in comm
 check("recommended caps are applied only when chosen",
       "if (enableRecommended)" in commit and "CapabilityGate.setEnabled(this, it, true)" in commit)
 check("interface choice is saved", "OnboardingChoices.setPreferNativeUi(this, preferNative)" in commit)
-check("model choice is saved", "OnboardingChoices.setOpenModelsOnce(this, openModelsAfter)" in commit)
+check("model choice is saved", "OnboardingChoices.setModelSetup(this, modelSetup)" in commit)
+check("typed key is parked for the engine only when KEY is chosen",
+      "OnboardingChoices.setPendingDeepSeekKey(" in commit and "clearPendingDeepSeekKey(this)" in commit)
 check("onboarded flag is set", "Privilege.markOnboarded(this)" in commit)
-check("open-models flag is consumed once", "remove(KEY_OPEN_MODELS)" in fn_body(choices, "fun consumeOpenModels("))
+check("model choice is consumed once", "remove(KEY_MODEL_SETUP)" in fn_body(choices, "fun consumeModelSetup("))
 route = fn_body(main, "private fun maybeRouteAfterLaunch(")
 check("MainActivity routes only when the engine is ready",
       "!launchRoutePending || !coldEntryCoordinator.isReady(snapshot)" in route)
-check("MainActivity opens the settings home (DeepSeek sign-in) from the flag",
-      "OnboardingChoices.consumeOpenModels(this)" in route and 'settingsIntent(this, "home")' in route)
+check("LOGIN starts the engine sign-in and never opens a settings page",
+      "ModelSetup.LOGIN -> startDeepSeekSignIn()" in route and 'settingsIntent(this, "home")' not in route)
+check("OTHER opens the models page only for native-UI users",
+      'settingsIntent(this, "models")' in route and "ob_other_provider_hint_web" in route)
+signin = fn_body(main, "private fun startDeepSeekSignIn()")
+check("sign-in opens the authorize URL in a browser", "DeepSeekSignIn.begin(" in signin and "Intent.ACTION_VIEW" in signin)
 check("MainActivity enters native UI through the cold-entry coordinator",
       "OnboardingChoices.preferNativeUi(this)" in route and "coldEntryCoordinator.request()" in route)
 check("routing happens once per fresh launch",
       "launchRoutePending = savedInstanceState == null" in main)
-for key in ("KEY_PAGE", "KEY_PRIV", "KEY_RECOMMENDED", "KEY_OPEN_MODELS", "KEY_PREFER_NATIVE"):
+for key in ("KEY_PAGE", "KEY_PRIV", "KEY_RECOMMENDED", "KEY_MODEL_SETUP", "KEY_PREFER_NATIVE"):
     check("%s survives recreate" % key, ("putInt(%s" % key in code or "putString(%s" % key in code
                                           or "putBoolean(%s" % key in code))
 
@@ -191,6 +197,23 @@ check("selected cards change background from the accent-soft token",
       "setCardBackgroundColor" in mark and "dshAccentSoft" in mark)
 check("selection refresh goes through markCard",
       fn_body(code, "private fun refreshSelection()").count("markCard(") == 3)
+
+# 9. 三种接入方式（2026-12）
+models = fn_body(code, "private fun buildModelCards()")
+for res in ("ob_model_login", "ob_model_key", "ob_model_other", "ob_model_later"):
+    check("model page offers %s" % res, "R.string.%s" % res in models)
+check("next is blocked until a plausible key is typed", "modelPageReady()" in code and "ob_key_invalid" in code)
+check("key field keeps the secret out of saved state", "isSaveEnabled = false" in code)
+sign = read(os.path.join(KT, "engine", "DeepSeekSignIn.kt"))
+for ep in ("account/getState", "account/startSignIn", "account/cancelSignIn"):
+    check("sign-in client calls %s" % ep, '"%s"' % ep in sign)
+check("sign-in only opens the official /dsh/authorize page", '"/dsh/authorize"' in sign and "usageUrl" in sign)
+pend = read(os.path.join(KT, "engine", "PendingCredential.kt"))
+check("pending key lands in refs.DEEPSEEK_API_KEY with 0600", 'REF = "DEEPSEEK_API_KEY"' in pend and "0x180" in pend)
+sup = read(os.path.join(KT, "engine", "EngineSupervisor.kt"))
+check("supervisor writes the pending key before spawning, guarded by the port probe",
+      "PendingCredential.apply(ctx) { portInUse(120) }" in sup
+      and sup.index("PendingCredential.apply(") < sup.index("private fun spawnEngine("))
 
 print()
 if all(checks):

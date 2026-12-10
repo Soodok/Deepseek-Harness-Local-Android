@@ -87,7 +87,8 @@ class OnboardingActivity : ThemedActivity() {
 
     private var selectedPriv: PrivMode = PrivMode.NORMAL
     private var enableRecommended = false
-    private var openModelsAfter = true
+    /** 模型怎么接：默认「登录 DeepSeek」（官方、零配置）。 */
+    private var modelSetup = OnboardingChoices.ModelSetup.LOGIN
     private var preferNative = true
 
     /** 运行环境四态：欢迎页胶囊与最后一页状态卡共用的唯一权威状态。 */
@@ -161,7 +162,9 @@ class OnboardingActivity : ThemedActivity() {
             ?.let { runCatching { PrivMode.valueOf(it) }.getOrNull() } ?: PrivMode.NORMAL
         enableRecommended = savedInstanceState?.getBoolean(KEY_RECOMMENDED)
             ?: RECOMMENDED_CAPS.all { CapabilityGate.enabled(this, it) }
-        openModelsAfter = savedInstanceState?.getBoolean(KEY_OPEN_MODELS) ?: true
+        modelSetup = savedInstanceState?.getString(KEY_MODEL_SETUP)
+            ?.let { n -> OnboardingChoices.ModelSetup.values().firstOrNull { it.name == n } }
+            ?: OnboardingChoices.ModelSetup.LOGIN
         preferNative = savedInstanceState?.getBoolean(KEY_PREFER_NATIVE) ?: true
 
         progress = findViewById(R.id.stepProgress)
@@ -182,6 +185,7 @@ class OnboardingActivity : ThemedActivity() {
         btnBack.setOnClickListener { goTo(page - 1) }
         btnNext.setOnClickListener {
             if (completing) return@setOnClickListener
+            if (pageIds[page] == R.id.pageModel && !modelPageReady()) return@setOnClickListener
             if (page == pages.size - 1) finishOnboarding() else goTo(page + 1)
         }
 
@@ -543,7 +547,10 @@ class OnboardingActivity : ThemedActivity() {
     /** 统一重算所有卡片的选中态（改任一项都调它）。 */
     private fun refreshSelection() {
         privCards.forEachIndexed { i, c -> markCard(c, i == privIndexOf(selectedPriv)) }
-        modelCards.forEachIndexed { i, c -> markCard(c, (i == 0) == openModelsAfter) }
+        modelCards.forEachIndexed { i, c -> markCard(c, MODEL_ORDER[i] == modelSetup) }
+        // 只有选了「填 key」才展开输入框；切走时收起并清掉错误提示（输入内容保留，切回来不用重输）
+        keyPanel.visibility = if (modelSetup == OnboardingChoices.ModelSetup.KEY) View.VISIBLE else View.GONE
+        if (modelSetup != OnboardingChoices.ModelSetup.KEY) keyLayout.error = null
         uiCards.forEachIndexed { i, c -> markCard(c, (i == 0) == preferNative) }
     }
 
@@ -642,21 +649,120 @@ class OnboardingActivity : ThemedActivity() {
 
     // ================= 第 2 页：模型与 API =================
 
+    private lateinit var keyPanel: LinearLayout
+    private lateinit var keyLayout: com.google.android.material.textfield.TextInputLayout
+    private lateinit var keyInput: com.google.android.material.textfield.TextInputEditText
+
+    /**
+     * 三种接入方式（2026-12 用户定）：登录 DeepSeek / 填 key / 其他服务商，外加底部「稍后设置」。
+     * 竞品同样把「填 key」放在引导里，并允许跳过；我们多一个零配置的账号登录作为默认。
+     */
     private fun buildModelCards() {
         val box = findViewById<LinearLayout>(R.id.modelContainer)
         modelCards.clear()
+        fun pick(choice: OnboardingChoices.ModelSetup) {
+            modelSetup = choice
+            refreshSelection()
+        }
         modelCards.add(
-            optionCard(box, getString(R.string.ob_model_now), getString(R.string.ob_model_now_desc), R.drawable.ic_key, recommended = true) {
-                openModelsAfter = true
-                refreshSelection()
+            optionCard(box, getString(R.string.ob_model_login), getString(R.string.ob_model_login_desc), R.drawable.ic_person, recommended = true) {
+                pick(OnboardingChoices.ModelSetup.LOGIN)
             },
         )
         modelCards.add(
-            optionCard(box, getString(R.string.ob_model_later), getString(R.string.ob_model_later_desc), R.drawable.ic_settings) {
-                openModelsAfter = false
-                refreshSelection()
+            optionCard(box, getString(R.string.ob_model_key), getString(R.string.ob_model_key_desc), R.drawable.ic_key) {
+                pick(OnboardingChoices.ModelSetup.KEY)
+                keyInput.requestFocus()
             },
         )
+        buildKeyPanel(box)
+        modelCards.add(
+            optionCard(box, getString(R.string.ob_model_other), getString(R.string.ob_model_other_desc), R.drawable.ic_puzzle) {
+                pick(OnboardingChoices.ModelSetup.OTHER)
+            },
+        )
+        // 「稍后」不做成第四张卡：它不是一种接入方式，做成卡会和三种方式抢视线
+        box.addView(com.google.android.material.button.MaterialButton(
+            this, null, androidx.appcompat.R.attr.borderlessButtonStyle,
+        ).apply {
+            text = getString(R.string.ob_model_later)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { gravity = Gravity.CENTER_HORIZONTAL }
+            setOnClickListener {
+                modelSetup = OnboardingChoices.ModelSetup.LATER
+                refreshSelection()
+                goTo(page + 1)
+            }
+        })
+    }
+
+    /** 「填 key」展开的输入区：密码框 + 「获取 API key」链接。只在选中该项时可见。 */
+    private fun buildKeyPanel(box: LinearLayout) {
+        keyPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(12) }
+            visibility = View.GONE
+        }
+        keyLayout = com.google.android.material.textfield.TextInputLayout(
+            this, null, com.google.android.material.R.attr.textInputOutlinedStyle,
+        ).apply {
+            hint = getString(R.string.ob_key_hint)
+            endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_PASSWORD_TOGGLE
+        }
+        keyInput = com.google.android.material.textfield.TextInputEditText(keyLayout.context).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            isSingleLine = true
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            // key 不进保存状态的 Bundle（进程被回收时那份 Bundle 会交给系统保管）
+            isSaveEnabled = false
+            doAfterTextChangedCompat { keyLayout.error = null }
+        }
+        keyLayout.addView(keyInput)
+        // 遮挡必须在挂进 TextInputLayout 之后再设一次：模拟器实测只靠 inputType，
+        // 加进布局后输入是明文显示的（key 这类东西不能明文落在屏幕上 / 录屏里）。
+        keyInput.transformationMethod = android.text.method.PasswordTransformationMethod.getInstance()
+        // 密码类型会把字体换成等宽，连带浮动标签也变成等宽 —— 换回正文字体
+        keyInput.typeface = android.graphics.Typeface.DEFAULT
+        keyLayout.typeface = android.graphics.Typeface.DEFAULT
+        keyPanel.addView(keyLayout)
+        keyPanel.addView(com.google.android.material.button.MaterialButton(
+            this, null, androidx.appcompat.R.attr.borderlessButtonStyle,
+        ).apply {
+            text = getString(R.string.ob_key_get)
+            setIconResource(R.drawable.ic_link)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            setOnClickListener {
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(DEEPSEEK_KEYS_URL)))
+                }
+            }
+        })
+        box.addView(keyPanel)
+    }
+
+    private fun android.widget.EditText.doAfterTextChangedCompat(block: () -> Unit) {
+        addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: android.text.Editable?) = block()
+        })
+    }
+
+    /** 离开模型页前的检查：选了「填 key」就必须填一个像样的 key，否则停在本页并标红。 */
+    private fun modelPageReady(): Boolean {
+        if (modelSetup != OnboardingChoices.ModelSetup.KEY) return true
+        val raw = keyInput.text?.toString().orEmpty()
+        if (OnboardingChoices.looksLikeApiKey(raw)) return true
+        keyLayout.error = getString(R.string.ob_key_invalid)
+        keyInput.requestFocus()
+        return false
     }
 
     // ================= 第 3 页：界面与完成 =================
@@ -767,7 +873,7 @@ class OnboardingActivity : ThemedActivity() {
         outState.putInt(KEY_PAGE, page)
         outState.putString(KEY_PRIV, selectedPriv.name)
         outState.putBoolean(KEY_RECOMMENDED, enableRecommended)
-        outState.putBoolean(KEY_OPEN_MODELS, openModelsAfter)
+        outState.putString(KEY_MODEL_SETUP, modelSetup.name)
         outState.putBoolean(KEY_PREFER_NATIVE, preferNative)
         super.onSaveInstanceState(outState)
     }
@@ -1004,7 +1110,13 @@ class OnboardingActivity : ThemedActivity() {
             RECOMMENDED_CAPS.forEach { CapabilityGate.setEnabled(this, it, true) }
         }
         OnboardingChoices.setPreferNativeUi(this, preferNative)
-        OnboardingChoices.setOpenModelsOnce(this, openModelsAfter)
+        OnboardingChoices.setModelSetup(this, modelSetup)
+        if (modelSetup == OnboardingChoices.ModelSetup.KEY) {
+            // 引擎此时还没启动：先暂存，监督器在启动引擎前写进凭据库（PendingCredential）
+            OnboardingChoices.setPendingDeepSeekKey(this, keyInput.text?.toString().orEmpty())
+        } else {
+            OnboardingChoices.clearPendingDeepSeekKey(this)
+        }
         Privilege.markOnboarded(this)
 
         playCompletion {
@@ -1063,7 +1175,14 @@ class OnboardingActivity : ThemedActivity() {
                     PrivMode.ROOT -> R.string.ob_priv_root
                 },
             ),
-            getString(if (openModelsAfter) R.string.ob_chip_model_now else R.string.ob_chip_model_later),
+            getString(
+                when (modelSetup) {
+                    OnboardingChoices.ModelSetup.LOGIN -> R.string.ob_chip_model_login
+                    OnboardingChoices.ModelSetup.KEY -> R.string.ob_chip_model_key
+                    OnboardingChoices.ModelSetup.OTHER -> R.string.ob_chip_model_other
+                    OnboardingChoices.ModelSetup.LATER -> R.string.ob_chip_model_later
+                },
+            ),
             getString(if (preferNative) R.string.ob_ui_native else R.string.ob_ui_web),
         ).forEach { label ->
             chips.addView(Chip(this).apply {
@@ -1128,7 +1247,15 @@ class OnboardingActivity : ThemedActivity() {
         const val KEY_PAGE = "ob_page"
         const val KEY_PRIV = "ob_priv"
         const val KEY_RECOMMENDED = "ob_recommended"
-        const val KEY_OPEN_MODELS = "ob_open_models"
+        const val KEY_MODEL_SETUP = "ob_model_setup"
+        /** 卡片顺序与选项的对应（「稍后」不是卡片） */
+        val MODEL_ORDER = listOf(
+            OnboardingChoices.ModelSetup.LOGIN,
+            OnboardingChoices.ModelSetup.KEY,
+            OnboardingChoices.ModelSetup.OTHER,
+        )
+        /** DeepSeek 开放平台的 API key 管理页 */
+        const val DEEPSEEK_KEYS_URL = "https://platform.deepseek.com/api_keys"
         const val KEY_PREFER_NATIVE = "ob_prefer_native"
 
         const val TAG_RADIO = "ob_radio"
