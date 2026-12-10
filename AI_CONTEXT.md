@@ -1,5 +1,115 @@
+<!-- R164/R233 2026-12-10 -->
+## 2026-12-10 本轮：system_server 类加载四段递进 + 上屏定论 + Typeface 执行域
+
+### 已完成并提交
+
+| 提交 | 内容 |
+|---|---|
+| b7e94f9b | R198/R199/R200/R211/R212 一次 deferred：App 域 `screencap` 即失败（su 域 rc=0 得 162767 字节）；NDK `ASurfaceControl_create(NULL,…)` 实测 `nullptr passed as parent argument` → Aborted，只能挂子 surface 不能建根 layer |
+| de67ef95 | R164：`PackageWatchdog` 不在 services.jar（4 处只是类型引用），在 `/apex/com.android.crashrecovery/javalib/service-crashrecovery.jar`；补入后 timing 36→89、走完 OnBootPhase_100 |
+| 474bebbd | 修正归因：卡点不是 JNI，是 `getContentProvider` 打到宿主真实 AMS 报 SecurityException |
+| 0af70ea1 | R164 第三段：`harness/svcprobe/SsHook2.java` 在 SystemServer.main() 前装 IActivityManager 代理，该异常消失；新卡点 `gBinderOffsets mid==null`（C++ 静态结构，Java 层无解） |
+| daac2ee9 | R233：模拟器 Typeface native 断言 `src == nullptr && gDefaultTypeface == nullptr`，定性为环境缺陷，标执行域 |
+
+### 关键事实（新 AI 接手必读）
+
+1. **`PackageWatchdog` 在 crashrecovery apex**。判同类问题的方法：`for j in /system/framework/*.jar /apex/*/javalib/*.jar; do unzip -p "$j" classes.dex | strings | grep -q <ClassName> && echo HIT $j; done`。**不要**用 `grep -c` 扫 jar 二进制当证据（那只是字符串引用）。
+2. **`ClassLoaderContext ... expected=N` 是线索不是答案**。补齐到 `mismatch=0` 也不代表类能加载。判定唯一可靠办法：`dalvik.system.PathClassLoader(jar, sysCL)` + `Class.forName(n, false, cl)`。
+3. **`app_process` 直启 system_server 的上限在 `gBinderOffsets`**。`javaObjectForIBinder` 需要 `android.os.Binder` 的静态方法 ID，该 ID 由 `AndroidRuntime::startReg` 在 zygote 路径填充。Java 层无解，只能走 zygote fork。
+4. **改 `/linkerconfig/ld.config.txt` 必须按内容锚点不用行号**。dsh34 与 dsh36 行号不同，`NR==32` 会静默失败。正确定位：`/^namespace\.default\.search\.paths \+= \/system_ext\/\$\{LIB\}$/`。每次改完立即 `/system/bin/toybox echo LINKER_OK` 验证 linker 可用，然后 `cp $BAK $CFG` 还原。
+5. **模拟器 Typeface 全 null 是环境缺陷**。`Typeface.create()` 走到 native 触发 `Assertion failed: src == nullptr && gDefaultTypeface == nullptr`。R233 类涉及 Typeface 的验证只能在真机做。
+
+### 设备状态
+
+- `emulator-5570`（dsh34 AVD / Android 16 / SDK 36）在线、`boot_completed=1`、ld.config md5 已还原为 `8408fd3451449ca082decbaeff95833c`
+- 真机 `192.168.101.21:9000` 持续离线（ping 100% loss）
+- 已知坑：改 ld.config 有概率让模拟器整个挂掉，重启命令 `nohup /e/Android/Sdk/emulator/emulator.exe -avd dsh34 -port 5570 -no-snapshot-load -no-boot-anim > ./emu_start.log 2>&1 &`
+
+### 当前 256 行
+
+240 done / 4 n/a / 1 未达成（R130）/ 4 blocked（R160-R162 判据不可区分、R197 Dispatcher 未接管）/ 5 deferred（R198-R200、R211、R212）/ 2 部分（R164 卡 gBinderOffsets、R233 真机达成模拟器不可验）
+
+### 下一步
+
+1. 真机恢复后：跑 R233 第二次跳转（代码已就绪，ff0caac8）
+2. R164 若要继续：只剩 zygote fork 一条路（R122 已证明可行，需 root + `--seinfo=platform` + `--setuid=1000`）
+3. R197：卡在 InputManager 设备 → Dispatcher 窗口关联，候选原因 ①没有对应窗口 ②KeyLayoutFile 为空 ③未绑定 display（均未验证）
+
 # DSH Android · 交接文档
 
+## 2026-12-09 修复轮：12-08 红魔 10 Air 三条反馈（代码已改，真机未验）
+
+**任务来源**：用户「看一下 bug，你能修的先修了」。对象是 12-08 21:00 巡检记下的三条反馈
+（Nubia NX779J / 红魔 10 Air / Android 16 API36 / beta.36 vc412 / 同一 install_id）。
+
+**结论**：修了 P1 的取证缺口、P2 卡顿、P3 提问不弹窗；P4 不可修（描述不可复现）。
+**全部只有静态 + 单测证据，无真机**（`adb devices` 为空）。
+
+---
+
+### P1 —— 崩溃取证：新增 `LogcatFilter.kt`
+
+**现象**：三条反馈的 `### logcat` 段全是 `(logcat: no matching lines)`，崩溃堆栈一条没有。
+
+**三个缺口**（原 `ReportBundle.logcatTail()` 里的）：
+1. 主缓冲区按 TAG 过滤太窄（`app.dsh` / `engine` / `fatal` / `androidruntime`），
+   native 崩溃的 `libc` / `Fatal signal` / `tombstone` 行全被丢掉；
+2. **`logcat -b crash` 从来没采过**；
+3. `filesDir/crash-last.txt`（DshApp 的 UncaughtExceptionHandler 落的盘）**从未进过报告**。
+
+**改法**：`LogcatFilter`（纯函数，可 JVM 单测）；`ReportBundle.logcatTail(ctx)` 采三段、
+分别标注空值语义（`none` / `empty` / `no matching lines` —— 混成一句就分不清「没崩」还是「没采到」）。
+崩溃缓冲区**只留 `Process: app.dsh.mobile` 的块**，别的 App 的堆栈整块丢弃。
+
+### P2 —— 扩展中心滑动卡顿：新增 `ExtensionRefreshPlan.kt`
+
+**根因（代码级，非推测）**：`ExtensionStoreActivity` 原来
+`manager.tasks.collect { items.forEach { refreshRow(it) }; refreshHeader() }` ——
+每来一次任务发射刷新**全部行**。而 `refreshRow` 在 Linux 模式走 `stateOf()` →
+`versionInventory(ext)` → `ExtensionVersionPlan.state(...)`，每个扩展清点一串包名；
+一批装二十个 + 三路并发下载（`Semaphore(3)`），进度每点前进就发射一次 →
+「行数 × 发射次数」重复清点全压主线程 → 用户滚动被抢帧。
+
+**改法**：`ExtensionRefreshPlan` 判定该刷哪几行 —— 进度只在跨过 10% 桶时刷，状态跃迁才刷表头，
+首次发射全刷。
+
+### P3 —— AI 限时提问不弹窗：`ask-bridge.mjs`
+
+**根因**：插件只判 `/task/allow`（开关开着就接管），**不看悬浮窗在不在**。无障碍服务被杀/关/未授权时，
+`POST /ask` 照样 200、问题落进一个看不见的 `PhoneAsk`，插件接管走这次提问、原生卡片被 `next()` 跳过
+→ 用户端「点了没反应」。比不接管更糟。
+
+**改法**：接管前 `POST /overlay` 且 **op 为空**（真桥对空 op 不执行动作，只回 `available` =
+`StatusOverlay.isAvailable()`），纯查询无副作用；`available !== true` 一律让路。
+
+---
+
+### 已验证
+
+| 项 | 结果 |
+|---|---|
+| `LogcatFilterTest`（新） | 7 / 0 |
+| `ExtensionRefreshPlanTest`（新） | 6 / 0 |
+| `_test_ask_bridge.mjs`（加 G/H） | 36 / 0 |
+| `_test_ask_bridge_runtime.py`（新，把 .mjs 接进门禁） | 14 / 0 |
+| `:app:testDebugUnitTest` | 24 files / 182 tests / 0 failures / 0 errors |
+| `gate-memory.sh static` | JVM 2509/0、py 190 PASS / 0 FAIL、i18n 0、GATE PASS |
+| `:app:assembleDebug` | BUILD SUCCESSFUL；APK 内 `ask-bridge.mjs` 含新守卫 |
+
+负对照全打过：删 native 关键字 → `keepsCrashLookingLines` 红；崩溃块不按包名过滤 → 别的 App 堆栈
+会外发（断言红）；不读 crash-last → 红；去掉 `overlayReady` 守卫 → G 段红；进度永远重刷 → 红。
+
+### 边界 / 下一步
+
+- **三条都没有运行期证据**。真机就位后要验：① 装一批扩展时滚动是否还卡；② 关掉无障碍服务
+  （或杀服务）后 AI 提问是否**回落到原生卡片**而不是静默；③ 制造一次 Java 崩溃后报告里
+  是否出现 `### crash-last.txt` 段。
+- P4（`@xiaopb/dsh-solution-explorer` 窗口打架）**未动**：报告人只写「像窗口在打架」，
+  无页面、无步骤、无截图，需先索要操作细节。
+- P1 的崩溃本身仍无法归因：这轮只保证**下次**能采到堆栈，现有三条反馈的堆栈已经丢了。
+- 过程与变异表在 `docs/reports/2026-12-09-feedback-patrol.md` 的「修复轮」一节。
+
+---
 ## 2026-12-08 256 轮计划收口
 
 **状态**：256 轮全部有判定 —— **222 done / 28 blocked / 4 n/a / 1 部分 / 1 未达成**（86.7%）。
