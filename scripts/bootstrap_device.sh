@@ -158,7 +158,7 @@ while read -r NAME SRC; do
 done < "$MANIFEST"
 
 step '门禁脚本'
-for s in r171_m5_matrix.sh r203_m6_matrix.sh deliverable_gate.sh ss_diag.sh r8_fdpass_gate.sh r247_m7_nk.sh; do
+for s in r171_m5_matrix.sh r203_m6_matrix.sh deliverable_gate.sh ss_diag.sh r8_fdpass_gate.sh r247_m7_nk.sh m2_matrix.sh m3_matrix.sh m7_matrix.sh; do
   SRC="$(pwd)/scripts/probes/$s"
   [ -f "$SRC" ] || { echo "  MISS $s"; continue; }
   WSRC="$(cygpath -m "$SRC")"
@@ -167,6 +167,11 @@ done
 A push "$(cygpath -m "$(pwd)")/scripts/probes/r171_m5_matrix.sh" /data/local/tmp/r171.sh >/dev/null 2>&1 < /dev/null
 A push "$(cygpath -m "$(pwd)")/scripts/probes/r203_m6_matrix.sh" /data/local/tmp/r203.sh >/dev/null 2>&1 < /dev/null
 A push "$(cygpath -m "$(pwd)")/scripts/probes/r8_fdpass_gate.sh" /data/local/tmp/r8gate.sh >/dev/null 2>&1 < /dev/null
+
+# ★adb push 保留源文件权限：仓库里的脚本多为 644，落到 /data/local/tmp 后不可执行，
+#   门禁会在 PRECHECK 阶段报 "INIT not executable"。这里统一补执行位（真机第一次踩到）。
+step '设备侧补执行位'
+A shell "chmod 755 /data/local/tmp/r171.sh /data/local/tmp/r203.sh /data/local/tmp/r8gate.sh /data/local/tmp/miniinit /data/local/tmp/*.sh 2>/dev/null; true" >/dev/null 2>&1 < /dev/null
 
 if [ "$BAD" = "1" ]; then
   echo 'BOOTSTRAP_RESULT=FAIL'
