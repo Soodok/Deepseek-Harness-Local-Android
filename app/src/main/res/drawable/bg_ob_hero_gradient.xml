@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 引导三步页头的大图标底：主色 → 第三色的斜向渐变圆。
+     比纯浅底更有分量，也让三步之间有统一的「品牌感」。颜色全部取主题属性。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <gradient
+        android:angle="315"
+        android:startColor="?attr/colorPrimary"
+        android:endColor="?attr/colorTertiary"
+        android:type="linear" />
+</shape>

@@ -1346,6 +1346,8 @@
     <string name="ob_ui_web_desc">A WebUI completa do desktop, com todos os recursos</string>
     <string name="ob_ui_change_later">Você pode mudar isso a qualquer momento em Configurações → Personalização.</string>
     <string name="ob_badge_recommended">Recomendado</string>
+    <string name="ob_chip_model_now">Configurar modelo em seguida</string>
+    <string name="ob_chip_model_later">Modelo depois</string>
     <string name="settings_prefer_native">Abrir a interface nativa por padrão</string>
     <string name="settings_prefer_native_sub">Ao iniciar, abre direto o chat nativo assim que o motor estiver pronto</string>
     <string name="sensitive_kind_calendar">calendário</string>

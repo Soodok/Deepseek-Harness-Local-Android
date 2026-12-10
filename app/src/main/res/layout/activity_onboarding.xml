@@ -1,22 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 首次启动引导（v3）：四页 = 封面 + 3 步（权限 / 模型与 API / 选择界面）。
+<!-- 首次启动引导（v3.1）：四页 = 封面 + 3 步（权限 / 模型与 API / 选择界面），
+     最后叠一层「完成时刻」浮层。
 
-     · 手机与平板共用一套单列布局：只有 3 步，不再需要侧栏步骤轨和步骤抽屉；
-       平板上由 MaxWidthLinearLayout 把内容列收窄居中。
+     · 三层叠放：最底是顶部的氛围渐变（bg_ob_backdrop），中间是内容列，
+       最上是完成浮层（obDoneOverlay，平时 GONE）。
+     · 封面与完成浮层的 logo 后面是一圈主色径向光晕，带呼吸动画；光晕在代码里按
+       当前主色生成（glowDrawable），这里只占位。
+     · 手机与平板共用一套单列布局，平板上由 MaxWidthLinearLayout 收窄居中。
      · 字号一律走 ?attr/textAppearance*，颜色走 ?attr/dsh* / Material 主题色，
-       卡片圆角走 ?attr/dshCardRadius —— 布局里不写死字号、色值和圆角。
-     · 每一页页头一个强调色浅底的圆形大图标，三步一眼能分清；
-       选项卡的选中态（描边加粗 + 浅底）由代码按主题属性着色。 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+       卡片圆角走 ?attr/dshCardRadius —— 布局里不写死字号、色值和圆角。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/onboardingRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface"
-    android:gravity="center_horizontal"
-    android:orientation="vertical">
+    android:background="?attr/colorSurface">
+
+    <!-- 氛围底：只占页首一段，封面最亮，进入步骤页后由代码调暗 -->
+    <View
+        android:id="@+id/obBackdrop"
+        android:layout_width="match_parent"
+        android:layout_height="360dp"
+        android:background="@drawable/bg_ob_backdrop"
+        android:importantForAccessibility="no" />
 
     <app.dsh.mobile.MaxWidthLinearLayout
+        android:id="@+id/obContent"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_gravity="center_horizontal"
@@ -78,7 +87,7 @@
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:textAppearance="?attr/textAppearanceLabelMedium"
-                        android:textColor="?attr/dshTextSecondary" />
+                        android:textColor="?attr/colorOnPrimaryContainer" />
                 </LinearLayout>
             </FrameLayout>
 
@@ -87,8 +96,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:textAppearance="?attr/textAppearanceLabelMedium"
-                android:textColor="?attr/dshTextSecondary" />
+                android:textAppearance="?attr/textAppearanceLabelLarge"
+                android:textColor="?attr/colorPrimary" />
         </LinearLayout>
 
         <!-- ===== 内容区：四页叠放，只显示当前页 ===== -->
@@ -107,25 +116,30 @@
                 android:fillViewport="true"
                 android:requiresFadingEdge="vertical">
 
-                <!-- fillViewport 把这一列撑满一屏，gravity=center 让封面内容在屏幕中部，
-                     而不是全挤在顶上、下面空一大块。内容超高时照常滚动。 -->
+                <!-- fillViewport 把这一列撑满一屏，gravity=center 让封面内容在屏幕中部。 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center"
                     android:orientation="vertical"
                     android:paddingHorizontal="24dp"
-                    android:paddingTop="16dp"
                     android:paddingBottom="16dp">
 
+                    <!-- logo + 呼吸光晕：光晕直径 = 容器宽，径向渐变在边缘正好归零 -->
                     <FrameLayout
-                        android:layout_width="112dp"
-                        android:layout_height="112dp"
-                        android:background="@drawable/bg_ob_hero_chip">
+                        android:layout_width="224dp"
+                        android:layout_height="224dp">
+
+                        <View
+                            android:id="@+id/obCoverGlow"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:importantForAccessibility="no" />
 
                         <ImageView
-                            android:layout_width="80dp"
-                            android:layout_height="80dp"
+                            android:id="@+id/obCoverLogo"
+                            android:layout_width="136dp"
+                            android:layout_height="136dp"
                             android:layout_gravity="center"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_launcher_foreground"
@@ -135,29 +149,38 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="24dp"
                         android:gravity="center"
                         android:text="@string/ob_wizard_welcome_title"
                         android:textAppearance="?attr/textAppearanceHeadlineMedium"
-                        android:textColor="?attr/dshTextPrimary" />
+                        android:textColor="?attr/dshTextPrimary"
+                        android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="12dp"
                         android:gravity="center"
                         android:text="@string/ob_wizard_welcome_lede"
-                        android:textAppearance="?attr/textAppearanceBodyMedium"
+                        android:textAppearance="?attr/textAppearanceBodyLarge"
                         android:textColor="?attr/dshTextSecondary" />
 
-                    <LinearLayout
-                        android:id="@+id/welcomeRows"
+                    <com.google.android.material.card.MaterialCardView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="24dp"
-                        android:background="@drawable/bg_card"
-                        android:orientation="vertical"
-                        android:paddingVertical="4dp" />
+                        android:layout_marginTop="28dp"
+                        app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
+                        app:cardCornerRadius="?attr/dshCardRadius"
+                        app:cardElevation="0dp"
+                        app:strokeColor="?attr/colorOutlineVariant"
+                        app:strokeWidth="?attr/dshCardStroke">
+
+                        <LinearLayout
+                            android:id="@+id/welcomeRows"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:paddingVertical="8dp" />
+                    </com.google.android.material.card.MaterialCardView>
 
                     <TextView
                         android:layout_width="match_parent"
@@ -191,20 +214,22 @@
                     <ImageView
                         android:layout_width="56dp"
                         android:layout_height="56dp"
-                        android:background="@drawable/bg_ob_hero_chip"
+                        android:background="@drawable/bg_ob_hero_gradient"
+                        android:elevation="6dp"
                         android:importantForAccessibility="no"
                         android:padding="14dp"
                         android:src="@drawable/ic_shield"
-                        android:tint="?attr/colorOnPrimaryContainer" />
+                        android:tint="?attr/colorOnPrimary" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
+                        android:layout_marginTop="20dp"
                         android:accessibilityHeading="true"
                         android:text="@string/ob_perm_title"
                         android:textAppearance="?attr/textAppearanceHeadlineSmall"
-                        android:textColor="?attr/dshTextPrimary" />
+                        android:textColor="?attr/dshTextPrimary"
+                        android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="match_parent"
@@ -218,14 +243,14 @@
                         android:id="@+id/privContainer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
+                        android:layout_marginTop="20dp"
                         android:orientation="vertical" />
 
                     <!-- 前置条件：Root 是否可用、Shizuku 是否在跑（后台探测后填入） -->
                     <com.google.android.material.card.MaterialCardView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        app:cardBackgroundColor="?attr/colorSurfaceContainer"
+                        app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
                         app:cardCornerRadius="?attr/dshCardRadius"
                         app:cardElevation="0dp"
                         app:strokeColor="?attr/colorOutlineVariant"
@@ -259,9 +284,10 @@
                         android:id="@+id/rowRecommended"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
+                        android:layout_marginTop="12dp"
                         android:clickable="true"
                         android:focusable="true"
+                        app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
                         app:cardCornerRadius="?attr/dshCardRadius"
                         app:cardElevation="0dp"
                         app:strokeColor="?attr/colorOutlineVariant"
@@ -273,9 +299,9 @@
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
                             android:paddingStart="16dp"
-                            android:paddingTop="12dp"
+                            android:paddingTop="16dp"
                             android:paddingEnd="16dp"
-                            android:paddingBottom="12dp">
+                            android:paddingBottom="16dp">
 
                             <LinearLayout
                                 android:layout_width="0dp"
@@ -288,7 +314,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:text="@string/ob_caps_recommend"
-                                    android:textAppearance="?attr/textAppearanceBodyLarge"
+                                    android:textAppearance="?attr/textAppearanceTitleMedium"
                                     android:textColor="?attr/dshTextPrimary" />
 
                                 <TextView
@@ -339,20 +365,22 @@
                     <ImageView
                         android:layout_width="56dp"
                         android:layout_height="56dp"
-                        android:background="@drawable/bg_ob_hero_chip"
+                        android:background="@drawable/bg_ob_hero_gradient"
+                        android:elevation="6dp"
                         android:importantForAccessibility="no"
                         android:padding="14dp"
                         android:src="@drawable/ic_key"
-                        android:tint="?attr/colorOnPrimaryContainer" />
+                        android:tint="?attr/colorOnPrimary" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
+                        android:layout_marginTop="20dp"
                         android:accessibilityHeading="true"
                         android:text="@string/ob_model_title"
                         android:textAppearance="?attr/textAppearanceHeadlineSmall"
-                        android:textColor="?attr/dshTextPrimary" />
+                        android:textColor="?attr/dshTextPrimary"
+                        android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="match_parent"
@@ -366,7 +394,7 @@
                         android:id="@+id/modelContainer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
+                        android:layout_marginTop="20dp"
                         android:orientation="vertical" />
                 </LinearLayout>
             </ScrollView>
@@ -392,20 +420,22 @@
                     <ImageView
                         android:layout_width="56dp"
                         android:layout_height="56dp"
-                        android:background="@drawable/bg_ob_hero_chip"
+                        android:background="@drawable/bg_ob_hero_gradient"
+                        android:elevation="6dp"
                         android:importantForAccessibility="no"
                         android:padding="14dp"
                         android:src="@drawable/ic_display"
-                        android:tint="?attr/colorOnPrimaryContainer" />
+                        android:tint="?attr/colorOnPrimary" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
+                        android:layout_marginTop="20dp"
                         android:accessibilityHeading="true"
                         android:text="@string/ob_ui_title"
                         android:textAppearance="?attr/textAppearanceHeadlineSmall"
-                        android:textColor="?attr/dshTextPrimary" />
+                        android:textColor="?attr/dshTextPrimary"
+                        android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="match_parent"
@@ -419,46 +449,54 @@
                         android:id="@+id/uiContainer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
+                        android:layout_marginTop="20dp"
                         android:orientation="vertical" />
 
                     <!-- 运行环境状态卡：四态唯一权威来源（文案由代码给） -->
-                    <LinearLayout
+                    <com.google.android.material.card.MaterialCardView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:background="@drawable/bg_card"
-                        android:orientation="vertical"
-                        android:padding="16dp">
+                        app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
+                        app:cardCornerRadius="?attr/dshCardRadius"
+                        app:cardElevation="0dp"
+                        app:strokeColor="?attr/colorOutlineVariant"
+                        app:strokeWidth="?attr/dshCardStroke">
 
-                        <TextView
-                            android:id="@+id/txtDoneRuntime"
+                        <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:accessibilityLiveRegion="polite"
-                            android:textAppearance="?attr/textAppearanceTitleSmall"
-                            android:textColor="?attr/dshTextPrimary" />
+                            android:orientation="vertical"
+                            android:padding="16dp">
 
-                        <TextView
-                            android:id="@+id/txtDoneRuntimeSub"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:textAppearance="?attr/textAppearanceBodySmall"
-                            android:textColor="?attr/dshTextSecondary" />
+                            <TextView
+                                android:id="@+id/txtDoneRuntime"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:accessibilityLiveRegion="polite"
+                                android:textAppearance="?attr/textAppearanceTitleSmall"
+                                android:textColor="?attr/dshTextPrimary" />
 
-                        <com.google.android.material.progressindicator.LinearProgressIndicator
-                            android:id="@+id/pbDoneRuntime"
-                            style="@style/Widget.Material3.LinearProgressIndicator"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="12dp"
-                            android:indeterminate="false"
-                            android:max="100"
-                            android:visibility="gone"
-                            app:indicatorColor="?attr/colorPrimary"
-                            app:trackColor="?attr/dshStroke" />
-                    </LinearLayout>
+                            <TextView
+                                android:id="@+id/txtDoneRuntimeSub"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:textAppearance="?attr/textAppearanceBodySmall"
+                                android:textColor="?attr/dshTextSecondary" />
+
+                            <com.google.android.material.progressindicator.LinearProgressIndicator
+                                android:id="@+id/pbDoneRuntime"
+                                style="@style/Widget.Material3.LinearProgressIndicator"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="12dp"
+                                android:indeterminate="false"
+                                android:max="100"
+                                android:visibility="gone"
+                                app:indicatorColor="?attr/colorPrimary"
+                                app:trackColor="?attr/dshStroke" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
 
                     <TextView
                         android:layout_width="match_parent"
@@ -499,10 +537,85 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:elevation="4dp"
                 android:minHeight="56dp"
                 android:text="@string/ob_wizard_next"
                 android:textAllCaps="false"
+                android:textAppearance="?attr/textAppearanceTitleMedium"
                 app:cornerRadius="?attr/dshButtonRadius" />
         </LinearLayout>
     </app.dsh.mobile.MaxWidthLinearLayout>
-</LinearLayout>
+
+    <!-- ===== 完成时刻：点「进入应用」后浮现，光晕 + logo 弹出 + 所选项胶囊 =====
+         关闭动画时不出现（直接进入应用），见 OnboardingActivity.playCompletion。 -->
+    <FrameLayout
+        android:id="@+id/obDoneOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="?attr/colorSurface"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="360dp"
+            android:background="@drawable/bg_ob_backdrop"
+            android:importantForAccessibility="no" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingHorizontal="32dp">
+
+            <FrameLayout
+                android:layout_width="220dp"
+                android:layout_height="220dp">
+
+                <View
+                    android:id="@+id/obDoneGlow"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:importantForAccessibility="no" />
+
+                <ImageView
+                    android:id="@+id/obDoneLogo"
+                    android:layout_width="144dp"
+                    android:layout_height="144dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_launcher_foreground"
+                    android:tint="@color/onboarding_logo_tint" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/obDoneTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:accessibilityLiveRegion="polite"
+                android:gravity="center"
+                android:textAppearance="?attr/textAppearanceHeadlineMedium"
+                android:textColor="?attr/dshTextPrimary"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/obDoneSub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:textColor="?attr/dshTextSecondary" />
+
+            <!-- 所选项胶囊：放不下自动换行，每行各自居中（CenteredFlowLayout） -->
+            <app.dsh.mobile.ui.CenteredFlowLayout
+                android:id="@+id/obDoneChips"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp" />
+        </LinearLayout>
+    </FrameLayout>
+</FrameLayout>

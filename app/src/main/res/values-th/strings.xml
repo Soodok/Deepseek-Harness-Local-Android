@@ -1335,6 +1335,8 @@
     <string name="ob_ui_web_desc">WebUI เวอร์ชันเดสก์ท็อปครบทุกฟีเจอร์</string>
     <string name="ob_ui_change_later">เปลี่ยนได้ทุกเมื่อที่ การตั้งค่า → การปรับแต่ง</string>
     <string name="ob_badge_recommended">แนะนำ</string>
+    <string name="ob_chip_model_now">ตั้งค่าโมเดลต่อทันที</string>
+    <string name="ob_chip_model_later">ตั้งค่าโมเดลทีหลัง</string>
     <string name="settings_prefer_native">เปิดอินเทอร์เฟซเนทีฟเป็นค่าเริ่มต้น</string>
     <string name="settings_prefer_native_sub">หลังเปิดแอป เมื่อเอนจินพร้อมจะเข้าแชตเนทีฟทันที</string>
     <string name="sensitive_kind_calendar">ปฏิทิน</string>

@@ -4,6 +4,7 @@ import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -22,6 +23,10 @@ import app.dsh.mobile.engine.CapabilityGate
 import app.dsh.mobile.engine.PrivMode
 import app.dsh.mobile.engine.Privilege
 import app.dsh.mobile.engine.RuntimeInstaller
+import app.dsh.mobile.ui.DshDialog
+import androidx.core.graphics.ColorUtils
+import com.google.android.material.chip.Chip
+import app.dsh.mobile.ui.CenteredFlowLayout
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -54,9 +59,14 @@ import com.google.android.material.textview.MaterialTextView
  *  · 页码与已选项用 savedInstanceState 保住；
  *  · 不设 requestedOrientation（会落在正在销毁的窗口上被丢弃）。
  *
- * ## 视觉
- *  每页页头一个浅底圆形大图标；选项卡选中时描边加粗、铺强调色浅底、
- *  图标块换主色实心；推荐项在标题上方带主色「推荐」角标。界面的默认选择之后可在 设置 → 个性化 里改。
+ * ## 视觉（v3.1：把 v1.5～v1.7 的氛围效果找回来并加强）
+ *  · 页首一层强调色氛围渐变（封面全亮，步骤页调暗，把注意力让给选项卡）；
+ *  · 封面 logo 后是一圈主色径向光晕，入场时 logo 弹出、光晕淡入，之后循环呼吸；
+ *  · 三步页头是主色→第三色的渐变圆形大图标；标题一律粗体；
+ *  · 选项卡选中时描边加粗、铺斜向渐变并浮起，推荐项带主色「推荐」角标；
+ *  · 点「进入应用」后先播「完成时刻」：光晕 + logo 弹出 + 所选项胶囊，停留片刻自动进入。
+ *  · Root 确认用统一玻璃弹窗 [DshDialog]。界面的默认选择之后可在 设置 → 个性化 里改。
+ *  · 关闭动画时：转场、入场、浮起直接落到终态，呼吸不启动，完成时刻不播。
  *
  * ## 设计令牌
  *  字号、颜色、圆角全部走主题属性（布局里的 ?attr/textAppearance*、?attr/dsh*）；
@@ -110,6 +120,16 @@ class OnboardingActivity : ThemedActivity() {
     private lateinit var btnNext: Button
     private lateinit var swRecommended: MaterialSwitch
 
+    // 氛围与动效：封面光晕呼吸、氛围底明暗、完成时刻
+    private lateinit var backdrop: View
+    private lateinit var coverGlow: View
+    private lateinit var coverLogo: View
+    private lateinit var doneOverlay: View
+    private var glowBreath: ValueAnimator? = null
+
+    /** 完成时刻正在播放：此时返回键、重复点击都不再响应。 */
+    private var completing = false
+
     private val privCards = mutableListOf<MaterialCardView>()
     private val modelCards = mutableListOf<MaterialCardView>()
     private val uiCards = mutableListOf<MaterialCardView>()
@@ -161,6 +181,7 @@ class OnboardingActivity : ThemedActivity() {
 
         btnBack.setOnClickListener { goTo(page - 1) }
         btnNext.setOnClickListener {
+            if (completing) return@setOnClickListener
             if (page == pages.size - 1) finishOnboarding() else goTo(page + 1)
         }
 
@@ -178,7 +199,15 @@ class OnboardingActivity : ThemedActivity() {
         welcomePillSpinner = findViewById(R.id.pbWelcomePill)
         startRuntimePrefetch()
 
+        backdrop = findViewById(R.id.obBackdrop)
+        coverGlow = findViewById(R.id.obCoverGlow)
+        coverLogo = findViewById(R.id.obCoverLogo)
+        doneOverlay = findViewById(R.id.obDoneOverlay)
+        coverGlow.background = glowDrawable()
+        findViewById<View>(R.id.obDoneGlow).background = glowDrawable()
+
         goTo(page, animate = false)
+        if (page == 0 && savedInstanceState == null) playCoverIntro()
     }
 
     // ================= 分页 =================
@@ -208,6 +237,100 @@ class OnboardingActivity : ThemedActivity() {
         )
         refreshDoneCta()
         refreshSelection()
+        syncAmbience(animate)
+    }
+
+    /**
+     * 封面最亮：氛围底全亮、光晕呼吸；进入步骤页后氛围底调暗、光晕停下，
+     * 把注意力让给选项卡。关闭动画时直接落到终值，呼吸不启动。
+     */
+    private fun syncAmbience(animate: Boolean) {
+        val target = if (page == 0) 1f else STEP_BACKDROP_ALPHA
+        backdrop.animate().cancel()
+        val ms = if (animate) motionMs(com.google.android.material.R.attr.motionDurationMedium4) else 0L
+        if (ms == 0L) backdrop.alpha = target
+        else backdrop.animate().alpha(target).setDuration(ms)
+            .setInterpolator(motionEasing(com.google.android.material.R.attr.motionEasingStandardInterpolator))
+            .start()
+        if (page == 0) startGlowBreath(coverGlow) else stopGlowBreath()
+    }
+
+    /** 封面入场：logo 从略小弹到原尺寸，光晕随后淡入。关闭动画时什么都不做（直接是终态）。 */
+    private fun playCoverIntro() {
+        val ms = motionMs(com.google.android.material.R.attr.motionDurationLong2)
+        if (ms == 0L) return
+        coverLogo.alpha = 0f
+        coverLogo.scaleX = INTRO_FROM_SCALE
+        coverLogo.scaleY = INTRO_FROM_SCALE
+        coverLogo.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(ms)
+            .setInterpolator(motionEasing(com.google.android.material.R.attr.motionEasingEmphasizedDecelerateInterpolator))
+            .start()
+        coverGlow.alpha = 0f
+        coverGlow.animate().alpha(1f).setDuration(ms).setStartDelay(ms / 2)
+            .setInterpolator(motionEasing(com.google.android.material.R.attr.motionEasingStandardInterpolator))
+            .start()
+    }
+
+    /**
+     * 主色径向光晕：中心最亮、边缘全透明。颜色取当前主题的 colorPrimary，
+     * 换配色 / 动态取色时跟着变（旧版用白色 drawable 再 tint，这里直接按主色生成）。
+     * 渐变半径 = 容器的一半，边缘正好归零，不会出现一圈硬边。
+     */
+    private fun glowDrawable(): GradientDrawable {
+        val primary = MaterialColors.getColor(coverGlow, androidx.appcompat.R.attr.colorPrimary)
+        return object : GradientDrawable() {
+            override fun onBoundsChange(r: android.graphics.Rect) {
+                super.onBoundsChange(r)
+                gradientRadius = minOf(r.width(), r.height()) / 2f
+            }
+        }.apply {
+            shape = GradientDrawable.OVAL
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            colors = intArrayOf(
+                ColorUtils.setAlphaComponent(primary, (GLOW_CORE_ALPHA * 255).toInt()),
+                ColorUtils.setAlphaComponent(primary, (GLOW_MID_ALPHA * 255).toInt()),
+                ColorUtils.setAlphaComponent(primary, 0),
+            )
+        }
+    }
+
+    /**
+     * 光晕呼吸：缓慢放大并变淡，再回来，循环。周期取主题最长的动画时长再放慢，
+     * 呼吸要慢才像呼吸。关闭动画时不启动（无限循环在 0 时长下会空转）。
+     */
+    private fun startGlowBreath(glow: View) {
+        if (glowBreath?.isRunning == true) return
+        val base = motionMs(com.google.android.material.R.attr.motionDurationExtraLong4)
+        if (base == 0L) return
+        glowBreath = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = base * BREATH_PERIOD_FACTOR
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = motionEasing(com.google.android.material.R.attr.motionEasingStandardInterpolator)
+            addUpdateListener { anim ->
+                val t = anim.animatedValue as Float
+                val scale = 1f + BREATH_SCALE * t
+                glow.scaleX = scale
+                glow.scaleY = scale
+                glow.alpha = 1f - BREATH_FADE * t
+            }
+            start()
+        }
+    }
+
+    private fun stopGlowBreath() {
+        glowBreath?.cancel()
+        glowBreath = null
+    }
+
+    override fun onPause() {
+        glowBreath?.pause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        glowBreath?.resume()
     }
 
     /**
@@ -298,6 +421,7 @@ class OnboardingActivity : ThemedActivity() {
             })
         }
         val row = LinearLayout(this).apply {
+            tag = TAG_ROW
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPaddingRelative(dp(16), dp(16), dp(8), dp(16))
@@ -373,9 +497,28 @@ class OnboardingActivity : ThemedActivity() {
             else com.google.android.material.R.attr.colorOutlineVariant,
         )
         card.setCardBackgroundColor(
-            if (active) dshColor(R.attr.dshAccentSoft, R.color.accent_soft)
-            else MaterialColors.getColor(card, com.google.android.material.R.attr.colorSurfaceContainerLow),
+            MaterialColors.getColor(card, com.google.android.material.R.attr.colorSurfaceContainerLow),
         )
+        // 选中：卡片内铺一层「强调色浅底 → 高一档表面色」的斜向渐变，并轻轻浮起。
+        // 只换描边的话选中和未选中差别太小（模拟器实测），渐变 + 阴影一眼就能分出来。
+        card.findViewWithTag<View>(TAG_ROW)?.background = if (active) {
+            GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    dshColor(R.attr.dshAccentSoft, R.color.accent_soft),
+                    MaterialColors.getColor(card, com.google.android.material.R.attr.colorSurfaceContainerHigh),
+                ),
+            ).apply { setCornerRadius(card.radius) }
+        } else {
+            null
+        }
+        val lift = if (active) dp(CARD_LIFT_DP).toFloat() else 0f
+        val liftMs = motionMs(com.google.android.material.R.attr.motionDurationShort4)
+        card.animate().cancel()
+        if (liftMs == 0L || !card.isLaidOut) card.translationZ = lift
+        else card.animate().translationZ(lift).setDuration(liftMs)
+            .setInterpolator(motionEasing(com.google.android.material.R.attr.motionEasingStandardInterpolator))
+            .start()
         card.findViewWithTag<MaterialRadioButton>(TAG_RADIO)?.isChecked = active
         // 图标块：未选中是浅底 + 浅底上的字色；选中后卡片本身已是浅底，
         // 图标块换成主色实心 + 主色上的字色，才不会和卡片糊成一片。
@@ -429,12 +572,12 @@ class OnboardingActivity : ThemedActivity() {
             }
             val iconBox = FrameLayout(this).apply {
                 setBackgroundResource(R.drawable.bg_ob_icon_chip)
-                layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(12) }
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(16) }
             }
             iconBox.addView(ImageView(this).apply {
                 setImageResource(icon)
                 setColorFilter(MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary))
-                layoutParams = FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER)
+                layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
             })
             row.addView(iconBox)
             val col = LinearLayout(this).apply {
@@ -630,6 +773,7 @@ class OnboardingActivity : ThemedActivity() {
     }
 
     override fun onDestroy() {
+        stopGlowBreath()
         runtimeHandler.removeCallbacks(runtimeObserver)
         rikka.shizuku.Shizuku.removeRequestPermissionResultListener(shizukuPermListener)
         super.onDestroy()
@@ -643,6 +787,7 @@ class OnboardingActivity : ThemedActivity() {
      */
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (completing) return
         if (page > 0) {
             goTo(page - 1)
             return
@@ -818,34 +963,37 @@ class OnboardingActivity : ThemedActivity() {
     }
 
     private fun warnRoot(next: () -> Unit) {
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.ob_priv_root_warn_title))
-            .setMessage(getString(R.string.ob_priv_root_warn))
-            .setCancelable(false)
-            .setPositiveButton(getString(R.string.ob_dialog_continue)) { _, _ -> next() }
-            .setNegativeButton(getString(R.string.ob_dialog_cancel)) { _, _ ->
+        // 统一玻璃弹窗（DshDialog）：「继续」用错误色实心按钮，风险一眼可见
+        DshDialog(this)
+            .icon(R.drawable.ic_root_shell)
+            .title(getString(R.string.ob_priv_root_warn_title))
+            .message(getString(R.string.ob_priv_root_warn))
+            .cancelable(false)
+            .negative(getString(R.string.ob_dialog_cancel)) {
                 // 取消 = 以普通模式继续并进主界面；不落 Root，也不卡在引导页
                 rootConfirmPending = false
                 selectedPriv = PrivMode.NORMAL
                 commitNow()
             }
+            .positive(getString(R.string.ob_dialog_continue), destructive = true) { next() }
             .show()
     }
 
     private fun warnRootAgain(next: () -> Unit) {
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.ob_priv_root_warn2_title))
-            .setMessage(
+        DshDialog(this)
+            .icon(R.drawable.ic_root_shell)
+            .title(getString(R.string.ob_priv_root_warn2_title))
+            .message(
                 getString(R.string.ob_priv_root_warn2) + "\n\n" +
                     getString(R.string.ob_priv_root_paths_warn),
             )
-            .setCancelable(false)
-            .setPositiveButton(getString(R.string.ob_dialog_continue)) { _, _ -> next() }
-            .setNegativeButton(getString(R.string.ob_dialog_cancel)) { _, _ ->
+            .cancelable(false)
+            .negative(getString(R.string.ob_dialog_cancel)) {
                 rootConfirmPending = false
                 selectedPriv = PrivMode.NORMAL
                 commitNow()
             }
+            .positive(getString(R.string.ob_dialog_continue), destructive = true) { next() }
             .show()
     }
 
@@ -859,8 +1007,107 @@ class OnboardingActivity : ThemedActivity() {
         OnboardingChoices.setOpenModelsOnce(this, openModelsAfter)
         Privilege.markOnboarded(this)
 
-        startActivity(Intent(this, MainActivity::class.java))
-        finish()
+        playCompletion {
+            startActivity(Intent(this, MainActivity::class.java))
+            finish()
+        }
+    }
+
+    /**
+     * 完成时刻：浮层淡入 → logo 弹出 → 光晕呼吸 → 停留片刻后进入应用；点一下立刻进入。
+     *
+     * 偏好在调用前**已经落库**：即使这时进程被杀，下次启动也不会再进引导。
+     * 关闭动画时不播（直接进入应用）—— 没有动画的「完成页」只是一次无谓的等待。
+     */
+    private fun playCompletion(enter: () -> Unit) {
+        val fadeMs = motionMs(com.google.android.material.R.attr.motionDurationMedium4)
+        if (fadeMs == 0L) {
+            enter()
+            return
+        }
+        completing = true
+        stopGlowBreath()
+        var entered = false
+        val go = {
+            if (!entered) {
+                entered = true
+                enter()
+            }
+        }
+
+        findViewById<TextView>(R.id.obDoneTitle).setText(
+            when (rtState) {
+                RtState.READY -> R.string.ob_done_head_ready
+                RtState.PREPARING -> R.string.ob_done_head_preparing
+                RtState.FAILED -> R.string.ob_done_head_failed
+                RtState.LITE -> R.string.ob_done_head_lite
+            },
+        )
+        findViewById<TextView>(R.id.obDoneSub).setText(
+            when (rtState) {
+                RtState.READY -> R.string.ob_done_sub_ready
+                RtState.PREPARING -> R.string.ob_done_sub_preparing
+                RtState.FAILED -> R.string.ob_done_sub_failed
+                RtState.LITE -> R.string.ob_done_sub_lite
+            },
+        )
+        val chips = findViewById<CenteredFlowLayout>(R.id.obDoneChips)
+        chips.removeAllViews()
+        chips.hGap = dp(8)
+        chips.vGap = dp(8)
+        listOf(
+            getString(
+                when (selectedPriv) {
+                    PrivMode.NORMAL -> R.string.ob_priv_normal
+                    PrivMode.SHIZUKU -> R.string.ob_priv_shizuku
+                    PrivMode.ROOT -> R.string.ob_priv_root
+                },
+            ),
+            getString(if (openModelsAfter) R.string.ob_chip_model_now else R.string.ob_chip_model_later),
+            getString(if (preferNative) R.string.ob_ui_native else R.string.ob_ui_web),
+        ).forEach { label ->
+            chips.addView(Chip(this).apply {
+                text = label
+                isClickable = false
+                isCheckable = false
+                // 只是展示用的标签，不需要 48dp 触控高度；否则胶囊又高又笨
+                setEnsureMinTouchTargetSize(false)
+                chipBackgroundColor = android.content.res.ColorStateList.valueOf(
+                    dshColor(R.attr.dshAccentSoft, R.color.accent_soft),
+                )
+                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnPrimaryContainer))
+                chipStrokeWidth = 0f
+            })
+        }
+
+        val logo = findViewById<View>(R.id.obDoneLogo)
+        val glow = findViewById<View>(R.id.obDoneGlow)
+        doneOverlay.alpha = 0f
+        doneOverlay.visibility = View.VISIBLE
+        doneOverlay.setOnClickListener { go() }
+        doneOverlay.animate().alpha(1f).setDuration(fadeMs)
+            .setInterpolator(motionEasing(com.google.android.material.R.attr.motionEasingStandardInterpolator))
+            .start()
+
+        val popMs = motionMs(com.google.android.material.R.attr.motionDurationLong2)
+        logo.scaleX = INTRO_FROM_SCALE
+        logo.scaleY = INTRO_FROM_SCALE
+        logo.alpha = 0f
+        logo.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(popMs).setStartDelay(fadeMs / 2)
+            .setInterpolator(motionEasing(com.google.android.material.R.attr.motionEasingEmphasizedDecelerateInterpolator))
+            .start()
+        glow.alpha = 0f
+        glow.animate().alpha(1f).setDuration(popMs).setStartDelay(fadeMs)
+            .withEndAction { startGlowBreath(glow) }
+            .start()
+        chips.alpha = 0f
+        chips.translationY = dp(STEP_SHIFT_DP).toFloat()
+        chips.animate().alpha(1f).translationY(0f).setDuration(popMs).setStartDelay(fadeMs + popMs / 2)
+            .setInterpolator(motionEasing(com.google.android.material.R.attr.motionEasingEmphasizedDecelerateInterpolator))
+            .start()
+
+        val holdMs = motionMs(com.google.android.material.R.attr.motionDurationExtraLong4)
+        doneOverlay.postDelayed({ if (!isFinishing && !isDestroyed) go() }, fadeMs + popMs + holdMs)
     }
 
     // ================= 小工具 =================
@@ -887,6 +1134,25 @@ class OnboardingActivity : ThemedActivity() {
         const val TAG_RADIO = "ob_radio"
         const val TAG_ICON = "ob_icon"
         const val TAG_ICON_BOX = "ob_icon_box"
+        const val TAG_ROW = "ob_row"
+
+        /** 步骤页的氛围底亮度（封面是 1）：调暗是为了把注意力让给选项卡。 */
+        const val STEP_BACKDROP_ALPHA = 0.45f
+
+        /** 选中卡片浮起的高度（距离，不是时长）。 */
+        const val CARD_LIFT_DP = 6
+
+        /** 光晕三段渐变的不透明度：中心、中段（边缘是 0）。 */
+        const val GLOW_CORE_ALPHA = 0.42f
+        const val GLOW_MID_ALPHA = 0.16f
+
+        /** 呼吸：周期 = 主题最长动画时长 × 这个倍数；放大幅度与变淡幅度。 */
+        const val BREATH_PERIOD_FACTOR = 3L
+        const val BREATH_SCALE = 0.08f
+        const val BREATH_FADE = 0.3f
+
+        /** 入场时 logo 的起始缩放（弹到 1）。 */
+        const val INTRO_FROM_SCALE = 0.72f
 
         /** 新页进场的横向位移（距离，不是时长）。 */
         const val STEP_SHIFT_DP = 16

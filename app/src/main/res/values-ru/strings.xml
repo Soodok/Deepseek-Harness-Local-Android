@@ -1386,6 +1386,8 @@
     <string name="ob_ui_web_desc">Полная настольная WebUI со всеми функциями</string>
     <string name="ob_ui_change_later">Это можно изменить в любой момент в Настройки → Персонализация.</string>
     <string name="ob_badge_recommended">Рекомендуется</string>
+    <string name="ob_chip_model_now">Настроить модель сразу</string>
+    <string name="ob_chip_model_later">Модель позже</string>
     <string name="settings_prefer_native">Открывать нативный интерфейс по умолчанию</string>
     <string name="settings_prefer_native_sub">После запуска сразу открывать нативный чат, как только движок будет готов</string>
     <string name="sensitive_kind_calendar">календарь</string>

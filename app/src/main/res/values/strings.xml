@@ -1388,6 +1388,8 @@
     <string name="ob_ui_web_desc">The full desktop WebUI with every feature</string>
     <string name="ob_ui_change_later">You can change this anytime in Settings → Personalization.</string>
     <string name="ob_badge_recommended">Recommended</string>
+    <string name="ob_chip_model_now">Model setup next</string>
+    <string name="ob_chip_model_later">Model later</string>
     <string name="settings_prefer_native">Open the native interface by default</string>
     <string name="settings_prefer_native_sub">After launch, go straight to the native chat once the engine is ready</string>
     <string name="sensitive_kind_calendar">calendar</string>

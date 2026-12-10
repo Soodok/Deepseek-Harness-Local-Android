@@ -1387,6 +1387,8 @@
     <string name="ob_ui_web_desc">完整的桌面版 WebUI，功能最全</string>
     <string name="ob_ui_change_later">之后随时可以在 设置 → 个性化 里修改。</string>
     <string name="ob_badge_recommended">推荐</string>
+    <string name="ob_chip_model_now">随后配置模型</string>
+    <string name="ob_chip_model_later">模型稍后配置</string>
     <string name="settings_prefer_native">默认进入原生界面</string>
     <string name="settings_prefer_native_sub">启动后引擎就绪时直接打开原生对话界面</string>
     <string name="sensitive_kind_calendar">日历</string>
