@@ -54,6 +54,10 @@ import com.google.android.material.textview.MaterialTextView
  *  · 页码与已选项用 savedInstanceState 保住；
  *  · 不设 requestedOrientation（会落在正在销毁的窗口上被丢弃）。
  *
+ * ## 视觉
+ *  每页页头一个浅底圆形大图标；选项卡选中时描边加粗、铺强调色浅底，
+ *  推荐项带「推荐」角标。界面的默认选择之后可在 设置 → 个性化 里改。
+ *
  * ## 设计令牌
  *  字号、颜色、圆角全部走主题属性（布局里的 ?attr/textAppearance*、?attr/dsh*）；
  *  动画时长与曲线取 Material 的 motionDuration* / motionEasing* 主题属性，
@@ -257,9 +261,11 @@ class OnboardingActivity : ThemedActivity() {
     // ================= 卡片 =================
 
     /**
-     * 通用单选卡片：图标 + 标题 + 副标题 + 右侧单选钮。
+     * 通用单选卡片：图标底块 + 标题（可带「推荐」角标）+ 副标题 + 右侧单选钮。
      *
-     * 选中态靠 isSelected + 单选钮表达（卡片描边由主题的选中态颜色给），
+     * 选中态由 [markCard] 统一着色：描边换成主色并加粗一倍、底色换成强调色浅底、
+     * 图标换成主色。只靠单选钮的小圆点，用户很难一眼看出选了哪张。
+     * 颜色全部取主题属性；状态切换是瞬时的，不涉及动画，关闭动画时无需特殊处理。
      * 读屏按单选钮朗读。
      */
     private fun optionCard(
@@ -267,6 +273,7 @@ class OnboardingActivity : ThemedActivity() {
         title: String,
         subtitle: String?,
         iconRes: Int,
+        recommended: Boolean = false,
         onClick: () -> Unit,
     ): MaterialCardView {
         val card = MaterialCardView(this).apply {
@@ -275,9 +282,11 @@ class OnboardingActivity : ThemedActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(8) }
+            ).apply { bottomMargin = dp(12) }
             radius = themeDimen(R.attr.dshCardRadius)
-            contentDescription = listOfNotNull(title, subtitle?.takeIf { it.isNotBlank() })
+            cardElevation = 0f
+            val badge = if (recommended) getString(R.string.ob_badge_recommended) else null
+            contentDescription = listOfNotNull(title, badge, subtitle?.takeIf { it.isNotBlank() })
                 .joinToString(", ")
             setAccessibilityDelegate(object : View.AccessibilityDelegate() {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
@@ -291,51 +300,111 @@ class OnboardingActivity : ThemedActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPaddingRelative(dp(16), dp(12), dp(8), dp(12))
+            setPaddingRelative(dp(16), dp(16), dp(8), dp(16))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
-        row.addView(ImageView(this).apply {
+        val iconBox = FrameLayout(this).apply {
+            tag = TAG_ICON_BOX
+            setBackgroundResource(R.drawable.bg_ob_icon_chip)
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(16) }
+        }
+        iconBox.addView(ImageView(this).apply {
+            tag = TAG_ICON
             setImageResource(iconRes)
-            setColorFilter(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
-            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(16) }
+            layoutParams = FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
         })
+        row.addView(iconBox)
         val textCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        textCol.addView(MaterialTextView(this).apply {
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        titleRow.addView(MaterialTextView(this).apply {
             text = title
-            setTextAppearance(themeStyle(com.google.android.material.R.attr.textAppearanceBodyLarge))
+            setTextAppearance(themeStyle(com.google.android.material.R.attr.textAppearanceTitleMedium))
             setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
+            // 标题吃掉剩余宽度、角标靠右：长标题（德语、俄语）会换行而不是把角标挤没
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
+        if (recommended) {
+            titleRow.addView(MaterialTextView(this).apply {
+                text = getString(R.string.ob_badge_recommended)
+                setBackgroundResource(R.drawable.bg_ob_pill)
+                setPaddingRelative(dp(8), dp(2), dp(8), dp(2))
+                setTextAppearance(themeStyle(com.google.android.material.R.attr.textAppearanceLabelSmall))
+                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnPrimaryContainer))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { marginStart = dp(8) }
+            })
+        }
+        textCol.addView(titleRow)
         if (!subtitle.isNullOrBlank()) {
             textCol.addView(MaterialTextView(this).apply {
                 text = subtitle
                 setTextAppearance(themeStyle(com.google.android.material.R.attr.textAppearanceBodyMedium))
                 setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(2) }
             })
         }
         row.addView(textCol)
         row.addView(MaterialRadioButton(this).apply {
-            tag = "radio"
+            tag = TAG_RADIO
             isClickable = false
             isFocusable = false
         })
         card.addView(row)
         card.setOnClickListener { onClick() }
         container.addView(card)
+        markCard(card, false)
         return card
+    }
+
+    /** 选项卡选中态着色：颜色全部取主题属性，描边粗细取卡片描边令牌。 */
+    private fun markCard(card: MaterialCardView, active: Boolean) {
+        val stroke = themeDimen(R.attr.dshCardStroke).toInt().coerceAtLeast(1)
+        card.isSelected = active
+        card.strokeWidth = if (active) stroke * 2 else stroke
+        card.strokeColor = MaterialColors.getColor(
+            card,
+            if (active) androidx.appcompat.R.attr.colorPrimary
+            else com.google.android.material.R.attr.colorOutlineVariant,
+        )
+        card.setCardBackgroundColor(
+            if (active) dshColor(R.attr.dshAccentSoft, R.color.accent_soft)
+            else MaterialColors.getColor(card, com.google.android.material.R.attr.colorSurfaceContainerLow),
+        )
+        card.findViewWithTag<MaterialRadioButton>(TAG_RADIO)?.isChecked = active
+        card.findViewWithTag<ImageView>(TAG_ICON)?.setColorFilter(
+            MaterialColors.getColor(
+                card,
+                if (active) androidx.appcompat.R.attr.colorPrimary
+                else com.google.android.material.R.attr.colorOnSurfaceVariant,
+            ),
+        )
+        // 选中后图标底块与卡片同为浅底，会糊成一片：改成卡片面色，让图标块仍然看得出来
+        card.findViewWithTag<View>(TAG_ICON_BOX)?.background?.mutate()?.let { bg ->
+            if (bg is android.graphics.drawable.GradientDrawable) {
+                bg.setColor(
+                    if (active) MaterialColors.getColor(card, com.google.android.material.R.attr.colorSurface)
+                    else dshColor(R.attr.dshAccentSoft, R.color.accent_soft),
+                )
+            }
+        }
     }
 
     /** 统一重算所有卡片的选中态（改任一项都调它）。 */
     private fun refreshSelection() {
-        fun mark(card: MaterialCardView, active: Boolean) {
-            card.isSelected = active
-            card.findViewWithTag<MaterialRadioButton>("radio")?.isChecked = active
-        }
-        privCards.forEachIndexed { i, c -> mark(c, i == privIndexOf(selectedPriv)) }
-        modelCards.forEachIndexed { i, c -> mark(c, (i == 0) == openModelsAfter) }
-        uiCards.forEachIndexed { i, c -> mark(c, (i == 0) == preferNative) }
+        privCards.forEachIndexed { i, c -> markCard(c, i == privIndexOf(selectedPriv)) }
+        modelCards.forEachIndexed { i, c -> markCard(c, (i == 0) == openModelsAfter) }
+        uiCards.forEachIndexed { i, c -> markCard(c, (i == 0) == preferNative) }
     }
 
     private fun privIndexOf(m: PrivMode) = when (m) {
@@ -406,7 +475,7 @@ class OnboardingActivity : ThemedActivity() {
                 PrivMode.ROOT -> R.drawable.ic_root_shell
             }
             privCards.add(
-                optionCard(box, getString(titleRes), getString(descRes), icon) {
+                optionCard(box, getString(titleRes), getString(descRes), icon, recommended = mode == PrivMode.NORMAL) {
                     if (mode == PrivMode.ROOT && !rootAvailable) {
                         // 无 su 时不接受选择，直接说明原因（比置灰更好懂）
                         Toast.makeText(this, R.string.ob_priv_root_gray_hint, Toast.LENGTH_SHORT).show()
@@ -437,7 +506,7 @@ class OnboardingActivity : ThemedActivity() {
         val box = findViewById<LinearLayout>(R.id.modelContainer)
         modelCards.clear()
         modelCards.add(
-            optionCard(box, getString(R.string.ob_model_now), getString(R.string.ob_model_now_desc), R.drawable.ic_key) {
+            optionCard(box, getString(R.string.ob_model_now), getString(R.string.ob_model_now_desc), R.drawable.ic_key, recommended = true) {
                 openModelsAfter = true
                 refreshSelection()
             },
@@ -456,7 +525,7 @@ class OnboardingActivity : ThemedActivity() {
         val box = findViewById<LinearLayout>(R.id.uiContainer)
         uiCards.clear()
         uiCards.add(
-            optionCard(box, getString(R.string.ob_ui_native), getString(R.string.ob_ui_native_desc), R.drawable.ic_display) {
+            optionCard(box, getString(R.string.ob_ui_native), getString(R.string.ob_ui_native_desc), R.drawable.ic_native_chat, recommended = true) {
                 preferNative = true
                 refreshSelection()
             },
@@ -817,6 +886,10 @@ class OnboardingActivity : ThemedActivity() {
         const val KEY_RECOMMENDED = "ob_recommended"
         const val KEY_OPEN_MODELS = "ob_open_models"
         const val KEY_PREFER_NATIVE = "ob_prefer_native"
+
+        const val TAG_RADIO = "ob_radio"
+        const val TAG_ICON = "ob_icon"
+        const val TAG_ICON_BOX = "ob_icon_box"
 
         /** 新页进场的横向位移（距离，不是时长）。 */
         const val STEP_SHIFT_DP = 16

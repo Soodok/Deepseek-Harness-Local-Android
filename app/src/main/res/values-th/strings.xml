@@ -1330,9 +1330,13 @@
     <string name="ob_ui_title">เลือกอินเทอร์เฟซ</string>
     <string name="ob_ui_desc">ทั้งสองแบบใช้เอนจินและบทสนทนาเดียวกัน สลับกันได้ในแตะเดียว</string>
     <string name="ob_ui_native">อินเทอร์เฟซเนทีฟ</string>
-    <string name="ob_ui_native_desc">แนะนำ · ออกแบบมาสำหรับมือถือ ใช้งานลื่นกว่า</string>
+    <string name="ob_ui_native_desc">ออกแบบมาสำหรับมือถือ ใช้งานลื่นกว่า</string>
     <string name="ob_ui_web">อินเทอร์เฟซเว็บ</string>
     <string name="ob_ui_web_desc">WebUI เวอร์ชันเดสก์ท็อปครบทุกฟีเจอร์</string>
+    <string name="ob_ui_change_later">เปลี่ยนได้ทุกเมื่อที่ การตั้งค่า → การปรับแต่ง</string>
+    <string name="ob_badge_recommended">แนะนำ</string>
+    <string name="settings_prefer_native">เปิดอินเทอร์เฟซเนทีฟเป็นค่าเริ่มต้น</string>
+    <string name="settings_prefer_native_sub">หลังเปิดแอป เมื่อเอนจินพร้อมจะเข้าแชตเนทีฟทันที</string>
     <string name="sensitive_kind_calendar">ปฏิทิน</string>
     <string name="sensitive_kind_contacts">รายชื่อ</string>
     <string name="sensitive_kind_sms">ข้อความ SMS</string>

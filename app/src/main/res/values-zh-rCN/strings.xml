@@ -1382,9 +1382,13 @@
     <string name="ob_ui_title">选择界面</string>
     <string name="ob_ui_desc">两种界面用的是同一个引擎、同一份对话，随时可以一键切换。</string>
     <string name="ob_ui_native">原生界面</string>
-    <string name="ob_ui_native_desc">推荐 · 为手机设计，操作更顺滑</string>
+    <string name="ob_ui_native_desc">为手机设计，操作更顺滑</string>
     <string name="ob_ui_web">网页界面</string>
     <string name="ob_ui_web_desc">完整的桌面版 WebUI，功能最全</string>
+    <string name="ob_ui_change_later">之后随时可以在 设置 → 个性化 里修改。</string>
+    <string name="ob_badge_recommended">推荐</string>
+    <string name="settings_prefer_native">默认进入原生界面</string>
+    <string name="settings_prefer_native_sub">启动后引擎就绪时直接打开原生对话界面</string>
     <string name="sensitive_kind_calendar">日历</string>
     <string name="sensitive_kind_contacts">联系人</string>
     <string name="sensitive_kind_sms">短信</string>

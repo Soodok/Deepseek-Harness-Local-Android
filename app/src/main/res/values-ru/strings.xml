@@ -1381,9 +1381,13 @@
     <string name="ob_ui_title">Выберите интерфейс</string>
     <string name="ob_ui_desc">Оба используют один движок и одни и те же беседы; переключиться можно одним касанием.</string>
     <string name="ob_ui_native">Нативный интерфейс</string>
-    <string name="ob_ui_native_desc">Рекомендуется · сделан для телефона, работает плавнее</string>
+    <string name="ob_ui_native_desc">Сделан для телефона, работает плавнее</string>
     <string name="ob_ui_web">Веб-интерфейс</string>
     <string name="ob_ui_web_desc">Полная настольная WebUI со всеми функциями</string>
+    <string name="ob_ui_change_later">Это можно изменить в любой момент в Настройки → Персонализация.</string>
+    <string name="ob_badge_recommended">Рекомендуется</string>
+    <string name="settings_prefer_native">Открывать нативный интерфейс по умолчанию</string>
+    <string name="settings_prefer_native_sub">После запуска сразу открывать нативный чат, как только движок будет готов</string>
     <string name="sensitive_kind_calendar">календарь</string>
     <string name="sensitive_kind_contacts">контакты</string>
     <string name="sensitive_kind_sms">текстовые сообщения</string>

@@ -1383,9 +1383,13 @@
     <string name="ob_ui_title">Choose your interface</string>
     <string name="ob_ui_desc">Both use the same engine and the same conversations, and each is one tap away from the other.</string>
     <string name="ob_ui_native">Native interface</string>
-    <string name="ob_ui_native_desc">Recommended · built for the phone, smoother to use</string>
+    <string name="ob_ui_native_desc">Built for the phone, smoother to use</string>
     <string name="ob_ui_web">Web interface</string>
     <string name="ob_ui_web_desc">The full desktop WebUI with every feature</string>
+    <string name="ob_ui_change_later">You can change this anytime in Settings → Personalization.</string>
+    <string name="ob_badge_recommended">Recommended</string>
+    <string name="settings_prefer_native">Open the native interface by default</string>
+    <string name="settings_prefer_native_sub">After launch, go straight to the native chat once the engine is ready</string>
     <string name="sensitive_kind_calendar">calendar</string>
     <string name="sensitive_kind_contacts">contacts</string>
     <string name="sensitive_kind_sms">text messages</string>

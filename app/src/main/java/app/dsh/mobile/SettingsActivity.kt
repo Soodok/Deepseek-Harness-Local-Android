@@ -109,8 +109,16 @@ class SettingsActivity : ThemedActivity() {
             else getString(R.string.setting_lan_web_sub) + "\n\n" + addr
         }
 
-        // AI 触摸点开关 v1.7.9 起搬到「权限与能力 → 无障碍」子页（A11ySettingsActivity），
-        // 主页个性化分组只剩「外观与显示」一行。
+        // AI 触摸点开关 v1.7.9 起搬到「权限与能力 → 无障碍」子页（A11ySettingsActivity）。
+        // 个性化分组现在是「外观与显示」+「默认进入原生界面」两行。
+
+        // —— 个性化：默认进入原生界面 ——
+        // 和引导最后一步写的是同一个偏好；下次冷启动、引擎就绪后由 MainActivity 读取分流。
+        // 只影响「启动后进哪个界面」，不会把当前界面切走，所以这里不需要 recreate。
+        val swNative = findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.swPreferNative)
+        swNative.isChecked = OnboardingChoices.preferNativeUi(this)
+        swNative.setOnCheckedChangeListener { _, on -> OnboardingChoices.setPreferNativeUi(this, on) }
+        findViewById<LinearLayout>(R.id.rowPreferNative).setOnClickListener { swNative.toggle() }
 
         swLan.isChecked = DshApp.lanWebEnabled(this)
         // v1.2.162：验证码只在**刚生成时**用提示框展示一次（行内不再保留）。

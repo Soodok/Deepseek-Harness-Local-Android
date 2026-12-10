@@ -4,7 +4,9 @@
      · 手机与平板共用一套单列布局：只有 3 步，不再需要侧栏步骤轨和步骤抽屉；
        平板上由 MaxWidthLinearLayout 把内容列收窄居中。
      · 字号一律走 ?attr/textAppearance*，颜色走 ?attr/dsh* / Material 主题色，
-       卡片圆角走 ?attr/dshCardRadius —— 布局里不写死字号、色值和圆角。 -->
+       卡片圆角走 ?attr/dshCardRadius —— 布局里不写死字号、色值和圆角。
+     · 每一页页头一个强调色浅底的圆形大图标，三步一眼能分清；
+       选项卡的选中态（描边加粗 + 浅底）由代码按主题属性着色。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/onboardingRoot"
@@ -43,7 +45,8 @@
                     android:layout_gravity="center_vertical"
                     android:max="3"
                     app:indicatorColor="?attr/colorPrimary"
-                    app:trackColor="?attr/dshStroke" />
+                    app:trackColor="?attr/dshStroke"
+                    app:trackCornerRadius="?attr/dshControlRadius" />
 
                 <LinearLayout
                     android:id="@+id/welcomePill"
@@ -104,29 +107,38 @@
                 android:fillViewport="true"
                 android:requiresFadingEdge="vertical">
 
+                <!-- fillViewport 把这一列撑满一屏，gravity=center 让封面内容在屏幕中部，
+                     而不是全挤在顶上、下面空一大块。内容超高时照常滚动。 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_horizontal"
+                    android:gravity="center"
                     android:orientation="vertical"
                     android:paddingHorizontal="24dp"
                     android:paddingTop="16dp"
                     android:paddingBottom="16dp">
 
-                    <ImageView
-                        android:layout_width="72dp"
-                        android:layout_height="72dp"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_launcher_foreground"
-                        android:tint="@color/onboarding_logo_tint" />
+                    <FrameLayout
+                        android:layout_width="112dp"
+                        android:layout_height="112dp"
+                        android:background="@drawable/bg_ob_hero_chip">
+
+                        <ImageView
+                            android:layout_width="80dp"
+                            android:layout_height="80dp"
+                            android:layout_gravity="center"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_launcher_foreground"
+                            android:tint="@color/onboarding_logo_tint" />
+                    </FrameLayout>
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
+                        android:layout_marginTop="24dp"
                         android:gravity="center"
                         android:text="@string/ob_wizard_welcome_title"
-                        android:textAppearance="?attr/textAppearanceHeadlineSmall"
+                        android:textAppearance="?attr/textAppearanceHeadlineMedium"
                         android:textColor="?attr/dshTextPrimary" />
 
                     <TextView
@@ -176,9 +188,20 @@
                     android:paddingTop="8dp"
                     android:paddingBottom="16dp">
 
+                    <ImageView
+                        android:layout_width="56dp"
+                        android:layout_height="56dp"
+                        android:background="@drawable/bg_ob_hero_chip"
+                        android:importantForAccessibility="no"
+                        android:padding="14dp"
+                        android:src="@drawable/ic_shield"
+                        android:tint="?attr/colorOnPrimaryContainer" />
+
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:accessibilityHeading="true"
                         android:text="@string/ob_perm_title"
                         android:textAppearance="?attr/textAppearanceHeadlineSmall"
                         android:textColor="?attr/dshTextPrimary" />
@@ -313,9 +336,20 @@
                     android:paddingTop="8dp"
                     android:paddingBottom="16dp">
 
+                    <ImageView
+                        android:layout_width="56dp"
+                        android:layout_height="56dp"
+                        android:background="@drawable/bg_ob_hero_chip"
+                        android:importantForAccessibility="no"
+                        android:padding="14dp"
+                        android:src="@drawable/ic_key"
+                        android:tint="?attr/colorOnPrimaryContainer" />
+
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:accessibilityHeading="true"
                         android:text="@string/ob_model_title"
                         android:textAppearance="?attr/textAppearanceHeadlineSmall"
                         android:textColor="?attr/dshTextPrimary" />
@@ -355,9 +389,20 @@
                     android:paddingTop="8dp"
                     android:paddingBottom="16dp">
 
+                    <ImageView
+                        android:layout_width="56dp"
+                        android:layout_height="56dp"
+                        android:background="@drawable/bg_ob_hero_chip"
+                        android:importantForAccessibility="no"
+                        android:padding="14dp"
+                        android:src="@drawable/ic_display"
+                        android:tint="?attr/colorOnPrimaryContainer" />
+
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:accessibilityHeading="true"
                         android:text="@string/ob_ui_title"
                         android:textAppearance="?attr/textAppearanceHeadlineSmall"
                         android:textColor="?attr/dshTextPrimary" />
@@ -414,6 +459,14 @@
                             app:indicatorColor="?attr/colorPrimary"
                             app:trackColor="?attr/dshStroke" />
                     </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/ob_ui_change_later"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?attr/dshTextMuted" />
                 </LinearLayout>
             </ScrollView>
         </FrameLayout>
@@ -430,10 +483,11 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnBack"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="12dp"
+                android:minHeight="56dp"
                 android:minWidth="0dp"
                 android:text="@string/ob_wizard_back"
                 android:textAllCaps="false"
@@ -445,8 +499,10 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:minHeight="56dp"
                 android:text="@string/ob_wizard_next"
-                android:textAllCaps="false" />
+                android:textAllCaps="false"
+                app:cornerRadius="?attr/dshButtonRadius" />
         </LinearLayout>
     </app.dsh.mobile.MaxWidthLinearLayout>
 </LinearLayout>

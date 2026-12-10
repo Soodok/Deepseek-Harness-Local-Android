@@ -11,7 +11,9 @@
 6. su 探测在后台线程（主线程同步跑会 ANR）；
 7. 推荐能力不含高危项；
 8. 三个选择在 commit 里真的落库，MainActivity 在引擎就绪后按它分流且只分流一次；
-9. 不写死字号、圆角、动画时长与色值；关闭动画时时长归零。
+9. 不写死字号、圆角、动画时长与色值；关闭动画时时长归零；
+10. 设置页有「默认进入原生界面」开关，读写的是引导里同一个偏好；
+11. 选项卡选中态真的换了描边与底色（只靠小圆点用户看不出选了哪张）。
 
 ## 反向验证
 已验证会变红：
@@ -19,6 +21,8 @@
   · 在 RECOMMENDED_CAPS 里加入 NOTIFY_READ           → check 7 红
   · 把 motionMs 里的 areAnimatorsEnabled 判断删掉    → check 9 红
   · 把 maybeRouteAfterLaunch 里的 isReady 判断删掉   → check 8 红
+  · 把设置页开关的监听删掉                           → check 10 红
+  · 把 markCard 里的 strokeColor 着色删掉             → check 11 红
 """
 import os
 import re
@@ -30,6 +34,9 @@ KT = os.path.join(APP, "java", "app", "dsh", "mobile")
 ACT = os.path.join(KT, "OnboardingActivity.kt")
 MAIN = os.path.join(KT, "MainActivity.kt")
 CHOICES = os.path.join(KT, "OnboardingChoices.kt")
+SETTINGS = os.path.join(KT, "SettingsActivity.kt")
+SETTINGS_LAYOUT = os.path.join(APP, "res", "layout", "activity_settings.xml")
+RES = os.path.join(APP, "res")
 LAYOUT = os.path.join(APP, "res", "layout", "activity_onboarding.xml")
 
 checks = []
@@ -157,6 +164,33 @@ check("layout has no textSize literals", "android:textSize=" not in layout)
 check("layout has no colour literals", re.search(r'"#[0-9A-Fa-f]{6,8}"', layout) is None)
 check("layout cards take the card radius token",
       "dshCardRadius" in layout and re.search(r'cardCornerRadius="\d', layout) is None)
+
+# 10. 设置页入口
+settings = strip_comments(read(SETTINGS))
+settings_layout = read(SETTINGS_LAYOUT)
+check("settings layout has the prefer-native row and switch",
+      '@+id/rowPreferNative"' in settings_layout and '@+id/swPreferNative"' in settings_layout)
+check("settings switch starts from the saved preference",
+      "isChecked = OnboardingChoices.preferNativeUi(this)" in settings)
+check("settings switch writes the same preference",
+      "OnboardingChoices.setPreferNativeUi(this, on)" in settings)
+check("the whole settings row toggles the switch",
+      re.search(r"R\.id\.rowPreferNative\)\.setOnClickListener \{ \w+\.toggle\(\) \}", settings) is not None)
+for loc in ("values", "values-zh-rCN", "values-de", "values-pt-rBR", "values-th", "values-ru"):
+    strings = read(os.path.join(RES, loc, "strings.xml"))
+    missing = [k for k in ("settings_prefer_native", "settings_prefer_native_sub",
+                           "ob_badge_recommended", "ob_ui_change_later")
+               if '<string name="%s">' % k not in strings]
+    check("%s has the new strings" % loc, not missing, "missing: %r" % missing)
+
+# 11. 选中态
+mark = fn_body(code, "private fun markCard(")
+check("selected cards change stroke colour and width",
+      "strokeColor" in mark and "strokeWidth" in mark and "colorPrimary" in mark)
+check("selected cards change background from the accent-soft token",
+      "setCardBackgroundColor" in mark and "dshAccentSoft" in mark)
+check("selection refresh goes through markCard",
+      fn_body(code, "private fun refreshSelection()").count("markCard(") == 3)
 
 print()
 if all(checks):

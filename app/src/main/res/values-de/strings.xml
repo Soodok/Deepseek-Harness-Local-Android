@@ -1387,9 +1387,13 @@
     <string name="ob_ui_title">Oberfläche wählen</string>
     <string name="ob_ui_desc">Beide nutzen dieselbe Engine und dieselben Unterhaltungen; du wechselst mit einem Tipp.</string>
     <string name="ob_ui_native">Native Oberfläche</string>
-    <string name="ob_ui_native_desc">Empfohlen · fürs Handy gebaut, flüssiger zu bedienen</string>
+    <string name="ob_ui_native_desc">Fürs Handy gebaut, flüssiger zu bedienen</string>
     <string name="ob_ui_web">Web-Oberfläche</string>
     <string name="ob_ui_web_desc">Die vollständige Desktop-WebUI mit allen Funktionen</string>
+    <string name="ob_ui_change_later">Du kannst das jederzeit unter Einstellungen → Personalisierung ändern.</string>
+    <string name="ob_badge_recommended">Empfohlen</string>
+    <string name="settings_prefer_native">Standardmäßig native Oberfläche öffnen</string>
+    <string name="settings_prefer_native_sub">Nach dem Start direkt den nativen Chat öffnen, sobald die Engine bereit ist</string>
     <string name="sensitive_kind_calendar">Kalender</string>
     <string name="sensitive_kind_contacts">Kontakte</string>
     <string name="sensitive_kind_sms">SMS</string>

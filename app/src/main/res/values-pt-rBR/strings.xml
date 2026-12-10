@@ -1341,9 +1341,13 @@
     <string name="ob_ui_title">Escolha a interface</string>
     <string name="ob_ui_desc">As duas usam o mesmo motor e as mesmas conversas, e você troca de uma para a outra com um toque.</string>
     <string name="ob_ui_native">Interface nativa</string>
-    <string name="ob_ui_native_desc">Recomendada · feita para o celular, mais fluida</string>
+    <string name="ob_ui_native_desc">Feita para o celular, mais fluida</string>
     <string name="ob_ui_web">Interface web</string>
     <string name="ob_ui_web_desc">A WebUI completa do desktop, com todos os recursos</string>
+    <string name="ob_ui_change_later">Você pode mudar isso a qualquer momento em Configurações → Personalização.</string>
+    <string name="ob_badge_recommended">Recomendado</string>
+    <string name="settings_prefer_native">Abrir a interface nativa por padrão</string>
+    <string name="settings_prefer_native_sub">Ao iniciar, abre direto o chat nativo assim que o motor estiver pronto</string>
     <string name="sensitive_kind_calendar">calendário</string>
     <string name="sensitive_kind_contacts">contatos</string>
     <string name="sensitive_kind_sms">SMS</string>
