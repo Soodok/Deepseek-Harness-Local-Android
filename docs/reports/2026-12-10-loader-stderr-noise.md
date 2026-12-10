@@ -65,3 +65,23 @@ R8 门禁依赖的 `CLEANER_MSG` / `CLEANER_GOT` / `CLEANER_FDS` 三行**没有�
 
 顺带记一条可复用的判断：**库/加载器往 stderr 打调试行是缺陷，不是特性**——
 它会毁掉任何 `$(...)` 捕获，包括我们自己的门禁。
+
+## 追加：总门禁（DELIVERABLE_GATE）复跑
+
+loader 换了二进制，必须把四条链路一起过一遍。x86_64 重新引导：
+
+```sh
+ABI=x86_64 bash scripts/bootstrap_device.sh    # → BOOTSTRAP_RESULT=PASS
+adb shell "sh /data/local/tmp/deliverable_gate.sh"
+```
+
+```
+A: R171 PASS=10 FAIL=0 TOTAL=10
+B: R203 PASS=9  FAIL=0 TOTAL=9
+C: restarts=7 max_gap_ms=1314  C=PASS
+D: R8_GATE PASS=16 FAIL=0 TOTAL=16
+DELIVERABLE_GATE=PASS
+```
+
+注意 `bootstrap_device.sh` 默认 `ABI=arm64`，模拟器上必须显式 `ABI=x86_64`，
+否则第一步就报 `BOOTSTRAP_FAIL: loader 未构建：…-arm64.so`。

@@ -26,6 +26,9 @@ M3_MATRIX   PASS=14 FAIL=0   (×3)
 M7_MATRIX   PASS=10 FAIL=0   (×3)
 ```
 
+**总门禁（x86_64 bootstrap 重推 + 新 loader）**：`DELIVERABLE_GATE=PASS`
+——A binder 10/10、B 渲染 9/9、C 崩溃重启 `restarts=7 max_gap_ms=1314`、D fd 传递 16/16。
+
 ### 三条可复用教训
 
 1. **收紧断言必须正例+负对照都跑**——只跑负对照会以为「变红=修好了」，本轮两次正例先红（`LS_ROOT:.*,bin,`、`svc s2`）。
