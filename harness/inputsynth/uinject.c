@@ -33,7 +33,9 @@ static int find_event_by_name(const char* want, char* out, size_t outsz) {
   return -1;
 }
 
-int main(void) {
+int main(int argc, char** argv) {
+  int hold = 0;
+  if (argc > 1 && strcmp(argv[1], "--hold") == 0) hold = argc > 2 ? atoi(argv[2]) : 15;
   int ufd = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
   if (ufd < 0) { printf("OPEN_UINPUT_FAIL errno=%d(%s)\n", errno, strerror(errno)); return 1; }
   printf("OPEN_UINPUT ok fd=%d\n", ufd);
@@ -95,6 +97,7 @@ int main(void) {
   printf("READBACK events=%d btn_touch_down=%d abs_x=%d abs_y=%d\n", n, keys, gotx, goty);
 
   close(rfd);
+  if (hold > 0) { printf("HOLD_START name=dsh-uinject secs=%d\n", hold); fflush(stdout); sleep(hold); printf("HOLD_END\n"); }
   ioctl(ufd, UI_DEV_DESTROY);
   close(ufd);
   printf("SYNTH_DONE\n");
