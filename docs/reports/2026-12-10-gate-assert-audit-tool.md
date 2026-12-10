@@ -86,3 +86,39 @@ sh scripts/probes/gate_assert_audit.sh $(ls scripts/probes/*.sh) | grep -c REVIE
 - `grep -q "$VAR"`（变量而非字面量）
 - 程序打印的大写 token
 - errno 文案（被测对象本身）
+
+## 第二轮：先过滤噪声，再看门禁
+
+第一版 83 条里很大一部分是**已知误报类型**（变量插值 `$2`、否定式断言 `ok 0`）。
+先把这两类在工具层过滤掉，剩下的才有信号：
+
+```awk
+if (index(pat, "$") > 0) return;              # 变量插值，非字面量
+if ($0 ~ /grep -q/ && $0 !~ /ok 0/) { ... }   # ok 0 = 否定式断言，风险方向相反
+```
+
+（踩坑：awk 只有 `#` 注释，没有 `/* */`——第一版把注释写成 C 风格，报
+`? * + or {interval} not preceded by valid subpattern`，全量候选数直接变 0。）
+
+### 结果
+
+| 范围 | 过滤前 | 过滤后 |
+|---|---|---|
+| 66 个探针脚本 | 83 | **28** |
+| 常驻门禁（m2/m3/m7/r171/r203/r8/deliverable） | 6 | **1** |
+
+剩下那 1 条是 `r8_fdpass_gate.sh:67` 的 `ANDROID_SOCKET_adbd`：
+
+```sh
+case "$OUT" in *'ANDROID_SOCKET_adbd'*)
+  if echo "$OUT" | grep 'ANDROID_SOCKET_adbd' | grep -q 'fdc=-1'; then
+    ok 1 'foreign ANDROID_SOCKET_adbd correctly ignored'
+```
+
+它是**负对照**：要求环境里别人那条 `ANDROID_SOCKET_adbd` 必须映射成 `fdc=-1`（即没被我们误认领），
+外层 `case` 只是先筛出相关行，真正的判据是内层 `fdc=-1`。**保留，合理。**
+
+### 结论
+
+**常驻门禁上没有待修的弱断言了。** 剩余 27 条都在一次性探针脚本里（各轮次专项验证），
+这些脚本跑完即留证，不再作为回归保护使用，优先级低。
