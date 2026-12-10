@@ -63,6 +63,9 @@ object SettingUi {
     private const val ROW_PADDING_V_DP = 12
     private const val ROW_ICON_GAP_DP = 16
 
+    /** 前置条件未满足的行：M3 禁用态不透明度。 */
+    private const val DISABLED_ALPHA = 0.38f
+
     /** 行尾取值最多占行宽的几分之一。 */
     private const val TRAILING_MAX_FRACTION = 3
     private const val ROW_MIN_HEIGHT_ONE_LINE_DP = 56
@@ -281,7 +284,11 @@ object SettingUi {
             if (colIndex >= 0) {
                 for (i in colIndex + 1 until v.childCount) {
                     val child = v.getChildAt(i)
-                    if (child is TextView && child !is android.widget.Button) restyleTrailingValue(child, v, ctx)
+                    // 只整形「取值」：id 以 btn 开头的 TextView 是行内动作（「检查」「重启」），
+                    // 它们在布局里有自己的主色 / 错误色，不能被刷成取值的灰色（维护页实测）。
+                    if (child is TextView && child !is android.widget.Button && !isActionText(child)) {
+                        restyleTrailingValue(child, v, ctx)
+                    }
                 }
             }
 
@@ -401,6 +408,9 @@ object SettingUi {
         }
     }
 
+    private fun isActionText(v: View): Boolean =
+        v.id != View.NO_ID && runCatching { v.resources.getResourceEntryName(v.id) }.getOrNull()?.startsWith("btn") == true
+
     private fun textColumnOf(row: LinearLayout): LinearLayout? {
         for (i in 0 until row.childCount) {
             val child = row.getChildAt(i)
@@ -482,6 +492,20 @@ object SettingUi {
      *   · 未分段：行的 parent 本身就是容器，直接用。
      * 一路向上找「垂直排列的 LinearLayout」，找不到返回 null（调用方必须容忍）。
      */
+    /**
+     * 行的「可用 / 前置条件未满足」两态：不满足时图标、文字、箭头一起降到 38% 不透明度
+     * （M3 的禁用态取值），但行**仍可点** —— 点了由页面弹窗说明缺什么、给出去处理的入口。
+     * 取代原来「行看着正常、点了才弹一句 Toast」的做法（设置页核查）。
+     */
+    fun setRowAvailable(row: View?, available: Boolean) {
+        val group = row as? ViewGroup ?: return
+        val alpha = if (available) 1f else DISABLED_ALPHA
+        for (i in 0 until group.childCount) group.getChildAt(i).alpha = alpha
+        androidx.core.view.ViewCompat.setStateDescription(
+            row, if (available) null else row.context.getString(R.string.setting_row_unavailable),
+        )
+    }
+
     fun rowContainer(row: View): LinearLayout? {
         var p: View? = row.parent as? View
         while (p != null) {

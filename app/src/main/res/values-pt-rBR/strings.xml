@@ -164,6 +164,15 @@
     <string name="settings_section_network_sub">Acesso à rede local</string>
     <string name="settings_section_maintenance">Manutenção</string>
     <string name="settings_section_maintenance_sub">Diagnósticos, registros e reinicialização</string>
+    <string name="maint_group_diagnose">Diagnóstico</string>
+    <string name="maint_group_repair">Reparo</string>
+    <string name="maint_group_danger">Zona de risco</string>
+    <string name="setting_row_unavailable">Indisponível</string>
+    <string name="action_go_grant">Permitir</string>
+    <string name="appearance_group_theme">Tema e layout</string>
+    <string name="appearance_group_screen">Tela e orientação</string>
+    <string name="appearance_group_web">Interface web</string>
+    <string name="appearance_group_more">Mais</string>
     <string name="settings_section_about">Sobre</string>
     <string name="settings_section_about_sub">Idioma e informações do app</string>
     <string name="setting_accent">Cor de destaque</string>

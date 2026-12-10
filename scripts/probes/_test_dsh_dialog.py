@@ -10,7 +10,9 @@
    开关类确认框取消时会把开关拨回去（onCancel）；
 4. 设置图标块：ShapeableImageView 不能用 padding / contentPadding 留白（形状会缩成 24dp 小块）；
 5. 工作目录行：路径在标题列里当副标题、从中间省略，不再放在行尾挤掉标题；
-6. 引导动效：关闭动画时光晕呼吸不启动、完成时刻不播（直接进入应用）。
+6. 引导动效：关闭动画时光晕呼吸不启动、完成时刻不播（直接进入应用）；
+7. 设置体系整理：选择类弹窗统一、语言副标题真的刷新、下载代理挪到升级页、维护页分三组、
+   两个「状态」行不同名、语音测试只在语音页、能力磁贴各有图标且同排等高、缺权限显示「去授权」。
 
 ## 反向验证
 已验证会变红：
@@ -130,6 +132,67 @@ check("completion moment is skipped when animations are off",
 check("preferences are saved before the completion moment plays",
       fn_body(ob, "private fun commitNow()").find("Privilege.markOnboarded(this)")
       < fn_body(ob, "private fun commitNow()").find("playCompletion"))
+
+# 7. 设置体系整理（2026-12 设置页核查后）
+LAY = os.path.join(RES, "layout")
+check("DshDialog offers a single-choice list", "fun choices(" in dlg and "private fun choiceList(" in dlg)
+for name in ("AppearanceActivity.kt", "UpdateSettingsActivity.kt", "SettingsBgActivity.kt", "BackupActivity.kt",
+             "SettingsActivity.kt", "PermissionCenterActivity.kt", "A11ySettingsActivity.kt", "MaintenanceActivity.kt"):
+    src = strip_comments(read(KT, name))
+    check("%s has no Material single-choice / item dialogs" % name,
+          "setSingleChoiceItems" not in src and ".setItems(" not in src)
+st_src = strip_comments(read(KT, "SettingsActivity.kt"))
+check("language subtitle is actually refreshed", st_src.count("refreshLangSub()") >= 2)
+check("download proxy moved off the main page",
+      'android:id="@+id/rowRuntimeProxy"' not in read(LAY, "activity_settings.xml")
+      and 'android:id="@+id/rowRuntimeProxy"' in read(LAY, "activity_update_settings.xml"))
+mnt = read(LAY, "activity_maintenance.xml")
+check("maintenance no longer duplicates grant-all", "rowGrantPerms" not in mnt)
+check("maintenance is split into diagnose / repair / danger",
+      all("@string/%s" % k in mnt for k in ("maint_group_diagnose", "maint_group_repair", "maint_group_danger")))
+danger = mnt[mnt.index("@string/maint_group_danger"):]
+check("danger zone holds the destructive rows and is marked in the error colour",
+      all(r in danger for r in ("rowWipeChats", "rowDeepClean", "rowResetHome"))
+      and 'app:strokeColor="?attr/colorError"' in danger)
+for loc in ("values", "values-zh-rCN", "values-de", "values-pt-rBR", "values-th", "values-ru"):
+    st = read(RES, loc, "strings.xml")
+    a = re.search(r'<string name="setting_island_dock">([^<]*)<', st).group(1)
+    b = re.search(r'<string name="a11y_row_overlay">([^<]*)<', st).group(1)
+    check("%s: the two status rows have different names" % loc, a != b, "%s == %s" % (a, b))
+pc_lay = read(LAY, "activity_permission_center.xml")
+check("TTS test lives only on the voice page", "rowTtsTest" not in pc_lay)
+tiles = re.findall(r'android:id="@\+id/(rowCap\w+)"', pc_lay)
+icons = []
+for t in tiles:
+    seg = pc_lay[pc_lay.index('android:id="@+id/%s"' % t):]
+    icons.append(re.search(r"@drawable/(ic_\w+)", seg).group(1))
+dups = sorted({i for i in icons if icons.count(i) > 1})
+check("every capability tile has its own icon", not dups, "duplicates: %r" % dups)
+# 等高靠「标题固定两行」：不能把磁贴设成 match_parent —— 在 ScrollView 里那会把整排高度
+# 压成 0，整个能力网格消失（模拟器实测）。
+check("capability tiles keep wrap_content height (match_parent collapses the grid)",
+      'android:id="@+id/rowCap' in pc_lay and re.search(
+          r'android:id="@\+id/rowCap\w+" android:layout_width="0dp" android:layout_height="match_parent"', pc_lay) is None)
+check("capability tile titles all reserve two lines, so every tile has one height",
+      pc_lay.count('android:maxLines="2" android:minLines="2"') == len(tiles))
+mnt_icons = [re.compile(r"@drawable/(ic_\w+)").search(mnt, m.end()).group(1)
+             for m in re.finditer(r'android:id="@\+id/row\w+"', mnt)]
+check("maintenance rows each have their own icon", len(set(mnt_icons)) == len(mnt_icons), "%r" % mnt_icons)
+su_src = strip_comments(read(KT, "SettingUi.kt"))
+check("trailing-value styling leaves inline action texts alone", "!isActionText(child)" in su_src)
+pc = strip_comments(read(KT, "PermissionCenterActivity.kt"))
+tile = fn_body(pc, "private fun renderCapTile(")
+check("blocked capabilities show a grant button instead of a dead switch",
+      "grantChipFor(sw)" in tile and "sw.visibility = if (ok) View.VISIBLE else View.GONE" in tile)
+check("grant button always leads somewhere the permission can be granted",
+      "openCapSettings(spec.action ?: Settings.ACTION_APPLICATION_DETAILS_SETTINGS)" in tile)
+check("appearance page has section titles",
+      all("@string/%s" % k in read(LAY, "activity_appearance.xml")
+          for k in ("appearance_group_theme", "appearance_group_screen", "appearance_group_web", "appearance_group_more")))
+a11y = strip_comments(read(KT, "A11ySettingsActivity.kt"))
+check("overlay row shows its precondition instead of toasting",
+      "SettingUi.setRowAvailable(findViewById(R.id.rowA11yOverlay), svcOn)" in a11y
+      and "toast(getString(R.string.a11y_overlay_need_service))" not in a11y)
 
 print()
 if all(checks):

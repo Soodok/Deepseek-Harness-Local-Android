@@ -160,7 +160,7 @@
                     android:layout_width="@dimen/md3_icon_chip"
                     android:layout_height="@dimen/md3_icon_chip"
                     android:padding="9dp"
-                    android:src="@drawable/ic_restore"
+                    android:src="@drawable/ic_search"
                     android:background="@drawable/bg_md3_icon_chip"
                     android:tint="?attr/colorPrimary" />
 

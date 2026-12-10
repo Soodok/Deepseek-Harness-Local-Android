@@ -210,6 +210,15 @@
     <string name="settings_section_network_sub">LAN access</string>
     <string name="settings_section_maintenance">Maintenance</string>
     <string name="settings_section_maintenance_sub">Diagnostics, logs and restart</string>
+    <string name="maint_group_diagnose">Diagnose</string>
+    <string name="maint_group_repair">Repair</string>
+    <string name="maint_group_danger">Danger zone</string>
+    <string name="setting_row_unavailable">Unavailable</string>
+    <string name="action_go_grant">Grant</string>
+    <string name="appearance_group_theme">Theme &amp; layout</string>
+    <string name="appearance_group_screen">Screen &amp; orientation</string>
+    <string name="appearance_group_web">Web UI</string>
+    <string name="appearance_group_more">More</string>
     <string name="settings_section_about">About</string>
     <string name="settings_section_about_sub">Language and app info</string>
 <string name="setting_accent">Accent colour</string>

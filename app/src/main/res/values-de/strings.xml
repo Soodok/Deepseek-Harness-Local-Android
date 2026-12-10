@@ -209,6 +209,15 @@
     <string name="settings_section_network_sub">LAN-Zugriff</string>
     <string name="settings_section_maintenance">Wartung</string>
     <string name="settings_section_maintenance_sub">Diagnose, Protokolle und Neustart</string>
+    <string name="maint_group_diagnose">Diagnose</string>
+    <string name="maint_group_repair">Reparatur</string>
+    <string name="maint_group_danger">Gefahrenzone</string>
+    <string name="setting_row_unavailable">Nicht verfügbar</string>
+    <string name="action_go_grant">Erlauben</string>
+    <string name="appearance_group_theme">Design &amp; Layout</string>
+    <string name="appearance_group_screen">Bildschirm &amp; Ausrichtung</string>
+    <string name="appearance_group_web">Web-Oberfläche</string>
+    <string name="appearance_group_more">Mehr</string>
     <string name="settings_section_about">Info</string>
     <string name="settings_section_about_sub">Sprache und App-Informationen</string>
 <string name="setting_accent">Akzentfarbe</string>

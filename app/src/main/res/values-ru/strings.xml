@@ -208,6 +208,15 @@
     <string name="settings_section_network_sub">Доступ по локальной сети</string>
     <string name="settings_section_maintenance">Обслуживание</string>
     <string name="settings_section_maintenance_sub">Диагностика, журналы и перезапуск</string>
+    <string name="maint_group_diagnose">Диагностика</string>
+    <string name="maint_group_repair">Восстановление</string>
+    <string name="maint_group_danger">Опасная зона</string>
+    <string name="setting_row_unavailable">Недоступно</string>
+    <string name="action_go_grant">Разрешить</string>
+    <string name="appearance_group_theme">Тема и макет</string>
+    <string name="appearance_group_screen">Экран и ориентация</string>
+    <string name="appearance_group_web">Веб-интерфейс</string>
+    <string name="appearance_group_more">Ещё</string>
     <string name="settings_section_about">О приложении</string>
     <string name="settings_section_about_sub">Язык и сведения о приложении</string>
 <string name="setting_accent">Акцентный цвет</string>

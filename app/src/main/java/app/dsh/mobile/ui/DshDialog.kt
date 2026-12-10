@@ -77,6 +77,10 @@ class DshDialog(private val ctx: Context) {
     private var onDismiss: (() -> Unit)? = null
     private var onCancel: (() -> Unit)? = null
 
+    private var choiceLabels: List<CharSequence> = emptyList()
+    private var choiceChecked = -1
+    private var onPick: ((Int) -> Unit)? = null
+
     fun icon(@DrawableRes res: Int) = apply { iconRes = res }
     fun title(text: CharSequence) = apply { title = text }
     fun title(@StringRes res: Int) = apply { title = ctx.getString(res) }
@@ -112,6 +116,17 @@ class DshDialog(private val ctx: Context) {
 
     fun neutral(@StringRes label: Int, dismiss: Boolean = true, action: (() -> Unit)? = null) =
         neutral(ctx.getString(label), dismiss, action)
+
+    /**
+     * 单选列表：每项一行（单选钮 + 文字），当前项铺强调色浅底；点一项即选中并关闭。
+     * 取代 MaterialAlertDialogBuilder.setSingleChoiceItems —— 那个是 Material 默认样式，
+     * 和统一弹窗的圆角、配色、按钮排布都不是一套（设置页核查实测）。
+     */
+    fun choices(labels: List<CharSequence>, checked: Int, onPick: (Int) -> Unit) = apply {
+        choiceLabels = labels
+        choiceChecked = checked
+        this.onPick = onPick
+    }
 
     /** false：返回键、点外部都关不掉，只能点按钮。 */
     fun cancelable(value: Boolean) = apply { cancelable = value }
@@ -207,6 +222,8 @@ class DshDialog(private val ctx: Context) {
             ).apply { topMargin = dp(c, 12) })
         }
 
+        if (choiceLabels.isNotEmpty()) column.addView(choiceList(c, dialog))
+
         val row = DshActionRow(c).apply {
             gap = dp(c, 8)
             layoutParams = LinearLayout.LayoutParams(
@@ -245,6 +262,81 @@ class DshDialog(private val ctx: Context) {
         return dialog
     }
 
+    private fun choiceList(c: Context, dialog: Dialog): View {
+        val list = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(c, if (title != null || message != null) 12 else 0) }
+        }
+        val radius = dimenAttr(c, R.attr.dshControlRadius)
+        choiceLabels.forEachIndexed { i, label ->
+            val selected = i == choiceChecked
+            val row = LinearLayout(c).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(c, CHOICE_ROW_DP)
+                setPaddingRelative(dp(c, 4), 0, dp(c, 12), 0)
+                isClickable = true
+                isFocusable = true
+                val highlight = MaterialColors.getColor(c, androidx.appcompat.R.attr.colorControlHighlight, Color.GRAY)
+                val selectedFill = MaterialColors.getColor(c, R.attr.dshAccentSoft, Color.GRAY)
+                background = android.graphics.drawable.RippleDrawable(
+                    ColorStateList.valueOf(highlight),
+                    if (selected) android.graphics.drawable.GradientDrawable().apply {
+                        setColor(selectedFill)
+                        setCornerRadius(radius)
+                    } else null,
+                    android.graphics.drawable.GradientDrawable().apply {
+                        setColor(Color.WHITE)
+                        setCornerRadius(radius)
+                    },
+                )
+                contentDescription = label
+                setOnClickListener {
+                    dialog.dismiss()
+                    onPick?.invoke(i)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { if (i > 0) topMargin = dp(c, 2) }
+            }
+            // checked < 0：这是「选一项去打开」的动作列表（如配置文件），不是「选一项存下来」，
+            // 不画单选钮（空心圆会让人以为要先选再确认），行尾放箭头表示点了会进去。
+            val pickMode = choiceChecked >= 0
+            if (pickMode) {
+                row.addView(com.google.android.material.radiobutton.MaterialRadioButton(c).apply {
+                    isChecked = selected
+                    isClickable = false
+                    isFocusable = false
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                })
+            }
+            row.addView(MaterialTextView(c).apply {
+                text = label
+                setTextAppearance(styleAttr(c, com.google.android.material.R.attr.textAppearanceBodyLarge))
+                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
+                if (selected) setTypeface(typeface, Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { if (!pickMode) marginStart = dp(c, 12) }
+            })
+            if (!pickMode) {
+                row.addView(ImageView(c).apply {
+                    setImageResource(R.drawable.ic_chevron)
+                    imageTintList = ColorStateList.valueOf(
+                        MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant),
+                    )
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    layoutParams = LinearLayout.LayoutParams(dp(c, 20), dp(c, 20))
+                })
+            }
+            list.addView(row)
+        }
+        return list
+    }
+
     private fun button(c: Context, dialog: Dialog, a: Action): MaterialButton {
         val primary = a.kind == Kind.POSITIVE || a.kind == Kind.POSITIVE_DESTRUCTIVE
         val b = if (primary) {
@@ -278,6 +370,7 @@ class DshDialog(private val ctx: Context) {
         private const val CARD_ELEVATION_DP = 8
         private const val BUTTON_MIN_HEIGHT_DP = 48
         private const val MESSAGE_MAX_LINES = 14
+        private const val CHOICE_ROW_DP = 52
 
         /** 有模糊垫底时面板的不透明度：再低正文就和背后的模糊色块抢对比度。 */
         private const val GLASS_FILL_ALPHA = 0.82f

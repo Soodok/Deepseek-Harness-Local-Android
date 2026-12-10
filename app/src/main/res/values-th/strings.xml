@@ -188,6 +188,15 @@
     <string name="settings_section_network_sub">การเข้าถึงระบบ LAN</string>
     <string name="settings_section_maintenance">การซ่อมบำรุง</string>
     <string name="settings_section_maintenance_sub">การวินิจฉัย บันทึก และรีสตาร์ท</string>
+    <string name="maint_group_diagnose">วินิจฉัย</string>
+    <string name="maint_group_repair">ซ่อมแซม</string>
+    <string name="maint_group_danger">การดำเนินการที่มีความเสี่ยง</string>
+    <string name="setting_row_unavailable">ยังใช้งานไม่ได้</string>
+    <string name="action_go_grant">ให้สิทธิ์</string>
+    <string name="appearance_group_theme">ธีมและเลย์เอาต์</string>
+    <string name="appearance_group_screen">หน้าจอและการวางแนว</string>
+    <string name="appearance_group_web">อินเทอร์เฟซเว็บ</string>
+    <string name="appearance_group_more">เพิ่มเติม</string>
     <string name="settings_section_about">เกี่ยวกับ</string>
     <string name="settings_section_about_sub">ข้อมูลภาษาและแอป</string>
     <string name="setting_accent">สีเน้น</string>

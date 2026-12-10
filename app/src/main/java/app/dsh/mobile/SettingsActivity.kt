@@ -234,13 +234,7 @@ class SettingsActivity : ThemedActivity() {
             }
         }
 
-        // —— 扩展：运行时下载代理（v1.4.21）——
-        // 运行时 zip / 签名索引都从 GitHub Releases 取；国内直连经常超时。
-        // 默认 gh-proxy.org，可换自建前缀，留空则直连。
-        refreshRuntimeProxyRow()
-        findViewById<LinearLayout>(R.id.rowRuntimeProxy).setOnClickListener {
-            showRuntimeProxyDialog()
-        }
+        // 运行时下载代理已搬到「升级」子页（和更新信息的代理开关放在一起）。
 
 
         // —— 顶部返回 ——
@@ -369,6 +363,8 @@ class SettingsActivity : ThemedActivity() {
                 langLabel(LocaleHelper.get(this)),
             )
         }
+        // 副标题常显当前语言：refreshLangSub 以前只定义、从没调用，副标题一直重复标题（设置页核查）
+        refreshLangSub()
         // 语言：行内展开（issue #111）。点行就在下面铺开 6 个语言项，
         // 当前项加粗 + 打勾 —— 弹窗的形式看不到「现在用的是哪个」，这是它被换掉的原因。
         val rowLanguage = findViewById<LinearLayout>(R.id.rowLanguage)
@@ -720,103 +716,6 @@ class SettingsActivity : ThemedActivity() {
     // 监听、麦克风权限回调、运行权限模式对话框（双警告 + 引擎重启）。
     // 本页只保留两个分类入口行（rowPermEngine / rowPermCaps）。
 
-    // ================= 扩展：运行时下载代理 =================
-
-    /** 刷新「运行时下载代理」行的说明文字（默认 / 自定义 / 直连）。 */
-    private fun refreshRuntimeProxyRow() {
-        val sub = findViewById<TextView>(R.id.subRuntimeProxy)
-        val current = RuntimeDownloadConfig.proxy(this)
-        sub.text = when {
-            current.isBlank() -> getString(R.string.setting_runtime_proxy_value_direct)
-            RuntimeDownloadConfig.isDefault(this) ||
-                current.equals(RuntimeDownloadConfig.DEFAULT_PROXY.trimEnd('/'), ignoreCase = true) ->
-                getString(R.string.setting_runtime_proxy_value_default)
-            else -> getString(R.string.setting_runtime_proxy_value_custom, current)
-        }
-    }
-
-    /**
-     * 运行时下载代理编辑框（v1.4.21）。
-     *
-     * 运行时 zip 与签名索引都从 GitHub Releases 取；默认 gh-proxy.org，
-     * 国内网络不用先等一轮直连超时。用户可换自建镜像，或留空直连。
-     */
-    private fun showRuntimeProxyDialog() {
-        // 代理：改成行内展开（issue #111）。语义与原对话框**完全一致** ——
-        // 同样的 isValid 校验、同样的 RuntimeDownloadConfig.setProxy、同样的 toast。
-        // 换掉只因原对话框把「当前值」藏起来了：输入框里的值要等对话框盖上来才看见，
-        // 而这个值恰恰是用户要先确认的东西。
-        val row = findViewById<LinearLayout>(R.id.rowRuntimeProxy) ?: return
-        val host = SettingUi.rowContainer(row) ?: return
-        val panel = InlinePanels.attach(host, row) { p ->
-            val input = EditText(p.context).apply {
-                setText(RuntimeDownloadConfig.proxy(p.context))
-                hint = RuntimeDownloadConfig.DEFAULT_PROXY
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-                setSingleLine()
-                setSelection(text.length)
-            }
-            val tip = TextView(p.context).apply {
-                text = p.context.getString(
-                    R.string.setting_runtime_proxy_dialog_hint,
-                    RuntimeDownloadConfig.DEFAULT_PROXY,
-                )
-                textSize = 12f
-                setTextColor(p.context.dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
-                setLineSpacing(p.context.dp(2).toFloat(), 1f)
-            }
-            val errorText = TextView(p.context).apply {
-                visibility = View.GONE
-                textSize = 12f
-                setTextColor(p.context.dshColor(R.attr.dshDanger, R.color.danger))
-            }
-            val buttons = LinearLayout(p.context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.END
-                setPadding(0, p.context.dp(4), 0, p.context.dp(4))
-            }
-            buttons.addView(
-                InlinePanels.actionButton(p.context, getString(R.string.setting_runtime_proxy_reset), primary = false) {
-                    RuntimeDownloadConfig.setProxy(this, null)
-                    refreshRuntimeProxyRow()
-                    input.setText("")
-                    errorText.visibility = View.GONE
-                    Toast.makeText(
-                        this, getString(R.string.setting_runtime_proxy_reset_done), Toast.LENGTH_SHORT,
-                    ).show()
-                },
-            )
-            buttons.addView(
-                InlinePanels.actionButton(p.context, getString(R.string.user_prompt_save), primary = true) {
-                    val raw = input.text.toString()
-                    if (!RuntimeDownloadConfig.isValid(raw)) {
-                        errorText.text = getString(R.string.setting_runtime_proxy_invalid)
-                        errorText.visibility = View.VISIBLE
-                        return@actionButton
-                    }
-                    errorText.visibility = View.GONE
-                    RuntimeDownloadConfig.setProxy(this, raw)
-                    refreshRuntimeProxyRow()
-                    Toast.makeText(
-                        this, getString(R.string.setting_runtime_proxy_saved), Toast.LENGTH_SHORT,
-                    ).show()
-                    // 保存后收起面板：`p` 就是面板本体（fill 回调的参数），
-                    // 这里不能写 panel —— 那个 val 正在被 attach 赋值，闭包里还是未定义。
-                    p.visibility = View.GONE
-                },
-            )
-            val body = LinearLayout(p.context).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(p.context.dp(16), p.context.dp(8), p.context.dp(16), p.context.dp(6))
-                addView(input)
-                addView(tip)
-                addView(errorText)
-                addView(buttons)
-            }
-            p.addView(body)
-        }
-        InlinePanels.toggle(panel)
-    }
     /** dp → px 小工具（对话框内边距用） */
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 

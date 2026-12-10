@@ -209,6 +209,15 @@
     <string name="settings_section_network_sub">局域网访问</string>
     <string name="settings_section_maintenance">诊断与维护</string>
     <string name="settings_section_maintenance_sub">体检、日志与重启</string>
+    <string name="maint_group_diagnose">诊断</string>
+    <string name="maint_group_repair">修复</string>
+    <string name="maint_group_danger">危险操作</string>
+    <string name="setting_row_unavailable">暂不可用</string>
+    <string name="action_go_grant">去授权</string>
+    <string name="appearance_group_theme">主题与布局</string>
+    <string name="appearance_group_screen">屏幕与方向</string>
+    <string name="appearance_group_web">网页界面</string>
+    <string name="appearance_group_more">更多</string>
     <string name="settings_section_about">关于</string>
     <string name="settings_section_about_sub">语言与应用信息</string>
 <string name="setting_accent">配色方案</string>
@@ -1717,7 +1726,7 @@
     <string name="island_side_no_plugins">还没有安装插件</string>
     <string name="island_side_plugin_count">已装 %1$d 个</string>
     <string name="island_dock_switched">停靠位置：%1$s</string>
-    <string name="setting_island_dock">状态悬浮窗</string>
+    <string name="setting_island_dock">状态坞</string>
     <string name="setting_island_dock_sub">选择灵动岛或工具栏及其位置</string>
     <string name="setting_island_dock_island">灵动岛</string>
     <string name="setting_island_dock_toolbar">工具栏</string>
@@ -1845,7 +1854,7 @@
     <string name="a11y_service_off_done">已关闭无障碍服务</string>
     <string name="a11y_no_settings_page">打不开系统无障碍设置</string>
     <string name="a11y_memory_sub">录制过的任务步骤，命中即可直接重放</string>
-    <string name="a11y_row_overlay">状态悬浮窗</string>
+    <string name="a11y_row_overlay">无障碍状态浮层</string>
     <string name="a11y_overlay_sub">点一下立刻显示，再点收起</string>
     <string name="a11y_overlay_on">已显示 · 点一下收起</string>
     <string name="a11y_overlay_off">已收起 · 点一下显示</string>

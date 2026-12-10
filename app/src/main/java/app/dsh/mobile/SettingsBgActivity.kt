@@ -244,14 +244,14 @@ class SettingsBgActivity : ThemedActivity() {
         val modes = SettingsLayoutMode.entries
         val labels = modes.map { getString(it.labelRes) }.toTypedArray()
         val checked = modes.indexOf(SettingsLayoutMode.current(this))
-        md3Dialog()
-            .setTitle(R.string.setting_layout_mode)
-            .setSingleChoiceItems(labels, checked) { d, which ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.setting_layout_mode)
+            .choices(labels.toList(), checked) { which ->
+                if (which == checked) return@choices
                 SettingsLayoutMode.set(this, modes[which])
-                d.dismiss()
                 recreate()
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .negative(android.R.string.cancel)
             .show()
     }
 

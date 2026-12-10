@@ -35,6 +35,15 @@
                 android:orientation="vertical"
                 android:layout_marginTop="@dimen/md3_card_gap_first">
 
+<TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="4dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/appearance_group_theme"
+                android:textAppearance="?attr/textAppearanceTitleSmall"
+                android:textColor="?attr/colorPrimary" />
 <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -303,6 +312,15 @@
                 android:orientation="vertical"
                 android:layout_marginTop="@dimen/md3_card_gap">
 
+<TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:layout_marginBottom="4dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/appearance_group_screen"
+                android:textAppearance="?attr/textAppearanceTitleSmall"
+                android:textColor="?attr/colorPrimary" />
 <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -549,7 +567,16 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView><View android:layout_width="match_parent" android:layout_height="2dp" />
 
-                <!-- 官方推荐手机 UI（v1.4.67）：两套竖屏布局方案二选一 --><com.google.android.material.card.MaterialCardView
+                <!-- 官方推荐手机 UI（v1.4.67）：两套竖屏布局方案二选一 --><TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:layout_marginBottom="4dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/appearance_group_web"
+                android:textAppearance="?attr/textAppearanceTitleSmall"
+                android:textColor="?attr/colorPrimary" />
+<com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/md3_card_gap"
@@ -628,6 +655,15 @@
                 android:orientation="vertical"
                 android:layout_marginTop="@dimen/md3_card_gap">
 
+<TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:layout_marginBottom="4dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/appearance_group_more"
+                android:textAppearance="?attr/textAppearanceTitleSmall"
+                android:textColor="?attr/colorPrimary" />
 <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
