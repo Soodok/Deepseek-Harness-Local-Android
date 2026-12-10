@@ -187,3 +187,32 @@ PATH="/tmp/shshim:$PATH" bash scripts/check-assertion-quality.sh
 | 还原 | `PASS`，`git diff --stat` 无输出 |
 
 即 **dash 下正例与负对照都与 bash 一致**，CI 预期可跑通（真正跑通仍以 CI 首次结果为最终证据）。
+
+## 第五轮：干净检出模拟（排除「本地有未入库辅助文件」）
+
+本地跑通不等于 CI 跑通——工作区可能有没入库的文件撑着。
+用 `git archive HEAD` 导出干净树到 `/tmp/ci_clean` 再跑一遍，同时把 `sh` 换成 dash：
+
+```sh
+git archive HEAD | tar -x -C /tmp/ci_clean
+cd /tmp/ci_clean && PATH="/tmp/shshim:$PATH" bash scripts/check-assertion-quality.sh
+```
+
+| 检查 | 结果 |
+|---|---|
+| 干净树里探针脚本数 | 284 个（工作区 292 个，差 8 个未入库的临时文件） |
+| 7 个门禁脚本是否入库 | 全部 `tracked`（`m2/m3/m7/r171/r203/r8/deliverable` + 审计 `.sh`/`.awk`） |
+| 干净树 + dash 跑质量门禁 | `ASSERT_QUALITY=PASS` |
+
+## ⚠ 但 CI 现在根本不会跑：仓库落后 381 个提交
+
+```sh
+git rev-list --count origin/HEAD..HEAD   # 381
+git log --oneline -1 origin/HEAD         # a2427ecc（很久以前）
+```
+
+**本地所有提交都没有推送**，远端最后一次是 `a2427ecc`。
+所以 `probe-assertions.yml` 目前是「写在仓库里但从未被执行」的状态。
+
+推送属于对外发布动作（目标仓库是公开仓库），需要先确认再执行；
+本轮不改远端，只把事实记下来。
