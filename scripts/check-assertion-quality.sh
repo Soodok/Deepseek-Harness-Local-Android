@@ -29,7 +29,20 @@ ALLOW="r8_fdpass_gate.sh:67 m2_matrix.sh:41 m2_matrix.sh:42 m2_matrix.sh:45 m2_m
 
 fail=0
 PATHS=()
-for f in "${GATES[@]}"; do PATHS+=("$HERE/probes/$f"); done
+missing=0
+for f in "${GATES[@]}"; do
+  if [ -f "$HERE/probes/$f" ]; then
+    PATHS+=("$HERE/probes/$f")
+  else
+    # 被检脚本不存在 = 这道检查失去对象，必须红；否则「删掉门禁」反而让质量门禁变绿
+    echo "MISSING_GATE $f"
+    missing=$((missing+1))
+  fi
+done
+if [ "$missing" -gt 0 ]; then
+  echo "ASSERT_QUALITY=FAIL missing_gates=$missing"
+  exit 1
+fi
 OUT=$(sh "$AUDIT" "${PATHS[@]}" 2>&1)
 COUNT=$(echo "$OUT" | grep -c '^REVIEW' || true)
 echo "ASSERT_AUDIT candidates=$COUNT"

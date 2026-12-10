@@ -216,3 +216,38 @@ git log --oneline -1 origin/HEAD         # a2427ecc（很久以前）
 
 推送属于对外发布动作（目标仓库是公开仓库），需要先确认再执行；
 本轮不改远端，只把事实记下来。
+
+## 第六轮：质量门禁自己的假绿——被检脚本消失会变绿
+
+推演攻击面时发现一个漏洞：
+
+```sh
+GATES=(m2_matrix.sh m3_matrix.sh …)
+OUT=$(sh "$AUDIT" "${PATHS[@]}")   # 不存在的文件 → 审计打 SKIP (missing)
+COUNT=$(echo "$OUT" | grep -c '^REVIEW')
+```
+
+如果某个门禁脚本被删掉或改名，审计只打一行 `SKIP … (missing)`，候选数**减少**，
+结果仍然是 `ASSERT_QUALITY=PASS` ——
+**「把门禁删了」反而让质量门禁变绿**。这与当初要解决的问题同构。
+
+### 修法
+
+```sh
+missing=0
+for f in "${GATES[@]}"; do
+  if [ -f "$HERE/probes/$f" ]; then PATHS+=("$HERE/probes/$f")
+  else echo "MISSING_GATE $f"; missing=$((missing+1)); fi
+done
+[ "$missing" -gt 0 ] && { echo "ASSERT_QUALITY=FAIL missing_gates=$missing"; exit 1; }
+```
+
+### 三态
+
+| 状态 | 结果 |
+|---|---|
+| 正常 | `ASSERT_QUALITY=PASS`、`rc=0` |
+| 负对照（干净树里删 `m3_matrix.sh`） | `MISSING_GATE m3_matrix.sh`、`ASSERT_QUALITY=FAIL missing_gates=1`、**`rc=1`** |
+
+（注意：`bash script \| tail -3` 拿到的是 tail 的 rc，
+判 rc 必须重定向到文件再取 `$?`——这是本项目第 N 次踩这个管道坑。）
