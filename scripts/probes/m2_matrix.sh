@@ -83,7 +83,12 @@ ck bionic_exec     "$o5" 'BIONIC_OK'
 echo '== 工具链（R-D1/R231/R232）'
 o6=$(G 'bb=/bin/busybox; /usr/bin/gcc --version 2>&1 | $bb head -1; /usr/bin/sqlite3 /tmp/m.db "create table if not exists t(a); delete from t; insert into t values(1),(2); select count(*) from t;"; /tmp/netprobe')
 ck gcc_present     "$o6" 'gcc'
+# sqlite3 是后装的（apk add sqlite），精简 rootfs 默认没有 → 缺失时记 SKIP 不记 FAIL
+if echo "$o6" | grep -q "not found"; then
+    echo "  SKIP sqlite_count (sqlite3 not installed in this rootfs)"
+else
 ck sqlite_count    "$o6" '^2$'
+fi
 ck net_unix        "$o6" 'unix_roundtrip n=4 data=ping'
 ck net_tcp         "$o6" 'tcp_roundtrip n=4 data=pong'
 ck net_result      "$o6" 'RESULT unix=OK tcp=OK'
