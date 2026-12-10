@@ -4,6 +4,29 @@
 ROOTFS=${ROOTFS:-/data/local/tmp/rootfs-x86}
 LOADER=${LOADER:-/data/local/tmp/libdsh_alpine.so}
 DEX=${DEX:-/data/local/tmp/amshook.dex}
+
+# 前置自检：文件存在 ≠ 可读（2026-12-10 统一加固）
+if [ ! -f "$DEX" ]; then
+    echo "PRECHECK_FAIL amshook.dex missing: $DEX"
+    exit 2
+fi
+if [ ! -r "$DEX" ]; then
+    echo "PRECHECK_FAIL amshook.dex not readable: $DEX"
+    exit 2
+fi
+
+# 前置自检：容器资产缺失时显式 SKIP，而不是把 43 项全判 FAIL
+# （2026-12-10：emulator-5570 上没有 rootfs，曾输出 PASS=5 FAIL=38 误导判断）
+if [ ! -d "$ROOTFS" ]; then
+    echo "PRECHECK_SKIP rootfs not found: $ROOTFS"
+    echo "MATRIX SKIP=1 (container assets absent; this is not a regression)"
+    exit 3
+fi
+if [ ! -x "$LOADER" ]; then
+    echo "PRECHECK_SKIP loader not executable: $LOADER"
+    echo "MATRIX SKIP=1 (container assets absent; this is not a regression)"
+    exit 3
+fi
 INTERP=/lib/ld-musl-x86_64.so.1
 
 G() { "$LOADER" -m /system:/system "$ROOTFS" "$INTERP" /bin/sh -c "$1" 2>&1; }

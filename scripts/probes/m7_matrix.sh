@@ -5,6 +5,16 @@ PASS=0; FAIL=0; TOTAL=0
 OUT=/data/local/tmp/m7_matrix.log
 DEX=${DEX:-/data/local/tmp/amshook.dex}
 
+# 前置自检：文件存在 ≠ 可读（2026-12-10 统一加固）
+if [ ! -f "$DEX" ]; then
+    echo "PRECHECK_FAIL amshook.dex missing: $DEX"
+    exit 2
+fi
+if [ ! -r "$DEX" ]; then
+    echo "PRECHECK_FAIL amshook.dex not readable: $DEX"
+    exit 2
+fi
+
 ok() {
     TOTAL=$((TOTAL+1))
     if [ "$1" = "1" ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL: $2"; fi

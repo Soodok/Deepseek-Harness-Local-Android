@@ -5,6 +5,16 @@
 # 依赖：/data/local/tmp/amshook.dex（AmsHook + MyApp）
 DEX=${DEX:-/data/local/tmp/amshook.dex}
 
+# 前置自检：文件存在 ≠ 可读（2026-12-10 统一加固）
+if [ ! -f "$DEX" ]; then
+    echo "PRECHECK_FAIL amshook.dex missing: $DEX"
+    exit 2
+fi
+if [ ! -r "$DEX" ]; then
+    echo "PRECHECK_FAIL amshook.dex not readable: $DEX"
+    exit 2
+fi
+
 out=$(HAPP_CLASS=android.app.Application CLASSPATH="$DEX" timeout 20 \
       app_process /system/bin AmsHook 2>&1)
 
