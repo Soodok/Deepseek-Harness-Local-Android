@@ -78,6 +78,7 @@ scripts/probes/*.bin
 # 本地探针脚本（只保留已跟踪的正式测试）
 /scripts/probes/*
 !/scripts/probes/gate_assert_audit.sh
+!/scripts/probes/gate_assert_audit.awk
 !/scripts/probes/_test_narrow_sidebar.mjs
 !/scripts/probes/_test_narrow_rightbar.mjs
 !/scripts/probes/_test_narrow_settings.mjs

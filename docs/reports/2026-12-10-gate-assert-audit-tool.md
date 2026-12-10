@@ -48,3 +48,41 @@ sh scripts/probes/gate_assert_audit.sh 其他脚本.sh
 
 改完任何门禁脚本后跑一次，逐条回答上面那个问题；
 回答不上「除了被测对象谁还会打印它」的，就改成标记行判据。
+
+## 扩展：覆盖 `grep -q` 写法（awk 单独成文件）
+
+第一版只认 `ck <名称> "$oN" '<模式>'`，扫完 66 个探针脚本只命中 m2 一家——
+因为其他脚本用的是 `if grep -q '<模式>' 文件; then ok 1 ...`。
+
+现在 awk 程序单独放在 `scripts/probes/gate_assert_audit.awk`（避免 shell 里层层引号打架），
+两种写法都覆盖。
+
+### 全量结果
+
+```sh
+sh scripts/probes/gate_assert_audit.sh $(ls scripts/probes/*.sh) | grep -c REVIEW
+# 83
+```
+
+66 个脚本里 83 条候选。抽样看：
+
+| 文件 | 模式 | 判定 |
+|---|---|---|
+| m3_matrix:60 | `trigger boot` | 保留——miniinit 自己打的触发器日志 |
+| m3_matrix:64 | `ONCE_RAN` | 保留——服务输出 |
+| m3_matrix:70 | `start s_once` | 保留——日志里的启动行 |
+| m3_matrix:78 | `summary` | 保留——miniinit 输出关键字 |
+| m7_matrix:23 | `$2` | **误报**——那是 `want()` 里的变量，不是字面量 |
+
+### 关于 83 这个数
+
+**它不是「83 个 bug」**，是「83 处需要人看一眼」。
+本轮逐条过了 m2 的 17 条（全部合理），m3/m7 抽样 5 条（4 合理 1 误报）。
+其余脚本的候选留给后续轮次分批复核——
+把 83 条一次看完全部改掉，反而会因为疲劳把真绿改红（今天已经犯过两次）。
+
+### 已知误报模式（写进工具注释）
+
+- `grep -q "$VAR"`（变量而非字面量）
+- 程序打印的大写 token
+- errno 文案（被测对象本身）
