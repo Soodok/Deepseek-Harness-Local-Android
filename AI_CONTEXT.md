@@ -1,3 +1,44 @@
+<!-- 2026-12-10 门禁假绿清查 + loader stderr 噪声修复 -->
+## 2026-12-10：门禁弱断言清查（9 条修完，第 10 条撞出 loader 真缺陷）
+
+### 做了什么
+
+| 项 | 内容 | 证据 |
+|---|---|---|
+| m2 七条裸词断言 | `gcc`/`bin`/`usr`/`RAND:`/`SOCK:`/`SYSC:`/`apex` → 结构化标记 | `MATRIX PASS=42 FAIL=0` +1 SKIP ×3；负对照（去掉 `-m /system:/system`）→ `PASS=39 FAIL=3` |
+| m3 两条 | `*oneshot*`/`*disabled*` → `grep 'svc s_once .*oneshot'` | `M3_MATRIX PASS=14 FAIL=0` ×3；负对照删 rc 里 oneshot 行 → `PASS=12 FAIL=2` |
+| r14/r230 三条 | `busybox` ×2、单字符 `w` → 锚定 `^/bin/busybox$`、`^w$` | 宿主机逻辑对照 + R230 上机 `PASS=5 FAIL=0` |
+| 审计工具 | `scripts/probes/gate_assert_audit.sh` + `.awk` | 66 个脚本 83 条 REVIEW 候选；m2 17 条逐条复核全部合理 |
+
+### 撞出来的 loader 缺陷（runtime `54860c7`）
+
+`src/dsh_alpine.c:755` 的 `ldr_log2("CLOOP_RECV …")` **无条件**写 stderr，cleaner 每次 exec 都打一行 → 污染任何 `$(...)` 捕获。
+表现：`r230` 的 `stat -c %s` 结果被污染成 `CLOOP_RECVn=0ngot=0534792` → 断言判红。
+修法：`if (g_dbg) ldr_log2(...)`（`g_dbg` 定义在 1436 行、赋值 5425 行，均在 755 之后 → 文件作用域补 tentative definition）。
+
+### 回归（新 loader 69920 字节 / Entry `0x2000029EC0`）
+
+```
+R230        PASS=5  FAIL=0 TOTAL=5
+M2_DEMO     PASS=5  FAIL=0
+R8_GATE     PASS=16 FAIL=0   DELIVERABLE_FDPASS=PASS
+M3_MATRIX   PASS=14 FAIL=0   (×3)
+M7_MATRIX   PASS=10 FAIL=0   (×3)
+```
+
+### 三条可复用教训
+
+1. **收紧断言必须正例+负对照都跑**——只跑负对照会以为「变红=修好了」，本轮两次正例先红（`LS_ROOT:.*,bin,`、`svc s2`）。
+2. **断言变红不等于断言写错**：先看输入文件里到底有什么，可能是被测程序污染了 stderr。
+3. **库往 stderr 打调试行是缺陷**——会毁掉所有 `$(...)` 捕获，包括自己的门禁。
+
+### 文件
+
+- `docs/reports/2026-12-10-m2-false-green-audit.md`
+- `docs/reports/2026-12-10-m3-assertion-hardening.md`
+- `docs/reports/2026-12-10-gate-assert-audit-tool.md`
+- `docs/reports/2026-12-10-loader-stderr-noise.md`
+
 <!-- R164 final 2026-12-10 -->
 ## R164 最终结论（2026-12-10 收尾）
 
