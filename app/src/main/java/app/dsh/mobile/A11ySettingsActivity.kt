@@ -6,7 +6,6 @@ import android.provider.Settings
 import android.widget.TextView
 import android.widget.Toast
 import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
  * 无障碍（v1.7.9）—— 设置 → 权限与能力 → 无障碍。
@@ -76,6 +75,8 @@ class A11ySettingsActivity : ThemedActivity() {
             else -> getString(R.string.a11y_overlay_off)
         }
         findViewById<TextView>(R.id.txtA11yVoice).text = getString(R.string.settings_section_voice_sub)
+        // 前置条件没满足：行显示为不可用态（仍可点，点了说明原因并给出去开启的入口）
+        SettingUi.setRowAvailable(findViewById(R.id.rowA11yOverlay), svcOn)
     }
 
     /**
@@ -117,7 +118,14 @@ class A11ySettingsActivity : ThemedActivity() {
     private fun toggleOverlay() {
         val svc = DshAccessibilityService.instance
         if (svc == null) {
-            toast(getString(R.string.a11y_overlay_need_service))
+            // 原来只弹一句 Toast，一闪就没；现在说明原因，并直接给「去开启」
+            app.dsh.mobile.ui.DshDialog(this)
+                .icon(R.drawable.ic_touch)
+                .title(R.string.a11y_row_overlay)
+                .message(R.string.a11y_overlay_need_service)
+                .negative(android.R.string.cancel)
+                .positive(R.string.action_go_enable) { toggleService() }
+                .show()
             return
         }
         if (StatusOverlay.isShown()) {
@@ -130,10 +138,11 @@ class A11ySettingsActivity : ThemedActivity() {
 
     /** 安全边界：只读说明（这些规则是代码里的硬约束，不是可配项）。 */
     private fun showSafety() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.a11y_row_safety)
-            .setMessage(R.string.a11y_safety_body)
-            .setPositiveButton(android.R.string.ok, null)
+        app.dsh.mobile.ui.DshDialog(this)
+            .icon(R.drawable.ic_shield)
+            .title(R.string.a11y_row_safety)
+            .message(R.string.a11y_safety_body)
+            .positive(android.R.string.ok)
             .show()
     }
 

@@ -55,8 +55,11 @@ if 'ThemeActivity::class.java' not in activity:
     errors.append('Appearance screen does not open theme settings')
 if 'ThemeAccent.labelRes(this)' not in settings:
     errors.append('Settings summary does not reflect selected palette')
-if not all('ThemePaletteSelector(' in source and 'ThemeAccent.setSelected' in source for source in (theme, onboarding)):
-    errors.append('Theme and onboarding do not share palette selector and preference')
+# 引导 v3 不再有配色页：配色只在主题设置里选，引导里也不能留一份半截的选择器。
+if not ('ThemePaletteSelector(' in theme and 'ThemeAccent.setSelected' in theme):
+    errors.append('Theme settings lost the shared palette selector and preference')
+if 'ThemePaletteSelector(' in onboarding:
+    errors.append('Onboarding still embeds a palette selector')
 if 'ThemeAccent.overlayRes(this)' not in base or 'theme.applyStyle(paletteOverlay, true)' not in base:
     errors.append('Activity does not apply its static palette overlay')
 for item in errors:

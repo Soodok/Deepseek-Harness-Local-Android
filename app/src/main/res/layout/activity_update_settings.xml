@@ -62,6 +62,15 @@
                         </LinearLayout>
                         <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swUpdateWifiOnly" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" />
                     </LinearLayout>
+<!-- 下载代理（原在设置主页「网络」分组）：运行时 zip、签名索引、更新信息都走它，和下面的「经代理获取更新信息」放在一起才说得清 -->
+<LinearLayout android:id="@+id/rowRuntimeProxy" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/md3_item_two_line" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:paddingVertical="14dp" android:background="?attr/selectableItemBackground" android:clickable="true" android:focusable="true">
+                        <ImageView android:layout_width="36dp" android:layout_height="36dp" android:padding="8dp" android:src="@drawable/ic_link" android:background="@drawable/bg_md3_icon_chip" android:tint="?attr/colorPrimary" />
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="14dp">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/setting_runtime_proxy" android:textColor="?attr/colorOnSurface" android:textAppearance="?attr/textAppearanceBodyLarge" />
+                            <TextView android:id="@+id/subRuntimeProxy" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/setting_runtime_proxy_sub" android:textColor="?attr/colorOnSurfaceVariant" android:textAppearance="?attr/textAppearanceBodyMedium" android:layout_marginTop="2dp" />
+                        </LinearLayout>
+                        <ImageView android:layout_width="20dp" android:layout_height="20dp" android:layout_marginStart="4dp" android:src="@drawable/ic_chevron" android:contentDescription="@null" android:tint="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
 <LinearLayout android:id="@+id/rowUpdateIndexProxy" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/md3_item_two_line" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:paddingVertical="14dp" android:background="?attr/selectableItemBackground">
                         <ImageView android:layout_width="36dp" android:layout_height="36dp" android:padding="8dp" android:src="@drawable/ic_download" android:background="@drawable/bg_md3_icon_chip" android:tint="?attr/colorPrimary" />
                         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="14dp">

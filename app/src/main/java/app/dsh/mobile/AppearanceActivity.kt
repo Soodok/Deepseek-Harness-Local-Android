@@ -270,12 +270,11 @@ class AppearanceActivity : ThemedActivity() {
             OrientationMode.AUTO,
         )
         val labels = modes.map { getString(orientLabel(it)) }.toTypedArray()
-        md3Dialog()
-            .setTitle(getString(R.string.setting_landscape))
-            .setSingleChoiceItems(labels, modes.indexOf(orientMode)) { dlg, which ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(getString(R.string.setting_landscape))
+            .choices(labels.toList(), modes.indexOf(orientMode)) { which ->
                 val picked = modes[which]
-                dlg.dismiss()
-                if (picked == orientMode) return@setSingleChoiceItems
+                if (picked == orientMode) return@choices
                 orientMode = picked
                 OrientationPrefs.set(this, picked)
                 // v1.5.x：大屏（或用户打开了「设置页跟随屏幕方向」）时本页也跟着转，
@@ -288,6 +287,7 @@ class AppearanceActivity : ThemedActivity() {
                     Toast.LENGTH_SHORT,
                 ).show()
             }
+            .negative(android.R.string.cancel)
             .show()
     }
 
@@ -297,7 +297,7 @@ class AppearanceActivity : ThemedActivity() {
      */
     private fun showScaleDialog() {
         val value = TextView(this).apply {
-            textSize = 26f
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineMedium)
             gravity = Gravity.CENTER
             text = "$pageScale%"
             setPadding(0, dp(8), 0, dp(4))
@@ -315,20 +315,20 @@ class AppearanceActivity : ThemedActivity() {
         value.text = "${bar.value.toInt()}%"
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(16), dp(24), dp(8))
+            setPadding(0, dp(8), 0, 0)
             addView(value)
             addView(bar)
         }
-        md3Dialog()
-            .setTitle(getString(R.string.scale_title))
-            .setView(box)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(getString(R.string.scale_title))
+            .body(box)
+            .negative(android.R.string.cancel)
+            .positive(android.R.string.ok) {
                 pageScale = bar.value.toInt()
                 getSharedPreferences(PREFS_UI, MODE_PRIVATE)
                     .edit().putInt(KEY_PAGE_SCALE, pageScale).apply()
                 findViewById<TextView>(R.id.valScale).text = "$pageScale%"
             }
-            .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
@@ -337,14 +337,14 @@ class AppearanceActivity : ThemedActivity() {
         val modes = ThemeMode.entries
         val labels = modes.map { getString(it.labelRes) }.toTypedArray()
         val checked = modes.indexOf(ThemePref.get(this))
-        md3Dialog()
-            .setTitle(R.string.setting_theme)
-            .setSingleChoiceItems(labels, checked) { d, which ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.setting_theme)
+            .choices(labels.toList(), checked) { which ->
+                if (which == checked) return@choices
                 ThemePref.set(this, modes[which])
-                d.dismiss()
                 recreate()
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .negative(android.R.string.cancel)
             .show()
     }
 
@@ -360,14 +360,14 @@ class AppearanceActivity : ThemedActivity() {
         val modes = SettingsLayoutMode.entries
         val labels = modes.map { getString(it.labelRes) }.toTypedArray()
         val checked = modes.indexOf(SettingsLayoutMode.current(this))
-        md3Dialog()
-            .setTitle(R.string.setting_layout_mode)
-            .setSingleChoiceItems(labels, checked) { d, which ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.setting_layout_mode)
+            .choices(labels.toList(), checked) { which ->
+                if (which == checked) return@choices
                 SettingsLayoutMode.set(this, modes[which])
-                d.dismiss()
                 recreate()
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .negative(android.R.string.cancel)
             .show()
     }
 

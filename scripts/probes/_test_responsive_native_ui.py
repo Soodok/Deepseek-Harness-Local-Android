@@ -213,10 +213,10 @@ check("MaxWidthLinearLayout: no layout inflation dependency",
       "LayoutInflater" not in maxw and "setContentView" not in maxw)
 
 onboarding = read(os.path.join(JAVA, "OnboardingActivity.kt"))
-# 主题切换重建增强后默认值写作 savedInstanceState 恢复 ?: defaultFor(this)，
-# 校验默认值仍来自 OrientationPrefs 即可
-check("Onboarding: tablet default from OrientationPrefs",
-      "OrientationPrefs.defaultFor(this)" in onboarding)
+# 引导 v3 不再提供方向页，也**不能**替用户写方向偏好：不写，平板才会一直走
+# OrientationPrefs.defaultFor 给的默认值。
+check("Onboarding: leaves the orientation default to OrientationPrefs",
+      "OrientationPrefs.set(" not in onboarding)
 
 # --------------------------------------------------------------------- i18n
 for locale in ("values", "values-zh-rCN", "values-de"):

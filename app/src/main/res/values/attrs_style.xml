@@ -71,4 +71,11 @@
     <attr name="dshControlRadius" format="dimension" />
     <attr name="dshGridCellRadius" format="dimension" />
 
+    <!-- ===== 弹窗令牌 =====
+         与 Flutter 端 DshDialog（玻璃弹窗）同一套数字：圆角 = radius.lg（28），
+         背景模糊半径对应 GlassPanel 的 blurSigma。关闭动画 / 系统不支持跨窗口模糊时
+         由 DshDialog 统一改成不透明底，调用方不需要判断。 -->
+    <attr name="dshDialogRadius" format="dimension" />
+    <attr name="dshDialogBlur" format="dimension" />
+
 </resources>

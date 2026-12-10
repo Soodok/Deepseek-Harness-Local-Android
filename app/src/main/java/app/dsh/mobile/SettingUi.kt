@@ -14,6 +14,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.divider.MaterialDivider
+import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.shape.MaterialShapeDrawable
 import com.google.android.material.shape.ShapeAppearanceModel
@@ -61,6 +62,12 @@ object SettingUi {
     private const val ROW_PADDING_H_DP = 16
     private const val ROW_PADDING_V_DP = 12
     private const val ROW_ICON_GAP_DP = 16
+
+    /** 前置条件未满足的行：M3 禁用态不透明度。 */
+    private const val DISABLED_ALPHA = 0.38f
+
+    /** 行尾取值最多占行宽的几分之一。 */
+    private const val TRAILING_MAX_FRACTION = 3
     private const val ROW_MIN_HEIGHT_ONE_LINE_DP = 56
     private const val ROW_MIN_HEIGHT_TWO_LINE_DP = 72
 
@@ -272,6 +279,19 @@ object SettingUi {
 
             (v.getChildAt(0) as? ImageView)?.let { restyleIcon(it, ctx) }
 
+            // 行尾取值：文字列之后、箭头之前的直接子 TextView
+            val colIndex = textCol?.let { v.indexOfChild(it) } ?: -1
+            if (colIndex >= 0) {
+                for (i in colIndex + 1 until v.childCount) {
+                    val child = v.getChildAt(i)
+                    // 只整形「取值」：id 以 btn 开头的 TextView 是行内动作（「检查」「重启」），
+                    // 它们在布局里有自己的主色 / 错误色，不能被刷成取值的灰色（维护页实测）。
+                    if (child is TextView && child !is android.widget.Button && !isActionText(child)) {
+                        restyleTrailingValue(child, v, ctx)
+                    }
+                }
+            }
+
             // trailing：最后一个无 id 的 ImageView 视为箭头
             (v.getChildAt(v.childCount - 1) as? ImageView)?.let { chevron ->
                 if (chevron.id == View.NO_ID) {
@@ -310,6 +330,16 @@ object SettingUi {
         }
     }
 
+    /**
+     * 行首图标块：40dp 圆角方块、24dp 图标、四周各 8dp 留白，圆角取 `?attr/dshIconChipRadius`。
+     *
+     * ## ShapeableImageView 要单独处理
+     * 设置主页的图标是 ShapeableImageView + 圆形 shapeAppearanceOverlay。它会把**形状缩进
+     * padding 里**再裁剪：40dp 的块减去两边 8dp，只剩一个 24dp 的圆，图标再把这个圆塞满 ——
+     * 这就是主页图标「溢出底色、比二级页大一圈」的根因（模拟器截图实测）。
+     * 这里把 padding 清零、改用 contentPadding 留白，并把形状换成与普通 ImageView 相同的
+     * 圆角方块，主页与二级页就是同一张脸。
+     */
     private fun restyleIcon(icon: ImageView, ctx: Context) {
         icon.layoutParams?.let { lp ->
             lp.width = dp(ctx, ICON_CHIP_DP)
@@ -317,11 +347,24 @@ object SettingUi {
             icon.layoutParams = lp
         }
         val inset = dp(ctx, ICON_CHIP_INSET_DP)
-        icon.setPadding(inset, inset, inset, inset)
+        val radius = chipRadius(ctx)
+        if (icon is ShapeableImageView) {
+            // 注意：ShapeableImageView 的 getPaddingXxx() 会把 contentPadding 也算进去，
+            // 形状照样缩进 —— 所以 padding / contentPadding 都清零，让形状铺满 40dp，
+            // 留白改由 InsetDrawable 包在图片本身上（模拟器实测 contentPadding 方案仍是 24dp 小块）。
+            icon.setPadding(0, 0, 0, 0)
+            icon.setContentPadding(0, 0, 0, 0)
+            icon.shapeAppearanceModel = ShapeAppearanceModel.builder().setAllCornerSizes(radius).build()
+            icon.drawable?.takeIf { it !is android.graphics.drawable.InsetDrawable }?.let {
+                icon.setImageDrawable(android.graphics.drawable.InsetDrawable(it, inset))
+            }
+        } else {
+            icon.setPadding(inset, inset, inset, inset)
+        }
         icon.scaleType = ImageView.ScaleType.FIT_CENTER
         icon.background = MaterialShapeDrawable(
             ShapeAppearanceModel.builder()
-                .setAllCornerSizes(dp(ctx, ICON_CHIP_RADIUS_DP).toFloat())
+                .setAllCornerSizes(radius)
                 .build(),
         ).apply {
             setFillColor(
@@ -334,6 +377,39 @@ object SettingUi {
             MaterialColors.getColor(ctx, MaterialR.attr.colorOnPrimaryContainer, Color.BLACK),
         )
     }
+
+    /** 图标块圆角：主题令牌 `?attr/dshIconChipRadius`，取不到时用 M3E Small 档。 */
+    private fun chipRadius(ctx: Context): Float {
+        val tv = android.util.TypedValue()
+        return if (ctx.theme.resolveAttribute(R.attr.dshIconChipRadius, tv, true)) {
+            tv.getDimension(ctx.resources.displayMetrics)
+        } else {
+            dp(ctx, ICON_CHIP_RADIUS_DP).toFloat()
+        }
+    }
+
+    /**
+     * 行尾取值（「深色」「竖屏」「未部署」这类）：单行、靠右、最宽占行的三分之一，过长省略。
+     *
+     * 不限宽时，取值会按自身长度把中间的标题/副标题列挤窄，副标题被迫折成四五行，
+     * 取值和多行副标题上下对不齐（外观页「横屏模式 / 竖屏」实测）。
+     */
+    private fun restyleTrailingValue(value: TextView, row: LinearLayout, ctx: Context) {
+        value.maxLines = 1
+        value.ellipsize = android.text.TextUtils.TruncateAt.END
+        value.gravity = android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL
+        TextViewCompat.setTextAppearance(value, MaterialR.style.TextAppearance_Material3_BodyMedium)
+        value.setTextColor(MaterialColors.getColor(value, MaterialR.attr.colorOnSurfaceVariant, Color.GRAY))
+        val rowWidth = row.width.takeIf { it > 0 } ?: ctx.resources.displayMetrics.widthPixels
+        value.maxWidth = rowWidth / TRAILING_MAX_FRACTION
+        (value.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            lp.marginStart = dp(ctx, 8)
+            value.layoutParams = lp
+        }
+    }
+
+    private fun isActionText(v: View): Boolean =
+        v.id != View.NO_ID && runCatching { v.resources.getResourceEntryName(v.id) }.getOrNull()?.startsWith("btn") == true
 
     private fun textColumnOf(row: LinearLayout): LinearLayout? {
         for (i in 0 until row.childCount) {
@@ -416,6 +492,20 @@ object SettingUi {
      *   · 未分段：行的 parent 本身就是容器，直接用。
      * 一路向上找「垂直排列的 LinearLayout」，找不到返回 null（调用方必须容忍）。
      */
+    /**
+     * 行的「可用 / 前置条件未满足」两态：不满足时图标、文字、箭头一起降到 38% 不透明度
+     * （M3 的禁用态取值），但行**仍可点** —— 点了由页面弹窗说明缺什么、给出去处理的入口。
+     * 取代原来「行看着正常、点了才弹一句 Toast」的做法（设置页核查）。
+     */
+    fun setRowAvailable(row: View?, available: Boolean) {
+        val group = row as? ViewGroup ?: return
+        val alpha = if (available) 1f else DISABLED_ALPHA
+        for (i in 0 until group.childCount) group.getChildAt(i).alpha = alpha
+        androidx.core.view.ViewCompat.setStateDescription(
+            row, if (available) null else row.context.getString(R.string.setting_row_unavailable),
+        )
+    }
+
     fun rowContainer(row: View): LinearLayout? {
         var p: View? = row.parent as? View
         while (p != null) {

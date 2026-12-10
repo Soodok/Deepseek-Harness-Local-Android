@@ -3,7 +3,6 @@ package app.dsh.mobile
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -34,6 +33,7 @@ import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import app.dsh.mobile.engine.DeepSeekSignIn
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.dsh.mobile.coldentry.*
@@ -188,6 +188,11 @@ class MainActivity : ThemedActivity() {
     private var splashDismissed = false
     private var startupWebReady = false
     private var forwardedShare: String? = null
+    /**
+     * 本次冷启动还要不要按引导里的选择分流（打开模型配置 / 进原生界面）。
+     * 只在全新启动时做一次：转屏重建、从原生界面返回、分享拉起都不再触发。
+     */
+    private var launchRoutePending = false
     private var splashMinMs = 700L
     /** 当前 Activity 已应用的主题；从设置页返回时检测变化并 recreate。 */
     private var appliedTheme: ThemeMode? = null
@@ -200,7 +205,7 @@ class MainActivity : ThemedActivity() {
      */
     private var appliedAccent: Int = 0
     /** 运行时下载面板（v1.6.18）。持有引用判重，同 gateDialog 范式。 */
-    private var runtimeSetupDialog: AlertDialog? = null
+    private var runtimeSetupDialog: android.app.Dialog? = null
     /** 预热历史条目是否已清理（幂等标记；clearHistory 只该做一次） */
     private var preheatHistoryDropped = false
 
@@ -227,6 +232,8 @@ class MainActivity : ThemedActivity() {
             finish()
             return
         }
+        launchRoutePending = savedInstanceState == null &&
+            intent?.action != NativeChatActivity.ACTION_SHARED_DRAFT
         setContentView(R.layout.activity_main)
 
         // 记录本页生效的语言（onResume 里比对，设置页改过就重建本页）
@@ -314,6 +321,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         uiScope.launch {
             app.supervisor.state.collectLatest {
                 coldEntryCoordinator.onHostChanged(it.coldEntrySnapshot())
+                maybeRouteAfterLaunch(it.coldEntrySnapshot())
                 render(it)
             }
         }
@@ -362,16 +370,17 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         // 现在改成：**没有任何关闭途径**的必选面板 —— 不可取消、没有负面按钮、
         // 只有一个「下载并启动」。退到后台再回来仍是同一个（runtimeSetupDialog?.isShowing
         // 挡住重复创建）。
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(R.string.runtime_setup_title)
-            .setMessage(getString(R.string.runtime_setup_message, sizeText))
-            .setPositiveButton(R.string.runtime_setup_download) { _, _ ->
-                EngineService.start(this)
-            }
-            .setNeutralButton(R.string.runtime_setup_full) { d, _ ->
+        // 统一玻璃弹窗（DshDialog）：圆角、遮罩、按钮排布与 Flutter 端同一套；
+        // 原来的系统 AlertDialog 是方角灰框 + 全大写按钮，长按钮还会挤成两行。
+        lateinit var dialog: android.app.Dialog
+        dialog = app.dsh.mobile.ui.DshDialog(this)
+            .icon(R.drawable.ic_download)
+            .title(R.string.runtime_setup_title)
+            .message(getString(R.string.runtime_setup_message, sizeText))
+            .neutral(R.string.runtime_setup_full, dismiss = false) {
                 // 「获取完整包」只是引导去下载带运行时的 APK，面板不关：
                 // 关掉它就回到「卡在空界面」的原状。
-                (d as? AlertDialog)?.let { keepRuntimeSetupVisible(it) }
+                keepRuntimeSetupVisible(dialog)
                 runCatching {
                     startActivity(
                         Intent(Intent.ACTION_VIEW, Uri.parse(RepoConfig.RELEASES_PAGE))
@@ -379,9 +388,11 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                     )
                 }
             }
-            .setCancelable(false)
+            .positive(R.string.runtime_setup_download) {
+                EngineService.start(this)
+            }
+            .cancelable(false)
             .create()
-        dialog.setCanceledOnTouchOutside(false)
         // 返回键也吞掉（setCancelable(false) 已覆盖按键，这里显式再挡一次，
         // 因为有 OEM 会绕过）
         dialog.setOnKeyListener { _, keyCode, _ -> keyCode == android.view.KeyEvent.KEYCODE_BACK }
@@ -396,7 +407,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
      * neutral 按钮则不会，所以这里不需要额外动作。留这个方法是为了
      * 把「面板不能消失」的意图写在调用点上。
      */
-    private fun keepRuntimeSetupVisible(dialog: AlertDialog) {
+    private fun keepRuntimeSetupVisible(dialog: android.app.Dialog) {
         if (!dialog.isShowing) runCatching { showRuntimeSetupDialog() }
     }
 
@@ -473,6 +484,75 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             NativeEntryProcess.ids,
             NATIVE_ENTRY_PREPARATION_TIMEOUT_MS,
         )
+    }
+
+    /**
+     * 按引导里的选择分流，引擎就绪后执行一次（见 [OnboardingChoices]）。
+     *
+     * 等就绪再做：原生界面和模型配置都要读引擎，没起来时进去只会看到空页。
+     * 入口被拒（还没 onResume、已有一次进入在途）就留着，等下一次状态变化或 onResume 再试。
+     */
+    private fun maybeRouteAfterLaunch(snapshot: HostSnapshot) {
+        if (!launchRoutePending || !coldEntryCoordinator.isReady(snapshot)) return
+        when (OnboardingChoices.consumeModelSetup(this)) {
+            // 一键登录：后台调引擎登录接口拿到官网授权地址，直接开浏览器；不进任何设置页 ——
+            // 用网页界面的用户被带进原生设置页既突兀、登完也回不到原处。正常分流照常往下走。
+            OnboardingChoices.ModelSetup.LOGIN -> startDeepSeekSignIn()
+            OnboardingChoices.ModelSetup.OTHER -> {
+                if (OnboardingChoices.preferNativeUi(this)) {
+                    launchRoutePending = false
+                    startActivity(NativeChatActivity.settingsIntent(this, "models"))
+                    return
+                }
+                // 网页界面的设置没有可直达的地址：告诉用户去哪儿加，比把人塞进原生页好
+                app.dsh.mobile.ui.DshDialog(this)
+                    .icon(R.drawable.ic_key)
+                    .title(R.string.ob_other_provider_hint_title)
+                    .message(R.string.ob_other_provider_hint_web)
+                    .positive(R.string.ob_got_it)
+                    .show()
+            }
+            // KEY 已在引擎启动前写进凭据库（PendingCredential），LATER 什么都不做
+            OnboardingChoices.ModelSetup.KEY, OnboardingChoices.ModelSetup.LATER, null -> Unit
+        }
+        if (!OnboardingChoices.preferNativeUi(this)) {
+            launchRoutePending = false
+            return
+        }
+        if (coldEntryCoordinator.request() == EntryDecision.Accepted) launchRoutePending = false
+    }
+
+    /**
+     * 引导选了「登录 DeepSeek」：引擎就绪后一键发起官方登录（见 [app.dsh.mobile.engine.DeepSeekSignIn]）。
+     * 放在进程级作用域：主界面随后可能被原生对话盖住甚至回收，登录发起不该跟着被取消。
+     */
+    private fun startDeepSeekSignIn() {
+        val appCtx = applicationContext
+        val webUrl = (application as DshApp).supervisor.webUrl()
+        if (webUrl.isEmpty()) return
+        (application as DshApp).appScope.launch {
+            val outcome = DeepSeekSignIn.begin(
+                webUrl, LocaleHelper.get(appCtx),
+                runCatching { appCtx.packageManager.getPackageInfo(appCtx.packageName, 0).versionName }.getOrNull() ?: "0",
+            )
+            launch(Dispatchers.Main) {
+                when (outcome) {
+                    is DeepSeekSignIn.Outcome.OpenBrowser -> {
+                        val opened = runCatching {
+                            appCtx.startActivity(
+                                Intent(Intent.ACTION_VIEW, outcome.url)
+                                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }.isSuccess
+                        if (!opened) Toast.makeText(appCtx, R.string.ob_signin_failed, Toast.LENGTH_LONG).show()
+                    }
+                    DeepSeekSignIn.Outcome.AlreadySignedIn -> Unit
+                    is DeepSeekSignIn.Outcome.Failed ->
+                        Toast.makeText(appCtx, R.string.ob_signin_failed, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     private fun requestNativeChat() {
@@ -681,6 +761,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         }
         sessionHandoff.resume()
         coldEntryCoordinator.onResume()
+        lastRenderedState?.let { maybeRouteAfterLaunch(it.coldEntrySnapshot()) }
         if (intent?.action == NativeChatActivity.ACTION_SHARED_DRAFT) {
             if (RuntimeInstaller(this).needsRuntimeDownload()) return
             val batch = intent.getStringExtra(NativeChatActivity.EXTRA_SHARE_BATCH) ?: return
@@ -2387,15 +2468,14 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         if (key == lastDegradedKey) return
         lastDegradedKey = key
         val detail = degraded.missingServices.joinToString("\n") { "\u00b7 $it" }
-        android.app.AlertDialog.Builder(this)
-            .setTitle(getString(R.string.degraded_title))
-            .setMessage(
-                getString(R.string.degraded_body, degraded.missingServices.size, detail),
-            )
-            .setPositiveButton(R.string.degraded_open_maintenance) { _, _ ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .icon(R.drawable.ic_info)
+            .title(getString(R.string.degraded_title))
+            .message(getString(R.string.degraded_body, degraded.missingServices.size, detail))
+            .negative(android.R.string.ok)
+            .positive(R.string.degraded_open_maintenance) {
                 startActivity(NativeChatActivity.settingsIntent(this, "diagnostics"))
             }
-            .setNegativeButton(android.R.string.ok, null)
             .show()
     }
 
@@ -3625,7 +3705,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
      * 重入），旧实现每次都 `show()` 一个新对话框 → **无限叠堆**（且 setCancelable(false)
      * 无法取消）。独立审查指出后补上这道守卫。
      */
-    private var gateDialog: android.app.AlertDialog? = null
+    private var gateDialog: android.app.Dialog? = null
 
     /**
      * 用户在内核门禁里点了「用浏览器打开」（v1.6.8）。
@@ -3661,17 +3741,18 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             if (report.chrome > 0) report.chrome.toString() else "?",
             AppGate.MIN_WEBVIEW_CHROME,
         )
-        val builder = android.app.AlertDialog.Builder(this)
-            .setTitle(getString(R.string.webview_gate_title))
-            .setMessage(msg)
-            .setPositiveButton(R.string.webview_gate_update) { _, _ ->
-                openWebViewUpdate(report)
-            }
-            .setNegativeButton(R.string.webview_gate_continue) { _, _ ->
+        val builder = app.dsh.mobile.ui.DshDialog(this)
+            .icon(R.drawable.ic_info)
+            .title(getString(R.string.webview_gate_title))
+            .message(msg)
+            .negative(R.string.webview_gate_continue) {
                 AppGate.overrideWebViewGate()
                 onResume()   // 重新走一遍（这次会启动引擎）
             }
-            .setCancelable(false)
+            .positive(R.string.webview_gate_update) {
+                openWebViewUpdate(report)
+            }
+            .cancelable(false)
 
         // 第三条出路（v1.6.8）：把同一个 WebUI 地址交给系统浏览器渲染。
         // 这是「内核换不了」前提下**唯一**能让老设备真正看到界面的办法 ——
@@ -3681,7 +3762,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             this, PROBE_URL_FOR_BROWSER,
         ) != null
         if (hasBrowser) {
-            builder.setNeutralButton(R.string.webview_gate_open_browser) { _, _ ->
+            builder.neutral(R.string.webview_gate_open_browser) {
                 // 此刻引擎可能还没起来（门禁在 onResume，早于引擎 Healthy），
                 // 拿不到带 token 的地址。置一个待办标记，等首个 Healthy + URL
                 // 就绪时立刻拉起浏览器，用户不必自己去点第二次。

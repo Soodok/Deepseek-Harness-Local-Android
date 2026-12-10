@@ -40,7 +40,7 @@ class PermissionCenterActivity : ThemedActivity() {
     }
 
     /** 当前打开的权限选择对话框（选完/切换中转时关闭） */
-    private var privPickDialog: AlertDialog? = null
+    private var privPickDialog: android.app.Dialog? = null
 
     /** Shizuku 授权结果监听（requestPermission 异步回调后刷新状态行） */
     private val shizukuPermListener =
@@ -292,38 +292,8 @@ class PermissionCenterActivity : ThemedActivity() {
         refreshStorageRow()
         refreshNotifRow()
         refreshMicRow()
-        refreshTtsRow()
         refreshCapSwitches()
 
-    }
-
-    /**
-     * TTS 语音合成测试（v1.7.9）：chip 显示设备上的引擎数，点行念一句示例。
-     *
-     * 朗读放到后台线程：TextToSpeech 的 init 回调绑构造线程的 looper，主线程直接调
-     * speak() 会互等（TtsManager 里有防御性重入，但那会在主线程 join 最多 25s）。
-     * 这里自己开线程，结果用 Toast 回显，不阻塞 UI。
-     */
-    private fun refreshTtsRow() {
-        val n = app.dsh.mobile.engine.TtsManager.engineCount(this)
-        val v = findViewById<TextView>(R.id.valTtsTest)
-        v.text = if (n > 0) getString(R.string.tts_engines, n) else getString(R.string.tts_missing)
-        v.asStatusChip(
-            if (n > 0) R.color.success else R.color.warning,
-            if (n > 0) R.color.success_soft else R.color.warning_soft,
-        )
-        findViewById<LinearLayout>(R.id.rowTtsTest).setOnClickListener {
-            Toast.makeText(this, R.string.tts_test_speaking, Toast.LENGTH_SHORT).show()
-            val ctx = applicationContext
-            val sample = getString(R.string.tts_test_sample)
-            Thread({
-                val r = app.dsh.mobile.engine.TtsManager.speak(ctx, sample, true)
-                val ok = r.startsWith("speaking") || r.startsWith("edge tts speaking")
-                runOnUiThread {
-                    if (!ok) Toast.makeText(this, getString(R.string.tts_test_failed, r), Toast.LENGTH_LONG).show()
-                }
-            }, "dsh-tts-test").apply { isDaemon = true }.start()
-        }
     }
 
     /** 所有文件访问状态（MANAGE_EXTERNAL_STORAGE，Android 11+ 系统设置页授予；
@@ -429,7 +399,7 @@ class PermissionCenterActivity : ThemedActivity() {
 
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setPadding(0, 0, 0, 0)  // 统一弹窗面板自带 20dp 内边距
         }
 
         fun makeRow(
@@ -519,10 +489,10 @@ class PermissionCenterActivity : ThemedActivity() {
             if (rootOk) "" else getString(R.string.setting_root_status_no),
             PrivMode.ROOT, rootOk, current == PrivMode.ROOT))
 
-        privPickDialog = md3Dialog()
-            .setTitle(getString(R.string.priv_pick_title))
-            .setView(box)
-            .setNegativeButton(android.R.string.cancel, null)
+        privPickDialog = app.dsh.mobile.ui.DshDialog(this)
+            .title(getString(R.string.priv_pick_title))
+            .body(box)
+            .negative(android.R.string.cancel)
             .create()
         privPickDialog?.show()
     }
@@ -543,20 +513,23 @@ class PermissionCenterActivity : ThemedActivity() {
     }
 
     private fun warnRootSwitch(next: () -> Unit) {
-        md3Dialog()
-            .setTitle(getString(R.string.ob_priv_root_warn_title))
-            .setMessage(getString(R.string.ob_priv_root_warn))
-            .setCancelable(false)
-            .setPositiveButton(getString(R.string.ob_dialog_continue)) { _, _ ->
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                    .setTitle(getString(R.string.ob_priv_root_warn2_title))
-                    .setMessage(getString(R.string.ob_priv_root_warn2))
-                    .setCancelable(false)
-                    .setPositiveButton(getString(R.string.ob_dialog_continue)) { _, _ -> next() }
-                    .setNegativeButton(getString(R.string.ob_dialog_cancel)) { _, _ -> }
+        // Root 两次确认：统一玻璃弹窗，「继续」用错误色实心按钮，风险一眼可见
+        app.dsh.mobile.ui.DshDialog(this)
+            .icon(R.drawable.ic_root_shell)
+            .title(getString(R.string.ob_priv_root_warn_title))
+            .message(getString(R.string.ob_priv_root_warn))
+            .cancelable(false)
+            .negative(getString(R.string.ob_dialog_cancel))
+            .positive(getString(R.string.ob_dialog_continue), destructive = true) {
+                app.dsh.mobile.ui.DshDialog(this)
+                    .icon(R.drawable.ic_root_shell)
+                    .title(getString(R.string.ob_priv_root_warn2_title))
+                    .message(getString(R.string.ob_priv_root_warn2))
+                    .cancelable(false)
+                    .negative(getString(R.string.ob_dialog_cancel))
+                    .positive(getString(R.string.ob_dialog_continue), destructive = true) { next() }
                     .show()
             }
-            .setNegativeButton(getString(R.string.ob_dialog_cancel)) { _, _ -> }
             .show()
     }
 
@@ -872,6 +845,8 @@ class PermissionCenterActivity : ThemedActivity() {
             if (spec.action != null) openCapSettings(spec.action)
         }
 
+        capHints[spec.cap] = hint
+
         // 开关是快路径：点它只切换，不弹详情。
         sw.setOnCheckedChangeListener { _, checked ->
             if (checked != CapabilityGate.enabled(this, spec.cap)) {
@@ -903,7 +878,19 @@ class PermissionCenterActivity : ThemedActivity() {
         val ok = CapabilityGate.permissionAvailable(this, spec.cap)
         sw.isChecked = on
         sw.isEnabled = ok
-        sw.alpha = if (ok) 1f else 0.4f
+        // 缺系统权限时不再摆一个看着能拨、其实拨不动的灰开关（设置页核查：用户分不清是关着
+        // 还是坏了），换成一个「去授权」按钮，点了走与原来相同的授权路径（当场申请 / 跳系统页）。
+        val grant = grantChipFor(sw)
+        sw.visibility = if (ok) View.VISIBLE else View.GONE
+        grant.visibility = if (ok) View.GONE else View.VISIBLE
+        grant.setOnClickListener {
+            // 「去授权」必须真的把人带到能授权的地方：能当场申请的（定位 / 相机）当场弹系统框；
+            // 有专门系统页的跳专门页；其余（日历、联系人、短信、通话记录……）跳本应用的系统详情页，
+            // 在「权限」里开。原来只弹一句 Toast 就停了（模拟器实测点「日历」毫无去处）。
+            if (!requestCapPerm(spec.cap)) {
+                openCapSettings(spec.action ?: Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            }
+        }
 
         val st = findViewById<TextView>(spec.state) ?: return
         // Linux 多一档「已授权但还没下载」（v1.7.8）：这不是缺权限，是缺文件。
@@ -929,6 +916,37 @@ class PermissionCenterActivity : ThemedActivity() {
                 st.setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
             }
         }
+    }
+
+    /** 每个能力磁贴的授权入口（bindCapSwitch 里构造，renderCapTile 的「去授权」按钮复用）。 */
+    private val capHints = HashMap<String, () -> Unit>()
+
+    /** 磁贴右上角的「去授权」按钮：和开关同一个位置，第一次用到时创建。 */
+    private fun grantChipFor(sw: View): TextView {
+        val parent = sw.parent as android.view.ViewGroup
+        (parent.findViewWithTag<TextView>(TAG_GRANT))?.let { return it }
+        val chip = TextView(this).apply {
+            tag = TAG_GRANT
+            text = getString(R.string.action_go_grant)
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge)
+            setTextColor(com.google.android.material.color.MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnPrimaryContainer))
+            gravity = android.view.Gravity.CENTER
+            // 触控区与开关同为 48dp 高（同排两张磁贴才一样高），看得见的胶囊只有 32dp：上下各内缩 8dp
+            minHeight = dp(48)
+            background = android.graphics.drawable.InsetDrawable(
+                android.graphics.drawable.GradientDrawable().apply {
+                    setColor(dshColor(R.attr.dshAccentSoft, R.color.accent_soft))
+                    setCornerRadius(dp(16).toFloat())
+                },
+                0, dp(8), 0, dp(8),
+            )
+            // 内边距必须在设背景之后：设背景会用背景自带的内边距覆盖掉先前设的值（实测按钮两侧没留白）
+            setPadding(dp(14), 0, dp(14), 0)
+            isClickable = true
+            isFocusable = true
+        }
+        parent.addView(chip, parent.indexOfChild(sw) + 1)
+        return chip
     }
 
     /**
@@ -1172,6 +1190,7 @@ class PermissionCenterActivity : ThemedActivity() {
     }
 
     companion object {
+        private const val TAG_GRANT = "cap-grant"
         /** Intent extra：请求显示的分组（engine / caps） */
         const val EXTRA_GROUP = "group"
         const val GROUP_ENGINE = "engine"

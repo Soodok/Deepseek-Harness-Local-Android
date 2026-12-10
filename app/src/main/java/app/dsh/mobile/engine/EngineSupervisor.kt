@@ -995,6 +995,14 @@ class EngineSupervisor(private val ctx: Context) {
                 initResults.firstOrNull { it.isFailure }?.getOrThrow()
                 step("parallel-preflight")
 
+                // 引导里填的 DeepSeek key：此刻引擎必未运行（spawnEngine 在后面），再叠一道端口探测，
+                // 合并进 .credentials.yaml 的 refs.DEEPSEEK_API_KEY。排在锁清理之后：残留锁已被清掉。
+                // 写不进去（认不出的结构 / 有锁）不影响启动：key 留着，下次启动再试。
+                withContext(Dispatchers.IO) {
+                    val pending = PendingCredential.apply(ctx) { portInUse(120) }
+                    if (pending != PendingCredential.Result.NOTHING) Log.i(TAG, "pending credential: $pending")
+                }
+
                 _state.value = State.Installing
                 BootTrace.stage(BootTrace.Stage.EXTRACTING)
                 mark("runtime-install")

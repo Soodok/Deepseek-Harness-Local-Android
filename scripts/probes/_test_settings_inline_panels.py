@@ -36,6 +36,10 @@ JAVA = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile")
 SETTINGS = os.path.join(JAVA, "SettingsActivity.kt")
 PANELS = os.path.join(JAVA, "InlinePanels.kt")
 LAYOUT = os.path.join(ROOT, "app", "src", "main", "res", "layout", "activity_settings.xml")
+# 下载代理 2026-12 从设置主页「网络」分组搬到「升级」子页（和「经代理获取更新信息」放在一起），
+# 规则不变：仍是行内展开、不弹窗，语义同前 —— 只是检查位置跟着搬过去。
+UPDATE = os.path.join(JAVA, "UpdateSettingsActivity.kt")
+UPDATE_LAYOUT = os.path.join(ROOT, "app", "src", "main", "res", "layout", "activity_update_settings.xml")
 
 PASS = 0
 FAIL = 0
@@ -100,7 +104,7 @@ def strip_kotlin_comments(src):
 
 
 def main():
-    for p in (SETTINGS, PANELS, LAYOUT):
+    for p in (SETTINGS, PANELS, LAYOUT, UPDATE, UPDATE_LAYOUT):
         check("file exists: %s" % os.path.basename(p), os.path.isfile(p), p)
         if not os.path.isfile(p):
             print("\n%d checks, %d failed" % (PASS + FAIL, FAIL))
@@ -109,6 +113,8 @@ def main():
     st = strip_kotlin_comments(read(SETTINGS))
     pn = strip_kotlin_comments(read(PANELS))
     lay = read(LAYOUT)
+    up = strip_kotlin_comments(read(UPDATE))
+    up_lay = read(UPDATE_LAYOUT)
 
     # ---- A. 两项改行内、同意类仍弹窗 ----
     check("A1 language row no longer opens a dialog",
@@ -118,13 +124,13 @@ def main():
     # 判据必须**限定在这个函数体内** —— 全文件搜 MaterialAlertDialogBuilder 会命中
     # 同意类对话框，那本来就应该保留（A3 正是要它保留）。
     body = ""
-    m = re.search(r"private fun showRuntimeProxyDialog\(\)\s*\{", st)
+    m = re.search(r"private fun showRuntimeProxyDialog\(\)\s*\{", up)
     if m:
-        tail = st[m.end():]
+        tail = up[m.end():]
         nxt = re.search(r"\n    (?:/\*\*|private fun |fun |internal fun )", tail)
         body = tail[:nxt.start()] if nxt else tail
     check("A2 proxy editor builds no dialog",
-          bool(body) and "MaterialAlertDialogBuilder" not in body,
+          bool(body) and "MaterialAlertDialogBuilder" not in body and "DshDialog" not in body,
           "函数体长度 %d" % len(body))
 
     # 同意类必须还在：找 remote_access_consent / lan_web_consent 的对话框
@@ -151,28 +157,29 @@ def main():
     check("D3 checked row uses accent color", "dshAccent" in pn)
 
     # ---- E. 语义不变 ----
-    check("E1 proxy keeps isValid gate", "RuntimeDownloadConfig.isValid" in st)
-    check("E2 proxy keeps setProxy", "RuntimeDownloadConfig.setProxy" in st)
+    check("E1 proxy keeps isValid gate", "RuntimeDownloadConfig.isValid" in up)
+    check("E2 proxy keeps setProxy", "RuntimeDownloadConfig.setProxy" in up)
     check("E3 proxy keeps reset action",
-          "setProxy(this, null)" in st and "setting_runtime_proxy_reset_done" in st)
+          "setProxy(this@UpdateSettingsActivity, null)" in up and "setting_runtime_proxy_reset_done" in up)
     check("E4 language keeps LocaleHelper.set", "LocaleHelper.set(this, code)" in st)
     check("E5 language still recreates to apply immediately", "recreate()" in st)
-    check("E6 proxy save still toasts", "setting_runtime_proxy_saved" in st)
+    check("E6 proxy save still toasts", "setting_runtime_proxy_saved" in up)
     check("E7 proxy invalid still reports inline",
-          "setting_runtime_proxy_invalid" in st)
+          "setting_runtime_proxy_invalid" in up)
     check("E8 inline error shown without dialog.error",
-          "input.error" not in st.split("showRuntimeProxyDialog")[-1])
+          "input.error" not in up.split("showRuntimeProxyDialog")[-1])
 
     # ---- F. 布局前提：两行都有父容器且是垂直 LinearLayout ----
-    for row in ("rowLanguage", "rowRuntimeProxy"):
-        check("F1 %s present in layout" % row, 'android:id="@+id/%s"' % row in lay)
-    check("F2 both rows attach panels via parent",
-          st.count("InlinePanels.attach(") >= 2,
-          "attach 调用 %d 处" % st.count("InlinePanels.attach("))
+    check("F1 rowLanguage present in layout", 'android:id="@+id/rowLanguage"' in lay)
+    check("F1 rowRuntimeProxy present in the update page layout",
+          'android:id="@+id/rowRuntimeProxy"' in up_lay and 'android:id="@+id/rowRuntimeProxy"' not in lay)
+    attaches = st.count("InlinePanels.attach(") + up.count("InlinePanels.attach(")
+    check("F2 both rows attach panels via parent", attaches >= 2, "attach 调用 %d 处" % attaches)
     # v1.9.0：host 不能再靠 `row.parent as LinearLayout`（parent 是行卡）。
     # 判据变成「走 SettingUi.rowContainer 且带 null 兜底」。
     check("F3 host resolved through SettingUi.rowContainer with null guard",
           "SettingUi.rowContainer(row" in st and "?: return" in st
+          and "SettingUi.rowContainer(row) ?: return" in up
           and "row.parent as? LinearLayout" not in st
           and "rowLanguage.parent as LinearLayout" not in st)
 
