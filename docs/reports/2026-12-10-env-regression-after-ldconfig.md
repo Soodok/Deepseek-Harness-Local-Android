@@ -57,3 +57,40 @@ M3_MATRIX PASS=14 FAIL=0 TOTAL=14
 
 门禁脚本自身也应该自检这一条：二进制存在 ≠ 可执行。
 （与 R171 那次「门禁应自检前置文件」同源，可以再加一项 `test -x`。）
+
+## 顺手把这条教训固化进门禁（已改代码）
+
+`scripts/probes/m3_matrix.sh` 开头新增前置自检：
+
+```sh
+if [ ! -e "$INIT" ]; then
+    echo "PRECHECK_FAIL INIT missing: $INIT"
+    exit 2
+fi
+if [ ! -x "$INIT" ]; then
+    echo "PRECHECK_FAIL INIT not executable (try: chmod 755 $INIT): $INIT"
+    exit 2
+fi
+```
+
+### 正负对照（都实测过）
+
+| 场景 | 输出 |
+|---|---|
+| `miniinit` 权限 755 | `M3_MATRIX PASS=14 FAIL=0 TOTAL=14` |
+| `miniinit` 权限 644（负对照） | `PRECHECK_FAIL INIT not executable (try: chmod 755 /data/local/tmp/miniinit)` |
+| 恢复 755 再跑 | `M3_MATRIX PASS=14 FAIL=0 TOTAL=14` |
+
+负对照的真实退出码（不走管道）实测：
+
+```
+real_rc=2
+```
+
+### 一个容易自我欺骗的细节
+
+第一次验证时我写的是 `sh m3_matrix.sh | tail -3; echo rc=$?`，得到 `rc=0`——
+**那是 `tail` 的退出码，不是脚本的**（R145 踩过同一个坑）。
+去掉管道重测才得到真实的 `real_rc=2`。
+
+所以判断退出码时，输出重定向到文件、单独 `echo $?`，不要接管道。

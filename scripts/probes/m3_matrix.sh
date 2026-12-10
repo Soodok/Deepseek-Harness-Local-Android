@@ -13,6 +13,16 @@ ok() {
     if [ "$1" = "1" ]; then PASS=$((PASS+1)); echo "PASS $2"; else FAIL=$((FAIL+1)); echo "FAIL $2"; fi
 }
 
+# 前置自检：文件存在 ≠ 可执行（2026-12-10 踩过 miniinit 丢执行位，12 项假红）
+if [ ! -e "$INIT" ]; then
+    echo "PRECHECK_FAIL INIT missing: $INIT"
+    exit 2
+fi
+if [ ! -x "$INIT" ]; then
+    echo "PRECHECK_FAIL INIT not executable (try: chmod 755 $INIT): $INIT"
+    exit 2
+fi
+
 rm -rf $D; mkdir -p $D/socket
 cat > $RC <<'EOF'
 on boot
