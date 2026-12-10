@@ -37,21 +37,21 @@ ck() { # ck <名称> <文本> <正则>
 }
 
 echo '== 基础视图'
-o1=$(G 'bb=/bin/busybox; $bb cat /proc/version; $bb head -2 /proc/cpuinfo; $bb ls /; $bb cat /etc/alpine-release')
+o1=$(G 'bb=/bin/busybox; $bb cat /proc/version; $bb head -2 /proc/cpuinfo; echo "LS_ROOT:$($bb ls / | $bb tr "\n" ",")"; $bb cat /etc/alpine-release')
 ck proc_version    "$o1" 'Linux version'
 ck cpuinfo         "$o1" 'processor'
-ck root_bin        "$o1" 'bin'
-ck root_usr        "$o1" 'usr'
+ck root_bin        "$o1" 'LS_ROOT:.*bin'
+ck root_usr        "$o1" 'LS_ROOT:.*usr'
 ck alpine_release  "$o1" '3\.20'
 
 echo '== 设备与透传'
-o2=$(G 'bb=/bin/busybox; echo ZERO:; $bb dd if=/dev/zero bs=4 count=1 2>/dev/null | $bb od -An -tx1; echo NULL:; $bb cat /dev/null; echo nullrc=$?; echo x >/dev/null; echo nullw=$?; echo RAND:; $bb head -c4 /dev/random | $bb od -An -tx1; echo SOCK:; $bb ls /dev/socket | $bb wc -l; echo SYSC:; $bb ls /sys/class | $bb head -2')
+o2=$(G 'bb=/bin/busybox; echo ZERO:; $bb dd if=/dev/zero bs=4 count=1 2>/dev/null | $bb od -An -tx1; echo NULL:; $bb cat /dev/null; echo nullrc=$?; echo x >/dev/null; echo nullw=$?; echo "RAND:$($bb head -c4 /dev/random | $bb od -An -tx1 | $bb tr -d " ")"; echo "SOCK:$($bb ls /dev/socket | $bb wc -l)"; echo "SYSC:$($bb ls /sys/class | $bb head -2 | $bb tr "\n" ",")"')
 ck dev_zero        "$o2" '00 00 00 00'
 ck dev_null_read   "$o2" 'nullrc=0'
 ck dev_null_write  "$o2" 'nullw=0'
-ck dev_random      "$o2" 'RAND:'
-ck devsocket_nonzero "$o2" 'SOCK:'
-ck sys_class       "$o2" 'SYSC:'
+ck dev_random      "$o2" 'RAND:[0-9a-f][0-9a-f]'
+ck devsocket_nonzero "$o2" 'SOCK:[1-9]'
+ck sys_class       "$o2" 'SYSC:[a-z]'
 
 echo '== 符号链接（R230）'
 o3=$(G 'bb=/bin/busybox; $bb ls -l /bin/cat; $bb readlink /bin/cat; $bb stat -L /bin/cat 2>&1 | $bb head -1; cat /proc/version | $bb head -1; head -1 /proc/cpuinfo; /tmp/statprobe')
