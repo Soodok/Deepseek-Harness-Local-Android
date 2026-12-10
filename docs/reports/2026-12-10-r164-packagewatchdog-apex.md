@@ -105,3 +105,46 @@ E AndroidRuntime: FATAL EXCEPTION: android.display
 
 - `harness/svcprobe/DexProbe.java`（单 jar 探针）
 - `harness/svcprobe/DexProbe2.java`（逐 jar 扫描探针）
+
+## 追加：新卡点的真实归因（不是 JNI，我上一句猜错了）
+
+抓到 `android.display` 线程的完整栈：
+
+```
+FATAL EXCEPTION: android.display
+java.lang.SecurityException: Unable to find app for caller
+    android.app.IApplicationThread$Stub$Proxy@df47ff4 (pid=8068)
+  at android.os.Parcel.readException
+  at android.app.IActivityManager$Stub$Proxy.getContentProvider(IActivityManager.java:6397)
+  at android.app.ActivityThread.acquireProvider(ActivityThread.java:8191)
+  at android.app.ContextImpl$ApplicationContentResolver.acquireProvider(ContextImpl.java:3847)
+  at android.content.ContentResolver.acquireProvider(ContentResolver.java:2528)
+  at android.provider.Settings$ContentProviderHolder.getProvider(Settings.java:3449)
+  at android.provider.Settings$NameValueCache.getStringsForPrefixStripPrefix(Settings.java:3889)
+  at android.provider.Settings$Config.getStrings(Settings.java:21102)
+  at android.provider.DeviceConfig.getPropertiesWithoutOverrides(DeviceConfig.java:1178)
+  at android.provider.DeviceConfig.getInt(DeviceConfig.java:1280)
+  at com.android.server.display.feature.DeviceConfigParameterProvider.getRefreshRateInHbmHdr(...)
+  at com.android.server.display.mode.DisplayModeDirector$DeviceConfigDisplaySettings...
+```
+
+**它不是 JNI `mid == null`**（我在上一节写「性质相同」是错的）。真实原因：
+
+1. `SystemServer.systemMain()` 内部创建一个 `ActivityThread`（系统进程也走 ActivityThread 机制）
+2. `DisplayManagerService` 初始化时读 `DeviceConfig`
+3. `DeviceConfig` → `Settings$NameValueCache` → `ContentResolver.acquireProvider`
+4. `ActivityThread.acquireProvider` 调 `IActivityManager.getContentProvider`
+5. **这个 `IActivityManager` 是宿主真实 AMS 的 binder 代理**——宿主 AMS 的进程表里没有 pid 8068
+6. → `SecurityException: Unable to find app for caller`
+
+**与 R233 是同一堵墙**：我们的进程不在真实 AMS 的进程表里。
+
+## 这条归因给出的下一条路（未验证）
+
+M7 已有成熟解法：反射改 `ActivityManager.IActivityManagerSingleton` 的 `mInstance`，
+用 `java.lang.reflect.Proxy` 动态实现 `IActivityManager`。
+
+如果把这一步**装进 SystemServer 进程**（在调 `SystemServer.main()` 之前装），
+`getContentProvider` 就会落到我们的代理上，不再打真实 AMS。
+
+这是下一步实验的方向，本轮未做。
