@@ -12,7 +12,7 @@ G="$L -m /system:/system $R $I /bin/sh -c"
 
 # 1) readlink 能读出目标
 ( timeout 8 $G 'readlink /bin/cat' ) > $D/a.txt 2>&1
-grep -q 'busybox' $D/a.txt && ok 1 'readlink resolves' || ok 0 'readlink resolves'
+grep -q '^/bin/busybox$' $D/a.txt && ok 1 'readlink resolves' || ok 0 'readlink resolves'
 
 # 2) 跟随 stat 成功（stat 会解析链接链）
 ( timeout 8 $G 'stat -c %s /system/bin/toybox' ) > $D/b.txt 2>&1

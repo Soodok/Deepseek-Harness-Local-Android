@@ -31,7 +31,7 @@ grep -q 'alpine-release' $D/d.txt && ok 1 'rootfs view' || ok 0 'rootfs view'
 
 echo '==5 symlink readlink'
 G '/bin/busybox readlink /bin/sh' > $D/e.txt 2>&1
-grep -q 'busybox' $D/e.txt && ok 1 'readlink' || ok 0 'readlink'
+grep -q '^/bin/busybox$' $D/e.txt && ok 1 'readlink' || ok 0 'readlink'
 
 echo '==6 stat follow'
 G '/bin/busybox stat -c %s /system/bin/toybox' > $D/f.txt 2>&1
@@ -68,7 +68,7 @@ fi
 
 echo '==12 write /tmp'
 G '/bin/busybox echo w > /tmp/wtest && /bin/busybox cat /tmp/wtest' > $D/l.txt 2>&1
-grep -q 'w' $D/l.txt && ok 1 'write /tmp' || ok 0 'write /tmp'
+grep -q '^w$' $D/l.txt && ok 1 'write /tmp' || ok 0 'write /tmp'
 
 echo '==13 /dev/null'
 G 'echo x > /dev/null; echo RC_OK' > $D/m.txt 2>&1
