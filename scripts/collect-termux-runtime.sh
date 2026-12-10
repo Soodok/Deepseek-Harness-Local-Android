@@ -138,7 +138,17 @@ rm -rf "$ROOT/data"
 # dsh-deepseek-account-platform / dsh-office-to-pdf 与四个 experimental-agent-team。
 # 新增包均无原生依赖（唯一 .wasm 是 libreoffice-kit-wasm 的 soffice.wasm，
 # 由 make-lite-runtime.py 在 lite 包里剥掉），node-pty/koffi 打桩路径不变。
-DSH_VERSION="${DSH_VERSION:-0.2.2-rc.3}"
+# v1.7.x 升级到 0.2.2-rc.5（2026-12-07）：rc.3 → rc.5 依赖清单不变（91 项、
+# @deepseek-ai 下 338 包），只有 14 个包内容变了。补丁锚点文件里仅两份字节变化：
+#   · session-persistence worker.cjs  错误码表多一项 CONTENT_REFUSED，
+#                                     `link: node_fs_promises.link,` 属性仍命中
+#   · llm-deepseek lib/index.js       新增 refusal 停止原因分支，transport 补丁五项
+#                                     在未打补丁的副本上实打全部命中
+# 其余锚点文件（ptc-runtime-node / fs-local / attachment-local / web-frontend /
+# session-persistence index.js / subprocess-local / agent-preset-registry /
+# sandbox-local / plugin-manager / api-session-controller /
+# client-ui-conversation）与 rc.3 字节相同。
+DSH_VERSION="${DSH_VERSION:-0.2.2-rc.5}"
 mkdir -p "$WORK/bundle" && cd "$WORK/bundle"
 printf '{"name":"dsh-runtime","private":true,"dependencies":{"@deepseek-ai/dsh":"%s"}}' \
   "$DSH_VERSION" > package.json
@@ -212,6 +222,20 @@ if command -v python3 >/dev/null 2>&1; then
   python3 "$SCRIPTS_DIR/patch-webview-syntax-floor.py" "$ROOT" \
     || echo "WARN: webview syntax floor patch failed (低版本 WebView 会白屏，需人工确认)"
   python3 "$SCRIPTS_DIR/patch-webview-polyfill.py" || echo "WARN: webview polyfill patch failed"
+  # 首页响应必须 no-store（反馈 80fd70d6a5c9 冷启白屏）。
+  #
+  # 首页是按请求**现场渲染**的 shell，里面的 bundle URL 带 rev（由文件元信息哈希
+  # 得出）。静态资源都有 no-cache + etag，唯独首页没有任何缓存指令 —— 一旦被缓存，
+  # 缓存的是一组会失效的 URL。这条与 polyfill 一样属于「漏打就必现故障」，所以是
+  # fail-fast（不是 WARN）：静默跳过的成本远高于构建失败。
+  python3 "$SCRIPTS_DIR/patch-frontend-static-no-store.py" \
+    || { echo "错误：首页 no-store 补丁失败（冷启白屏未修）" >&2; exit 1; }
+  # 白屏时唯一线索是「HTML did not preload」，它分不清「标签没渲染 / 被拦截 /
+  # 执行报错」三种原因（反馈 80fd70d6a5c9）。这条补丁把 script 标签、performance
+  # 条目与 SW 控制状态拼进同一条错误消息，属于可观测性改进；失败退化为原消息即可，
+  # 因此用 WARN 而不是 fail-fast —— 打不上也不会让故障更严重。
+  python3 "$SCRIPTS_DIR/patch-client-modules-diagnostics.py" \
+    || echo "WARN: client-modules 诊断补丁失败（白屏排障信息仍缺）"
 fi
 
 # [koffi] FFI 库：仅 glibc/x64 预编译。真实消费方只有 dsh-subprocess-local 的

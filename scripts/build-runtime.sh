@@ -16,7 +16,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 ABI=""
 OUT=""
 CHECK=""
-DSH_VERSION="${DSH_VERSION:-0.2.2-rc.3}"
+DSH_VERSION="${DSH_VERSION:-0.2.2-rc.5}"
 
 usage() {
   echo "usage: $0 --abi arm64-v8a|x86_64 --out <zip> | --check <zip> --abi ..." >&2
@@ -113,13 +113,87 @@ poly = text("lib/node_modules/@deepseek-ai/dsh-web-frontend/dist/index.html")
 # 现在只认稳定前缀 + 与版本无关的能力标记，并接受任意 vN。
 import re as _re
 m = _re.search(r"legacy-webview polyfill v(\d+)", poly)
-need = ["throwIfAborted", "AbortSignal.any", "Promise.withResolvers"]
-if m is None or any(n not in poly for n in need):
+# 断言**定义动作**而不是名字：polyfill 顶部的版本注释里也写着这些 API 名
+# （"v5: + URL.canParse …"），只判 in poly 会把「定义被删掉、注释还在」判成绿
+# —— 2026-12-07 的负向对照就是这么假绿过一次。
+core = [
+    "def(AbortSignal.prototype, 'throwIfAborted'",
+    "def(AbortSignal, 'any'",
+    "def(Promise, 'withResolvers'",
+]
+if m is None or any(n not in poly for n in core):
     raise SystemExit(
         "runtime lacks WebView polyfill"
         + (f" (found {m.group(0)!r} but missing capability markers)" if m else " (no polyfill marker at all)")
     )
+
+# [capability-coverage] 能力需求跟着**前端真实用到的 API** 走，而不是写死一份清单。
+#
+# 为什么：issue #129 的现场是「polyfill 补过 URL.canParse，但三个校验点只认
+# throwIfAborted / AbortSignal.any / Promise.withResolvers」——于是 polyfill
+# 退回到不含 canParse 的旧版时，构建**全绿**，产出的包在 WebView 114 上必崩。
+# 反过来把 canParse 无条件写进清单同样有害：x86_64 的滚动运行时前端从没用过
+# canParse（实测 0 处），v4 补丁配它是**正确产物**，无条件要求会把它判红。
+#
+# 所以判据是条件式：前端 dist/assets 里出现某个 API → 才要求 polyfill 覆盖它。
+_FE = "lib/node_modules/@deepseek-ai/dsh-web-frontend/dist/assets/"
+try:
+    _frontend_assets = [n for n in z.namelist() if n.startswith(_FE) and n.endswith(".js")]
+except Exception:
+    _frontend_assets = []
+frontendText = "".join(text(n) for n in _frontend_assets)
+
+# 只列「polyfill 真会按名字定义」的 API：左边是前端源码里的用法，右边是
+# polyfill 文本里必须出现的定义痕迹（def(...) / globalThis.X = ...）。
+# 每条都断言**定义动作**（def(...) / globalThis.X = ...），不是「名字出现过」：
+# polyfill 顶部的版本注释里也写着 URL.canParse，只判名字会把「定义被删、注释还在」判绿。
+CASES = [
+    ("URL.canParse", "def(URL, 'canParse'"),
+    ("URL.parse", "def(URL, 'parse'"),
+    ("Promise.withResolvers", "def(Promise, 'withResolvers'"),
+    ("AbortSignal.any", "def(AbortSignal, 'any'"),
+    ("AbortSignal.prototype.throwIfAborted", "def(AbortSignal.prototype, 'throwIfAborted'"),
+    ("structuredClone", "globalThis.structuredClone ="),
+    ("Object.hasOwn", "def(Object, 'hasOwn'"),
+    ("Object.groupBy", "def(Object, 'groupBy'"),
+    ("Array.fromAsync", "def(Array, 'fromAsync'"),
+    ("String.prototype.replaceAll", "def(String.prototype, 'replaceAll'"),
+    ("Array.prototype.at", "def(Array.prototype, 'at'"),
+    ("Array.prototype.findLast", "def(Array.prototype, 'findLast'"),
+]
+required = [api for api, _ in CASES if api in frontendText]
+missing = [api for api, mark in CASES if api in frontendText and mark not in poly]
+if missing:
+    raise SystemExit(
+        "runtime polyfill misses API(s) the frontend actually uses: "
+        + ", ".join(missing)
+        + f" ({m.group(0)}) - bump scripts/patch-webview-polyfill.py"
+    )
 print(f"verify: webview polyfill v{m.group(1)}")
+print("verify: [capability-coverage] frontend assets=%d, required APIs=%d, all covered"
+      % (len(_frontend_assets), len(required)))
+
+# 2026-12-07（反馈 80fd70d6a5c9 冷启白屏）两条补丁的产物断言。
+#
+# 为什么断言放在 verify 而不是只靠 collect 里那两行：collect 的补丁调用是
+# "跑一次脚本"，删掉那两行、或把它们挪出 python3 分支，构建仍会全绿，
+# 而静默退化的代价是「白屏没修」直接发出去。这里在**最终产物**里查标记，
+# 属于「补丁真的进了包」这一层。
+#
+# 只认稳定标记，不认具体写法：两个补丁的替换文本以后可能变，但标记是契约。
+fs = text("lib/node_modules/@deepseek-ai/dsh-host-frontend-static/lib/index.js")
+if "no-store" not in fs:
+    raise SystemExit(
+        "runtime lacks frontend-static no-store patch (冷启首屏白屏未修): "
+        "run scripts/patch-frontend-static-no-store.py against the runtime",
+    )
+cm = text("lib/node_modules/@deepseek-ai/dsh-client-modules/lib/index.js")
+if "[diagnostics: script tags: " not in cm:
+    raise SystemExit(
+        "runtime lacks client-modules diagnostics patch: "
+        "run scripts/patch-client-modules-diagnostics.py against the runtime",
+    )
+print("verify: frontend-static no-store + client-modules diagnostics")
 PY
 
   # [sharp] android-* 分支 break 之后走的是 require("@img/sharp-wasm32/sharp.node")。

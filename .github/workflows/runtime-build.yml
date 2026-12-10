@@ -34,7 +34,7 @@ on:
       dsh_version:
         description: "Upstream dsh version to embed"
         required: true
-        default: "0.2.2-rc.3"
+        default: "0.2.2-rc.5"
       force:
         description: "跳过资产/指纹检查，强制重建"
         type: boolean
@@ -67,7 +67,7 @@ concurrency:
 
 env:
   TZ: Asia/Shanghai
-  DEFAULT_DSH_VERSION: "0.2.2-rc.3"
+  DEFAULT_DSH_VERSION: "0.2.2-rc.5"
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -312,11 +312,42 @@ jobs:
           # ⚠️ 不写死 polyfill 版本号（v1.6.3 事故第二处）：patch 脚本升 v5 后这里仍断言「polyfill v4」，于是 runtime-build 必红、tag 正式构建跟着红。只认稳定前缀 + 版本无关的能力标记。
           POLY_VER=$(grep -oE 'legacy-webview polyfill v[0-9]+' "$POLY" | head -1 || true)
           if [ -z "$POLY_VER" ]; then echo "::error::WebView polyfill 标记缺失（patch-webview-polyfill.py 没跑？）"; exit 1; fi
-          for m in 'throwIfAborted' 'AbortSignal.any' 'Promise.withResolvers'; do
+          # 核心标记同样断言**定义动作**而不是 API 名字（注释里也有名字，只判名字会假绿）。
+          for m in "def(AbortSignal.prototype, 'throwIfAborted'" "def(AbortSignal, 'any'" "def(Promise, 'withResolvers'"; do
             grep -qF "$m" "$POLY" \
               || { echo "::error::WebView polyfill 能力标记缺失：$m（$POLY_VER）"; exit 1; }
           done
-          echo "PTC patch（含 bootstrap path fallback）+ WebView polyfill（$POLY_VER）OK"
+          # [capability-coverage] 需求跟着**前端真实用到的 API** 走（issue #129 复发类）：
+          # 前端 assets 出现 URL.canParse 而 polyfill 里没有 → 旧内核必崩，判红；
+          # 前端没用过 canParse（x86_64 滚动运行时实测 0 处）→ polyfill v4 是正确产物，不许假红。
+          FE=runtime-check/lib/node_modules/@deepseek-ai/dsh-web-frontend/dist/assets
+          if [ -d "$FE" ]; then
+            # 右侧必须是**定义动作**（def(...) / globalThis.X = ...），不是 API 名字：
+            # polyfill 顶部版本注释里也写着这些名字，只判名字会把「定义被删、注释
+            # 还在」判成绿。用双引号包住整个 pair，单引号才能原样进 grep。
+            # ⚠️ 注释不能插在 `for pair in \` 的续行之间 —— 反斜杠续行会把它们并进
+            # 命令，后面的 pair 变成独立命令（syntax error，判据静默不跑）。
+            for pair in \
+              "URL.canParse|def(URL, 'canParse'" \
+              "URL.parse|def(URL, 'parse'" \
+              "Promise.withResolvers|def(Promise, 'withResolvers'" \
+              "AbortSignal.any|def(AbortSignal, 'any'" \
+              "AbortSignal.prototype.throwIfAborted|def(AbortSignal.prototype, 'throwIfAborted'" \
+              "structuredClone|globalThis.structuredClone =" \
+              "Object.hasOwn|def(Object, 'hasOwn'" \
+              "Object.groupBy|def(Object, 'groupBy'" \
+              "Array.fromAsync|def(Array, 'fromAsync'" \
+              "String.prototype.replaceAll|def(String.prototype, 'replaceAll'" \
+              "Array.prototype.at|def(Array.prototype, 'at'" \
+              "Array.prototype.findLast|def(Array.prototype, 'findLast'" ; do
+              api="${pair%%|*}"; mark="${pair##*|}"
+              if grep -rqF --include='*.js' -- "$api" "$FE" 2>/dev/null; then
+                grep -qF -- "$mark" "$POLY" \
+                  || { echo "::error::前端用到 $api 但 polyfill 未覆盖（$POLY_VER）：升 scripts/patch-webview-polyfill.py"; exit 1; }
+              fi
+            done
+          fi
+          echo "PTC patch（含 bootstrap path fallback）+ [capability-coverage] + WebView polyfill（$POLY_VER）OK"
 
       # ---------------------------------------------------------------------
       # v1.4.36：去重内容门禁（承接 _test_runtime_dedupe.py 第 2 节）。
