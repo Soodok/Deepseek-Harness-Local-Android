@@ -1,3 +1,36 @@
+<!-- 2026-12-10 晚：arm64 编译修复 + 真机 R247 -->
+## 2026-12-10 晚：arm64 首次编得出来，真机 R247 13/13
+
+### 关键事实
+
+- 真机 `192.168.101.21:9000`（PLZ110 / arm64 / SDK 36 / uid 2000 非 root）**今天恢复在线**。
+- `bootstrap_device.sh` 第 15 行 `SERIAL` 默认是**真机**；在模拟器上必须显式 `SERIAL=emulator-5570`，否则静默推到真机（当天踩过，见 `2026-12-10-bootstrap-device-mixup.md`）。
+- 之前 `build/` 只有 x86_64 产物，**不是没编，是编不过**：aarch64 没有 `SYS_dup2/unlink/rename/mkdir/rmdir/link/symlink/mknod`（`2026-12-10-arm64-build-fix.md`）。
+
+### 改了什么（runtime `0d3bc46`）
+
+| 位置 | 改法 |
+|---|---|
+| `cp_place_fds()` | `#ifdef SYS_dup2` 用 dup2，否则 `dup3(old,new,0)`（此处保证 old != new，语义等价） |
+| `cache_drop()` 判据 | `*at` 形态常态参与；老式编号用 `#if defined(DSH_ARCH_X86_64)` 包住 |
+
+产物：x86_64 69920 字节 `/ 0x2000029EC0`；aarch64 **52864** 字节 `/ 0x20000270AC`。
+
+### 验证
+
+```
+x86_64:  R230 PASS=5/5   M2_DEMO PASS=5/5
+arm64 :  R247 PASS=13 FAIL=0 TOTAL=13（真机非 root）
+         PERF attach t=29ms rss=169720KB
+         BIND returned OK t=271ms rss=183156KB
+         PERF app_ready t=431ms rss=224112KB
+         fatal_signals=0
+```
+
+### 注意
+
+`bootstrap_device.sh` 的「门禁脚本」段不含 `r247_m7_nk.sh`，真机上需手动 push。
+
 <!-- 2026-12-10 门禁假绿清查 + loader stderr 噪声修复 -->
 ## 2026-12-10：门禁弱断言清查（9 条修完，第 10 条撞出 loader 真缺陷）
 
