@@ -85,14 +85,15 @@ class UpdateSettingsActivity : ThemedActivity() {
             }
             // 关掉"仅 WiFi"= 允许移动网络静默下 200MB+，第一次必须二次确认（§11）。
             // 取消则把开关拨回去（会再触发一次监听，那时 checked=true，走上面的分支）。
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.settings_update_wifi_only)
-                .setMessage(R.string.settings_update_wifi_warn)
-                .setPositiveButton(android.R.string.ok) { _, _ ->
+            app.dsh.mobile.ui.DshDialog(this)
+                .icon(R.drawable.ic_download)
+                .title(R.string.settings_update_wifi_only)
+                .message(R.string.settings_update_wifi_warn)
+                .negative(android.R.string.cancel) { swWifi.isChecked = true }
+                .positive(android.R.string.ok) {
                     AppUpdatePrefs.setWifiOnly(this, false)
                 }
-                .setNegativeButton(android.R.string.cancel) { _, _ -> swWifi.isChecked = true }
-                .setOnCancelListener { swWifi.isChecked = true }
+                .onCancel { swWifi.isChecked = true }
                 .show()
         }
 

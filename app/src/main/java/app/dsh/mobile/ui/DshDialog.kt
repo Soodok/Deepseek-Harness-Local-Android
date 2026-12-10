@@ -1,0 +1,316 @@
+package app.dsh.mobile.ui
+
+import android.animation.ValueAnimator
+import android.app.Dialog
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
+import android.text.method.ScrollingMovementMethod
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.core.graphics.ColorUtils
+import app.dsh.mobile.AccentTint
+import app.dsh.mobile.R
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.MaterialColors
+import com.google.android.material.textview.MaterialTextView
+
+/**
+ * Android 端的「玻璃弹窗」——与 Flutter 端 `DshDialog` / `DshConfirm` 同一套结构与数字：
+ *
+ *  · 面板最宽 360dp，四周留 24dp，圆角 = `?attr/dshDialogRadius`（对应 radius.lg = 28）；
+ *  · 面板内边距 20dp：可选图标块 → 标题（粗体）→ 8dp → 正文 → 20dp → 按钮行；
+ *  · 按钮行靠右，取消在左、主操作在右；主操作是实心按钮，destructive 时用错误色；
+ *    放不下时整行换成竖排（见 [DshActionRow]），不会把长按钮挤成两行；
+ *  · 背后是遮罩 + 模糊：浅色遮罩 28%、深色 50%（同 `DshDialog.scrimOf`）。
+ *
+ * ## 降级（集中在这里，调用方不用管）
+ * 系统关掉动画、API < 31、或系统禁用了跨窗口模糊（省电模式、部分 ROM）时：
+ * 不开背景模糊，面板改成不透明的 `?attr/dshDialogBg`。半透明面板只在真的有模糊垫底时才用，
+ * 否则背后的页面内容会透上来，正文就读不清了。
+ *
+ * ## 用法（与 MaterialAlertDialogBuilder 对齐，迁移时逐行替换即可）
+ * ```
+ * DshDialog(this)
+ *     .icon(R.drawable.ic_root_shell)
+ *     .title(R.string.xxx_title)
+ *     .message(getString(R.string.xxx_body))
+ *     .negative(getString(R.string.action_cancel)) { … }
+ *     .positive(getString(R.string.xxx_ok), destructive = true) { … }
+ *     .show()
+ * ```
+ * 只换「标题 + 正文 + 按钮」这一类确认框；单选列表、自定义表单仍走
+ * `MaterialAlertDialogBuilder`（主题层已统一为 M3E 样式）。
+ */
+class DshDialog(private val ctx: Context) {
+
+    private class Action(
+        val label: CharSequence,
+        val kind: Kind,
+        val dismiss: Boolean,
+        val run: (() -> Unit)?,
+    )
+
+    private enum class Kind { POSITIVE, POSITIVE_DESTRUCTIVE, NEGATIVE, NEUTRAL }
+
+    @DrawableRes private var iconRes: Int = 0
+    private var title: CharSequence? = null
+    private var message: CharSequence? = null
+    private var body: View? = null
+    private var positive: Action? = null
+    private var negative: Action? = null
+    private var neutral: Action? = null
+    private var cancelable = true
+    private var onDismiss: (() -> Unit)? = null
+    private var onCancel: (() -> Unit)? = null
+
+    fun icon(@DrawableRes res: Int) = apply { iconRes = res }
+    fun title(text: CharSequence) = apply { title = text }
+    fun title(@StringRes res: Int) = apply { title = ctx.getString(res) }
+    fun message(text: CharSequence) = apply { message = text }
+    fun message(@StringRes res: Int) = apply { message = ctx.getString(res) }
+
+    /** 正文下方的额外内容（小表单、文件列表等）。 */
+    fun body(view: View) = apply { body = view }
+
+    fun positive(
+        label: CharSequence,
+        destructive: Boolean = false,
+        dismiss: Boolean = true,
+        action: (() -> Unit)? = null,
+    ) = apply {
+        positive = Action(label, if (destructive) Kind.POSITIVE_DESTRUCTIVE else Kind.POSITIVE, dismiss, action)
+    }
+
+    fun positive(@StringRes label: Int, destructive: Boolean = false, action: (() -> Unit)? = null) =
+        positive(ctx.getString(label), destructive, true, action)
+
+    fun negative(label: CharSequence, action: (() -> Unit)? = null) = apply {
+        negative = Action(label, Kind.NEGATIVE, true, action)
+    }
+
+    fun negative(@StringRes label: Int, action: (() -> Unit)? = null) =
+        negative(ctx.getString(label), action)
+
+    /** 第三个按钮。`dismiss = false` 时点了不关弹窗（例如「先去下载完整包」）。 */
+    fun neutral(label: CharSequence, dismiss: Boolean = true, action: (() -> Unit)? = null) = apply {
+        neutral = Action(label, Kind.NEUTRAL, dismiss, action)
+    }
+
+    fun neutral(@StringRes label: Int, dismiss: Boolean = true, action: (() -> Unit)? = null) =
+        neutral(ctx.getString(label), dismiss, action)
+
+    /** false：返回键、点外部都关不掉，只能点按钮。 */
+    fun cancelable(value: Boolean) = apply { cancelable = value }
+
+    fun onDismiss(action: () -> Unit) = apply { onDismiss = action }
+
+    /** 返回键 / 点外部取消时（不是点按钮）。开关类确认框用它把开关拨回去。 */
+    fun onCancel(action: () -> Unit) = apply { onCancel = action }
+
+    fun show(): Dialog = create().also { it.show() }
+
+    fun create(): Dialog {
+        val dialog = Dialog(ctx)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setCancelable(cancelable)
+        dialog.setCanceledOnTouchOutside(cancelable)
+        onDismiss?.let { cb -> dialog.setOnDismissListener { cb() } }
+        onCancel?.let { cb -> dialog.setOnCancelListener { cb() } }
+
+        // 色值一律从弹窗自己的上下文取（它包着 Activity 主题 + 配色 overlay）
+        val c = dialog.context
+        val glass = glassAvailable(c)
+
+        val card = MaterialCardView(c).apply {
+            radius = dimenAttr(c, R.attr.dshDialogRadius)
+            // 玻璃态不要阴影：面板半透明时，阴影的内框会透出来，成了面板里一块发白的矩形
+            // （浅色主题模拟器实测）。玻璃态的层次靠背景模糊 + 细描边；不透明面板才用阴影托起。
+            cardElevation = if (glass) 0f else dp(c, CARD_ELEVATION_DP).toFloat()
+            strokeWidth = dimenAttr(c, R.attr.dshCardStroke).toInt().coerceAtLeast(1)
+            strokeColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutlineVariant)
+            val opaque = MaterialColors.getColor(this, R.attr.dshDialogBg)
+            setCardBackgroundColor(
+                if (glass) ColorUtils.setAlphaComponent(opaque, (GLASS_FILL_ALPHA * 255).toInt()) else opaque,
+            )
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        val pad = dp(c, PANEL_PADDING_DP)
+        val column = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+
+        if (iconRes != 0) {
+            val chip = FrameLayout(c).apply {
+                setBackgroundResource(R.drawable.bg_ob_icon_chip)
+                layoutParams = LinearLayout.LayoutParams(dp(c, ICON_CHIP_DP), dp(c, ICON_CHIP_DP))
+                    .apply { bottomMargin = dp(c, 16) }
+            }
+            chip.addView(ImageView(c).apply {
+                setImageResource(iconRes)
+                imageTintList = ColorStateList.valueOf(
+                    MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnPrimaryContainer),
+                )
+                layoutParams = FrameLayout.LayoutParams(dp(c, ICON_DP), dp(c, ICON_DP), Gravity.CENTER)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            })
+            column.addView(chip)
+        }
+
+        title?.let { t ->
+            column.addView(MaterialTextView(c).apply {
+                text = t
+                setTextAppearance(styleAttr(c, com.google.android.material.R.attr.textAppearanceTitleLarge))
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
+                isFocusable = true
+                androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
+            })
+        }
+        message?.let { m ->
+            column.addView(MaterialTextView(c).apply {
+                text = m
+                setTextAppearance(styleAttr(c, com.google.android.material.R.attr.textAppearanceBodyMedium))
+                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
+                // 正文过长（降级服务清单、Root 风险说明）时在正文内滚动，按钮始终留在屏幕里
+                maxLines = MESSAGE_MAX_LINES
+                isVerticalScrollBarEnabled = true
+                movementMethod = ScrollingMovementMethod()
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = if (title != null) dp(c, 8) else 0 }
+            })
+        }
+        body?.let { b ->
+            (b.parent as? ViewGroup)?.removeView(b)
+            column.addView(b, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(c, 12) })
+        }
+
+        val row = DshActionRow(c).apply {
+            gap = dp(c, 8)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(c, 20) }
+        }
+        // 横排顺序：次要（中性）→ 取消 → 主操作；主操作永远在行尾
+        listOfNotNull(neutral, negative, positive).forEach { a -> row.addView(button(c, dialog, a)) }
+        if (row.childCount > 0) column.addView(row)
+
+        card.addView(column)
+        val frame = FrameLayout(c).apply {
+            val m = dp(c, OUTER_MARGIN_DP)
+            setPadding(m, m, m, m)
+            clipToPadding = false
+            addView(card)
+        }
+        dialog.setContentView(frame)
+
+        dialog.window?.let { w ->
+            w.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            val screen = c.resources.displayMetrics.widthPixels
+            val width = minOf(screen, dp(c, MAX_PANEL_DP + OUTER_MARGIN_DP * 2))
+            w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            w.setDimAmount(if (isLight(c)) SCRIM_LIGHT else SCRIM_DARK)
+            if (glass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                w.attributes = w.attributes.apply {
+                    blurBehindRadius = dimenAttr(c, R.attr.dshDialogBlur).toInt()
+                }
+            }
+        }
+        dialog.setOnShowListener { AccentTint.apply(dialog.window?.decorView) }
+        return dialog
+    }
+
+    private fun button(c: Context, dialog: Dialog, a: Action): MaterialButton {
+        val primary = a.kind == Kind.POSITIVE || a.kind == Kind.POSITIVE_DESTRUCTIVE
+        val b = if (primary) {
+            MaterialButton(c)
+        } else {
+            MaterialButton(c, null, androidx.appcompat.R.attr.borderlessButtonStyle)
+        }
+        b.text = a.label
+        b.isAllCaps = false
+        b.minHeight = dp(c, BUTTON_MIN_HEIGHT_DP)
+        b.cornerRadius = dimenAttr(c, R.attr.dshButtonRadius).toInt()
+        if (a.kind == Kind.POSITIVE_DESTRUCTIVE) {
+            b.backgroundTintList = ColorStateList.valueOf(
+                MaterialColors.getColor(b, androidx.appcompat.R.attr.colorError),
+            )
+            b.setTextColor(MaterialColors.getColor(b, com.google.android.material.R.attr.colorOnError))
+        }
+        b.setOnClickListener {
+            if (a.dismiss) dialog.dismiss()
+            a.run?.invoke()
+        }
+        return b
+    }
+
+    companion object {
+        private const val MAX_PANEL_DP = 360
+        private const val OUTER_MARGIN_DP = 24
+        private const val PANEL_PADDING_DP = 20
+        private const val ICON_CHIP_DP = 40
+        private const val ICON_DP = 24
+        private const val CARD_ELEVATION_DP = 8
+        private const val BUTTON_MIN_HEIGHT_DP = 48
+        private const val MESSAGE_MAX_LINES = 14
+
+        /** 有模糊垫底时面板的不透明度：再低正文就和背后的模糊色块抢对比度。 */
+        private const val GLASS_FILL_ALPHA = 0.82f
+
+        /** 遮罩浓度，同 Flutter `DshDialog.scrimOf`：深色主题要更浓才压得住。 */
+        private const val SCRIM_LIGHT = 0.28f
+        private const val SCRIM_DARK = 0.5f
+
+        /**
+         * 能不能用玻璃效果：系统开着动画、API ≥ 31、且系统允许跨窗口模糊。
+         * 任一不满足就回到不透明面板（「关闭动画时模糊变成不透明底」由这里统一保证）。
+         */
+        fun glassAvailable(c: Context): Boolean {
+            if (!ValueAnimator.areAnimatorsEnabled()) return false
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+            val wm = c.getSystemService(WindowManager::class.java) ?: return false
+            return wm.isCrossWindowBlurEnabled
+        }
+
+        /** 按主题实际的表面色判断深浅：本应用的深浅色由 ThemeManager 管，不一定跟系统 uiMode 一致。 */
+        private fun isLight(c: Context): Boolean = MaterialColors.isColorLight(
+            MaterialColors.getColor(c, com.google.android.material.R.attr.colorSurface, Color.WHITE),
+        )
+
+        private fun dp(c: Context, v: Int): Int = (v * c.resources.displayMetrics.density).toInt()
+
+        private fun dimenAttr(c: Context, attr: Int): Float = TypedValue().let {
+            if (c.theme.resolveAttribute(attr, it, true)) it.getDimension(c.resources.displayMetrics) else 0f
+        }
+
+        private fun styleAttr(c: Context, attr: Int): Int = TypedValue().let {
+            c.theme.resolveAttribute(attr, it, true)
+            it.resourceId
+        }
+    }
+}

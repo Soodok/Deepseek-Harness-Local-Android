@@ -543,20 +543,23 @@ class PermissionCenterActivity : ThemedActivity() {
     }
 
     private fun warnRootSwitch(next: () -> Unit) {
-        md3Dialog()
-            .setTitle(getString(R.string.ob_priv_root_warn_title))
-            .setMessage(getString(R.string.ob_priv_root_warn))
-            .setCancelable(false)
-            .setPositiveButton(getString(R.string.ob_dialog_continue)) { _, _ ->
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                    .setTitle(getString(R.string.ob_priv_root_warn2_title))
-                    .setMessage(getString(R.string.ob_priv_root_warn2))
-                    .setCancelable(false)
-                    .setPositiveButton(getString(R.string.ob_dialog_continue)) { _, _ -> next() }
-                    .setNegativeButton(getString(R.string.ob_dialog_cancel)) { _, _ -> }
+        // Root 两次确认：统一玻璃弹窗，「继续」用错误色实心按钮，风险一眼可见
+        app.dsh.mobile.ui.DshDialog(this)
+            .icon(R.drawable.ic_root_shell)
+            .title(getString(R.string.ob_priv_root_warn_title))
+            .message(getString(R.string.ob_priv_root_warn))
+            .cancelable(false)
+            .negative(getString(R.string.ob_dialog_cancel))
+            .positive(getString(R.string.ob_dialog_continue), destructive = true) {
+                app.dsh.mobile.ui.DshDialog(this)
+                    .icon(R.drawable.ic_root_shell)
+                    .title(getString(R.string.ob_priv_root_warn2_title))
+                    .message(getString(R.string.ob_priv_root_warn2))
+                    .cancelable(false)
+                    .negative(getString(R.string.ob_dialog_cancel))
+                    .positive(getString(R.string.ob_dialog_continue), destructive = true) { next() }
                     .show()
             }
-            .setNegativeButton(getString(R.string.ob_dialog_cancel)) { _, _ -> }
             .show()
     }
 

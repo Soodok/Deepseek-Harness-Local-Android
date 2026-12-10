@@ -116,6 +116,8 @@
         <item name="dshButtonRadius">20dp</item>
         <item name="dshControlRadius">12dp</item>
         <item name="dshGridCellRadius">16dp</item>
+        <item name="dshDialogRadius">28dp</item>
+        <item name="dshDialogBlur">24dp</item>
     </style>
 
     <!-- 原生对话页专用主题：窗口透明，冷启动空窗由入场底图覆盖。 -->

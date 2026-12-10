@@ -181,29 +181,32 @@ class SettingsActivity : ThemedActivity() {
                 remoteSubText()
                 return@setOnCheckedChangeListener
             }
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.setting_remote_access)
-                .setMessage(R.string.remote_access_consent)
-                .setNegativeButton(R.string.action_cancel) { _, _ ->
+            app.dsh.mobile.ui.DshDialog(this)
+                .icon(R.drawable.ic_lan)
+                .title(R.string.setting_remote_access)
+                .message(R.string.remote_access_consent)
+                .negative(R.string.action_cancel) {
                     swRemote.isChecked = false   // 拒绝就把开关弹回去
                 }
-                .setPositiveButton(R.string.remote_access_allow) { _, _ ->
+                .positive(R.string.remote_access_allow) {
                     RemoteAccess.setEnabled(this, true)
                     remoteSubText()
                     // 开启后立刻打开配对（用户开这个开关的唯一目的就是配对）
                     RemoteAccessSheet.show(this) { remoteSubText() }
                 }
-                .setOnCancelListener { swRemote.isChecked = false }
+                .onCancel { swRemote.isChecked = false }
                 .show()
         }
 
         lanSubText()
         swLan.setOnCheckedChangeListener { _, checked ->
             if (checked) {
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                    .setTitle(R.string.setting_lan_web)
-                    .setMessage(R.string.lan_web_consent)
-                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                app.dsh.mobile.ui.DshDialog(this)
+                    .icon(R.drawable.ic_lan)
+                    .title(R.string.setting_lan_web)
+                    .message(R.string.lan_web_consent)
+                    .negative(android.R.string.cancel) { swLan.isChecked = false }
+                    .positive(android.R.string.ok) {
                         DshApp.setLanWebEnabled(this, true)
                         // 每次开启都重新生成 6 位验证码
                         val code = DshApp.regenerateLanWebPassword(this)
@@ -222,8 +225,7 @@ class SettingsActivity : ThemedActivity() {
                                 .onFailure { android.util.Log.w("Settings", "lan proxy: ${it.message}") }
                         }, "lan-start").apply { isDaemon = true }.start()
                     }
-                    .setNegativeButton(android.R.string.cancel) { _, _ -> swLan.isChecked = false }
-                    .setOnCancelListener { swLan.isChecked = false }
+                    .onCancel { swLan.isChecked = false }
                     .show()
             } else {
                 DshApp.setLanWebEnabled(this, false)

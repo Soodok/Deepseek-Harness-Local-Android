@@ -3,7 +3,6 @@ package app.dsh.mobile
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -205,7 +204,7 @@ class MainActivity : ThemedActivity() {
      */
     private var appliedAccent: Int = 0
     /** 运行时下载面板（v1.6.18）。持有引用判重，同 gateDialog 范式。 */
-    private var runtimeSetupDialog: AlertDialog? = null
+    private var runtimeSetupDialog: android.app.Dialog? = null
     /** 预热历史条目是否已清理（幂等标记；clearHistory 只该做一次） */
     private var preheatHistoryDropped = false
 
@@ -370,16 +369,17 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         // 现在改成：**没有任何关闭途径**的必选面板 —— 不可取消、没有负面按钮、
         // 只有一个「下载并启动」。退到后台再回来仍是同一个（runtimeSetupDialog?.isShowing
         // 挡住重复创建）。
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(R.string.runtime_setup_title)
-            .setMessage(getString(R.string.runtime_setup_message, sizeText))
-            .setPositiveButton(R.string.runtime_setup_download) { _, _ ->
-                EngineService.start(this)
-            }
-            .setNeutralButton(R.string.runtime_setup_full) { d, _ ->
+        // 统一玻璃弹窗（DshDialog）：圆角、遮罩、按钮排布与 Flutter 端同一套；
+        // 原来的系统 AlertDialog 是方角灰框 + 全大写按钮，长按钮还会挤成两行。
+        lateinit var dialog: android.app.Dialog
+        dialog = app.dsh.mobile.ui.DshDialog(this)
+            .icon(R.drawable.ic_download)
+            .title(R.string.runtime_setup_title)
+            .message(getString(R.string.runtime_setup_message, sizeText))
+            .neutral(R.string.runtime_setup_full, dismiss = false) {
                 // 「获取完整包」只是引导去下载带运行时的 APK，面板不关：
                 // 关掉它就回到「卡在空界面」的原状。
-                (d as? AlertDialog)?.let { keepRuntimeSetupVisible(it) }
+                keepRuntimeSetupVisible(dialog)
                 runCatching {
                     startActivity(
                         Intent(Intent.ACTION_VIEW, Uri.parse(RepoConfig.RELEASES_PAGE))
@@ -387,9 +387,11 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                     )
                 }
             }
-            .setCancelable(false)
+            .positive(R.string.runtime_setup_download) {
+                EngineService.start(this)
+            }
+            .cancelable(false)
             .create()
-        dialog.setCanceledOnTouchOutside(false)
         // 返回键也吞掉（setCancelable(false) 已覆盖按键，这里显式再挡一次，
         // 因为有 OEM 会绕过）
         dialog.setOnKeyListener { _, keyCode, _ -> keyCode == android.view.KeyEvent.KEYCODE_BACK }
@@ -404,7 +406,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
      * neutral 按钮则不会，所以这里不需要额外动作。留这个方法是为了
      * 把「面板不能消失」的意图写在调用点上。
      */
-    private fun keepRuntimeSetupVisible(dialog: AlertDialog) {
+    private fun keepRuntimeSetupVisible(dialog: android.app.Dialog) {
         if (!dialog.isShowing) runCatching { showRuntimeSetupDialog() }
     }
 
@@ -2416,15 +2418,14 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         if (key == lastDegradedKey) return
         lastDegradedKey = key
         val detail = degraded.missingServices.joinToString("\n") { "\u00b7 $it" }
-        android.app.AlertDialog.Builder(this)
-            .setTitle(getString(R.string.degraded_title))
-            .setMessage(
-                getString(R.string.degraded_body, degraded.missingServices.size, detail),
-            )
-            .setPositiveButton(R.string.degraded_open_maintenance) { _, _ ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .icon(R.drawable.ic_info)
+            .title(getString(R.string.degraded_title))
+            .message(getString(R.string.degraded_body, degraded.missingServices.size, detail))
+            .negative(android.R.string.ok)
+            .positive(R.string.degraded_open_maintenance) {
                 startActivity(NativeChatActivity.settingsIntent(this, "diagnostics"))
             }
-            .setNegativeButton(android.R.string.ok, null)
             .show()
     }
 
@@ -3654,7 +3655,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
      * 重入），旧实现每次都 `show()` 一个新对话框 → **无限叠堆**（且 setCancelable(false)
      * 无法取消）。独立审查指出后补上这道守卫。
      */
-    private var gateDialog: android.app.AlertDialog? = null
+    private var gateDialog: android.app.Dialog? = null
 
     /**
      * 用户在内核门禁里点了「用浏览器打开」（v1.6.8）。
@@ -3690,17 +3691,18 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             if (report.chrome > 0) report.chrome.toString() else "?",
             AppGate.MIN_WEBVIEW_CHROME,
         )
-        val builder = android.app.AlertDialog.Builder(this)
-            .setTitle(getString(R.string.webview_gate_title))
-            .setMessage(msg)
-            .setPositiveButton(R.string.webview_gate_update) { _, _ ->
-                openWebViewUpdate(report)
-            }
-            .setNegativeButton(R.string.webview_gate_continue) { _, _ ->
+        val builder = app.dsh.mobile.ui.DshDialog(this)
+            .icon(R.drawable.ic_info)
+            .title(getString(R.string.webview_gate_title))
+            .message(msg)
+            .negative(R.string.webview_gate_continue) {
                 AppGate.overrideWebViewGate()
                 onResume()   // 重新走一遍（这次会启动引擎）
             }
-            .setCancelable(false)
+            .positive(R.string.webview_gate_update) {
+                openWebViewUpdate(report)
+            }
+            .cancelable(false)
 
         // 第三条出路（v1.6.8）：把同一个 WebUI 地址交给系统浏览器渲染。
         // 这是「内核换不了」前提下**唯一**能让老设备真正看到界面的办法 ——
@@ -3710,7 +3712,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             this, PROBE_URL_FOR_BROWSER,
         ) != null
         if (hasBrowser) {
-            builder.setNeutralButton(R.string.webview_gate_open_browser) { _, _ ->
+            builder.neutral(R.string.webview_gate_open_browser) {
                 // 此刻引擎可能还没起来（门禁在 onResume，早于引擎 Healthy），
                 // 拿不到带 token 的地址。置一个待办标记，等首个 Healthy + URL
                 // 就绪时立刻拉起浏览器，用户不必自己去点第二次。

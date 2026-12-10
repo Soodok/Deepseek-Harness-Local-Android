@@ -120,5 +120,7 @@
         <item name="dshButtonRadius">20dp</item>
         <item name="dshControlRadius">12dp</item>
         <item name="dshGridCellRadius">16dp</item>
+        <item name="dshDialogRadius">28dp</item>
+        <item name="dshDialogBlur">24dp</item>
     </style>
 </resources>

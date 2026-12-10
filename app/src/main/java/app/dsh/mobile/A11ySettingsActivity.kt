@@ -6,7 +6,6 @@ import android.provider.Settings
 import android.widget.TextView
 import android.widget.Toast
 import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
  * 无障碍（v1.7.9）—— 设置 → 权限与能力 → 无障碍。
@@ -130,10 +129,11 @@ class A11ySettingsActivity : ThemedActivity() {
 
     /** 安全边界：只读说明（这些规则是代码里的硬约束，不是可配项）。 */
     private fun showSafety() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.a11y_row_safety)
-            .setMessage(R.string.a11y_safety_body)
-            .setPositiveButton(android.R.string.ok, null)
+        app.dsh.mobile.ui.DshDialog(this)
+            .icon(R.drawable.ic_shield)
+            .title(R.string.a11y_row_safety)
+            .message(R.string.a11y_safety_body)
+            .positive(android.R.string.ok)
             .show()
     }
 
