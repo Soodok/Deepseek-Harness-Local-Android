@@ -612,6 +612,19 @@ public class AmsHook {
                                                             else if (apkPath.contains("Traceur")) fpkgTmp = "com.android.traceur";
                                                             else if (apkPath.contains("SimAppDialog")) fpkgTmp = "com.android.simappdialog";
                                                             else if (apkPath.contains("dreams")) fpkgTmp = "com.android.dreams.basic";
+                                                            else if (apkPath.contains("/data/app/")) {
+                                                                // 第三级：从安装路径剥离包名。
+                                                                //   /data/app/~~X/app.dsh.runtime-<hash>[-<hash>]/base.apk
+                                                                //   → 取目录名里第一个含 '.' 的 '-' 段。
+                                                                String qq = apkPath.replace('\\', '/');
+                                                                int s1 = qq.lastIndexOf('/');
+                                                                String d1 = s1 > 0 ? qq.substring(0, s1) : qq;
+                                                                int s2 = d1.lastIndexOf('/');
+                                                                String lf = s2 >= 0 ? d1.substring(s2 + 1) : d1;
+                                                                int dsh = lf.indexOf('-');
+                                                                String hd = dsh > 0 ? lf.substring(0, dsh) : lf;
+                                                                if (hd.indexOf('.') > 0) fpkgTmp = hd;
+                                                            }
                                                         }
                                                         final String fpkg = fpkgTmp;
                                                         // ★推导未命中时必须吵：落到默认 com.android.egg 意味着日志里的 pkg

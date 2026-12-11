@@ -131,3 +131,37 @@ LAUNCH_PKG resolved=com.android.egg from apk=/data/app/…/base.apk
 | 正例 | 同时给 `HAPP_ACT_PKG=app.dsh.runtime` | `LAUNCH_PKG resolved=app.dsh.runtime`、`PROBE_ACT_ON_CREATE pkg=app.dsh.runtime` ×2 |
 
 即：**看到 WARN 就知道这一轮的 pkg 断言不能用**，不用再去猜。
+
+## 追加：包名三级推导（2026-12-11）
+
+现在不需要每次都传 `HAPP_ACT_PKG` 了，推导顺序：
+
+| 级 | 依据 | 例 |
+|---|---|---|
+| 1 | `HAPP_ACT_PKG` 显式参数 | `app.dsh.runtime` |
+| 2 | APK 路径含系统组件关键字（原四条分支） | `CapturePortalLogin`→`com.android.captiveportallogin` |
+| 3 | `/data/app/…/<pkg>-<hash>/base.apk` 取目录名首个含 `.` 的段 | `app.dsh.runtime-vHhit3mi…-76TF1A==` → `app.dsh.runtime` |
+| 兜底 | 全部不中 → `com.android.egg` 并打 `LAUNCH_PKG_WARN` | — |
+
+实测（**不设** `HAPP_ACT_PKG`）：
+
+```
+LAUNCH_PKG resolved=app.dsh.runtime from apk=/data/app/~~UH0gvpJhWnRBh-9z0hnwWA==/app.dsh.runtime-vHhit3miJJ0E608-76TF1A==/base.apk
+PROBE_ACT_ON_CREATE pkg=app.dsh.runtime
+PROBE_ACT_ON_CREATE pkg=app.dsh.runtime
+```
+
+即第三级生效、无 WARN。上一次同样的命令还落到 `com.android.egg` 并打 WARN（那时第三级还没加）。
+
+### 中途一次编译失败（记下来）
+
+第一版第三级用了 `String q` / `dir` / `slash` 这类短名，与同一方法里已有的局部变量重名：
+
+```
+AmsHook.java:619: error: variable q is already defined in method run()
+BOOTSTRAP_FAIL: javac failed
+```
+
+改名（`qq/s1/d1/s2/lf/dsh/hd`）后通过。
+**并且这次 `BOOTSTRAP_FAIL` 是 `BOOT_RC=1` 抓到的**——如果只看「跑出来的日志里有没有 PROBE_ACT」，
+会看到旧 dex 的输出（那次的 pkg 还是 egg）而误判成新逻辑没生效。
