@@ -602,12 +602,19 @@ public class AmsHook {
                                                                 apkPath, ClassLoader.getSystemClassLoader());
                                                         final ClassLoader fcl = cl2;
                                                         final String factCls = actCls;
-                                                        String fpkgTmp = "com.android.egg";
-                                                        if (apkPath.contains("CaptivePortalLogin")) fpkgTmp = "com.android.captiveportallogin";
-                                                        else if (apkPath.contains("Traceur")) fpkgTmp = "com.android.traceur";
-                                                        else if (apkPath.contains("SimAppDialog")) fpkgTmp = "com.android.simappdialog";
-                                                        else if (apkPath.contains("dreams")) fpkgTmp = "com.android.dreams.basic";
+                                                        // ★包名优先取 HAPP_ACT_PKG：原来只有「APK 路径含某个关键字」的四条
+                                                        //   硬编码分支，别的 APK（例如我们自己的 app.dsh.runtime）全部落到
+                                                        //   com.android.egg —— 于是探针日志里的 pkg 是错的，证据不可归因。
+                                                        String fpkgTmp = System.getenv("HAPP_ACT_PKG");
+                                                        if (fpkgTmp == null || fpkgTmp.length() == 0) {
+                                                            fpkgTmp = "com.android.egg";
+                                                            if (apkPath.contains("CaptivePortalLogin")) fpkgTmp = "com.android.captiveportallogin";
+                                                            else if (apkPath.contains("Traceur")) fpkgTmp = "com.android.traceur";
+                                                            else if (apkPath.contains("SimAppDialog")) fpkgTmp = "com.android.simappdialog";
+                                                            else if (apkPath.contains("dreams")) fpkgTmp = "com.android.dreams.basic";
+                                                        }
                                                         final String fpkg = fpkgTmp;
+                                                        System.out.println("LAUNCH_PKG resolved=" + fpkg + " from apk=" + apkPath);
                                                         final java.util.concurrent.CountDownLatch l2 =
                                                                 new java.util.concurrent.CountDownLatch(1);
                                                         android.os.Handler mh2 = new android.os.Handler(android.os.Looper.getMainLooper());

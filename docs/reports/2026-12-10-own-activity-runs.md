@@ -82,3 +82,31 @@ RuntimeException: Unable to instantiate application android.app.Application pack
 | onCreate 不再 NPE | onCreate 真的跑完，主线程，可观测输出 |
 
 即：这条路径可以当作「在无窗口环境下执行 Activity 生命周期代码」的载体。
+
+## 追加：包名归因已修（2026-12-11）
+
+上文遗留的 `PROBE_ACT_ON_CREATE pkg=com.android.egg` 已修。
+
+根因：`AmsHook` 里第二次启动的包名只有四条「APK 路径含某关键字」的硬编码分支，
+别的 APK（例如我们自己的 `app.dsh.runtime`）全部落到默认值 `com.android.egg`。
+
+改法：包名优先取 `HAPP_ACT_PKG`，未设置时才走原分支链，并打印推导结果：
+
+```java
+String fpkgTmp = System.getenv("HAPP_ACT_PKG");
+if (fpkgTmp == null || fpkgTmp.length() == 0) { /* 原四条分支 */ }
+System.out.println("LAUNCH_PKG resolved=" + fpkg + " from apk=" + apkPath);
+```
+
+复跑（真机 arm64 / 非 root）：
+
+```
+LAUNCH_PKG resolved=app.dsh.runtime from apk=/data/app/~~UH0gvpJhWnRBh-9z0hnwWA==/app.dsh.runtime-vHhit3miJJ0E608-76TF1A==/base.apk
+PROBE_ACT_ON_CREATE pkg=app.dsh.runtime
+PROBE_ACT_SUM 500500
+PROBE_ACT_ON_CREATE pkg=app.dsh.runtime
+PROBE_ACT_SUM 500500
+mActivities size=2
+```
+
+**证据现在可归因**：不是「某个叫 egg 的包里跑了点什么」，而是「`app.dsh.runtime` 的两份 Activity 实例在跑我们的代码」。
