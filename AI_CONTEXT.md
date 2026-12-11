@@ -1,3 +1,31 @@
+<!-- 2026-12-11 06:30 设备状态变更 -->
+## 设备状态变更（2026-12-11 06:30 EST）
+
+真机 `192.168.101.21:9000` **再次离线**：
+
+```
+adb devices            → 只剩 emulator-5554 / emulator-5570
+adb -s 192.168.101.21:9000 get-state → error: device not found
+ping 192.168.101.21   → Sent=2 Received=0 Lost=2 (100% loss)
+```
+
+### 影响
+
+- 12-11 早上那一串真机结论（R233 4/0、M7 10/0、M3 14/0、MATRIX 39/0、总门禁 A/B/C/E=PASS D=SKIP）**在其时间点成立且已留快照**（`docs/reports/2026-12-11-snapshot.log`），但在真机恢复前**无法复现**。
+- 现在能跑的只有模拟器：`MATRIX 42/0`、`M3 14/0`、`M7 10/0`、`R233 SKIP (arch)`、总门禁 `A/B/C/D=PASS E=SKIP`。
+- 需要 arm64 的项（R247、真机 R233、D 组要求 x86 反向）全部只能等设备回来。
+
+### 复核方式（设备回来后先做）
+
+```sh
+adb devices -l | grep 192.168.101.21
+ping -n 2 192.168.101.21
+SERIAL=192.168.101.21:9000 ABI=arm64 bash scripts/bootstrap_device.sh   # 应打印 TARGET … abi=arm64-v8a
+adb -s 192.168.101.21:9000 shell "sh /data/local/tmp/deliverable_gate.sh"
+```
+
+注意：不要把「12-11 早上的快照」当成「当前仍然为真」——**设备掉线期间这些 PASS 不可采信为现状**。
+
 <!-- 2026-12-11 早：bootstrap 目标设备硬校验 -->
 ## 2026-12-11：bootstrap 加「目标设备硬校验」，PASS 不再可能覆盖另一台设备
 
@@ -127,7 +155,7 @@ run-as app.dsh.runtime sh -c 'CLASSPATH=files/amshook.dex \
 
 ### 关键事实
 
-- 真机 `192.168.101.21:9000`（PLZ110 / arm64 / SDK 36 / uid 2000 非 root）**今天恢复在线**。
+- 真机 `192.168.101.21:9000`（PLZ110 / arm64 / SDK 36 / uid 2000 非 root）**2026-12-10 恢复在线，2026-12-11 06:30 再次离线**（见文末设备状态段）。
 - `bootstrap_device.sh` 第 15 行 `SERIAL` 默认是**真机**；在模拟器上必须显式 `SERIAL=emulator-5570`，否则静默推到真机（当天踩过，见 `2026-12-10-bootstrap-device-mixup.md`）。
 - 之前 `build/` 只有 x86_64 产物，**不是没编，是编不过**：aarch64 没有 `SYS_dup2/unlink/rename/mkdir/rmdir/link/symlink/mknod`（`2026-12-10-arm64-build-fix.md`）。
 
