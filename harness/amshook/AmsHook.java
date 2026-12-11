@@ -119,6 +119,17 @@ public class AmsHook {
                 dumpCallbacks(thread);
                 tryBind(thread);
             }
+            // ★ getContentProvider 不能返回 null：Activity onCreate 里 ContentResolver
+            //   会直接调 IContentProvider.call(...)，null 就是
+            //   "Attempt to invoke interface method … on a null object reference"（R233 卡点）。
+            //   这里给一个「什么都不做」的桩，让 onCreate 能继续往下走。
+            if (m.getName().startsWith("getContentProvider")) {
+                Object holder = stubProviderHolder(a);
+                if (holder != null) {
+                    System.out.println("AMS_CPH stub for " + m.getName());
+                    return holder;
+                }
+            }
             Class<?> rt = m.getReturnType();
             if (!rt.isPrimitive()) return null;
             if (rt == boolean.class) return Boolean.FALSE;
@@ -130,6 +141,46 @@ public class AmsHook {
             if (rt == float.class) return Float.valueOf(0f);
             if (rt == double.class) return Double.valueOf(0d);
             return null;
+        }
+
+        /** 构造一个 ContentProviderHolder，其 provider 是无副作用的 IContentProvider 桩。 */
+        static Object stubProviderHolder(Object[] a) {
+            try {
+                String auth = "dsh.stub";
+                for (Object o : a) if (o instanceof String) { auth = (String) o; break; }
+
+                Class<?> pi = Class.forName("android.content.pm.ProviderInfo");
+                Object info = pi.getConstructor().newInstance();
+                java.lang.reflect.Field fp = pi.getField("packageName");
+                fp.set(info, "dsh.stub");
+                java.lang.reflect.Field fn = pi.getField("name");
+                fn.set(info, "dsh.stub.Provider");
+                java.lang.reflect.Field fa = pi.getField("authority");
+                fa.set(info, auth);
+                Class<?> aic = Class.forName("android.content.pm.ApplicationInfo");
+                Object ai = aic.getConstructor().newInstance();
+                aic.getField("packageName").set(ai, "dsh.stub");
+                pi.getField("applicationInfo").set(info, ai);
+
+                Class<?> cph = Class.forName("android.app.ContentProviderHolder");
+                Object holder = cph.getConstructor(pi).newInstance(info);
+
+                Class<?> icp = Class.forName("android.content.IContentProvider");
+                Object prov = java.lang.reflect.Proxy.newProxyInstance(
+                        AmsHook.class.getClassLoader(), new Class<?>[]{icp},
+                        new java.lang.reflect.InvocationHandler() {
+                            @Override public Object invoke(Object pp, Method mm, Object[] aa) {
+                                System.out.println("CP_CALL " + mm.getName());
+                                return defVal(mm.getReturnType());
+                            }
+                        });
+                cph.getField("provider").set(holder, prov);
+                cph.getField("noReleaseNeeded").setBoolean(holder, true);
+                return holder;
+            } catch (Throwable t) {
+                System.out.println("AMS_CPH_ERR " + t);
+                return null;
+            }
         }
 
         static Object defVal(Class<?> c) {
