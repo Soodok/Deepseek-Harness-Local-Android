@@ -1,3 +1,51 @@
+<!-- 2026-12-11 早：bootstrap 目标设备硬校验 -->
+## 2026-12-11：bootstrap 加「目标设备硬校验」，PASS 不再可能覆盖另一台设备
+
+### 问题
+
+`SERIAL` 默认值是真机 serial（`192.168.101.21:9000`）。在模拟器上不加 `SERIAL=emulator-5570`，
+脚本会**静默把产物推到真机**，然后照样打印 `BOOTSTRAP_RESULT=PASS`。
+12-10 那次「换 loader 后总门禁 PASS」就是这么错的——PASS 覆盖的是另一台设备。
+
+### 改法（`scripts/bootstrap_device.sh`，新增 0/5 步）
+
+```sh
+step '0/5 校验目标设备'
+DEV_STATE=$("$ADB" -s "$SERIAL" get-state 2>&1 | tr -d '\r')
+[ "$DEV_STATE" = "device" ] || fail "device not ready: $SERIAL ($DEV_STATE)"
+DEV_MODEL=$(A shell getprop ro.product.model 2>/dev/null | tr -d '\r')
+DEV_ABI=$(A shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r')
+echo "  TARGET serial=$SERIAL model=$DEV_MODEL abi=$DEV_ABI  build_abi=$ABI"
+case "$ABI:$DEV_ABI" in
+  arm64:arm64-v8a|arm64:arm64) ;;
+  x86_64:x86_64|x86_64:x86) ;;
+  *) fail "ABI 不匹配：编译的是 $ABI，设备 $SERIAL 是 $DEV_ABI" ;;
+esac
+```
+
+### 三态实测
+
+| 状态 | 命令 | 结果 |
+|---|---|---|
+| 正例（模拟器） | `SERIAL=emulator-5570 ABI=x86_64` | `TARGET … abi=x86_64`、`PASS`、rc=0 |
+| 正例（真机） | `SERIAL=192.168.101.21:9000 ABI=arm64` | `TARGET … model=PLZ110 abi=arm64-v8a`、`PASS`、rc=0 |
+| 负对照 | `SERIAL=真机 ABI=x86_64` | `BOOTSTRAP_FAIL: ABI 不匹配`、**REAL_RC=1** |
+
+### 回归（双设备总门禁，rc 全部 0）
+
+```
+真机 arm64 ：A=PASS B=PASS C=PASS E=PASS  D=SKIP (arch)  DELIVERABLE_GATE=PASS
+模拟器 x86_64：A=PASS B=PASS C=PASS E=SKIP  D=PASS        DELIVERABLE_GATE=PASS
+```
+
+### 现在 `BOOTSTRAP_RESULT=PASS` 的含义
+
+1. 目标设备就是日志里 `TARGET serial=…` 那台；
+2. 它的架构与本次编译架构一致；
+3. 清单全部文件 sha256 与本地一致。
+
+文件：`docs/reports/2026-12-11-bootstrap-target-check.md`（提交 `57c19897`）
+
 <!-- 2026-12-10 夜：R233 三轮 -->
 ## 2026-12-10 夜：R233（假 AMS 跑 Activity）三轮递进
 
