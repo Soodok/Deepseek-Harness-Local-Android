@@ -614,6 +614,14 @@ public class AmsHook {
                                                             else if (apkPath.contains("dreams")) fpkgTmp = "com.android.dreams.basic";
                                                         }
                                                         final String fpkg = fpkgTmp;
+                                                        // ★推导未命中时必须吵：落到默认 com.android.egg 意味着日志里的 pkg
+                                                        //   是不可信的（12-11 前就是这样，探针报告写成 egg 才暴露）。
+                                                        if (System.getenv("HAPP_ACT_PKG") == null
+                                                                && fpkg.equals("com.android.egg")
+                                                                && !apkPath.contains("EasterEgg")) {
+                                                            System.out.println("LAUNCH_PKG_WARN unresolved apk=" + apkPath
+                                                                    + " defaulting to com.android.egg (set HAPP_ACT_PKG)");
+                                                        }
                                                         System.out.println("LAUNCH_PKG resolved=" + fpkg + " from apk=" + apkPath);
                                                         final java.util.concurrent.CountDownLatch l2 =
                                                                 new java.util.concurrent.CountDownLatch(1);

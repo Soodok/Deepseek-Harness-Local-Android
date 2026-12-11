@@ -110,3 +110,24 @@ mActivities size=2
 ```
 
 **证据现在可归因**：不是「某个叫 egg 的包里跑了点什么」，而是「`app.dsh.runtime` 的两份 Activity 实例在跑我们的代码」。
+
+## 追加：推导未命中现在会明确报警（2026-12-11）
+
+包名优先取 `HAPP_ACT_PKG` 之后还剩一个隐患：**不设它时静默落到默认 `com.android.egg`**，
+日志里的 `pkg` 看起来正常，其实不可信。
+
+现在未命中会打：
+
+```
+LAUNCH_PKG_WARN unresolved apk=/data/app/…/base.apk defaulting to com.android.egg (set HAPP_ACT_PKG)
+LAUNCH_PKG resolved=com.android.egg from apk=/data/app/…/base.apk
+```
+
+对照：
+
+| 状态 | 命令 | 输出 |
+|---|---|---|
+| 负对照（不设 PKG） | 只给 `HAPP_ACT_APK` | `LAUNCH_PKG_WARN … defaulting to com.android.egg` |
+| 正例 | 同时给 `HAPP_ACT_PKG=app.dsh.runtime` | `LAUNCH_PKG resolved=app.dsh.runtime`、`PROBE_ACT_ON_CREATE pkg=app.dsh.runtime` ×2 |
+
+即：**看到 WARN 就知道这一轮的 pkg 断言不能用**，不用再去猜。
