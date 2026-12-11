@@ -165,10 +165,29 @@ public class AmsHook {
                         // ★ 必须指向「真的有 <activity> 的 APK」。BasicDreams 只有 <service>，用它投递必然失败。
                         String actApk = System.getenv("HAPP_ACT_APK") != null
                                 ? System.getenv("HAPP_ACT_APK") : "/system/app/EasterEgg/EasterEgg.apk";
-                        String actPkg = actApk.contains("EasterEgg") ? "com.android.egg" : "com.android.dreams.basic";
-                        String actCls = System.getenv("HAPP_ACT_CLS") != null
-                                ? System.getenv("HAPP_ACT_CLS") : (actPkg.equals("com.android.egg")
-                                        ? "com.android.egg.landroid.MainActivity" : "com.android.dreams.basic.Colors");
+                        // ★包名不再靠 APK 里是否含 "EasterEgg" 猜：那样任何别的 APK 都会被
+                        //   映射成 com.android.dreams.basic（真机重跑 CaptivePortal 时踩到，
+                        //   intent 被打成 com.android.dreams.basic/.Colors，等于没换对象）。
+                        //   优先用 HAPP_ACT_PKG 显式指定，否则从 APK 路径倒数第二段推导。
+                        String actPkg = System.getenv("HAPP_ACT_PKG");
+                        if (actPkg == null || actPkg.length() == 0) {
+                            String p2 = actApk.replace('\\', '/');
+                            int slash = p2.lastIndexOf('/');
+                            String dir = slash > 0 ? p2.substring(0, slash) : p2;
+                            int slash2 = dir.lastIndexOf('/');
+                            actPkg = slash2 >= 0 ? dir.substring(slash2 + 1) : "com.android.egg";
+                            if (actPkg.equals("EasterEgg")) actPkg = "com.android.egg";
+                        }
+                        String actCls = System.getenv("HAPP_ACT_CLS");
+                        if (actCls == null || actCls.length() == 0) {
+                            if (actPkg.equals("com.android.egg")) {
+                                actCls = "com.android.egg.landroid.MainActivity";
+                            } else {
+                                // 别的 APK 猜不出类名 —— 显式提示，不要静默用错类
+                                System.out.println("LAUNCH_WARN HAPP_ACT_CLS not set for pkg=" + actPkg);
+                                actCls = actPkg + ".MainActivity";
+                            }
+                        }
                         android.content.Intent in = new android.content.Intent();
                         in.setClassName(actPkg, actCls);
                         android.content.pm.ActivityInfo ai = new android.content.pm.ActivityInfo();
