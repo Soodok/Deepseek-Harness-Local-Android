@@ -615,9 +615,19 @@ public class AmsHook {
                                                             public void run() {
                                                                 for (int li = 0; li < 2; li++) {
                                                                 try {
-                                                                    Object act = mA.invoke(inst, fcl, factCls,
+                                                                    // A→B：第二次可用 HAPP_ACT2_CLS 换一个类（同 APK 内），
+                                                                    // 这样两次启动就是两个不同 Activity，而不是同一个类起两遍。
+                                                                    String clsUse = factCls;
+                                                                    String pkgUse = fpkg;
+                                                                    if (li == 1) {
+                                                                        String c2 = System.getenv("HAPP_ACT2_CLS");
+                                                                        if (c2 != null && c2.length() > 0) clsUse = c2;
+                                                                        String p2 = System.getenv("HAPP_ACT2_PKG");
+                                                                        if (p2 != null && p2.length() > 0) pkgUse = p2;
+                                                                    }
+                                                                    Object act = mA.invoke(inst, fcl, clsUse,
                                                                             android.content.Intent.makeMainActivity(
-                                                                                    new android.content.ComponentName(fpkg, factCls)));
+                                                                                    new android.content.ComponentName(pkgUse, clsUse)));
                                                                     System.out.println("LAUNCH_NEWACT" + li + " ok " + act + " class=" + (act != null ? act.getClass().getName() : "null"));
                                                                     // 直接反射调 handleLaunchActivity，绕开 TransactionExecutor
                                                                     try {
