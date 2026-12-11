@@ -50,11 +50,26 @@ case "$DABI" in
   x86_64) DR8=$(run-as $PKG sh -c 'sh /data/local/tmp/r8gate.sh' 2>&1 | /system/bin/grep '^R8_GATE PASS'); echo "$DR8" ;;
   *) echo "SKIP D: r8 门禁依赖 x86_64 rootfs（当前 abi=$DABI，rootfs=alpine x86）"; D_SKIP=1 ;;
 esac
+echo '===== E: r233 activity (r233_two_acts) ====='
+ER233=$(sh /data/local/tmp/r233_two_acts.sh 2>&1)
+echo "$ER233" | grep -E '^PASS|^FAIL|^SKIP|R233_GATE|PRECHECK'
+E_SKIP=0
+case "$ER233" in
+  *'SKIP r233'*) E_SKIP=1; E_STATE=SKIP; echo 'E=SKIP (arch)' ;;
+  *'FAIL=0'*)    E_STATE=PASS; echo 'E=PASS' ;;
+  *)             E_STATE=FAIL; echo 'E=FAIL' ;;
+esac
 echo '===== SUMMARY ====='
 OC=0
 case "$A" in *'FAIL=0'*) echo 'A=PASS';; *) echo 'A=FAIL'; OC=1;; esac
 case "$B" in *'FAIL=0'*) echo 'B=PASS';; *) echo 'B=FAIL'; OC=1;; esac
 echo "C=$C"; [ "$C" = PASS ] || OC=1
+echo "E=$E_STATE"
+case "$E_STATE" in
+  SKIP) ;;          # 架构不具备，不计回归
+  PASS) ;;
+  *)    OC=1 ;;
+esac
 if [ "$D_SKIP" = "1" ]; then
   echo 'D=SKIP (arch)'
 else
