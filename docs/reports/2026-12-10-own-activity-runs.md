@@ -165,3 +165,12 @@ BOOTSTRAP_FAIL: javac failed
 改名（`qq/s1/d1/s2/lf/dsh/hd`）后通过。
 **并且这次 `BOOTSTRAP_FAIL` 是 `BOOT_RC=1` 抓到的**——如果只看「跑出来的日志里有没有 PROBE_ACT」，
 会看到旧 dex 的输出（那次的 pkg 还是 egg）而误判成新逻辑没生效。
+
+### 改动后的回归（真机 arm64，rc 取被测进程）
+
+```
+M7_MATRIX  PASS=10 FAIL=0 TOTAL=10   RC=0
+R233_GATE  PASS=4  FAIL=0 TOTAL=4    RC=0
+```
+
+包名推导改动落在共享代码里，两条 M7/R233 链路都必须复跑——都绿。
