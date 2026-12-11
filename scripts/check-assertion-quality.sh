@@ -10,7 +10,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(dirname "$HERE")"
 AUDIT="$HERE/probes/gate_assert_audit.sh"
 
-GATES=(m2_matrix.sh m3_matrix.sh m7_matrix.sh r171_m5_matrix.sh r203_m6_matrix.sh r8_fdpass_gate.sh deliverable_gate.sh)
+GATES=(m2_matrix.sh m3_matrix.sh m7_matrix.sh r171_m5_matrix.sh r203_m6_matrix.sh r8_fdpass_gate.sh deliverable_gate.sh r233_two_acts.sh)
 
 # 允许保留的候选（每条都要写清「除被测对象还有谁产生该串」的答案）：
 #   r8_fdpass_gate.sh:67  负对照——要求别人那条 ANDROID_SOCKET_adbd 映射成 fdc=-1，
@@ -25,6 +25,8 @@ GATES=(m2_matrix.sh m3_matrix.sh m7_matrix.sh r171_m5_matrix.sh r203_m6_matrix.s
 #   m2_matrix.sh:81,110,112  BIONIC_OK / PROXY_INSTALLED / BIND returned OK
 #                         程序自打印 token，错误信息不会含
 #   m2_matrix.sh:114      "Basic Daydreams"  资源字符串值
+#   r233_two_acts.sh 目前 0 条候选：两次启动断言已锚定 "ok com." 前缀（含 \.）防 null 假绿；
+#                    HLA_ERR 用 grep -c 赋值、不在本审计的 grep -q 形态里。纳入 GATES 是为将来改动兜底。
 ALLOW="r8_fdpass_gate.sh:67 m2_matrix.sh:42 m2_matrix.sh:43 m2_matrix.sh:46 m2_matrix.sh:50 m2_matrix.sh:59 m2_matrix.sh:61 m2_matrix.sh:62 m2_matrix.sh:73 m2_matrix.sh:74 m2_matrix.sh:75 m2_matrix.sh:76 m2_matrix.sh:77 m2_matrix.sh:81 m2_matrix.sh:83 m2_matrix.sh:119 m2_matrix.sh:121"
 
 fail=0
