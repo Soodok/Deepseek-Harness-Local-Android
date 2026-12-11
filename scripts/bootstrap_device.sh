@@ -38,6 +38,23 @@ step() { echo; echo "== $*"; }
 
 A() { "$ADB" -s "$SERIAL" "$@"; }
 
+# ★TARGET_CHECK：把「到底推给了哪台设备」变成硬校验。
+#   踩过的坑（2026-12-10）：SERIAL 默认值是真机 serial，在模拟器上不加 SERIAL=emulator-5570
+#   就静默推到了真机，脚本照样打印 BOOTSTRAP_RESULT=PASS —— 于是「PASS」其实覆盖的是另一台设备。
+#   这里加两道：① 打印目标设备的 serial/model/abi（让日志自己能回答「推给了谁」）
+#            ② 编译架构与设备架构不符直接失败（这是上面那个坑的判定条件）
+step '0/5 校验目标设备'
+DEV_STATE=$("$ADB" -s "$SERIAL" get-state 2>&1 | tr -d '\r')
+[ "$DEV_STATE" = "device" ] || fail "device not ready: $SERIAL ($DEV_STATE)"
+DEV_MODEL=$(A shell getprop ro.product.model 2>/dev/null | tr -d '\r')
+DEV_ABI=$(A shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r')
+echo "  TARGET serial=$SERIAL model=$DEV_MODEL abi=$DEV_ABI  build_abi=$ABI"
+case "$ABI:$DEV_ABI" in
+  arm64:arm64-v8a|arm64:arm64) ;;
+  x86_64:x86_64|x86_64:x86) ;;
+  *) fail "ABI 不匹配：编译的是 $ABI，设备 $SERIAL 是 $DEV_ABI（推过去的二进制跑不起来）" ;;
+esac
+
 # 设备上的目标清单：名字 -> 仓库里的来源
 # 校验方式是 sha256 对比，不用 mtime（推送会改 mtime）
 declare_manifest() {
