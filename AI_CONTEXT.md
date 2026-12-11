@@ -1,3 +1,50 @@
+<!-- 2026-12-10 夜：R233 三轮 -->
+## 2026-12-10 夜：R233（假 AMS 跑 Activity）三轮递进
+
+### 现在的结论
+
+| 能力 | 状态 | 证据 |
+|---|---|---|
+| 创建并登记 1 个 Activity | ✅ | `LAUNCH_NEWACT ok` + `mActivities size=1` |
+| 两次启动同一类 | ✅ | `LAUNCH_NEWACT0/1`、`size=2`、`HLA_ERR=0`、稳定 3 分钟 |
+| 两个**不同类**（A→B 创建层） | ✅ | MainActivity + QuaresActivity → `size=2` |
+| onCreate 走完（不依赖系统权限的 Activity） | ✅ | CaptivePortalLogin：`HLA_ERR=0`、`CP_CALL asBinder/call/query` |
+| onCreate 走完（依赖 PMS 的 Activity） | ❌ | EasterEgg MainActivity → `SecurityException: Attempt to change component state` |
+| 可见窗口 / 可交互跳转 | ❌ | 需真实 WMS + SurfaceFlinger |
+
+### 三个关键实现（都在 `harness/amshook/AmsHook.java`）
+
+1. **IContentProvider 桩**：假 AMS 的 `getContentProvider*` 返回 `ContentProviderHolder`，其 provider 是 `IContentProvider` 动态代理，所有方法返回默认值。
+   修掉了 `NPE: IContentProvider.call(...) on a null object reference`。
+2. **包名推导**：原来写死 `actApk.contains("EasterEgg") ? com.android.egg : com.android.dreams.basic`，
+   任何别的 APK 都被映射成 dreams.basic。现支持 `HAPP_ACT_PKG` 显式指定，否则按 APK 路径倒数第二段推导；类名缺失时打 `LAUNCH_WARN`。
+3. **第二次换类**：`HAPP_ACT2_PKG` / `HAPP_ACT2_CLS`，用于 A→B。
+
+### 复跑命令（真机非 root）
+
+```sh
+run-as app.dsh.runtime sh -c 'CLASSPATH=files/amshook.dex \
+  HAPP_CLASS=android.app.Application \
+  HAPP_ACT_APK=/system/app/CaptivePortalLogin/CaptivePortalLogin.apk \
+  HAPP_ACT_PKG=com.android.captiveportallogin \
+  HAPP_ACT_CLS=com.android.captiveportallogin.CaptivePortalLoginActivity \
+  app_process /system/bin AmsHook'
+```
+
+判读：`grep -c LAUNCH_NEWACT`、`grep -o 'mActivities size=[0-9]*'`、`grep -c HLA_ERR`。
+
+### 这条线的边界（写死，别再试）
+
+- 目标 Activity 的 onCreate 若要求系统身份（改别的包组件状态、读系统 Provider），**非 root 必然被 PMS 拒**；
+  这不是桥接缺陷，是权限模型。
+- 可见/可交互需要真实 WMS + SurfaceFlinger，属 M6 边界（R189/R198-212 已定）。
+
+### 文件
+
+- `docs/reports/2026-12-10-r233-two-launches.md`（两次创建 + 包名缺陷）
+- `docs/reports/2026-12-10-r233-cp-stub.md`（CP 桩，HLA_ERR=0、稳定 3 分钟）
+- `docs/reports/2026-12-10-r233-a-to-b.md`（A→B 异类创建 + PMS 卡点）
+
 <!-- 2026-12-10 深夜：双设备全门禁 -->
 ## 2026-12-10 深夜：真机 arm64 与模拟器 x86_64 全门禁同规格跑通
 
