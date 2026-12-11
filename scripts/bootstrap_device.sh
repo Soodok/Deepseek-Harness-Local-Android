@@ -158,7 +158,7 @@ while read -r NAME SRC; do
 done < "$MANIFEST"
 
 step '门禁脚本'
-for s in r171_m5_matrix.sh r203_m6_matrix.sh deliverable_gate.sh ss_diag.sh r8_fdpass_gate.sh r247_m7_nk.sh m2_matrix.sh m3_matrix.sh m7_matrix.sh; do
+for s in r171_m5_matrix.sh r203_m6_matrix.sh deliverable_gate.sh ss_diag.sh r8_fdpass_gate.sh r247_m7_nk.sh r233_two_acts.sh m2_matrix.sh m3_matrix.sh m7_matrix.sh; do
   SRC="$(pwd)/scripts/probes/$s"
   [ -f "$SRC" ] || { echo "  MISS $s"; continue; }
   WSRC="$(cygpath -m "$SRC")"
