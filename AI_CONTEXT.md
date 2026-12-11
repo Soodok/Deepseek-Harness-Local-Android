@@ -1,3 +1,32 @@
+<!-- 2026-12-10 深夜：双设备全门禁 -->
+## 2026-12-10 深夜：真机 arm64 与模拟器 x86_64 全门禁同规格跑通
+
+### 结果（`docs/reports/2026-12-10-snapshot-both.log`）
+
+| 门禁 | 真机 arm64（非 root） | 模拟器 x86_64 |
+|---|---|---|
+| M2 容器矩阵 | `PASS=39 FAIL=0`（4 SKIP） | `PASS=42 FAIL=0`（1 SKIP） |
+| M3 init 矩阵 | `PASS=14 FAIL=0` | `PASS=14 FAIL=0` |
+| M7 AMS 矩阵 | `PASS=10 FAIL=0` | `PASS=10 FAIL=0` |
+| 总门禁 A/B/C/D | `PASS`（D=SKIP 架构） | `PASS`（D=16/16） |
+
+### 真机首次跑通时修的判据问题（都属判据缺陷，不是能力问题）
+
+| 项 | 问题 | 修法 |
+|---|---|---|
+| `sqlite_count` | `if $(cmd \| head)` 判的是 head 的退出码，恒 0 → 没装被判成装了 | 改 `test -x` |
+| `sys_class` | 真机 `/sys/class` 首项大写（`SYNX_DEVICE_NAME`） | `[a-z]` → `[A-Za-z]` |
+| `err_enotempty` | 靠 `rmdir /tmp` 触发，空 /tmp 上不成立 | 自造非空目录 |
+| `m7_appctx` / `m7_matrix` | 断言英文文案 `Basic Daydreams`，中文 ROM 是另一串 | 断言资源 ID `0x7f050000` |
+| `net_unix` | guest 在 shell 域 unix bind EACCES | 记 SKIP 并打印原因 |
+| M3 `PRECHECK_FAIL` | `adb push` 保留 644，miniinit 不可执行 | bootstrap 新增「设备侧补执行位」 |
+
+### 跨架构要点（新增）
+
+- `m2_matrix.sh` 的 `INTERP` 已可配：x86_64 用 `/lib/ld-musl-x86_64.so.1`，aarch64 用 `/lib/ld-musl-aarch64.so.1`。
+- 真机 arm64 的 rootfs 在 `/data/local/tmp/rootfs-arm64`，`statprobe`/`netprobe` 需 arm64 静态版（本轮编好并推入 `rootfs-arm64/tmp/`）。
+- `m7_matrix.sh` 的 `OUT` 已可配（App 域写不了 `/data/local/tmp`）。
+
 <!-- 2026-12-10 晚：arm64 编译修复 + 真机 R247 -->
 ## 2026-12-10 晚：arm64 首次编得出来，真机 R247 13/13
 
