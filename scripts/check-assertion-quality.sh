@@ -69,6 +69,15 @@ if [ -n "$PIPE_HITS" ]; then
 fi
 echo "PIPE_IF_TRAPS=$(echo "$PIPE_HITS" | grep -c . || true)"
 
+# ── 本地化陷阱：断言里写两个首字母大写的英文词（产品名/UI 文案）——
+#    中文 ROM 上解析出的是本地化文案，这类断言必然假红。断言资源 ID 而不是文案。
+LOC_HITS=$(echo "$OUT" | grep '^LOCALIZED' || true)
+if [ -n "$LOC_HITS" ]; then
+  echo "$LOC_HITS" | while IFS= read -r l; do echo "  LOCALIZED  $(echo "$l" | sed 's/^LOCALIZED //')"; done
+  fail=$((fail+1))
+fi
+echo "LOCALIZED_TEXT=$(echo "$LOC_HITS" | grep -c . || true)"
+
 if [ "$fail" -gt 0 ]; then
   echo "ASSERT_QUALITY=FAIL unexpected=$fail"
   exit 1

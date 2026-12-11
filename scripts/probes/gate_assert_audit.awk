@@ -4,6 +4,11 @@ function judge(pat, tag,   weak) {
   weak = 1;
   if (pat ~ /[=:^]/) weak = 0;
   if (pat ~ /\.\*/) weak = 0;
+  # 本地化陷阱：断言里写「两个首字母大写的英文词」（如 Basic Daydreams）——
+  # 中文 ROM 上解析出的是本地化文案，这类断言必然假红。断言 ID 而不是文案。
+  if (pat ~ /[A-Z][a-z]+ [A-Z][a-z]+/) {
+    printf "LOCALIZED %s:%d  pattern=[%s]\n", FILENAME, NR, pat;
+  }
   if (weak) printf "REVIEW %s:%d  %s=[%s]\n", FILENAME, NR, tag, pat;
 }
 {
