@@ -99,7 +99,7 @@ if [ "$MODE" != "--verify" ]; then
   AM="$(cygpath -m "$(pwd)/harness/amshook")"
   ( cd "$AM" && rm -rf "$OUT/dexcls" && mkdir -p "$OUT/dexcls" \
     && javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$SDK_PLATFORM" \
-           -d "$OUT/dexcls" AmsHook.java MyApp.java Reflect.java ) || fail 'javac failed'
+           -d "$OUT/dexcls" AmsHook.java MyApp.java Reflect.java ProbeActivity.java ) || fail 'javac failed'
   ( cd "$AM" && ls "$OUT"/dexcls/*.class > "$OUT/cls.txt" ) || fail 'class list failed'
   ( cd "$AM" && "$D8" --min-api 29 --output "$OUT" $(cat "$OUT/cls.txt") ) || fail 'd8 failed'
   cp "$OUT/classes.dex" "$OUT/amshook.dex"
