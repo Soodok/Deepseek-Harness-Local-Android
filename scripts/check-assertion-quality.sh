@@ -15,17 +15,17 @@ GATES=(m2_matrix.sh m3_matrix.sh m7_matrix.sh r171_m5_matrix.sh r203_m6_matrix.s
 # 允许保留的候选（每条都要写清「除被测对象还有谁产生该串」的答案）：
 #   r8_fdpass_gate.sh:67  负对照——要求别人那条 ANDROID_SOCKET_adbd 映射成 fdc=-1，
 #                         case 只筛相关行，真正判据是内层 fdc=-1
-#   m2_matrix.sh:41,60    "Linux version" 内核串，只来自 /proc/version
+#   m2_matrix.sh:42,61  "Linux version" 内核串，只来自 /proc/version
 #   m2_matrix.sh:42,61    "processor"     同上 /proc/cpuinfo
 #   m2_matrix.sh:45       "3\.20"         Alpine 版本号
 #   m2_matrix.sh:49       "00 00 00 00"    /dev/zero 真实字节
 #   m2_matrix.sh:58       "/bin/busybox"   readlink 目标
-#   m2_matrix.sh:71-75    5 条 errno 文案  被测对象本身就是该字符串
+#   m2_matrix.sh:73-77  5 条 errno 文案  被测对象本身就是该字符串
 #   m2_matrix.sh:79       "Read-only file system" 同上（EROFS）
 #   m2_matrix.sh:81,110,112  BIONIC_OK / PROXY_INSTALLED / BIND returned OK
 #                         程序自打印 token，错误信息不会含
 #   m2_matrix.sh:114      "Basic Daydreams"  资源字符串值
-ALLOW="r8_fdpass_gate.sh:67 m2_matrix.sh:41 m2_matrix.sh:42 m2_matrix.sh:45 m2_matrix.sh:49 m2_matrix.sh:58 m2_matrix.sh:60 m2_matrix.sh:61 m2_matrix.sh:71 m2_matrix.sh:72 m2_matrix.sh:73 m2_matrix.sh:74 m2_matrix.sh:75 m2_matrix.sh:79 m2_matrix.sh:81 m2_matrix.sh:110 m2_matrix.sh:112 m2_matrix.sh:114"
+ALLOW="r8_fdpass_gate.sh:67 m2_matrix.sh:42 m2_matrix.sh:43 m2_matrix.sh:46 m2_matrix.sh:50 m2_matrix.sh:59 m2_matrix.sh:61 m2_matrix.sh:62 m2_matrix.sh:73 m2_matrix.sh:74 m2_matrix.sh:75 m2_matrix.sh:76 m2_matrix.sh:77 m2_matrix.sh:81 m2_matrix.sh:83 m2_matrix.sh:119 m2_matrix.sh:121"
 
 fail=0
 PATHS=()
@@ -60,6 +60,14 @@ while IFS= read -r line; do
 done <<EOF
 $OUT
 EOF
+
+# ── 管道陷阱：if VAR=$(cmd | foo) —— if 判的是 foo 的退出码，缺件会被判成存在 ──
+PIPE_HITS=$(echo "$OUT" | grep '^PIPE_IF' || true)
+if [ -n "$PIPE_HITS" ]; then
+  echo "$PIPE_HITS" | while IFS= read -r l; do echo "  PIPE_TRAP  $(echo "$l" | sed 's/^PIPE_IF //')"; done
+  fail=$((fail+1))
+fi
+echo "PIPE_IF_TRAPS=$(echo "$PIPE_HITS" | grep -c . || true)"
 
 if [ "$fail" -gt 0 ]; then
   echo "ASSERT_QUALITY=FAIL unexpected=$fail"

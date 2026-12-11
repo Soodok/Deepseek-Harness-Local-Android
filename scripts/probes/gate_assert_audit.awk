@@ -7,6 +7,10 @@ function judge(pat, tag,   weak) {
   if (weak) printf "REVIEW %s:%d  %s=[%s]\n", FILENAME, NR, tag, pat;
 }
 {
+  # 管道陷阱：if X=$(cmd | foo) 的退出码来自管道末端 —— 缺件会被判成存在（假绿高危）
+  if ($0 ~ /if [A-Za-z_][A-Za-z_0-9]*=\$\([^)]*[^|][|][^|]/) {   # 只认 if VAR=$(… | …)，且排除 ||
+    printf "PIPE_IF %s:%d  %s\n", FILENAME, NR, substr($0, 1, 90);
+  }
   if ($0 ~ /^[ \t]*ck [a-z_0-9]+[ \t]+"\$o[0-9]"/) {
     n = split($0, a, "'");
     if (n >= 3) judge(a[2], "ck");

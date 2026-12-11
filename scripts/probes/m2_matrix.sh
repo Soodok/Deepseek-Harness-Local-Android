@@ -83,7 +83,7 @@ ck system_mounted  "$o5" 'SYS_LS:.*apex'
 ck bionic_exec     "$o5" 'BIONIC_OK'
 
 echo '== 工具链（R-D1/R231/R232）'
-o6=$(G 'bb=/bin/busybox; if G=$(/usr/bin/gcc --version 2>/dev/null | $bb head -1); then [ -n "$G" ] && echo "GCC_OK:$G" || echo NO_GCC; else echo NO_GCC; fi; if $bb test -x /usr/bin/sqlite3; then echo "SQLITE_OK:$S"; /usr/bin/sqlite3 /tmp/m.db "create table if not exists t(a); delete from t; insert into t values(1),(2); select count(*) from t;"; else echo NO_SQLITE; fi; /tmp/netprobe')
+o6=$(G 'bb=/bin/busybox; if $bb test -x /usr/bin/gcc; then G=$(/usr/bin/gcc --version 2>/dev/null | $bb head -1); [ -n "$G" ] && echo "GCC_OK:$G" || echo NO_GCC; else echo NO_GCC; fi; if $bb test -x /usr/bin/sqlite3; then echo "SQLITE_OK:$S"; /usr/bin/sqlite3 /tmp/m.db "create table if not exists t(a); delete from t; insert into t values(1),(2); select count(*) from t;"; else echo NO_SQLITE; fi; /tmp/netprobe')
 # gcc 未安装（精简 rootfs 默认没有）记 SKIP；装了但跑不起来会让断言真红
 if echo "$o6" | grep -q "NO_GCC"; then
     echo "  SKIP gcc_present (gcc not installed in this rootfs)"
