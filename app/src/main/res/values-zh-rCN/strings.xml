@@ -308,7 +308,7 @@
     <string name="ext_reinstall_start">开始重装 %1$s …</string>
     <string name="ext_more_cd">更多操作</string>
     <string name="ext_tool_check">一键检测</string>
-    <string name="ext_tool_install_all">一键安装全部</string>
+    <string name="ext_tool_install_all">全部安装</string>
     <string name="ext_tool_repair">修复损坏</string>
     <string name="ext_check_title">扩展健康检查</string>
     <string name="ext_check_all_ok">已装 %1$d 个扩展，全部正常 ✓</string>

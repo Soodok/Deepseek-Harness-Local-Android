@@ -25,6 +25,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.loadingindicator.LoadingIndicator
 import com.google.android.material.progressindicator.LinearProgressIndicator
@@ -353,7 +354,7 @@ class ExtensionStoreActivity : ThemedActivity() {
         /** Official tonal / filled / outlined action buttons; only one is visible. */
         val actionTonal: MaterialButton,
         val actionFilled: MaterialButton,
-        val actionOutlined: MaterialButton,
+        val actionText: MaterialButton,
         val more: MaterialButton,
         val versionScroll: View,
         val versions: ChipGroup,
@@ -371,7 +372,7 @@ class ExtensionStoreActivity : ThemedActivity() {
             state = view.findViewById(R.id.extState),
             actionTonal = view.findViewById(R.id.extActionTonal),
             actionFilled = view.findViewById(R.id.extActionFilled),
-            actionOutlined = view.findViewById(R.id.extActionOutlined),
+            actionText = view.findViewById(R.id.extActionText),
             more = view.findViewById(R.id.extMore),
             versionScroll = view.findViewById(R.id.extVersionScroll),
             versions = view.findViewById(R.id.extVersions),
@@ -716,7 +717,7 @@ class ExtensionStoreActivity : ThemedActivity() {
             // All three official action buttons hide while the row shows progress.
             refs.actionTonal.visibility = View.GONE
             refs.actionFilled.visibility = View.GONE
-            refs.actionOutlined.visibility = View.GONE
+            refs.actionText.visibility = View.GONE
             refs.more.visibility = View.GONE
             val p = task?.progress ?: 0f
             if (p <= 0f) {
@@ -747,45 +748,56 @@ class ExtensionStoreActivity : ThemedActivity() {
                 linuxUnavailable -> {
                     // No such package in the container: grey out and disable (tapping it
                     // only yields "ERROR: unable to select packages").
-                    showAction(refs, ActionStyle.OUTLINED, getString(R.string.ext_linux_action_unavailable), false)
+                    showAction(refs, ActionStyle.TEXT, getString(R.string.ext_linux_action_unavailable), false)
                     disableAction(refs)
                 }
                 termuxUnavailable -> {
                     // The reverse case (v1.6.20): the entry only exists in Alpine.
                     // The button is shown but disabled, so the reason stays readable.
-                    showAction(refs, ActionStyle.OUTLINED, getString(R.string.ext_linux_action_unavailable), false)
+                    showAction(refs, ActionStyle.TEXT, getString(R.string.ext_linux_action_unavailable), false)
                     disableAction(refs)
                 }
                 linuxMode && state == ExtensionManager.ExtState.ACTIVATED -> {
-                    showAction(refs, ActionStyle.OUTLINED, getString(R.string.ext_linux_action_remove), true)
+                    showAction(refs, ActionStyle.TEXT, getString(R.string.ext_linux_action_remove), true) { linuxRemove(ext) }
                 }
                 linuxMode -> {
-                    showAction(refs, ActionStyle.TONAL, getString(R.string.ext_linux_action_install), true)
+                    showAction(refs, ActionStyle.TONAL, getString(R.string.ext_linux_action_install), true) { linuxInstall(ext) }
                 }
                 state == ExtensionManager.ExtState.NOT_DOWNLOADED -> {
-                    showAction(refs, ActionStyle.TONAL, getString(R.string.ext_action_download), true)
+                    showAction(refs, ActionStyle.TONAL, getString(R.string.ext_action_download), true) { startDownload(ext) }
                 }
                 state == ExtensionManager.ExtState.DOWNLOADED -> {
-                    showAction(refs, ActionStyle.FILLED, getString(R.string.ext_action_activate), true)
+                    showAction(refs, ActionStyle.FILLED, getString(R.string.ext_action_activate), true) { activate(ext) }
                 }
                 else -> {
-                    showAction(refs, ActionStyle.OUTLINED, getString(R.string.ext_action_deactivate), true)
+                    showAction(refs, ActionStyle.TEXT, getString(R.string.ext_action_deactivate), true) { deactivate(ext) }
                 }
             }
         }
 
-        // The card itself is the primary tap target (official ripple on the card):
-        // tapping it runs the same action as the inline button, long-press reinstalls.
-        refs.card.setOnClickListener { onAction(ext) }
+        // The visible action button owns the tap (wired in showAction). The card is NOT
+        // clickable: both being clickable made the button tap bubble into the card tap,
+        // running the action twice (and, for "remove", opening two dialogs).
+        refs.card.isClickable = false
         refs.more.setOnClickListener { showMoreMenu(ext, it) }
+        // Long-press reinstall stays available on the card background, but the card is
+        // not clickable, so a long press cannot be confused with the button action.
+        refs.card.isLongClickable = true
         refs.card.setOnLongClickListener {
             confirmReinstall(ext)
             true
         }
     }
 
-    /** Which official MaterialButton style renders the inline action. */
-    private enum class ActionStyle { TONAL, FILLED, OUTLINED }
+    /**
+     * Which official MaterialButton style renders the inline action.
+     *
+     * All three are official M3 styles; none of them draws a border. The previous
+     * version used the outlined style for "secondary" states, whose 1dp stroke was the
+     * "ugly box" the user reported -- the official treatment for a low-emphasis action
+     * is a **text button**, not an outlined one.
+     */
+    private enum class ActionStyle { TONAL, FILLED, TEXT }
 
     /**
      * Disable whichever official action button is currently visible.
@@ -800,49 +812,92 @@ class ExtensionStoreActivity : ThemedActivity() {
         // a later state change cannot re-enable a stale one.
         refs.actionTonal.isEnabled = false
         refs.actionFilled.isEnabled = false
-        refs.actionOutlined.isEnabled = false
+        refs.actionText.isEnabled = false
         // Not clickable either: a disabled MaterialButton still swallows taps in some
         // ROMs when only isEnabled is flipped.
         refs.actionTonal.isClickable = false
         refs.actionFilled.isClickable = false
-        refs.actionOutlined.isClickable = false
+        refs.actionText.isClickable = false
     }
 
     /**
-     * Show exactly one of the three pre-inflated official buttons.
+     * Show exactly one of the three pre-inflated official buttons and wire its tap.
      *
      * Why three buttons instead of one re-styled button: a MaterialButton's style
-     * (tonal / filled / outlined) is fixed at construction time by the theme, and
-     * Material exposes no public API to swap it afterwards. The old screen worked
-     * around that by tinting a background and painting a 1dp stroke itself -- i.e.
-     * hand-drawn Material, which is exactly what the design rules forbid. Three
-     * official buttons means zero hand-drawing, and each one inherits corners,
-     * ripple, insets and typography from the M3E theme.
+     * (tonal / filled / text) is fixed at construction time by the theme, and Material
+     * exposes no public API to swap it afterwards.
+     *
+     * Why the click is wired HERE and not on the card: the visible button is the thing
+     * the user taps, so it must own the action. The previous version only bound
+     * refs.card.setOnClickListener and never bound the buttons, which is why "tapping
+     * the button does nothing while tapping the card background works".
+     *
+     * Colours: tonal/filled containers are re-pointed at the semantic role (the entry's
+     * category colour is data). The text button keeps the official text-button colours
+     * and draws **no border** -- the outlined style used earlier was the source of the
+     * "ugly box".
      */
-    private fun showAction(refs: ExtRowRefs, style: ActionStyle, label: String, enabled: Boolean) {
+    private fun showAction(
+        refs: ExtRowRefs,
+        style: ActionStyle,
+        label: String,
+        enabled: Boolean,
+        onClick: (() -> Unit)? = null,
+    ) {
         val buttons = listOf(
             ActionStyle.TONAL to refs.actionTonal,
             ActionStyle.FILLED to refs.actionFilled,
-            ActionStyle.OUTLINED to refs.actionOutlined,
+            ActionStyle.TEXT to refs.actionText,
         )
         buttons.forEach { (s, btn) ->
             val visible = s == style
             btn.visibility = if (visible) View.VISIBLE else View.GONE
+            btn.isEnabled = enabled
+            btn.isClickable = enabled
+            // Drop any listener left on a hidden button so a stale closure cannot fire
+            // after the row has been rebound to another extension.
+            btn.setOnClickListener(null)
             if (visible) {
                 btn.text = label
-                btn.isEnabled = enabled
-                btn.isClickable = enabled
-                // Only the semantic colour role is ours (the entry's category/accent
-                // colour is data); container shape, outline and ripple stay with the
-                // official style.
-                btn.backgroundTintList = when (s) {
-                    ActionStyle.TONAL -> ColorStateList.valueOf(accentColor(this))
-                    ActionStyle.FILLED -> ColorStateList.valueOf(dshColor(R.attr.dshWarning, R.color.warning))
-                    ActionStyle.OUTLINED -> null
+                // Only the semantic colour role is ours; shape / ripple / typography
+                // stay with the official style.
+                //
+                // Contrast: a tonal container must NOT be painted with the raw accent.
+                // The accent is a *dark* blue in this theme, so filling the button with
+                // it and leaving the label at its default dark colour gave the reported
+                // "dark blue background, black text, unreadable". The official tonal
+                // button uses colorSecondaryContainer behind colorOnSecondaryContainer,
+                // which is a guaranteed-contrast pair -- so the accent is applied as a
+                // *tint over the container role*, not as the container itself.
+                when (s) {
+                    ActionStyle.TONAL, ActionStyle.FILLED -> {
+                        val container = when (s) {
+                            ActionStyle.TONAL ->
+                                MaterialColors.getColor(btn, MaterialR.attr.colorSecondaryContainer, Color.GRAY)
+                            else -> dshColor(R.attr.dshWarning, R.color.warning)
+                        }
+                        btn.backgroundTintList = ColorStateList.valueOf(container)
+                        btn.setTextColor(
+                            when (s) {
+                                ActionStyle.TONAL ->
+                                    MaterialColors.getColor(btn, MaterialR.attr.colorOnSecondaryContainer, Color.BLACK)
+                                else -> dshColor(R.attr.dshOnAccent, R.color.on_accent)
+                            },
+                        )
+                    }
+                    // Text button: leave the official colours untouched.
+                    ActionStyle.TEXT -> {
+                        btn.backgroundTintList = null
+                        btn.setTextColor(MaterialColors.getColor(btn, androidx.appcompat.R.attr.colorPrimary, Color.BLUE))
+                    }
+                }
+                if (enabled && onClick != null) {
+                    btn.setOnClickListener { onClick.invoke() }
                 }
             }
         }
     }
+
 
     private fun showMoreMenu(ext: ExtensionManager.Extension, anchor: View) {
         if (stateOf(ext) == ExtensionManager.ExtState.NOT_DOWNLOADED) return
@@ -890,7 +945,6 @@ class ExtensionStoreActivity : ThemedActivity() {
             return
         }
         refs.versionScroll.visibility = View.VISIBLE
-        refs.versions.removeAllViews()
         val have = linuxHave()
         val cur = selectedVersion(ext)
         // The highlighted chip follows "which version is actually installed"
@@ -898,33 +952,60 @@ class ExtensionStoreActivity : ThemedActivity() {
         // that was the root cause of "switching back still shows not installed".
         val hi = ExtensionVersionPlan.highlight(versionInventory(ext), cur)
 
-        ext.versions.forEach { v ->
-            // Map the package names of that version for the active distro.
+        // ── Reuse the existing chips when the version list did not change ──────────
+        //
+        // The previous implementation always did removeAllViews() + addView(), which
+        // destroyed the chip the user had just tapped -- together with the check
+        // morph animation that Chip starts on a checked-state change. The result was
+        // exactly the reported symptom: "some version chips switch instantly with no
+        // animation".
+        //
+        // Official behaviour: a Chip animates its checked icon and shape when
+        // setChecked() flips an *already attached* chip. So the chips are built once
+        // per version set and afterwards only have their checked state updated.
+        val wanted = ext.versions.map { it.id }
+        val current = (0 until refs.versions.childCount).map { refs.versions.getChildAt(it).tag as? String }
+        val reuse = current.size == wanted.size && current == wanted
+
+        if (!reuse) {
+            refs.versions.removeAllViews()
+            ext.versions.forEach { v ->
+                val chip = Chip(this).apply {
+                    // Version number only: chip width is limited, "OpenJDK 17" would be
+                    // truncated, and the entry name (OpenJDK) is already on the line above.
+                    text = v.label.substringAfterLast(' ')
+                    isCheckable = true
+                    isCheckedIconVisible = true
+                    tag = v.id
+                    // Clicking must give instant visual feedback: the chip flips its
+                    // own checked state (official morph animation runs), then the
+                    // version logic decides whether a confirmation is needed.
+                    setOnClickListener { view ->
+                        val chip = view as Chip
+                        chip.isChecked = true
+                        onPickVersion(ext, v.id, LinuxExtensionBridge.packagesOf(v.packages, linuxFamily))
+                    }
+                }
+                refs.versions.addView(chip)
+            }
+        }
+
+        // Update text (check marks / partial counts change after an install) and checked
+        // state in place -- setChecked on an attached chip animates.
+        ext.versions.forEachIndexed { index, v ->
+            val chip = refs.versions.getChildAt(index) as? Chip ?: return@forEachIndexed
             val pkgs = LinuxExtensionBridge.packagesOf(v.packages, linuxFamily)
             val n = pkgs.count { have.containsKey(it) }
             val fully = pkgs.isNotEmpty() && n == pkgs.size
             val partially = n > 0 && !fully
-            val selected = hi == v.id
-
-            val chip = Chip(this).apply {
-                // Version number only: chip width is limited, "OpenJDK 17" would be
-                // truncated, and the entry name (OpenJDK) is already on the line above.
-                text = buildString {
-                    append(v.label.substringAfterLast(' '))
-                    when {
-                        fully -> append(CHECK_SUFFIX)
-                        partially -> append("  ").append(n).append('/').append(pkgs.size)
-                    }
-                }
-                isCheckable = true
-                isChecked = selected
-                isCheckedIconVisible = true
-                setOnClickListener {
-                    if (selected) return@setOnClickListener
-                    onPickVersion(ext, v.id, pkgs)
+            chip.text = buildString {
+                append(v.label.substringAfterLast(' '))
+                when {
+                    fully -> append(CHECK_SUFFIX)
+                    partially -> append("  ").append(n).append('/').append(pkgs.size)
                 }
             }
-            refs.versions.addView(chip)
+            chip.isChecked = hi == v.id
         }
     }
 

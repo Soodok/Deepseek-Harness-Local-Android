@@ -58,52 +58,59 @@
           一行放得下（三颗都是短标签），所以不加横向滚动；按钮按 1:1:1 等分，
           文字单行不换行，超宽时由系统省略。
         -->
-        <LinearLayout
-            android:id="@+id/toolsRow"
+        <!--
+          页面动作：单行，自适应宽度（wrap_content + 相互留 8dp），不再 1:1:1 强制等分。
+
+          为什么要改：三等分时「一键安装全部」放不下，被系统截成「一键…」，所以现在
+          每颗按钮按自己文案取宽；一行放不下时由外层 toolScroll 横向滚动（见下）。
+
+          样式全部取官方，不带任何自绘描边：
+            · 一键检测 / 一键安装全部 —— FilledTonalButtonSample（tonal 容器，无边框）
+            · 修复损坏               —— TextButton（?style/Widget.Material3Expressive.Button.TextButton，
+                                       官方「低强调动作」写法，无边框；之前用的 outlined
+                                       样式就是用户说的那圈难看边框）
+        -->
+        <HorizontalScrollView
+            android:id="@+id/toolScroll"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
             android:paddingStart="16dp"
-            android:paddingEnd="16dp">
+            android:paddingEnd="16dp"
+            android:scrollbars="none">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/toolCheck"
-                style="?attr/materialButtonTonalStyle"
-                android:layout_width="0dp"
+            <LinearLayout
+                android:id="@+id/toolsRow"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:text="@string/ext_tool_check"
-                android:textSize="13sp" />
+                android:orientation="horizontal">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/toolInstallAll"
-                style="?attr/materialButtonTonalStyle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:text="@string/ext_tool_install_all"
-                android:textSize="13sp" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/toolCheck"
+                    style="?attr/materialButtonTonalStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:text="@string/ext_tool_check" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/toolRepair"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:text="@string/ext_tool_repair"
-                android:textSize="13sp" />
-        </LinearLayout>
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/toolInstallAll"
+                    style="?attr/materialButtonTonalStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:maxLines="1"
+                    android:text="@string/ext_tool_install_all" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/toolRepair"
+                    style="@style/Widget.Material3Expressive.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:maxLines="1"
+                    android:text="@string/ext_tool_repair" />
+            </LinearLayout>
+        </HorizontalScrollView>
 
         <!--
           分类筛选：横向滚动的单行 chip 行。
