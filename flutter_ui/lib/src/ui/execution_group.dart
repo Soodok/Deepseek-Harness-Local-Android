@@ -8,6 +8,37 @@ import '../theme/dsh_tokens.dart';
 
 /// One disclosure for a contiguous set of tool records belonging to a message.
 /// Rows are inserted into the parent ListView so long traces remain lazy.
+/// How a group of tool calls reads at a glance.
+///
+/// A long run of tool calls normally has a few failures - retries, a path that
+/// did not exist, a command that had to be reworded. Marking the whole group
+/// red for any single failure made ordinary work look broken, so the mark
+/// follows the share of finished steps that succeeded:
+///   at least 65%  -> normal (green tick)
+///   25% .. 65%    -> warn (amber)
+///   below 25%     -> bad (red)
+/// Running and cancelled steps are not outcomes and are left out; a group with
+/// no finished step reads as normal.
+enum ExecutionTone { done, warn, bad }
+
+const double executionToneGoodShare = .65;
+const double executionToneWarnShare = .25;
+
+ExecutionTone executionToneOf(List<ToolRun> tools) {
+  var ok = 0;
+  var failed = 0;
+  for (final tool in tools) {
+    if (tool.status == ToolStatus.complete) ok++;
+    if (tool.status == ToolStatus.failed) failed++;
+  }
+  final finished = ok + failed;
+  if (finished == 0) return ExecutionTone.done;
+  final share = ok / finished;
+  if (share >= executionToneGoodShare) return ExecutionTone.done;
+  if (share >= executionToneWarnShare) return ExecutionTone.warn;
+  return ExecutionTone.bad;
+}
+
 class ExecutionGroupHeader extends StatelessWidget {
   const ExecutionGroupHeader({
     super.key,
@@ -36,6 +67,8 @@ class ExecutionGroupHeader extends StatelessWidget {
     final parts = <String>[running ? '正在调用工具' : '已调用工具'];
     if (hasCommand) parts.add('已运行命令');
     if (hasEdits) parts.add('已修改文件');
+    // The count stays factual in every tier: the colour says how the run reads,
+    // the text says exactly what happened.
     return [
       if (failed > 0) '$failed项失败',
       if (cancelled > 0) '$cancelled项取消',
@@ -57,9 +90,13 @@ class ExecutionGroupHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = DshPalette.of(context);
-    final failed = tools.any((tool) => tool.status == ToolStatus.failed);
     final running = tools.any((tool) => tool.status == ToolStatus.running);
-    final tone = failed ? palette.bad : palette.inkSoft;
+    final tier = executionToneOf(tools);
+    final tone = switch (tier) {
+      ExecutionTone.done => palette.inkSoft,
+      ExecutionTone.warn => palette.warn,
+      ExecutionTone.bad => palette.bad,
+    };
     final Widget status = running
         ? SizedBox(
             width: 12,
@@ -70,9 +107,17 @@ class ExecutionGroupHeader extends StatelessWidget {
             ),
           )
         : Icon(
-            failed ? Icons.error_outline_rounded : Icons.check_rounded,
+            switch (tier) {
+              ExecutionTone.done => Icons.check_rounded,
+              ExecutionTone.warn => Icons.warning_amber_rounded,
+              ExecutionTone.bad => Icons.error_outline_rounded,
+            },
             size: 15,
-            color: failed ? palette.bad : palette.good,
+            color: switch (tier) {
+              ExecutionTone.done => palette.good,
+              ExecutionTone.warn => palette.warn,
+              ExecutionTone.bad => palette.bad,
+            },
           );
     return Semantics(
       expanded: expanded,
@@ -95,7 +140,11 @@ class ExecutionGroupHeader extends StatelessWidget {
             key: ValueKey('execution-capsule-' + groupId),
             kind: DshSurfaceKind.capsule,
             height: DshDisplayScope.executionRowHeightOf(context),
-            tone: failed ? DshTone.bad : DshTone.neutral,
+            tone: switch (tier) {
+              ExecutionTone.done => DshTone.neutral,
+              ExecutionTone.warn => DshTone.warn,
+              ExecutionTone.bad => DshTone.bad,
+            },
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -105,7 +154,7 @@ class ExecutionGroupHeader extends StatelessWidget {
                       : DshTokens.of(context).motion.base,
                   child: KeyedSubtree(
                     key: ValueKey(
-                      running ? 'running' : (failed ? 'failed' : 'done'),
+                      running ? 'running' : tier.name,
                     ),
                     child: status,
                   ),
