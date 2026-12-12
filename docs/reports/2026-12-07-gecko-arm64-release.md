@@ -5,8 +5,8 @@
 | 项 | 值 |
 |---|---|
 | 文件 | `D:/dsh-native-chat-validation/gecko-release/dsh-mobile-1.6.0-gecko.1-arm64-full.apk` |
-| 大小 | 366,521,922 B（约 349.5 MiB） |
-| SHA-256 | `202bf57ca383e952a80eb750025961c0556363f0a3aff431a99ed3fbbee404fc` |
+| 大小 | 366,521,925 B（约 349.5 MiB） |
+| SHA-256 | `a1d8f30478c8a8c8a645ac1383225e74da8bf3e4eb7fd9a559848c6c97931c40` |
 | versionCode / versionName | **601 / 1.6.0-gecko.1** |
 | ABI | `arm64-v8a`（仅此一档） |
 | 形态 | **full**（内嵌 `assets/runtime.zip`，141,036,242 B，sha256 `37a469b7ea6bb47016c737c1a4fb3511…`） |
@@ -86,8 +86,10 @@ Gecko 143 支持 `has/colorMix/dvh/container/backdrop/offscreen/wasm`。
 ## 构建命令（可复现）
 
 ```bash
-git worktree add --detach /e/tmp/wt-gecko-full-20261207 c5369dcb
-cd /e/tmp/wt-gecko-full-20261207 && git checkout -b release/gecko-arm64-20261207
+# 基线 = 当前 main tip（本次为 a1858c70）；只把两个本地提交叠上去
+git worktree add --detach /e/tmp/wt-gecko-full-20261207 a1858c70
+cd /e/tmp/wt-gecko-full-20261207 && git checkout -B feat/gecko-arm64-release
+git cherry-pick 6589fddb 13d9c847   # 首启引导修复 + 版本 601 / 发布报告
 
 mkdir -p keystore && cp <主仓>/keystore/{dsh-release.keystore,release.properties} keystore/
 cp <主仓>/_runtime_bak/rt-arm64-20261112.zip /e/tmp/rt-arm64-gecko.zip
@@ -101,7 +103,7 @@ gradle -p . --no-daemon -PwithGecko=true -Pabi=arm64-v8a -Ppackage=full \
   -PhardsshDir="<主仓>/dist/hardssh" \
   -Dkotlin.compiler.execution.strategy=in-process \
   :app:assembleRelease
-# BUILD SUCCESSFUL in 8m 25s
+# BUILD SUCCESSFUL in 2m 37s
 ```
 
 ## 另：`4a757f0f` 的坏历史已处理
