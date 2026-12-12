@@ -9,7 +9,6 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
@@ -29,11 +28,9 @@ import com.google.android.material.button.MaterialButtonGroup
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
-import com.google.android.material.color.MaterialColors
 import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.loadingindicator.LoadingIndicator
 import com.google.android.material.progressindicator.LinearProgressIndicator
-import com.google.android.material.shape.MaterialShapeDrawable
 import com.google.android.material.shape.ShapeAppearanceModel
 import com.google.android.material.R as MaterialR
 import kotlinx.coroutines.CoroutineScope
@@ -619,10 +616,9 @@ class ExtensionStoreActivity : ThemedActivity() {
         } else {
             refs.icon.setImageDrawable(null)
         }
-        // M3 icon container: official tonal container behind the glyph. The shape and
-        // radius come from the theme (app:shapeAppearance in the layout points at
-        // ShapeAppearance.Material3.Corner.Medium); only the tint is ours, because the
-        // category colour is data.
+        // The icon container shape/radius comes from the layout
+        // (app:shapeAppearance = ShapeAppearance.Material3.Corner.Medium); only the
+        // glyph tint is ours, because the category colour is data.
 
         // Version chips follow: the check mark must appear after install and the
         // selection must update immediately.
@@ -662,9 +658,11 @@ class ExtensionStoreActivity : ThemedActivity() {
         // Progress: M3E's LoadingIndicator for "unknown duration", the linear indicator
         // once a byte ratio is known.
         if (downloadingNow) {
-            refs.action.visibility = View.GONE
+            // All three official action buttons hide while the row shows progress.
+            refs.actionTonal.visibility = View.GONE
+            refs.actionFilled.visibility = View.GONE
+            refs.actionOutlined.visibility = View.GONE
             refs.more.visibility = View.GONE
-            refs.action.isClickable = false
             val p = task?.progress ?: 0f
             if (p <= 0f) {
                 refs.loading.visibility = View.VISIBLE
@@ -1029,8 +1027,10 @@ class ExtensionStoreActivity : ThemedActivity() {
                 uiScope.launch {
                     refreshLinuxSnapshotFromIo()
                     if (r.ok) {
+                        // 'this' inside a coroutine lambda is the CoroutineScope, not the
+                        // Activity, so the toast context has to be named explicitly.
                         Toast.makeText(
-                            this,
+                            this@ExtensionStoreActivity,
                             getString(R.string.ext_linux_install_done, ext.name),
                             Toast.LENGTH_SHORT
                         ).show()
@@ -1488,12 +1488,6 @@ class ExtensionStoreActivity : ThemedActivity() {
 
         /** Max list content width on tablets/landscape (dp). */
         const val STORE_CONTENT_MAX_WIDTH_DP = 900
-
-        /** Category tint alpha: the M3 icon container sits around 8-12%, more steals the title. */
-        const val CATEGORY_TINT_ALPHA = 0x33
-
-        /** Tonal button container alpha (M3 tonal buttons use ~20%). */
-        const val TONAL_ALPHA = 0x38
 
         /**
          * Gap between two cards of the same group (dp).
