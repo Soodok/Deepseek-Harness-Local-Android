@@ -170,8 +170,17 @@ def main():
     ok("snapshot refreshed after install",
        act.count("linuxInstalled = runCatching { pkgManager.installed() }") >= 3)
     # 坑 4：不可用条目曾经仍可点，得到 ERROR: unable to select packages
+    # v1.10 结构变更：行内主操作由「一个 refs.action 按钮」改成三颗官方样式的
+    # MaterialButton（tonal / filled / outlined 按状态显示其一，见 showAction）。
+    # 守住的不变量没变 —— 不可用条目的按钮必须不可点 —— 所以断言改成
+    # 「存在一个把三颗按钮都禁用的入口，且两条不可用分支都调用了它」。
+    import re as _re
+    _disabler = _re.search(r"private\s+fun\s+disableAction\(refs: ExtRowRefs\)([\s\S]{0,900}?)\n    \}", act)
     ok("unavailable action is disabled",
-       "refs.isClickable = false" in act or "refs.action.isClickable = false" in act)
+       _disabler is not None
+       and _disabler.group(1).count("isClickable = false") >= 3
+       and act.count("disableAction(refs)") >= 2,
+       "disableAction must set isClickable = false on all three official action buttons")
 
     print("\n[H] Linux 下载通道开关")
     # 2026-11-07 起通道已开启。两条链路都有实测证据：Alpine 侧真机

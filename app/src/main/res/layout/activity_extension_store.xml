@@ -1,54 +1,175 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  扩展中心（v1.10，Material 3 Expressive）。
+
+  页面结构：
+    · MaterialToolbar —— 官方 small app bar
+    · 分类筛选        —— FilterChip 单行，对应 androidx 官方
+                        ChipSamples.kt 的 FilterChipSample（选中时带 Done 前置图标）
+    · 三个页面动作    —— FilledTonal / Outlined 按钮单行等分，对应官方
+                        ButtonSamples.kt 的 FilledTonalButtonSample / OutlinedButtonSample
+    · 列表            —— RecyclerView（分组卡片见 item_extension.xml）
+
+  这一版把两处「横向滚动的 ChipGroup / ButtonGroup」改成真正的一行：分类和动作都不
+  再左右滑动，容器是 weight 等分的 LinearLayout，按钮/胶囊按可用宽度收缩。
+
+  配色只走 ?attr/color* 语义角色（主题继承 Theme.Material3Expressive.*）。
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="?android:attr/colorBackground">
+    android:background="?attr/dshBg"
+    android:orientation="vertical">
 
-    <!-- 顶部栏：返回箭头 + 标题 -->
-        <com.google.android.material.appbar.MaterialToolbar
+    <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         app:navigationIcon="@drawable/ic_back"
         app:navigationIconTint="?attr/colorOnSurface"
         app:title="@string/ext_title"
-        app:titleTextAppearance="?attr/textAppearanceHeadlineSmall"
         app:titleTextColor="?attr/colorOnSurface" />
 
-    <!-- v1.4.18：平板横屏下限宽居中（副标题 + 列表一起收窄） -->
     <app.dsh.mobile.MaxWidthLinearLayout
         android:id="@+id/extensionStoreBody"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
         android:layout_gravity="center_horizontal"
+        android:layout_weight="1"
         android:orientation="vertical">
 
-        <!-- 副标题：设备架构 + 激活计数 -->
         <TextView
             android:id="@+id/tvSubtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingHorizontal="24dp"
-            android:paddingBottom="6dp"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="12sp" />
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
-        <ScrollView
+        <!--
+          页面动作：一行三颗，各自是官方 ButtonSamples.kt 里的一种按钮：
+            · 一键检测      ButtonSample / FilledTonalButtonSample
+                            -> ?attr/materialButtonTonalStyle
+            · 一键安装全部  FilledTonalButtonSample -> ?attr/materialButtonTonalStyle
+            · 修复损坏      OutlinedButtonSample    -> ?attr/materialButtonOutlinedStyle
+          一行放得下（三颗都是短标签），所以不加横向滚动；按钮按 1:1:1 等分，
+          文字单行不换行，超宽时由系统省略。
+        -->
+        <!--
+          页面动作：单行，自适应宽度（wrap_content + 相互留 8dp），不再 1:1:1 强制等分。
+
+          为什么要改：三等分时「一键安装全部」放不下，被系统截成「一键…」，所以现在
+          每颗按钮按自己文案取宽；一行放不下时由外层 toolScroll 横向滚动（见下）。
+
+          样式全部取官方，不带任何自绘描边：
+            · 一键检测 / 一键安装全部 —— FilledTonalButtonSample（tonal 容器，无边框）
+            · 修复损坏               —— TextButton（?style/Widget.Material3Expressive.Button.TextButton，
+                                       官方「低强调动作」写法，无边框；之前用的 outlined
+                                       样式就是用户说的那圈难看边框）
+        -->
+        <HorizontalScrollView
+            android:id="@+id/toolScroll"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:fillViewport="true">
+            android:layout_height="wrap_content"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:scrollbars="none">
 
             <LinearLayout
-                android:id="@+id/listContainer"
+                android:id="@+id/toolsRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/toolCheck"
+                    style="?attr/materialButtonTonalStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:text="@string/ext_tool_check" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/toolInstallAll"
+                    style="?attr/materialButtonTonalStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:maxLines="1"
+                    android:text="@string/ext_tool_install_all" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/toolRepair"
+                    style="@style/Widget.Material3Expressive.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:maxLines="1"
+                    android:text="@string/ext_tool_repair" />
+            </LinearLayout>
+        </HorizontalScrollView>
+
+        <!--
+          分类筛选：横向滚动的单行 chip 行。
+
+          结构照搬官方 ChipSamples.kt 的 ChipGroupSingleLineSample：
+            Row(Modifier.horizontalScroll(...)) {
+                AssistChip("Show All", leadingIcon = Tune) -> 点开 DropdownMenu 列出全部
+                FilterChip...（选中时 leadingIcon 是 Done，未选中为 null）
+            }
+          官方注释原文：当 chip 列表超出屏幕宽度时，提供一个打开菜单的 chip 按钮，
+          保证所有选项都能访问，同时不改变下方内容的位置。
+
+          所以这里是「可横向滚动 + 开头一个 Show All 菜单 chip」，
+          而不是把 N 个分类硬塞进一行的等分按钮。
+        -->
+        <HorizontalScrollView
+            android:id="@+id/filterScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="16dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="16dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/filterRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/extList"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingStart="16dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="32dp"
+                android:scrollbars="vertical" />
+
+            <TextView
+                android:id="@+id/extEmpty"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingHorizontal="16dp"
-                android:paddingBottom="32dp" />
-        </ScrollView>
+                android:layout_gravity="center"
+                android:paddingStart="24dp"
+                android:paddingEnd="24dp"
+                android:text="@string/ext_empty_filter"
+                android:textAppearance="?attr/textAppearanceBodyLarge"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
+        </FrameLayout>
     </app.dsh.mobile.MaxWidthLinearLayout>
 </LinearLayout>

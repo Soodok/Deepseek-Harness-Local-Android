@@ -188,8 +188,12 @@ ok("UI computes termuxUnavailable",
    "val termuxUnavailable = !linuxMode && ext.linuxOnly" in act)
 ok("UI shows the linux-only state",
    "R.string.ext_state_linux_only) to getColor(COLOR_YELLOW)" in act)
+# v1.10：行内主操作改成三颗官方 MaterialButton，禁用走 disableAction(refs)
+# （内部对三颗都设 isClickable = false）。断言随结构更新，但守的不变量不变：
+# linuxOnly 条目在 Termux 模式下必须显示为「不可点」。
 ok("UI disables the action button for it",
-   re.search(r"termuxUnavailable -> \{[^}]*isClickable = false", act, re.S) is not None)
+   re.search(r"termuxUnavailable -> \{[\s\S]{0,400}?disableAction\(refs\)", act) is not None
+   and re.search(r"private fun disableAction\(refs: ExtRowRefs\)[\s\S]{0,900}?isClickable = false", act) is not None)
 ok("onAction guards linuxOnly with an explanation",
    re.search(r"if \(ext\.linuxOnly\)\s*\{[^}]*ext_state_linux_only_hint", act, re.S) is not None)
 
