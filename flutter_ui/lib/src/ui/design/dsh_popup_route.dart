@@ -81,16 +81,19 @@ class DshPopIn extends StatelessWidget {
       child: child,
       builder: (context, child) {
         final shown = m.shown(animation, m.settle);
-        final fade = m.shown(animation, m.enter).clamp(0.0, 1.0);
-        return Opacity(
-          opacity: fade,
-          child: Transform.translate(
-            offset: travel * (1 - shown),
-            child: Transform.scale(
-              scale: m.popFrom + (1 - m.popFrom) * shown,
-              alignment: alignment,
-              child: child,
-            ),
+        // No Opacity here. A faded layer above the panel would force a saveLayer
+        // and the panel's own BackdropFilter would then sample that empty layer
+        // instead of the page behind it: during the transition the glass reads as
+        // a flat translucent fill, and the moment the fade lands on 1.0 the blur
+        // pops in and the fill suddenly looks solid (reported 2026-12-12 as
+        // "半透明…动画结束后立刻变不透明并加模糊"). The glass is already only
+        // semi-transparent, so the scale/slide carries the entrance on its own.
+        return Transform.translate(
+          offset: travel * (1 - shown),
+          child: Transform.scale(
+            scale: m.popFrom + (1 - m.popFrom) * shown,
+            alignment: alignment,
+            child: child,
           ),
         );
       },

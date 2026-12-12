@@ -234,44 +234,45 @@ void main() {
     expect(effortHint(model, 'high'), contains('更深入'));
   });
 
-  testWidgets('a tick per model pick and per level crossed, none for browsing', (
-    tester,
-  ) async {
-    final haptics = _recordHaptics(tester);
-    final controller = await _open(tester);
-    expect(haptics, isEmpty);
+  testWidgets(
+    'a tick per model pick and per level crossed, none for browsing',
+    (tester) async {
+      final haptics = _recordHaptics(tester);
+      final controller = await _open(tester);
+      expect(haptics, isEmpty);
 
-    // Opening a provider group is browsing, not an outcome: no tick.
-    await tester.tap(find.byKey(const ValueKey('model-group-Alpha')));
-    await _frames(tester);
-    expect(haptics, isEmpty);
+      // Opening a provider group is browsing, not an outcome: no tick.
+      await tester.tap(find.byKey(const ValueKey('model-group-Alpha')));
+      await _frames(tester);
+      expect(haptics, isEmpty);
 
-    await tester.tap(find.byKey(const ValueKey('model-option-a-pro')));
-    await _frames(tester);
-    expect(haptics, ['selectionClick']);
-    haptics.clear();
+      await tester.tap(find.byKey(const ValueKey('model-option-a-pro')));
+      await _frames(tester);
+      expect(haptics, ['selectionClick']);
+      haptics.clear();
 
-    // From the default 中 to 极高 crosses two levels: two ticks, however many
-    // drag updates the slider reports on the way.
-    final slider = find.byKey(const ValueKey('effort-slider'));
-    final gesture = await tester.startGesture(tester.getCenter(slider));
-    for (var i = 0; i < 30; i++) {
-      await gesture.moveBy(const Offset(12, 0));
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    await gesture.up();
-    await _frames(tester);
-    expect(controller.selectedReasoningEffort, 'max');
-    expect(haptics, ['selectionClick', 'selectionClick']);
+      // From the default 中 to 极高 crosses two levels: two ticks, however many
+      // drag updates the slider reports on the way.
+      final slider = find.byKey(const ValueKey('effort-slider'));
+      final gesture = await tester.startGesture(tester.getCenter(slider));
+      for (var i = 0; i < 30; i++) {
+        await gesture.moveBy(const Offset(12, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      await _frames(tester);
+      expect(controller.selectedReasoningEffort, 'max');
+      expect(haptics, ['selectionClick', 'selectionClick']);
 
-    // Re-landing on the level already shown is silent.
-    final track = tester.getRect(slider);
-    await tester.tapAt(Offset(track.right - 26, track.center.dy));
-    await _frames(tester);
-    expect(haptics, hasLength(2));
-    await tester.pumpWidget(const SizedBox.shrink());
-    controller.dispose();
-  });
+      // Re-landing on the level already shown is silent.
+      final track = tester.getRect(slider);
+      await tester.tapAt(Offset(track.right - 26, track.center.dy));
+      await _frames(tester);
+      expect(haptics, hasLength(2));
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+    },
+  );
 
   testWidgets('with reduced motion the effort card appears at once', (
     tester,
@@ -283,16 +284,25 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('model-option-b-one')));
     await tester.pump();
     await tester.pump();
-    // The floating panel fades in with an Opacity, at full on frame one.
-    final opacity = tester.widget<Opacity>(
+    // Appears at once — and, importantly, with no Opacity layer above it: that
+    // layer would break the glass panel's BackdropFilter for the whole
+    // transition (translucent fill that snaps to blurred on the last frame).
+    expect(
+      find.ancestor(
+        of: find.byKey(const ValueKey('effort-sheet')),
+        matching: find.byType(Opacity),
+      ),
+      findsNothing,
+    );
+    final scale = tester.widget<Transform>(
       find
           .ancestor(
             of: find.byKey(const ValueKey('effort-sheet')),
-            matching: find.byType(Opacity),
+            matching: find.byType(Transform),
           )
           .first,
     );
-    expect(opacity.opacity, 1);
+    expect(scale.transform.getMaxScaleOnAxis(), closeTo(1, .001));
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
   });

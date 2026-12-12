@@ -105,9 +105,7 @@ void main() {
     Finder inRow(String row, String text) =>
         find.descendant(of: _key(row), matching: find.text(text));
 
-    testWidgets('the one-column list does not repeat the name', (
-      tester,
-    ) async {
+    testWidgets('the one-column list does not repeat the name', (tester) async {
       final context = await _host(tester);
       showHeaderCardList(
         context,
@@ -129,9 +127,7 @@ void main() {
       expect(inRow('header-edit-shown-runtime', '运行环境'), findsOneWidget);
       expect(inRow('header-edit-shown-new', '新对话'), findsOneWidget);
       final kind = tester.getTopLeft(inRow('header-edit-shown-search', '搜索'));
-      final face = tester.getTopLeft(
-        inRow('header-edit-shown-search', '搜索对话'),
-      );
+      final face = tester.getTopLeft(inRow('header-edit-shown-search', '搜索对话'));
       expect(face.dx, kind.dx);
       expect(face.dy, greaterThan(kind.dy));
       expect(tester.takeException(), isNull);
@@ -160,14 +156,9 @@ void main() {
     ) async {
       final context = await _host(tester);
       final cards = many(9);
-      final result = showHeaderCardList(
-        context,
-        cards: cards,
-        anchor: _anchor,
-      );
+      final result = showHeaderCardList(context, cards: cards, anchor: _anchor);
       await tester.pumpAndSettle();
-      Rect at(HeaderCard card) =>
-          tester.getRect(_key('header-row-${card.id}'));
+      Rect at(HeaderCard card) => tester.getRect(_key('header-row-${card.id}'));
       for (var i = 0; i < cards.length; i += 2) {
         if (i + 1 >= cards.length) break;
         expect(at(cards[i + 1]).top, at(cards[i]).top, reason: '$i');
@@ -185,9 +176,7 @@ void main() {
       expect(await result, cards[3].id);
     });
 
-    testWidgets('a sheet too narrow for two columns keeps one', (
-      tester,
-    ) async {
+    testWidgets('a sheet too narrow for two columns keeps one', (tester) async {
       final context = await _host(tester);
       final cards = many(9);
       showHeaderCardList(
@@ -242,12 +231,15 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    final fade = tester.widget<Opacity>(
-      find
-          .ancestor(of: _key('header-card-list'), matching: find.byType(Opacity))
-          .first,
+    // Settled on the first frame — and no Opacity layer above the panel, which
+    // would break its BackdropFilter for the whole transition.
+    expect(
+      find.ancestor(
+        of: _key('header-card-list'),
+        matching: find.byType(Opacity),
+      ),
+      findsNothing,
     );
-    expect(fade.opacity, 1);
   });
 
   testWidgets('the editor adds a settings page card', (tester) async {
