@@ -1,54 +1,103 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  扩展中心（v1.10）。整页只用 Material 3 Expressive 官方组件：
+    · MaterialToolbar（small app bar：标题 + 副标题）
+    · MaterialButtonGroup（Connected，M3E 新增的连通按钮组）
+    · ChipGroup + Chip（Filter chip，分类筛选）
+    · RecyclerView（官方列表做法；旧版每次进度回调遍历整棵 LinearLayout 是卡顿源）
+  配色只走 ?attr/color* 语义角色，不写 #RRGGBB，也不引用 静态色名。
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="?android:attr/colorBackground">
+    android:background="?attr/dshBg"
+    android:orientation="vertical">
 
-    <!-- 顶部栏：返回箭头 + 标题 -->
-        <com.google.android.material.appbar.MaterialToolbar
+    <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         app:navigationIcon="@drawable/ic_back"
         app:navigationIconTint="?attr/colorOnSurface"
         app:title="@string/ext_title"
-        app:titleTextAppearance="?attr/textAppearanceHeadlineSmall"
         app:titleTextColor="?attr/colorOnSurface" />
 
-    <!-- v1.4.18：平板横屏下限宽居中（副标题 + 列表一起收窄） -->
     <app.dsh.mobile.MaxWidthLinearLayout
         android:id="@+id/extensionStoreBody"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
         android:layout_gravity="center_horizontal"
+        android:layout_weight="1"
         android:orientation="vertical">
 
-        <!-- 副标题：设备架构 + 激活计数 -->
         <TextView
             android:id="@+id/tvSubtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingHorizontal="24dp"
-            android:paddingBottom="6dp"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="12sp" />
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
-        <ScrollView
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:scrollbars="none">
+
+            <com.google.android.material.button.MaterialButtonGroup
+                android:id="@+id/toolsGroup"
+                style="@style/Widget.Material3Expressive.MaterialButtonGroup.Connected"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+        </HorizontalScrollView>
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="12dp"
+            android:scrollbars="none">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/filterChips"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                app:chipSpacingHorizontal="8dp" />
+        </HorizontalScrollView>
+
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
-            android:fillViewport="true">
+            android:layout_weight="1">
 
-            <LinearLayout
-                android:id="@+id/listContainer"
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/extList"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingStart="16dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="32dp"
+                android:scrollbars="vertical" />
+
+            <TextView
+                android:id="@+id/extEmpty"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingHorizontal="16dp"
-                android:paddingBottom="32dp" />
-        </ScrollView>
+                android:layout_gravity="center"
+                android:paddingStart="24dp"
+                android:paddingEnd="24dp"
+                android:text="@string/ext_empty_filter"
+                android:textAppearance="?attr/textAppearanceBodyLarge"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
+        </FrameLayout>
     </app.dsh.mobile.MaxWidthLinearLayout>
 </LinearLayout>

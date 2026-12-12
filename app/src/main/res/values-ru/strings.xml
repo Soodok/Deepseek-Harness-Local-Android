@@ -2029,4 +2029,12 @@
     <string name="full_repair_progress">Идёт восстановление… (до минуты)</string>
     <string name="full_repair_restart">Перезапустить движок</string>
     <string name="full_repair_failed">Восстановление прервано; см full-repair-last.txt</string>
+
+    <!-- v1.10 центр расширений -->
+    <string name="ext_empty_filter">Нет расширений под текущий фильтр</string>
+    <string name="ext_filter_all">Все</string>
+    <string name="ext_state_no_bins">Основные программы отсутствуют</string>
+    <string name="ext_action_checking">Проверка…</string>
+    <string name="ext_action_installing">Установка…</string>
+    <string name="ext_health_line">%1$s: %2$s</string>
 </resources>

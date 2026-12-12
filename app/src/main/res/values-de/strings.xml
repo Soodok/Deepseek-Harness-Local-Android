@@ -2035,4 +2035,12 @@ Nur der Entwickler kann ihn lesen. Nicht öffentlich, nicht indexiert, nach 30 T
     <string name="full_repair_progress">Reparatur laeuft… (bis zu einer Minute)</string>
     <string name="full_repair_restart">Engine neu starten</string>
     <string name="full_repair_failed">Reparatur unerwartet abgebrochen; siehe full-repair-last.txt</string>
+
+    <!-- v1.10 Erweiterungszentrum -->
+    <string name="ext_empty_filter">Keine Erweiterung passt zum Filter</string>
+    <string name="ext_filter_all">Alle</string>
+    <string name="ext_state_no_bins">Hauptprogramme fehlen</string>
+    <string name="ext_action_checking">Prüfe…</string>
+    <string name="ext_action_installing">Installiere…</string>
+    <string name="ext_health_line">%1$s: %2$s</string>
 </resources>
