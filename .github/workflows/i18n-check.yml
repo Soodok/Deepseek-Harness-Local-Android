@@ -66,6 +66,10 @@ jobs:
             case "$f" in
               *corepack_hardlink*) echo "SKIP  $f (pending update, see comments)"; continue;;
               *steer_patch*) echo "SKIP  $f (needs _runtime_bak/rt-*.zip, run locally)"; continue;;
+              # _test_runtime_chain.py 同样读 _runtime_bak/rt-*.zip（已 gitignore 的构建产物），
+              # 在 CI 检出里必然不存在 → 每个 PR 都假红。它和 steer_patch 是同一类依赖，
+              # 属既有缺口（main 上同样红），不是某个 PR 引入的。本地有 zip 时必须跑。
+              *runtime_chain*) echo "SKIP  $f (needs _runtime_bak/rt-*.zip, run locally)"; continue;;
             esac
             if out=$(python3 "$f" 2>&1); then
               echo "PASS  $f"
