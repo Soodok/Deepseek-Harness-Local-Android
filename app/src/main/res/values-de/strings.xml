@@ -2043,4 +2043,8 @@ Nur der Entwickler kann ihn lesen. Nicht öffentlich, nicht indexiert, nach 30 T
     <string name="ext_action_checking">Prüfe…</string>
     <string name="ext_action_installing">Installiere…</string>
     <string name="ext_health_line">%1$s: %2$s</string>
+
+    <!-- v1.10 Erweiterungszentrum: Chip-Filterzeile -->
+    <string name="ext_filter_show_all">Alle anzeigen</string>
+    <string name="ext_filter_title">Nach Kategorie filtern</string>
 </resources>

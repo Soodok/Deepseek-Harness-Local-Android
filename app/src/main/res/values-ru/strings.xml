@@ -2037,4 +2037,8 @@
     <string name="ext_action_checking">Проверка…</string>
     <string name="ext_action_installing">Установка…</string>
     <string name="ext_health_line">%1$s: %2$s</string>
+
+    <!-- v1.10 центр расширений: строка чипов-фильтров -->
+    <string name="ext_filter_show_all">Показать все</string>
+    <string name="ext_filter_title">Фильтр по категории</string>
 </resources>

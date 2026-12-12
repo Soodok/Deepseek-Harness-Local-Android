@@ -2040,4 +2040,8 @@
     <string name="ext_action_checking">检测中…</string>
     <string name="ext_action_installing">安装中…</string>
     <string name="ext_health_line">%1$s：%2$s</string>
+
+    <!-- v1.10 扩展中心：分类 chip 行 -->
+    <string name="ext_filter_show_all">显示全部</string>
+    <string name="ext_filter_title">按分类筛选</string>
 </resources>

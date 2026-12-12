@@ -1987,4 +1987,8 @@
     <string name="ext_action_checking">กำลังตรวจสอบ…</string>
     <string name="ext_action_installing">กำลังติดตั้ง…</string>
     <string name="ext_health_line">%1$s: %2$s</string>
+
+    <!-- v1.10 ศูนย์ส่วนขยาย: แถวชิปตัวกรอง -->
+    <string name="ext_filter_show_all">แสดงทั้งหมด</string>
+    <string name="ext_filter_title">กรองตามหมวดหมู่</string>
 </resources>

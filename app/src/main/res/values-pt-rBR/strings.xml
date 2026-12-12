@@ -1997,4 +1997,8 @@ Somente o desenvolvedor lê. Não é público, não é indexado, é apagado apó
     <string name="ext_action_checking">Verificando…</string>
     <string name="ext_action_installing">Instalando…</string>
     <string name="ext_health_line">%1$s: %2$s</string>
+
+    <!-- v1.10 central de extensões: linha de chips de filtro -->
+    <string name="ext_filter_show_all">Mostrar tudo</string>
+    <string name="ext_filter_title">Filtrar por categoria</string>
 </resources>

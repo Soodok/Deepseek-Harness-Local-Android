@@ -2037,4 +2037,8 @@ Only the developer can read it. Not public, not indexed, deleted after 30 days.<
     <string name="ext_action_checking">Checking…</string>
     <string name="ext_action_installing">Installing…</string>
     <string name="ext_health_line">%1$s: %2$s</string>
+
+    <!-- v1.10 extension center: chip filter row (official ChipSamples single-line pattern) -->
+    <string name="ext_filter_show_all">Show all</string>
+    <string name="ext_filter_title">Filter by category</string>
 </resources>

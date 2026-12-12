@@ -9,9 +9,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import app.dsh.mobile.engine.EngineModeSelector
 import app.dsh.mobile.engine.EntryState
@@ -24,7 +22,6 @@ import app.dsh.mobile.engine.Privilege
 import app.dsh.mobile.engine.VersionPresence
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.button.MaterialButtonGroup
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
@@ -60,7 +57,7 @@ import kotlinx.coroutines.withContext
  *    the main thread.
  *
  * This rewrite replaces all three:
- *   - the list is a RecyclerView + ListAdapter(DiffUtil); a progress tick now only
+ *   - the list is a RecyclerView with a payload-based adapter; a progress tick only
  *     rebinds the single affected card,
  *   - the container package snapshot is fetched on the IO dispatcher, once,
  *   - ExtensionManager caches the catalog and throttles progress (see there).
@@ -70,8 +67,8 @@ import kotlinx.coroutines.withContext
  * | Element | Component | Reference |
  * |---|---|---|
  * | App bar | MaterialToolbar (small app bar) | components/TopAppBar.md |
- * | Page actions | MaterialButtonGroup (Connected, new in M3E) | components/ButtonGroup.md |
- * | Category filter | ChipGroup + Chip (filter) | components/Chip.md |
+ * | Page actions | MaterialButton (tonal / outlined, per ButtonSamples.kt) | components/Button.md |
+ * | Category filter | Chip (filter + Show All menu, per ChipSamples.kt) | components/Chip.md |
  * | Extension card | MaterialCardView (outlined) | components/Card.md |
  * | Icon container | ShapeableImageView + ShapeAppearance.Material3.Corner.Medium | components/Card.md |
  * | Waiting | LoadingIndicator (new in M3E, replaces the spinner) | components/LoadingIndicator.md |
@@ -181,7 +178,7 @@ class ExtensionStoreActivity : ThemedActivity() {
         listView.itemAnimator = null
 
         items = manager.loadCatalog()
-        buildTools()
+        bindTools()
         buildFilterChips()
         renderAll()
         loadLinuxSnapshot()
@@ -236,12 +233,23 @@ class ExtensionStoreActivity : ThemedActivity() {
     }
 
     /**
-     * Official list implementation: ListAdapter + DiffUtil.
-     *
-     * RowItem is a data class hierarchy, so equality is free; catalog entries are
-     * immutable while this screen is alive, which makes Ext equality meaningful.
+     * One row = one section header or one extension card.
      */
-    private inner class ExtAdapter : ListAdapter<RowItem, RecyclerView.ViewHolder>(DIFF) {
+    /**
+     * Plain Adapter, deliberately NOT a ListAdapter.
+     *
+     * Why: ListAdapter keeps its OWN internal copy of the data and exposes it only
+     * through submitList(); getItemCount() reads that internal list. This class used
+     * a custom submit() that touched a local `rows` field instead, so ListAdapter's
+     * internal list stayed empty and the RecyclerView rendered nothing at all -- the
+     * "extension center shows zero extensions" symptom. A plain RecyclerView.Adapter
+     * with our own backing list removes that whole class of bug.
+     *
+     * Diffing is still done where it matters: single rows are refreshed with
+     * notifyItemChanged(position, payload) instead of notifyDataSetChanged(), and the
+     * full rebuild only happens on filter/install changes.
+     */
+    private inner class ExtAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         private val rows = ArrayList<RowItem>()
 
@@ -258,6 +266,8 @@ class ExtensionStoreActivity : ThemedActivity() {
             rows.addAll(newRows)
             notifyDataSetChanged()
         }
+
+        override fun getItemCount(): Int = rows.size
 
         override fun getItemViewType(position: Int): Int = when (rows[position]) {
             is RowItem.Section -> TYPE_SECTION
@@ -399,63 +409,108 @@ class ExtensionStoreActivity : ThemedActivity() {
     // ================= page controls (M3E) =================
 
     /**
-     * Page-level actions (v1.2.43 -> v1.10, now an M3E Connected ButtonGroup):
-     * check / install all / repair broken. The user and the agent share the same
-     * decisions.
+     * Page-level actions: check / install all / repair broken.
      *
-     * Why a ButtonGroup: the official M3E connected group owns the inner shapes,
-     * the pressed childSizeChange and the spacing; the old version had three
-     * hand-written buttons each taking 1/3 width and never lining up.
+     * The three buttons live directly in the layout (toolsRow) instead of being built
+     * here, because each one is a different official Material 3 style:
+     *   - check       -> FilledTonalButtonSample  (?attr/materialButtonTonalStyle)
+     *   - install all -> FilledTonalButtonSample  (?attr/materialButtonTonalStyle)
+     *   - repair      -> OutlinedButtonSample     (?attr/materialButtonOutlinedStyle)
+     * Styles are fixed at construction time by the theme, so picking them in XML is
+     * the only way to get the official look without hand-painting a button.
+     *
+     * The row is not scrollable: three short labels fit on one line. See
+     * activity_extension_store.xml.
      */
-    private fun buildTools() {
-        val group = findViewById<MaterialButtonGroup>(R.id.toolsGroup)
-        group.removeAllViews()
-        addTool(group, getString(R.string.ext_tool_check), MaterialR.attr.materialButtonTonalStyle) { runHealthCheck() }
-        addTool(group, getString(R.string.ext_tool_install_all), MaterialR.attr.materialButtonTonalStyle) { installAllMissing() }
-        addTool(group, getString(R.string.ext_tool_repair), MaterialR.attr.materialButtonOutlinedStyle) { repairBroken() }
-    }
-
-    private fun addTool(group: MaterialButtonGroup, label: String, styleAttr: Int, onClick: () -> Unit) {
-        val btn = MaterialButton(this, null, styleAttr).apply {
-            text = label
-            textSize = 14f
-            setOnClickListener { onClick() }
-        }
-        group.addView(btn)
+    private fun bindTools() {
+        findViewById<MaterialButton>(R.id.toolCheck).setOnClickListener { runHealthCheck() }
+        findViewById<MaterialButton>(R.id.toolInstallAll).setOnClickListener { installAllMissing() }
+        findViewById<MaterialButton>(R.id.toolRepair).setOnClickListener { repairBroken() }
     }
 
     /**
-     * Category filter (official ChipGroup + filter chips).
+     * Category filter chips, built after the official ChipSamples.kt sample
+     * "ChipGroupSingleLineSample":
      *
-     * The old screen had no filter at all: with 8 categories and 60 entries you had
-     * to scroll to the bottom to find anything. categoryKey is the filter value (a
-     * stable key), the label is the localized category name.
+     *   Row(Modifier.horizontalScroll(...)) {
+     *       AssistChip("Show All", leadingIcon = Tune)  -> opens a menu with every option
+     *       FilterChip(...)  (leadingIcon = Done when selected, null otherwise)
+     *   }
+     *
+     * The sample's own comment says: when the chip list exceeds the screen width, offer
+     * a chip button that opens a menu listing all options, so every option stays
+     * reachable without moving the content below. That is exactly what this does --
+     * a horizontally scrollable row led by a "Show All" chip whose menu holds every
+     * category, rather than squeezing N categories into one equal-width line.
+     *
+     * Each FilterChip mirrors the sample's leadingIcon rule: Done when checked, gone
+     * when not (leadingIcon = null in Compose maps to iconVisible=false here).
      */
     private fun buildFilterChips() {
-        val group = findViewById<ChipGroup>(R.id.filterChips)
-        group.removeAllViews()
-        group.isSingleSelection = true
-        group.isSelectionRequired = false
+        val row = findViewById<android.widget.LinearLayout>(R.id.filterRow)
+        row.removeAllViews()
 
-        fun addChip(key: String?, label: String) {
-            val chip = Chip(this).apply {
-                text = label
-                isCheckable = true
-                isChecked = categoryFilter == key
-                isCheckedIconVisible = true
-                chipStrokeWidth = 0f
-                setOnClickListener {
-                    categoryFilter = key
-                    buildFilterChips()
-                    renderAll()
-                }
-            }
-            group.addView(chip)
+        // Leading "Show All" chip: opens the full category menu (official pattern).
+        val showAll = Chip(this, null, MaterialR.attr.chipStyle).apply {
+            text = getString(R.string.ext_filter_show_all)
+            isCheckable = false
+            isClickable = true
+            setChipIconResource(R.drawable.ic_tune)
+            setChipIconVisible(true)
+            setOnClickListener { showCategoryMenu(it) }
         }
-        addChip(null, getString(R.string.ext_filter_all))
+        row.addView(showAll)
+
+        // One filter chip per category; the "all" state is the absence of a filter,
+        // which the Show All chip covers, so it is not repeated here.
         items.map { it.categoryKey.ifEmpty { legacyCategoryKey(it.category) } to it.category }
             .distinctBy { it.first }
-            .forEach { (key, label) -> addChip(key, label) }
+            .forEach { (key, label) ->
+                val chip = Chip(this, null, MaterialR.attr.chipStyle).apply {
+                    text = label
+                    isCheckable = true
+                    isChecked = categoryFilter == key
+                    // Official FilterChipSample: leadingIcon is Done only while selected.
+                    if (isChecked) {
+                        setChipIconResource(R.drawable.ic_check)
+                        setChipIconVisible(true)
+                    } else {
+                        setChipIconVisible(false)
+                    }
+                    setOnClickListener {
+                        categoryFilter = if (categoryFilter == key) null else key
+                        buildFilterChips()
+                        renderAll()
+                    }
+                }
+                row.addView(chip)
+            }
+    }
+
+    /**
+     * The "Show All" menu (official DropdownMenu equivalent).
+     *
+     * Every category plus an "All" entry, so any filter is reachable from one place
+     * even when the chip row is scrolled off-screen.
+     */
+    private fun showCategoryMenu(anchor: View) {
+        val entries = items.map { it.categoryKey.ifEmpty { legacyCategoryKey(it.category) } to it.category }
+            .distinctBy { it.first }
+        val labels = ArrayList<String>(entries.size + 1)
+        labels.add(getString(R.string.ext_filter_all))
+        entries.forEach { labels.add(it.second) }
+
+        val current = entries.indexOfFirst { it.first == categoryFilter } + 1  // 0 == all
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.ext_filter_title)
+            .setSingleChoiceItems(labels.toTypedArray(), current) { dialog, which ->
+                categoryFilter = if (which == 0) null else entries[which - 1].first
+                dialog.dismiss()
+                buildFilterChips()
+                renderAll()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     // ================= state =================
@@ -693,13 +748,13 @@ class ExtensionStoreActivity : ThemedActivity() {
                     // No such package in the container: grey out and disable (tapping it
                     // only yields "ERROR: unable to select packages").
                     showAction(refs, ActionStyle.OUTLINED, getString(R.string.ext_linux_action_unavailable), false)
-                    refs.actionOutlined.isClickable = false
+                    disableAction(refs)
                 }
                 termuxUnavailable -> {
                     // The reverse case (v1.6.20): the entry only exists in Alpine.
                     // The button is shown but disabled, so the reason stays readable.
                     showAction(refs, ActionStyle.OUTLINED, getString(R.string.ext_linux_action_unavailable), false)
-                    refs.actionOutlined.isClickable = false
+                    disableAction(refs)
                 }
                 linuxMode && state == ExtensionManager.ExtState.ACTIVATED -> {
                     showAction(refs, ActionStyle.OUTLINED, getString(R.string.ext_linux_action_remove), true)
@@ -731,6 +786,27 @@ class ExtensionStoreActivity : ThemedActivity() {
 
     /** Which official MaterialButton style renders the inline action. */
     private enum class ActionStyle { TONAL, FILLED, OUTLINED }
+
+    /**
+     * Disable whichever official action button is currently visible.
+     *
+     * Used by the two "this entry cannot be installed here" branches: the button stays
+     * on screen so its label explains why, but tapping it must do nothing (it used to
+     * produce "ERROR: unable to select packages").
+     */
+    private fun disableAction(refs: ExtRowRefs) {
+        // All three official buttons get the disabled treatment; whichever one is
+        // currently shown is the one the user sees, but the state must hold for all so
+        // a later state change cannot re-enable a stale one.
+        refs.actionTonal.isEnabled = false
+        refs.actionFilled.isEnabled = false
+        refs.actionOutlined.isEnabled = false
+        // Not clickable either: a disabled MaterialButton still swallows taps in some
+        // ROMs when only isEnabled is flipped.
+        refs.actionTonal.isClickable = false
+        refs.actionFilled.isClickable = false
+        refs.actionOutlined.isClickable = false
+    }
 
     /**
      * Show exactly one of the three pre-inflated official buttons.
@@ -1512,16 +1588,6 @@ class ExtensionStoreActivity : ThemedActivity() {
         const val LIST_BULLET = "\u00b7"
         const val SEP_DOT = " \u00b7 "
         const val CHECK_SUFFIX = "  ✓"
-
-        val DIFF = object : DiffUtil.ItemCallback<RowItem>() {
-            override fun areItemsTheSame(a: RowItem, b: RowItem): Boolean = when {
-                a is RowItem.Section && b is RowItem.Section -> a.title == b.title
-                a is RowItem.Ext && b is RowItem.Ext -> a.ext.id == b.ext.id
-                else -> false
-            }
-
-            override fun areContentsTheSame(a: RowItem, b: RowItem): Boolean = a == b
-        }
 
         /**
          * Linux-mode download channel switch.
