@@ -1348,6 +1348,8 @@
     <string name="ob_other_provider_hint_web">เปิด การตั้งค่า → โมเดล ในหน้านี้ แล้วเพิ่มผู้ให้บริการและคีย์ API</string>
     <string name="ob_got_it">เข้าใจแล้ว</string>
     <string name="ob_signin_failed">เริ่มลงชื่อเข้าใช้ DeepSeek ไม่ได้ ลงชื่อเข้าใช้ภายหลังได้ในการตั้งค่า</string>
+
+    <string name="ob_signin_engine_not_ready">เอนจินยังเริ่มต้นอยู่ ระบบจะลองเข้าสู่ระบบอีกครั้งเมื่อพร้อม</string>
     <string name="ob_model_desc">เลือกวิธีเชื่อมต่อ จะไม่มีการส่งข้อมูลใดจนกว่าเอนจินจะพร้อม</string>
     <string name="ob_model_later">ตั้งค่าภายหลัง</string>
     <string name="ob_ui_title">เลือกอินเทอร์เฟซ</string>

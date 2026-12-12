@@ -1359,6 +1359,8 @@
     <string name="ob_other_provider_hint_web">Abra Configurações → Modelos nesta página e adicione o provedor e a chave de API.</string>
     <string name="ob_got_it">Entendi</string>
     <string name="ob_signin_failed">Não foi possível iniciar o login no DeepSeek. Você pode entrar depois nas Configurações.</string>
+
+    <string name="ob_signin_engine_not_ready">O motor ainda está iniciando. O login será tentado novamente assim que ele estiver pronto.</string>
     <string name="ob_model_desc">Escolha como conectar. Nada é enviado até o motor estar pronto.</string>
     <string name="ob_model_later">Configurar depois</string>
     <string name="ob_ui_title">Escolha a interface</string>

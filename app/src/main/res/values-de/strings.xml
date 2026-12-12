@@ -1405,6 +1405,8 @@
     <string name="ob_other_provider_hint_web">Öffne auf dieser Seite Einstellungen → Modelle und füge dort Anbieter und API-Schlüssel hinzu.</string>
     <string name="ob_got_it">Verstanden</string>
     <string name="ob_signin_failed">DeepSeek-Anmeldung konnte nicht gestartet werden. Du kannst dich später in den Einstellungen anmelden.</string>
+
+    <string name="ob_signin_engine_not_ready">Die Engine startet noch. Die Anmeldung wird automatisch erneut versucht, sobald sie bereit ist.</string>
     <string name="ob_model_desc">Wähle, wie du dich verbindest. Bis die Engine bereit ist, wird nichts gesendet.</string>
     <string name="ob_model_later">Später einrichten</string>
     <string name="ob_ui_title">Oberfläche wählen</string>

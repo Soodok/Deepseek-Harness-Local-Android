@@ -43,19 +43,28 @@ object OnboardingChoices {
     }
 
     /**
-     * 读出并清掉「引擎就绪后要做的那一件事」：只生效一次，避免每次启动都弹登录 / 跳设置。
-     * 旧版本留下的布尔标记按 LOGIN 处理。
+     * 读出「引擎就绪后要做的那一件事」，但**不清掉**。
+     *
+     * 为什么读和清要分开：beta.192–.194 是「读到就立刻清」。一键登录在引擎地址还没出来时
+     * 静默 return，或在浏览器授权阶段失败时，这个选择就永久丢了 —— 下次启动不会再试，
+     * 用户也没有任何入口重来（2026-12-11 真机反馈「登录没反应」的一半原因）。
+     * 现在由调用方在**真正执行之后**调 [clearModelSetup]。
      */
-    fun consumeModelSetup(ctx: Context): ModelSetup? {
+    fun peekModelSetup(ctx: Context): ModelSetup? {
         val p = prefs(ctx)
-        val choice = p.getString(KEY_MODEL_SETUP, null)
+        return p.getString(KEY_MODEL_SETUP, null)
             ?.let { name -> ModelSetup.values().firstOrNull { it.name == name } }
             ?: if (p.getBoolean(KEY_OPEN_MODELS_LEGACY, false)) ModelSetup.LOGIN else null
-        if (p.contains(KEY_MODEL_SETUP) || p.contains(KEY_OPEN_MODELS_LEGACY)) {
-            p.edit().remove(KEY_MODEL_SETUP).remove(KEY_OPEN_MODELS_LEGACY).apply()
-        }
-        return choice
     }
+
+    /** 执行完才清，确保一次引导只生效一次。 */
+    fun clearModelSetup(ctx: Context) {
+        prefs(ctx).edit().remove(KEY_MODEL_SETUP).remove(KEY_OPEN_MODELS_LEGACY).apply()
+    }
+
+    /** 读出并立即清掉；只在「读到就能确定执行完毕」的路径用，其余走 [peekModelSetup]。 */
+    fun consumeModelSetup(ctx: Context): ModelSetup? =
+        peekModelSetup(ctx)?.also { clearModelSetup(ctx) }
 
     /**
      * 暂存引导里填的 DeepSeek key，等引擎下一次启动前由 [app.dsh.mobile.engine.PendingCredential]

@@ -1401,6 +1401,8 @@
     <string name="ob_other_provider_hint_web">Open Settings → Models in this page and add your provider and API key there.</string>
     <string name="ob_got_it">Got it</string>
     <string name="ob_signin_failed">Couldn\'t start DeepSeek sign-in. You can sign in later from Settings.</string>
+
+    <string name="ob_signin_engine_not_ready">Engine is still starting. Sign-in will be retried automatically once it is ready.</string>
     <string name="ob_model_desc">Pick how to connect. Nothing is sent anywhere until the engine is ready.</string>
     <string name="ob_model_later">Set up later</string>
     <string name="ob_ui_title">Choose your interface</string>

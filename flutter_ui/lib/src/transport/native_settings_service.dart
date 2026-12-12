@@ -6,6 +6,31 @@ import '../bridge/host_bridge.dart';
 import 'dsh_rpc_connection.dart';
 import 'local_usage_reader.dart';
 
+/// The account projection, as the engine declares it.
+///
+/// `account/watch`'s result type is `AccountView` — `{status, links, attempt}` —
+/// so each stream item *is* that view. There is no `{type, state}` envelope.
+/// An earlier revision of this client expected one, which made every sign-in
+/// throw `Invalid account update` on the first item and reach the user as
+/// "返回的数据格式不正确" (beta.192-.194). Both shapes are accepted so an
+/// enveloped stream would still work.
+Map<String, Object?> accountUpdateState(Object? item) {
+  if (item is Map &&
+      (item['type'] == 'snapshot' || item['type'] == 'credentials-changed'))
+    return accountView(item['state']);
+  return accountView(item);
+}
+
+/// Validates the fields this client depends on; anything else is a protocol
+/// error and must stay visible rather than be read as an empty account.
+Map<String, Object?> accountView(Object? raw) {
+  if (raw is! Map ||
+      !['signed-out', 'credential-stored'].contains(raw['status']) ||
+      raw['links'] is! Map)
+    throw const FormatException('Invalid DSH account state');
+  return raw.cast<String, Object?>();
+}
+
 /// Platform credentials remain in the DSH Host.
 class NativeSettingsService
     implements
@@ -39,13 +64,7 @@ class NativeSettingsService
     'locale': locale,
     'timezoneOffsetSeconds': DateTime.now().timeZoneOffset.inSeconds,
   };
-  static Map _state(Object? raw) {
-    if (raw is! Map ||
-        !['signed-out', 'credential-stored'].contains(raw['status']) ||
-        raw['links'] is! Map)
-      throw const FormatException('Invalid DSH account state');
-    return raw;
-  }
+  static Map _state(Object? raw) => accountView(raw);
 
   static Uri? _publicUri(Object? value) {
     if (value is! String) return null;
@@ -499,10 +518,9 @@ class NativeSettingsService
         if (remaining <= Duration.zero ||
             !await updates.moveNext().timeout(remaining))
           throw StateError('登录连接已结束，请重试');
-        final item = updates.current;
-        if (!['snapshot', 'credentials-changed'].contains(item['type']))
-          throw const FormatException('Invalid account update');
-        state = _state(item['state']);
+        // The bundled engine streams AccountView items directly (see
+        // [accountUpdateState]); an enveloped item is still understood.
+        state = accountUpdateState(updates.current);
       }
     } finally {
       await updates.cancel();

@@ -1400,6 +1400,8 @@
     <string name="ob_other_provider_hint_web">在当前页面打开 设置 → 模型，添加服务商并填入 API key 即可。</string>
     <string name="ob_got_it">知道了</string>
     <string name="ob_signin_failed">没能发起 DeepSeek 登录，稍后可在设置里登录。</string>
+
+    <string name="ob_signin_engine_not_ready">引擎还在启动，就绪后会自动重试登录。</string>
     <string name="ob_model_desc">选一种接入方式。引擎就绪前不会发送任何内容。</string>
     <string name="ob_model_later">稍后设置</string>
     <string name="ob_ui_title">选择界面</string>

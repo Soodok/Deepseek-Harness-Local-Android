@@ -1399,6 +1399,8 @@
     <string name="ob_other_provider_hint_web">Откройте на этой странице Настройки → Модели и добавьте провайдера и API-ключ.</string>
     <string name="ob_got_it">Понятно</string>
     <string name="ob_signin_failed">Не удалось начать вход в DeepSeek. Войти можно позже в настройках.</string>
+
+    <string name="ob_signin_engine_not_ready">Движок ещё запускается. Вход будет повторён автоматически, когда он будет готов.</string>
     <string name="ob_model_desc">Выберите способ подключения. Пока движок не готов, ничего не отправляется.</string>
     <string name="ob_model_later">Настроить позже</string>
     <string name="ob_ui_title">Выберите интерфейс</string>

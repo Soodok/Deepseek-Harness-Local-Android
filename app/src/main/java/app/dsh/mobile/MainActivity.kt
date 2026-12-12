@@ -494,11 +494,18 @@ runCatching { (application as DshApp).supervisor.webUrl() }
      */
     private fun maybeRouteAfterLaunch(snapshot: HostSnapshot) {
         if (!launchRoutePending || !coldEntryCoordinator.isReady(snapshot)) return
-        when (OnboardingChoices.consumeModelSetup(this)) {
+        // 先读、做完才清（peek + clear）：读完立刻清是本轮真机反馈里「登录没反应、也没法重试」
+        // 的一半原因 —— 引擎地址还没出来或授权失败时，这个选择就永久丢了。
+        when (OnboardingChoices.peekModelSetup(this)) {
             // 一键登录：后台调引擎登录接口拿到官网授权地址，直接开浏览器；不进任何设置页 ——
             // 用网页界面的用户被带进原生设置页既突兀、登完也回不到原处。正常分流照常往下走。
-            OnboardingChoices.ModelSetup.LOGIN -> startDeepSeekSignIn()
+            OnboardingChoices.ModelSetup.LOGIN -> {
+                // 引擎还没给出带令牌的地址：保留选择，等下一次状态变化再试，并当场说清楚
+                if (!startDeepSeekSignIn()) return
+                OnboardingChoices.clearModelSetup(this)
+            }
             OnboardingChoices.ModelSetup.OTHER -> {
+                OnboardingChoices.clearModelSetup(this)
                 if (OnboardingChoices.preferNativeUi(this)) {
                     launchRoutePending = false
                     startActivity(NativeChatActivity.settingsIntent(this, "models"))
@@ -513,7 +520,9 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                     .show()
             }
             // KEY 已在引擎启动前写进凭据库（PendingCredential），LATER 什么都不做
-            OnboardingChoices.ModelSetup.KEY, OnboardingChoices.ModelSetup.LATER, null -> Unit
+            OnboardingChoices.ModelSetup.KEY, OnboardingChoices.ModelSetup.LATER -> 
+                OnboardingChoices.clearModelSetup(this)
+            null -> Unit
         }
         if (!OnboardingChoices.preferNativeUi(this)) {
             launchRoutePending = false
@@ -526,10 +535,15 @@ runCatching { (application as DshApp).supervisor.webUrl() }
      * 引导选了「登录 DeepSeek」：引擎就绪后一键发起官方登录（见 [app.dsh.mobile.engine.DeepSeekSignIn]）。
      * 放在进程级作用域：主界面随后可能被原生对话盖住甚至回收，登录发起不该跟着被取消。
      */
-    private fun startDeepSeekSignIn() {
+    /** @return false 表示这次没能发起（引擎地址还没出来），调用方应保留引导里的选择重试。 */
+    private fun startDeepSeekSignIn(): Boolean {
         val appCtx = applicationContext
         val webUrl = (application as DshApp).supervisor.webUrl()
-        if (webUrl.isEmpty()) return
+        if (webUrl.isEmpty()) {
+            // 之前这里直接 return：用户点了「登录 DeepSeek」但屏幕上什么也没发生。
+            Toast.makeText(appCtx, R.string.ob_signin_engine_not_ready, Toast.LENGTH_LONG).show()
+            return false
+        }
         (application as DshApp).appScope.launch {
             val outcome = DeepSeekSignIn.begin(
                 webUrl, LocaleHelper.get(appCtx),
@@ -553,6 +567,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                 }
             }
         }
+        return true
     }
 
     private fun requestNativeChat() {
