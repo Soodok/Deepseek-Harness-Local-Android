@@ -2,6 +2,7 @@ package app.dsh.mobile.engine
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import org.json.JSONObject
 import org.tukaani.xz.XZInputStream
@@ -203,6 +204,9 @@ class ExtensionManager(private val ctx: Context) {
      */
     private val pendingIds = mutableSetOf<String>()
 
+    /** 进度最小落库间隔（ms）：见 installTask 里 rep() 的节流说明。 */
+    private val PROGRESS_EMIT_MIN_MS = 200L
+
     /** 并发上限：网络段允许 3 个扩展同时下载；解包/发布按扩展分锁（v1.2.41 起可并行） */
     private val dlSemaphore = Semaphore(3)
 
@@ -244,6 +248,8 @@ class ExtensionManager(private val ctx: Context) {
      * UI 入口用 [enqueue]（异步 + [tasks] 状态流），AI 通道可挂起直调。
      */
     suspend fun installTask(ext: Extension, report: (Float?, String) -> Unit = { _, _ -> }) {
+        /** 上次把进度落进 StateFlow 的时间戳（见下方 rep() 的节流说明）。 */
+        var lastEmit = 0L
         // check-then-act 必须原子：旧的 `contains` 后紧跟 `add` 是两次独立加锁，
         // 两个入口（UI enqueue 与 AI 通道 runBlocking 直调）可以同时通过检查 → 双装。
         val alreadyRunning = synchronized(installing) { !installing.add(ext.id) }
@@ -254,7 +260,19 @@ class ExtensionManager(private val ctx: Context) {
             updateTask(ext.id) { it.copy(state = TaskState.RUNNING, stage = "Preparing…") }
             fun rep(p: Float?, s: String) {
                 report(p, s)
-                updateTask(ext.id) { it.copy(progress = p ?: it.progress, stage = s.ifEmpty { it.stage }) }
+                // ★节流（v1.10）：downloadTo() 每 64KB 回调一次，解包大包时一秒能回调几十上百次。
+                // 每次 updateTask 都会推一次 StateFlow，UI 侧（哪怕只重绑一行）在高频下依然
+                // 会被主线程 MessageQueue 灌满 —— 表现就是「装扩展时整机卡、最后弹无响应」。
+                // 这里按「阶段文案变化 或 进度涨了 >=1% 或 距上次落库 >=200ms」才落一次，
+                // 画面仍然是平滑的（1% 一格 / 每秒 5 次足够），但事件量下降两个数量级。
+                val now = SystemClock.elapsedRealtime()
+                val prevProgress = _tasks.value[ext.id]?.progress ?: 0f
+                val stageChanged = s.isNotEmpty() && s != _tasks.value[ext.id]?.stage
+                val jumped = p != null && kotlin.math.abs((p - prevProgress) * 100f) >= 1f
+                if (stageChanged || jumped || now - lastEmit >= PROGRESS_EMIT_MIN_MS) {
+                    lastEmit = now
+                    updateTask(ext.id) { it.copy(progress = p ?: it.progress, stage = s.ifEmpty { it.stage }) }
+                }
             }
             // ── APK 型扩展分支（v1.2.127）：下载 + 校验 + PackageInstaller ──
             if (ext.apkUrl.isNotBlank()) {
@@ -418,11 +436,34 @@ class ExtensionManager(private val ctx: Context) {
         return if (lang == "zh") "extensions/catalog.zh-rCN.json" else "extensions/catalog.json"
     }
 
+    /**
+     * Catalog cache (v1.10).
+     *
+     * Why: [state] goes through [catalogById], which used to call [loadCatalog] --
+     * i.e. **every** state query re-opened assets/catalog.json and parsed the whole
+     * JSON (60 entries, several arrays each). The extension screen queries state
+     * several times per row and once per download tick, so that alone was enough to
+     * block the main thread for seconds and trip Android's ANR dialog.
+     *
+     * The catalog is a build-time asset: it cannot change while the process lives, so
+     * one parse per asset language is enough. Keyed by asset name because the language
+     * can change at runtime (the language switcher recreates activities, not the process).
+     */
+    private val catalogCache = java.util.concurrent.ConcurrentHashMap<String, List<Extension>>()
+
     private fun catalogById(id: String): Extension? =
         runCatching { loadCatalog().firstOrNull { it.id == id } }.getOrNull()
 
     fun loadCatalog(): List<Extension> {
-        val raw = ctx.assets.open(catalogAsset()).bufferedReader().use { it.readText() }
+        val asset = catalogAsset()
+        catalogCache[asset]?.let { return it }
+        val parsed = parseCatalog(asset)
+        catalogCache[asset] = parsed
+        return parsed
+    }
+
+    private fun parseCatalog(asset: String): List<Extension> {
+        val raw = ctx.assets.open(asset).bufferedReader().use { it.readText() }
         val root = JSONObject(raw)
         val items = root.getJSONArray("items")
         return (0 until items.length()).map { i ->
