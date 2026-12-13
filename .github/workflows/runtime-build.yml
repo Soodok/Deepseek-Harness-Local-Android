@@ -39,6 +39,10 @@ on:
         description: "跳过资产/指纹检查，强制重建"
         type: boolean
         default: false
+      publish:
+        description: "把产物发布到滚动 prerelease（默认否：只出 artifact，供验证/本地构建用）"
+        type: boolean
+        default: false
   push:
     branches: ["**"]
     paths:
@@ -95,6 +99,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           INPUT_DSH: ${{ inputs.dsh_version }}
           INPUT_FORCE: ${{ inputs.force }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
           STAGING_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           STAGING_RUN_ID: ${{ github.event.workflow_run.id }}
           PUSH_REF: ${{ github.ref }}
@@ -195,6 +200,13 @@ jobs:
               fi
               ;;
           esac
+
+          # 手动 dispatch 默认只出 artifact：滚动 prerelease 是全项目共用的运行时通道，
+          # 换引擎版本的验证没跑通之前不该覆盖它。要发布就显式勾 publish。
+          if [ "$EVENT" = "workflow_dispatch" ] && [ "$INPUT_PUBLISH" != "true" ]; then
+            PUBLISH=false
+            REASON="$REASON（publish 未勾选 → 只出 artifact）"
+          fi
 
           {
             echo "## runtime-build 决策"
