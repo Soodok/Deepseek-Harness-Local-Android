@@ -40,7 +40,7 @@ on:
         type: boolean
         default: false
       publish:
-        description: "把产物发布到滚动 prerelease（默认否：只出 artifact，供验证/本地构建用）"
+        description: "发布到滚动 prerelease（默认否：只出 artifact，供验证用）"
         type: boolean
         default: false
   push:
@@ -201,8 +201,8 @@ jobs:
               ;;
           esac
 
-          # 手动 dispatch 默认只出 artifact：滚动 prerelease 是全项目共用的运行时通道，
-          # 换引擎版本的验证没跑通之前不该覆盖它。要发布就显式勾 publish。
+          # 手动 dispatch 默认只出 artifact：滚动 prerelease 是全项目共用的运行时
+          # 通道，换引擎版本的验证没跑通之前不该覆盖它。要发布就显式勾 publish。
           if [ "$EVENT" = "workflow_dispatch" ] && [ "$INPUT_PUBLISH" != "true" ]; then
             PUBLISH=false
             REASON="$REASON（publish 未勾选 → 只出 artifact）"
@@ -377,148 +377,10 @@ jobs:
           NESTED=$(unzip -Z1 runtime.zip | grep -F '/node_modules/zod/' | grep -v '^lib/node_modules/zod/' || true)
           [ -z "$NESTED" ] || { echo "::error::发现嵌套 zod 副本（去重失效）："; echo "$NESTED"; exit 1; }
           # 文件数降到去重后量级（去重前约 45000）
-          # 上限按引擎版本抬过两次：0.2.x 实测约 1.8 万；0.3.0-rc.1 的依赖树更大
-          # （新增 util-file-operations 等），实测 20535。上限只用来识别「去重整体失效」
-          # （那种情况会回到 4.5 万量级），所以留 ~20% 余量即可，不必贴着实测值。
-          N=$(unzip -Z1 runtime.zip | grep -vc '/
-          # 顶层 zod 仍在
-          unzip -Z1 runtime.zip | grep -q '^lib/node_modules/zod/package.json$' \
-            || { echo "::error::顶层 zod 缺失"; exit 1; }
-          # 10 个完整性锚点全在
-          for a in \
-            lib/node_modules/@deepseek-ai/dsh/lib/bin.js \
-            lib/node_modules/@deepseek-ai/cordis/lib/index.js \
-            lib/node_modules/@deepseek-ai/dsh-base/cordis.patch.yml \
-            lib/node_modules/@deepseek-ai/dsh-web-app/cordis.patch.yml \
-            lib/node_modules/@deepseek-ai/dsh-client-ui-chat/lib/client.js \
-            lib/libreadline.so.8 \
-            lib/libz.so.1 \
-            bin/node \
-            bin/bash \
-            bin/rg; do
-            unzip -Z1 runtime.zip | grep -q "^$a\$" \
-              || { echo "::error::完整性锚点缺失：$a"; exit 1; }
-          done
-          # corepack 不能被去重/裁剪破坏
-          CP_HEAD=$(unzip -p runtime.zip lib/node_modules/corepack/dist/corepack.js 2>/dev/null | head -c 40)
-          [ -n "$CP_HEAD" ] || { echo "::error::corepack.js 缺失"; exit 1; }
-          case "$CP_HEAD" in
-            /system/bin/sh*) echo "::error::corepack.js 被覆盖为非 JS 入口"; exit 1 ;;
-          esac
-          echo "去重内容 OK（无嵌套 zod / 10 锚点 / corepack 完好 / 文件数=$N）"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: runtime-${{ matrix.abi }}
-          path: |
-            runtime.zip
-            runtime-meta.json
-          retention-days: 3
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: runtime-meta-${{ matrix.abi }}
-          path: runtime-meta.json
-          retention-days: 3
-
-  # ---------------------------------------------------------------------------
-  # 发布：滚动更新 prerelease tag "runtime"（同 tag 覆盖资产，只保留最新一版）
-  # ---------------------------------------------------------------------------
-  publish:
-    needs: [decide, build]
-    if: needs.decide.outputs.build == 'true' && needs.decide.outputs.publish == 'true'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: runtime-*
-          path: dist
-
-      - name: 整理发布资产（按 ABI 重命名）
-        run: |
-          set -euo pipefail
-          mkdir -p release
-          for abi in arm64-v8a x86_64; do
-            cp "dist/runtime-${abi}/runtime.zip" "release/runtime-${abi}.zip"
-            cp "dist/runtime-meta-${abi}/runtime-meta.json" "release/runtime-meta-${abi}.json"
-          done
-          ls -lh release/
-
-      - name: 写入脚本指纹（供下次 decide 比对）
-        env:
-          SCRIPTS_SHA: ${{ needs.decide.outputs.scripts_sha }}
-          DSH: ${{ needs.decide.outputs.dsh_version }}
-        run: |
-          set -euo pipefail
-          jq -n --arg s "$SCRIPTS_SHA" --arg d "$DSH" \
-            --arg t "$(date -u +%FT%TZ)" --arg r "$GITHUB_REPOSITORY" \
-            '{scriptsSha256:$s, dshVersion:$d, builtAt:$t, repo:$r}' \
-            > release/runtime-inputs.json
-          cat release/runtime-inputs.json
-
-      - name: 生成发布说明
-        run: |
-          set -euo pipefail
-          {
-            echo "滚动运行时预构建（CI 构建源 · prerelease · 不进 /releases/latest）"
-            echo ""
-            echo "| ABI | runtime 版本 | dsh | sha256 | zip 体积 |"
-            echo "|---|---|---|---|---|"
-            for abi in arm64-v8a x86_64; do
-              jq -r '"| \(.abi) | \(.version) | \(.engineVersion) | \(.sha256[0:12])… | \((.size/1048576*10|round)/10) MB |"' \
-                "release/runtime-meta-${abi}.json"
-            done
-            echo ""
-            echo "- 脚本指纹 \`${{ needs.decide.outputs.scripts_sha }}\`"
-            echo "- 决策原因：${{ needs.decide.outputs.reason }}"
-            echo ""
-            echo "android-build 的 fetch-runtime 优先取本 release；缺失时回退 releases/latest，再缺失则本地兜底构建。"
-          } > body.md
-          cat body.md
-
-      - name: 发布滚动 runtime prerelease
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: runtime
-          name: Runtime · dsh ${{ needs.decide.outputs.dsh_version }}
-          prerelease: true
-          make_latest: false
-          overwrite_files: true
-          fail_on_unmatched_files: true
-          body_path: body.md
-          files: |
-            release/runtime-arm64-v8a.zip
-            release/runtime-x86_64.zip
-            release/runtime-meta-arm64-v8a.json
-            release/runtime-meta-x86_64.json
-            release/runtime-inputs.json
-
-      - name: 清理旧文件名的资产（只保留最新一版）
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG_NAME: runtime
-        run: |
-          set -euo pipefail
-          API_BASE_URL="https://api.github.com/repos/${GITHUB_REPOSITORY}"
-          RELEASE_ID=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            "${API_BASE_URL}/releases/tags/${TAG_NAME}" | jq -r '.id')
-          ASSETS=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            "${API_BASE_URL}/releases/${RELEASE_ID}/assets?per_page=100" \
-            | jq -r '.[] | [.id, .name] | @tsv')
-          while IFS=$'\t' read -r asset_id asset_name; do
-            [ -z "$asset_id" ] && continue
-            if [ ! -f "release/$asset_name" ]; then
-              echo "remove stale asset: $asset_name (id=$asset_id)"
-              curl -fsS -X DELETE -H "Authorization: Bearer $GH_TOKEN" \
-                -H "Accept: application/vnd.github+json" \
-                "${API_BASE_URL}/releases/assets/${asset_id}" >/dev/null
-            fi
-          done <<< "$ASSETS"
-)
+          # 上限按引擎版本抬过：0.2.x 实测约 1.8 万；0.3.0-rc.1 依赖树更大
+          # （新增 util-file-operations 等），实测 20535。该上限只用于识别
+          # 「去重整体失效」（那种情况会回到 4.5 万量级），留 ~20% 余量即可。
+          N=$(unzip -Z1 runtime.zip | grep -vc '/$')
           echo "文件数=$N"
           [ "$N" -lt 24000 ] || { echo "::error::文件数 $N 未降到去重后量级"; exit 1; }
           # 顶层 zod 仍在
