@@ -670,41 +670,55 @@ echo "ripgrep 平台包注入 ok: @vscode/ripgrep-android-$NODE_ARCH/bin/rg"
 FSL="$NM/@deepseek-ai/dsh-fs-local/lib/index.js"
 node -e '
 const fs = require("fs");
-const p = process.argv[1];
-let s = fs.readFileSync(p, "utf8");
-const pat = /[ \t]*await linkFile\(tempPath, absolutePath\);/;
-if (!pat.test(s)) {
-  console.error("dsh-fs-local patch failed: linkFile call not found");
+const pathMod = require("path");
+const NM = process.argv[1];
+const LEGACY = pathMod.join(NM, "@deepseek-ai/dsh-fs-local/lib/index.js");
+const V03 = pathMod.join(NM, "@deepseek-ai/dsh-util-file-operations/lib/index.js");
+const ANDR_LEGACY = "\t\t\tif (process.platform === \"android\") {\n\t\t\t\t// Android SELinux forbids hard links (EACCES). Keep the\n\t\t\t\t// no-overwrite-create semantics with an lstat guard + atomic rename.\n\t\t\t\tlet existing;\n\t\t\t\ttry {\n\t\t\t\t\texisting = await inspectPublicationTarget(absolutePath);\n\t\t\t\t} catch (metadataError) {\n\t\t\t\t\tif (!isENOENT(metadataError) && !isENOTDIR(metadataError)) throw new FsError(`cannot write \"${createIfAbsent.displayPath}\": ${errorMessage(metadataError)}`, \"FS_IO_ERROR\", { cause: metadataError });\n\t\t\t\t}\n\t\t\t\tif (existing !== void 0) {\n\t\t\t\t\tif (!existing.isFile()) throw new FsError(`cannot write \"${createIfAbsent.displayPath}\": not a regular file`, \"FS_NOT_REGULAR_FILE\");\n\t\t\t\t\tthrow new FsError(`cannot overwrite existing \"${createIfAbsent.displayPath}\" without reading it first`, \"FS_NOT_OBSERVED\");\n\t\t\t\t}\n\t\t\t\tawait rename(tempPath, absolutePath);\n\t\t\t} else {\n\t\t\t\tawait linkFile(tempPath, absolutePath);\n\t\t\t}".split("\n").join("\n");
+const ANDR_V03 = "\t\t\t\tif (platform === \"android\") {\n\t\t\t\t\t// [dsh-android] Android SELinux forbids hard links (EACCES). Keep the\n\t\t\t\t\t// no-overwrite-create semantics with an lstat guard + atomic rename.\n\t\t\t\t\tlet existing;\n\t\t\t\t\ttry {\n\t\t\t\t\t\texisting = await (hooks.inspectPublicationTarget ?? ((target) => fs.lstat(target, { bigint: true })))(path);\n\t\t\t\t\t} catch (metadataError) {\n\t\t\t\t\t\tif (!absent(metadataError)) throw fail(\"FS_IO_ERROR\", `cannot write \"${display}\": ${messageOf(metadataError)}`, metadataError);\n\t\t\t\t\t}\n\t\t\t\t\tif (existing !== void 0 && existing !== null && !existing.isFile()) throw fail(\"FS_NOT_REGULAR_FILE\", `cannot write \"${display}\": not a regular file`);\n\t\t\t\t\tif (existing !== void 0 && existing !== null) throw fail(\"FS_NOT_OBSERVED\", `cannot overwrite existing \"${display}\" without reading it first`);\n\t\t\t\t\tawait fs.rename(tempPath, path);\n\t\t\t\t} else\n\t\t\t\t\tawait (hooks.linkFile ?? fs.link)(tempPath, path);".split("\n").join("\n");
+
+function patchLegacy() {
+  if (!fs.existsSync(LEGACY)) return false;
+  let s = fs.readFileSync(LEGACY, "utf8");
+  const pat = /[ \t]*await linkFile\(tempPath, absolutePath\);/;
+  if (!pat.test(s)) return false;
+  s = s.replace(pat, ANDR_LEGACY);
+  fs.writeFileSync(LEGACY, s);
+  return true;
+}
+
+function patchV03() {
+  if (!fs.existsSync(V03)) return false;
+  let s = fs.readFileSync(V03, "utf8");
+  const pat = /[ \t]*await \(hooks\.linkFile \?\? fs\.link\)\(tempPath, path\);/;
+  if (!pat.test(s)) return s.includes("await fs.rename(tempPath, path);");
+  s = s.replace(pat, ANDR_V03);
+  fs.writeFileSync(V03, s);
+  return true;
+}
+
+const didV03 = patchV03();
+const didLegacy = patchLegacy();
+if (!didV03 && !didLegacy) {
+  console.error("dsh-fs-local patch failed: createIfAbsent anchor not found in either generation");
   process.exit(1);
 }
-const andr = [
-"\t\t\tif (process.platform === \"android\") {",
-"\t\t\t\t// Android SELinux forbids hard links (EACCES). Keep the",
-"\t\t\t\t// no-overwrite-create semantics with an lstat guard + atomic rename.",
-"\t\t\t\tlet existing;",
-"\t\t\t\ttry {",
-"\t\t\t\t\texisting = await inspectPublicationTarget(absolutePath);",
-"\t\t\t\t} catch (metadataError) {",
-"\t\t\t\t\tif (!isENOENT(metadataError) && !isENOTDIR(metadataError)) throw new FsError(`cannot write \"${createIfAbsent.displayPath}\": ${errorMessage(metadataError)}`, \"FS_IO_ERROR\", { cause: metadataError });",
-"\t\t\t\t}",
-"\t\t\t\tif (existing !== void 0) {",
-"\t\t\t\t\tif (!existing.isFile()) throw new FsError(`cannot write \"${createIfAbsent.displayPath}\": not a regular file`, \"FS_NOT_REGULAR_FILE\");",
-"\t\t\t\t\tthrow new FsError(`cannot overwrite existing \"${createIfAbsent.displayPath}\" without reading it first`, \"FS_NOT_OBSERVED\");",
-"\t\t\t\t}",
-"\t\t\t\tawait rename(tempPath, absolutePath);",
-"\t\t\t} else {",
-"\t\t\t\tawait linkFile(tempPath, absolutePath);",
-"\t\t\t}",
-].join("\n");
-s = s.replace(pat, andr);
-fs.writeFileSync(p, s);
-const out = fs.readFileSync(p, "utf8");
-if (!out.includes("await rename(tempPath, absolutePath);")) {
-  console.error("dsh-fs-local patch failed: android branch not installed");
-  process.exit(1);
+if (didLegacy) {
+  const out = fs.readFileSync(LEGACY, "utf8");
+  if (!out.includes("await rename(tempPath, absolutePath);")) {
+    console.error("dsh-fs-local patch failed: android branch not installed");
+    process.exit(1);
+  }
 }
-console.log("dsh-fs-local patched ok: createIfAbsent -> lstat+rename");
-' "$FSL"
+if (didV03) {
+  const out = fs.readFileSync(V03, "utf8");
+  if (!out.includes("await fs.rename(tempPath, path);")) {
+    console.error("dsh-fs-local(v0.3) patch failed: android branch not installed");
+    process.exit(1);
+  }
+}
+console.log("dsh-fs-local patched ok: createIfAbsent -> lstat+rename (v0.3=" + didV03 + ", legacy=" + didLegacy + ")");
+' "$NM"
 
 # ---- 3.7 SONAME 别名副本（真机 m1.5 事故：bash 报 CANNOT LINK libreadline.so.8）----
 # Android linker 按 NEEDED 里记录的 SONAME 精确文件名查找；deb 只带完整版本号
