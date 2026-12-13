@@ -157,6 +157,56 @@ LIST_NEW_RC2 = """		} catch (error) {
 		}"""
 
 
+# ③ 0.3 重写了本地文件系统：探测逻辑从 dsh-fs-local 搬到
+#    @deepseek-ai/dsh-util-file-operations 的 fileOperation() 闭包里
+#    （dsh-fs-local 只剩一层薄包装），probeStats()/listDirectory() 这两个名字都没了。
+#    语义不变：probe() 只把 ENOENT/ENOTDIR 当不存在；list 对每个子项都
+#    resolveTarget()+probe() 且没有 try/catch —— Android 共享存储里一个不可读
+#    子项仍会让整个目录列举抛错。这两处必须跟着搬过来。
+PROBE_V03 = """	const probe = async (path, follow = true) => {
+		try {
+			return await (follow ? fs.stat(path, { bigint: true }) : fs.lstat(path, { bigint: true }));
+		} catch (error) {
+			if (absent(error)) return null;
+			throw classify("stat", path, error);
+		}
+	};"""
+
+PROBE_V03_NEW = """	const probe = async (path, follow = true) => {
+		try {
+			return await (follow ? fs.stat(path, { bigint: true }) : fs.lstat(path, { bigint: true }));
+		} catch (error) {
+			// [dsh-android] Android shared storage (FUSE) reports EACCES for entries
+			// the app cannot observe even with MANAGE_EXTERNAL_STORAGE: SELinux domain
+			// transitions, a volume being remounted, or a media-owner uid. Upstream
+			// treats every such failure as fatal, which turns "one unreadable entry"
+			// into "the whole file panel is unavailable". Report it as unobserved
+			// (null) instead; the caller then says "not found" rather than failing the
+			// entire listing. Every other errno (EIO, ENOMEM, ...) still propagates.
+			if (absent(error) || permission(error)) return null;
+			throw classify("stat", path, error);
+		}
+	};"""
+
+LIST_V03 = """				const { real } = await resolveTarget(path, name);
+				const child = await probe(real);"""
+
+LIST_V03_NEW = """				let real;
+				let child;
+				try {
+					({ real } = await resolveTarget(path, name));
+					child = await probe(real);
+				} catch (error) {
+					// [dsh-android] One unobservable child must not fail the whole directory.
+					// Shared storage (media volumes) routinely holds entries this app can list
+					// but not resolve or stat; upstream aborted the entire listing on the first
+					// one. Emit the name with no info so the rest stays browsable.
+					const denied = permission(error) || codeOf(error) === "FS_PERMISSION_DENIED";
+					if (!denied) throw error;
+					real = P.join(path, name);
+					child = null;
+				}"""
+
 def patch_text(text: str) -> tuple[str, list[str]]:
     """应用两处替换，返回 (新文本, 已应用的标记列表)。已打过的跳过。"""
     applied: list[str] = []
@@ -204,33 +254,87 @@ def patch_file(path: str) -> bool:
     return True
 
 
+def patch_text_v03(text: str) -> tuple[str, list[str]]:
+    """0.3 形态：probe() 与 list 的逐子项解析都在 util-file-operations 里。"""
+    applied: list[str] = []
+
+    if PROBE_V03_NEW in text:
+        applied.append("probe: already patched")
+    elif PROBE_V03 in text:
+        text = text.replace(PROBE_V03, PROBE_V03_NEW, 1)
+        applied.append("probe: tolerate EACCES (0.3 form)")
+    else:
+        return text, []
+
+    if LIST_V03_NEW in text:
+        applied.append("list: already patched")
+    elif LIST_V03 in text:
+        text = text.replace(LIST_V03, LIST_V03_NEW, 1)
+        applied.append("list: degrade one child (0.3 form)")
+    else:
+        raise SystemExit(
+            "错误：0.3 的 list 逐子项形态未识别（上游又变了？）—— 中止，避免静默漏打补丁"
+        )
+
+    return text, applied
+
+
+def patch_file_v03(path: str) -> bool:
+    """返回 False 表示这不是 0.3 形态（交给旧路径处理）。"""
+    with open(path, "r", encoding="utf-8", newline="") as f:
+        original = f.read()
+    updated, applied = patch_text_v03(original)
+    if not applied:
+        return False
+    if updated == original:
+        print(f"  fs-local(v0.3): 已是补丁形态（{len(applied)} 项）")
+        return True
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(updated)
+    print(f"  fs-local(v0.3): 已打补丁 -> {', '.join(applied)}")
+    return True
+
+
 def patch_dir(root: str) -> None:
-    target = os.path.join(
+    # 0.3 起探测逻辑在 util-file-operations；更早的版本在 fs-local。先试新的，
+    # 不是新形态再回落到旧路径，保证 0.2.x 的 runtime 仍能重建。
+    v03 = os.path.join(
+        root, "lib", "node_modules", "@deepseek-ai", "dsh-util-file-operations", "lib", "index.js"
+    )
+    legacy = os.path.join(
         root, "lib", "node_modules", "@deepseek-ai", "dsh-fs-local", "lib", "index.js"
     )
-    if not os.path.isfile(target):
-        raise SystemExit(f"错误：找不到 {target}")
-    patch_file(target)
-
+    if os.path.isfile(v03) and patch_file_v03(v03):
+        return
+    if os.path.isfile(legacy):
+        patch_file(legacy)
+        return
+    raise SystemExit(f"错误：找不到 {v03} 或 {legacy}")
 
 def patch_zip(zip_path: str, backup_dir: str | None) -> None:
+    member_v03 = "lib/node_modules/@deepseek-ai/dsh-util-file-operations/lib/index.js"
     member = "lib/node_modules/@deepseek-ai/dsh-fs-local/lib/index.js"
     with zipfile.ZipFile(zip_path, "r") as z:
-        try:
-            data = z.read(member)
-        except KeyError:
-            raise SystemExit(f"错误：zip 内找不到 {member}")
-        text = data.decode("utf-8")
-        updated, applied = patch_text(text)
-        if updated == text:
+        names = set(z.namelist())
+        updated, applied, source = "", [], ""
+        if member_v03 in names:
+            source = z.read(member_v03).decode("utf-8")
+            updated, applied = patch_text_v03(source)
+            if applied:
+                member = member_v03
+        if not applied:
+            try:
+                source = z.read(member).decode("utf-8")
+            except KeyError:
+                raise SystemExit(f"错误：zip 内找不到 {member}")
+            updated, applied = patch_text(source)
+        if updated == source:
             print(f"  fs-local: 已是补丁形态（{len(applied)} 项）")
             return
         if backup_dir:
             os.makedirs(backup_dir, exist_ok=True)
             shutil.copy2(zip_path, os.path.join(backup_dir, os.path.basename(zip_path)))
             print(f"  备份 -> {backup_dir}")
-
-        # 重写 zip：逐条复制，仅替换目标条目（保持其它条目字节不变）
         tmp = zip_path + ".tmp"
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as out:
             for info in z.infolist():
@@ -240,7 +344,6 @@ def patch_zip(zip_path: str, backup_dir: str | None) -> None:
                     out.writestr(info, z.read(info.filename))
     os.replace(tmp, zip_path)
     print(f"  fs-local: 已打补丁 -> {', '.join(applied)}")
-
 
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
