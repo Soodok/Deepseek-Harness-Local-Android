@@ -1466,6 +1466,7 @@
     <string name="ext_linux_reinstall_msg">Переустановить %1$s?\n\nПакеты: %2$s</string>
 
     <string name="degraded_title">Движок работает, но часть возможностей отсутствует</string>
+    <string name="degraded_plugins_body">Не удалось загрузить плагинов — %1$d\n\n%2$s</string>
     <string name="degraded_body">Недоступно возможностей: %1$d — их плагины не загрузились:\n\n%2$s</string>
     <string name="degraded_open_maintenance">Открыть обслуживание</string>
     <string name="status_degraded">Движок работает с ограничениями · недоступно: %1$d</string>

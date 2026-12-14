@@ -27,8 +27,8 @@ const name = "android-ask-bridge";
 /** 只监听事件，不需要注入任何服务。 */
 const inject = [];
 
-/** 桥固定监听 127.0.0.1:3083（AgentBridge.PORT）。 */
-const BRIDGE = "http://127.0.0.1:3083";
+/** 使用当前进程绑定的回环端口。 */
+const BRIDGE = "http://127.0.0.1:" + (process.env.DSH_BRIDGE_PORT || "3083");
 
 /** 引擎自带的提问工具名（@deepseek-ai/dsh-tool-ask-user）。 */
 const ASK_TOOL = "ask_user_question";

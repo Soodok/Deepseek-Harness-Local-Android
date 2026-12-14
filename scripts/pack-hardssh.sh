@@ -104,6 +104,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 python "$HERE/patch-hardssh-windows-paths.py" --root "$PKG_DIR"
 python "$HERE/patch-hardssh-windows-paths.py" --root "$PKG_DIR" --check
 
+# DSH 0.3 moved the app root from ctx.root to ctx[Context.root].
+python3 "$HERE/patch-hardssh-cordis.py" --root "$PKG_DIR"
+python3 "$HERE/patch-hardssh-cordis.py" --root "$PKG_DIR" --check
+
 # ---- 4. 只安装运行期依赖 ssh2 / ws ----------------------------------------
 SSH2_RANGE="$(node -e 'const p=require(process.argv[1]); process.stdout.write(p.dependencies?.ssh2||"")' "$PKG_DIR/package.json")"
 WS_RANGE="$(node -e 'const p=require(process.argv[1]); process.stdout.write(p.dependencies?.ws||"")' "$PKG_DIR/package.json")"

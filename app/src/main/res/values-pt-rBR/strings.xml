@@ -1426,6 +1426,7 @@
     <string name="ext_linux_reinstall_msg">Reinstalar %1$s?\n\nPacotes: %2$s</string>
 
     <string name="degraded_title">Motor em execução, mas faltam recursos</string>
+    <string name="degraded_plugins_body">Falha ao carregar %1$d plugin(s)\n\n%2$s</string>
     <string name="degraded_body">%1$d recurso(s) indisponível(is) porque seus plugins não carregaram:\n\n%2$s</string>
     <string name="degraded_open_maintenance">Abrir manutenção</string>
     <string name="status_degraded">Motor degradado · %1$d indisponível(is)</string>

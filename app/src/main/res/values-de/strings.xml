@@ -1472,6 +1472,7 @@
     <string name="ext_linux_reinstall_msg">%1$s neu installieren?\n\nPakete: %2$s</string>
 
     <string name="degraded_title">Engine läuft, aber Funktionen fehlen</string>
+    <string name="degraded_plugins_body">Fehler beim Laden von %1$d Plugin(s)\n\n%2$s</string>
     <string name="degraded_body">%1$d Funktion(en) sind nicht verfügbar, weil ihre Plugins nicht geladen wurden:\n\n%2$s</string>
     <string name="degraded_open_maintenance">Wartung öffnen</string>
     <string name="status_degraded">Motor eingeschränkt · %1$d nicht verfügbar</string>

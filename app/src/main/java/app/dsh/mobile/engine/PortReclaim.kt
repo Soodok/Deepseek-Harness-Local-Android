@@ -28,18 +28,18 @@ package app.dsh.mobile.engine
  *
  * ## 安全边界
  *
- * 只杀**正在 LISTEN 该端口**的进程（/proc/net/tcp{,6} 的 0A 状态 + socket inode 反查），
+ * 仅清理本应用 UID 下正在监听该端口的进程（/proc/net/tcp{,6} 的 0A 状态 + socket inode 反查），
  * 不按 cmdline 猜，也不动监听别的端口的 LAN 反向代理。
  */
 object PortReclaim {
 
     /** 生成按端口的清场脚本。port 参与 printf %04X 的十六进制换算（3080 → 0C08）。 */
-    fun script(port: Int): String = """
+    fun script(port: Int, appUid: Int): String = """
         PORT_HEX=${'$'}(printf '%04X' $port)
         INODES=''
         for f in /proc/net/tcp /proc/net/tcp6; do
           [ -r "${'$'}f" ] || continue
-          INODES="${'$'}INODES ${'$'}(awk -v p="${'$'}PORT_HEX" 'NR>1 && ${'$'}4 == "0A" { split(${'$'}2,a,":"); if (a[2]==p) print ${'$'}10 }' "${'$'}f" 2>/dev/null)"
+          INODES="${'$'}INODES ${'$'}(awk -v p="${'$'}PORT_HEX" 'NR>1 && ${'$'}4 == "0A" && ${'$'}8 == $appUid { split(${'$'}2,a,":"); if (a[2]==p) print ${'$'}10 }' "${'$'}f" 2>/dev/null)"
         done
         case "${'$'}INODES" in
           *[0-9]*)

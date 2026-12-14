@@ -1416,6 +1416,7 @@
     <string name="ext_linux_reinstall_msg">ติดตั้ง %1$s ใหม่หรือไม่?\n\nแพ็กเกจ: %2$s</string>
 
     <string name="degraded_title">เอนจินทำงานอยู่ แต่ขาดความสามารถบางอย่าง</string>
+    <string name="degraded_plugins_body">โหลดปลั๊กอินไม่สำเร็จ %1$d รายการ\n\n%2$s</string>
     <string name="degraded_body">มี %1$d ความสามารถที่ใช้ไม่ได้ เพราะปลั๊กอินโหลดไม่สำเร็จ:\n\n%2$s</string>
     <string name="degraded_open_maintenance">เปิดหน้าบำรุงรักษา</string>
     <string name="status_degraded">เอนจินลดประสิทธิภาพ · ขาด %1$d รายการ</string>

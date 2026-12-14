@@ -1466,6 +1466,7 @@
     <string name="ext_linux_reinstall_msg">Reinstall %1$s?\n\nPackages: %2$s</string>
 
     <string name="degraded_title">Engine is running, but some capabilities are missing</string>
+    <string name="degraded_plugins_body">Plugins that failed to load (%1$d)\n\n%2$s</string>
     <string name="degraded_body">%1$d capability(ies) are unavailable because their plugins did not load:\n\n%2$s</string>
     <string name="degraded_open_maintenance">Open maintenance</string>
     <string name="status_degraded">Engine degraded · %1$d unavailable</string>

@@ -21,8 +21,8 @@ import java.net.URL
  */
 internal object MemoryBridge {
 
-    /** 桥端口固定 3083（见 EngineConfig 与 StatusOverlay，勿改）。 */
-    private const val BASE = "http://127.0.0.1:3083"
+    /** 每次请求读取本进程实际绑定的桥端口。 */
+    private val BASE get() = "http://127.0.0.1:${app.dsh.mobile.engine.AgentBridge.PORT}"
 
     private const val CONNECT_TIMEOUT_MS = 3000
 

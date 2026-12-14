@@ -1465,6 +1465,7 @@
     <string name="ext_linux_reinstall_msg">重新安装 %1$s？\n\n软件包：%2$s</string>
 
     <string name="degraded_title">引擎可用，但部分能力缺失</string>
+    <string name="degraded_plugins_body">以下 %1$d 个插件加载失败\n\n%2$s</string>
     <string name="degraded_body">有 %1$d 项能力不可用，因为对应插件没有加载成功：\n\n%2$s</string>
     <string name="degraded_open_maintenance">打开维护中心</string>
     <string name="status_degraded">引擎降级 · %1$d 项不可用</string>

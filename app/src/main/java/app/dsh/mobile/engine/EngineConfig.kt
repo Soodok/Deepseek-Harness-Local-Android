@@ -21,7 +21,6 @@ import java.nio.file.Files
  */
 object EngineConfig {
 
-    const val DEFAULT_PORT = 3080
     const val HEALTH_TIMEOUT_MS = 45_000L
     /**
      * 健康轮询间隔。
@@ -1543,6 +1542,10 @@ object EngineConfig {
             |
             |- id: workspace-controller
             |  name: '@deepseek-ai/dsh-api-workspace-controller'
+            |  # Engine cwd is the Android-selected writable workspaces root in both modes.
+            |  # Avoid desktop Documents discovery (unsupported on Android, xdg on Linux).
+            |  config:
+            |    documentsDirectory: !!js process.cwd()
             |  disabled: false
             |
             |- id: workspace
@@ -1673,6 +1676,7 @@ object EngineConfig {
             |        args: ['serve', '--only', 'screenshot']
             |        env:
             |          DSH_BRIDGE_TOKEN: !!js process.env.DSH_BRIDGE_TOKEN ?? ''
+            |          DSH_BRIDGE_PORT: !!js process.env.DSH_BRIDGE_PORT ?? '3083'
             |        toolCallTimeoutMs: 120000
             |
             |# Device capability tools (P5): status, controlled hardware, persistent reminders,
@@ -1956,6 +1960,8 @@ object EngineConfig {
             // 桥 token（v1.2.99）：只交给引擎子进程，供 scr/notify 等闸门脚本鉴权。
             // 第三方 App 拿不到 → 无法调用读屏/点击/通知等设备能力。
             "DSH_BRIDGE_TOKEN=${AgentBridge.currentToken().orEmpty()}",
+            "DSH_BRIDGE_PORT=${AgentBridge.PORT}",
+            "DSH_WEB_PORT=$port",
             // 桌宠桥 token（v1.4.21，PR #48 评审）：dsh-pet-bridge 插件 POST
             // /bubble 时带 X-DSH-Pet-Token 头；惰性生成，进程内稳定，不落盘。
             "DSH_PET_BRIDGE_TOKEN=${PetBridgeServer.currentToken()}",
@@ -2347,7 +2353,7 @@ object EngineConfig {
             if (broken.isNotEmpty()) {
                 Log.w(TAG, "agent gates BROKEN: ${broken.joinToString("; ")}")
             } else {
-                Log.i(TAG, "agent gates: notify/scr/say/_dsh_http.sh deployed (bridge :3083)")
+                Log.i(TAG, "agent gates: notify/scr/say/_dsh_http.sh deployed (bridge :${AgentBridge.PORT})")
             }
 
             // ── Android 编译桩 jar 预置（v1.2.107）────────────────────────────

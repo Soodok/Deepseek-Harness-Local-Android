@@ -166,6 +166,9 @@ def main():
         ok(re.search(r"if\s*\(\s*key\s*==\s*lastDegradedKey\s*\)\s*return", b) is not None,
            "[C5] deduplicated — the same degradation must not pop up repeatedly",
            "state can re-emit Healthy on every tick; guard must be a real comparison")
+        ok("degraded.affected.size" in b and "degraded_plugins_body" in b
+           and "missingServices.ifEmpty { failedEntries }" in sup,
+           "[C5b] plugin-only failures do not report zero missing capabilities")
         ok("MaintenanceActivity" in b,
            "[C6] offers a way to act on it (maintenance center)")
         ok("AlertDialog" in b,
@@ -180,7 +183,7 @@ def main():
             ok(False, "[D] %s/strings.xml missing" % loc)
             continue
         t = read(p)
-        need = ["degraded_title", "degraded_body", "degraded_open_maintenance", "status_degraded"]
+        need = ["degraded_title", "degraded_body", "degraded_plugins_body", "degraded_open_maintenance", "status_degraded"]
         miss = [k for k in need if ('name="%s"' % k) not in t]
         ok(not miss, "[D] %s has all degraded_* strings" % loc, "missing: %s" % miss)
     # status_degraded 必须带一个整数占位符（缺项数）
