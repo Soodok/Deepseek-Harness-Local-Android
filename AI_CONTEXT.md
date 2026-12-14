@@ -1,5 +1,15 @@
 # DSH Android · 交接文档
 
+## 2026-12-14 · v1.6.0-beta.41（417）操作反馈、记忆和界面
+
+- 本轮共享工作区最终检出 main，HEAD 2ea9b421，保留既有修改。未提交、安装或发布，未新增设备权限。beta.40（416）为中间构建，备份在 C:/Users/Qt/AppData/Local/Temp/tmp.wr9rqonMuk/previous.apk。
+- engine/AgentBridge.kt、ActionFeedback.kt、LocalLoopExecutor.kt、MemoryRoutes.kt 从响应体读取操作结果。自动学习要求至少两步成功且末次操作有验证证据，用户停止不学习。记忆回放不会再次录为新路径。beta.41 修复跳过已满足的中间步骤导致悬浮窗与回放详情判定不同的问题。
+- engine/MemoryReplay.kt、MemoryStore.kt、MemoryCodec.kt 记录验证后的复用和脱敏失败原因。按意图自动复用还要求记忆已确认、启用、无连续失败、应用版本可读且匹配、创建或上次复用距今不超过 90 天。显式 ID 试跑保留，应用界面操作前弹窗确认。旧条目不删除。页面校验依赖指纹中新增的预期信息，动态内容可能导致保守判为未验证。
+- StatusOverlay.kt、overlay_status.xml 显示批次、循环与回放进度，区分暂停与停止。MemoryPanelActivity.kt、MemoryEntryAdapter.kt、MemoryDetailActivity.kt 增加本地搜索、状态筛选、全局累计复用、试跑摘要、部分文字点击目标修订和版本恢复。默认 WebView 的 android-plugins/chat-perf/client.js 为可识别的批次、回放及 Shizuku 回执显示折叠摘要，依赖上游工具行结构。
+- 本机验收使用 Temurin 17、Gradle 9.5.0 --offline --no-watch-fs --max-workers=2 -Pkotlin.incremental=false -Ppackage=noruntime :app:testDebugUnitTest :app:assembleDebug。BUILD SUCCESSFUL，28 套件 217 项，失败/错误/跳过均 0，含 ActionFeedbackTest 7 项、MemoryUiTest 3 项。python -X utf8 scripts/test_chat_receipts.py -v 7/7（Chrome 模拟工具块），scripts/probes/_test_android_feedback.py 5/5（本机回环及接线），node --check 和 git diff --check 通过。checker 未返回独立审查报告，主对话已复核并补测跳步场景。
+- app/build/outputs/apk/debug/app-debug.apk 为无内置运行时调试包。aapt 验证 app.dsh.mobile 1.6.0-beta.41 / 417，46058160 字节，SHA-256 c481f19a60dac4815be7edac5f282834898277bb46b0752b439607fc025b696a。apksigner v2 通过，APK 中聊天脚本逐字节一致，四个界面布局均已入包。
+- 待设备授权后核实实际 WebView 工具行、不同字体和键盘下的记忆页、悬浮窗拖动与停止后迟到的手势、真实应用升级后的路径确认与试跑。尚未做真机视觉及操作验证。
+
 ## 2026-12-06 用户态 binder / servicemanager 兼容层（P1–P3 已完成）
 
 在无 root 的普通 App 进程里实现了 servicemanager 兼容层，并用**设备自带 AOSP 工具**验收：
@@ -19554,3 +19564,54 @@ initiator 为 none，按 same-site 处理，所以同样 URL 在 WebView 上能�
 - 自带内核：worktree `E:/tmp/wt-gecko-full-20261207`，分支 `feat/gecko-arm64-release`，
   版本升到 **602 / 1.6.0-gecko.2**（未提交、**未发布**——被上述 forbidden 阻塞）。
 - 远端 `main` 仍是 `a2427ecc`，未被改动。
+
+
+## 第 146 章 · 自带内核 0.3 "forbidden" 已定性（2026-12-14 11:17 实测）
+
+**结论：不是引擎、不是 token、不是 cookie，是 0.3 的 webserver 同源栅栏把 GeckoView 的
+每一次导航都判成 `cross-site` 并直接 403。** 证据来自在引擎里临时插的探针插件
+（`android-auth-probe`，只看不改，随后已移除）：
+
+```
+REQ {"href":"/?token=…","host":"127.0.0.1:3080","sfs":"cross-site","sfm":"navigate",
+     "sfd":"document","cookieNames":"dsh-auth-VPhEEcL…","originPresent":false,
+     "raw":"host|user-agent|accept|accept-language|accept-encoding|connection|cookie|
+            upgrade-insecure-requests|sec-fetch-dest|sec-fetch-mode|sec-fetch-site|priority"}
+```
+
+- `host` 是 `127.0.0.1:3080`（环回，合法）；`Origin` **不存在**（所以不是 Origin 不匹配）；
+- **cookie 已经在**，且是同一个签名 cookie —— 说明 token 早换了、Gecko 也存住了；
+- 唯一越界的头就是 `sec-fetch-site: cross-site`。
+
+对照 0.3 源码 `dsh-client-connection/lib/index.js:242 isTrustedApiRequest`：
+```
+if (!isLoopbackHostname(...) && ...) return false;
+if (header(request.headers, "sec-fetch-site") === "cross-site") return false;   // ← 死在这里
+const origin = header(request.headers, "origin");
+if (origin === void 0) return true;      // Origin 缺失本来是放行的
+```
+deny 走 `status: 403` → webserver 写 `forbidden`（这就是页面上那两个字）。
+- 为什么 Chrome/WebView 没事：系统 WebView 的 `loadUrl` 走 Chrome 的 "none" 分类；
+  GeckoView 的 `session.loadUri()` 无 initiator，被标成 `cross-site`。
+- 旁证：同一 token 用 curl / adb forward 打 3080 全部 **303**（curl 不发 `Sec-Fetch-Site`），
+  之前对 cross-site 的 curl 复测之所以 303，是 curl 的 `-H` 与 `header()` 取值路径不同，
+  不能当作栅栏未被触发的证据 —— 探针给出的是浏览器真实头。
+
+**已试过且无效**：在 Gecko 侧先载同 origin 的匿名 404 路径做 primer
+（`LowBrowserActivity` 里实现过并实测），primer 之后的导航**仍然是** `cross-site`，
+所以 GeckoView 每次 native load 都这么标注，改加载顺序治不了。该 primer 代码已回退。
+
+**两条可选路线（未决，需拍板）**
+
+1. **改运行时（推荐给 gecko 线）**：给 `patch-*` 增加一条针对
+   `isTrustedApiRequest` 的窄补丁 —— 仅当 `Host` 是环回 **且请求带 `cookie` 头**时，
+   不再因 `sec-fetch-site: cross-site` 拒绝，交给后面的签名校验决定放行。
+   安全性论证：外站页面发起的 cross-site 请求**拿不到** SameSite=Strict 的 cookie，
+   所以仍会被 auth 拒（401）；栅栏原本要挡的「无凭据打本机端口」依旧成立。
+   代价：要改 runtime 补丁脚本 + 重跑 CI（约 8 分钟），且这条补丁会同时进主线
+   runtime（Chrome 不受影响，因为它压根不发 cross-site）。
+2. **gecko 线继续用 0.2.2-rc.5 runtime**，主线单独上 0.3。改动最小、零安全折衷，
+   但内核版就拿不到 0.3 的引擎特性。
+
+**目前状态**：gecko 分支 `feat/gecko-arm64-release` = `6f23dc84`（602/1.6.0-gecko.2，
+含 0.3 适配脚本但**未发布**）；探针与 primer 代码已全部回退，工作树干净。
