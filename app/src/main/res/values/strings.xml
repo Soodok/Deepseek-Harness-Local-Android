@@ -2093,6 +2093,7 @@ Only the developer can read it. Not public, not indexed, deleted after 30 days.<
     <string name="full_repair_progress">Repairing... (this can take up to a minute)</string>
     <string name="full_repair_restart">Restart engine</string>
     <string name="full_repair_failed">Repair aborted unexpectedly; see full-repair-last.txt</string>
+    <string name="native_session_handoff_failed">Could not open that conversation. Select it from the session list.</string>
     <string name="share_draft_failed">Could not import this share. Choose up to 5 readable files totaling 20 MiB or less.</string>
 
     <!-- v1.10 扩展中心（M3E 重写新增） -->

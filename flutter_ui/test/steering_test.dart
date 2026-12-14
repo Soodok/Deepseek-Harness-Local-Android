@@ -1,6 +1,7 @@
 import 'package:dsh_native_chat/src/model/chat_model.dart';
 import 'package:dsh_native_chat/src/model/composer_model.dart';
 import 'package:dsh_native_chat/src/state/chat_controller.dart';
+import 'package:dsh_native_chat/src/state/session_prompt_queue.dart';
 import 'package:dsh_native_chat/src/theme/dsh_theme.dart';
 import 'package:dsh_native_chat/src/transport/dsh_transport.dart';
 import 'package:dsh_native_chat/src/ui/chat_shell.dart';
@@ -78,10 +79,27 @@ class _Transport implements DshTransport, ComposerTransport {
 
 class _SteeringTransport extends _Transport implements SteeringTransport {
   _SteeringTransport();
+
+  Object? failure;
+
+  @override
+  Future<void> sendSubmission(PromptSubmission submission) async {
+    if (failure case final error?) {
+      sent.add(submission);
+      throw error;
+    }
+    await super.sendSubmission(submission);
+  }
+
+  void endTurn() =>
+      _events.add(ChatEvent.turnComplete(generation: 1, sequence: _sequence++));
 }
 
-Future<ChatController> _running(_Transport transport) async {
-  final controller = ChatController(transport);
+Future<ChatController> _running(
+  _Transport transport, {
+  SessionPromptQueue? queue,
+}) async {
+  final controller = ChatController(transport, queue: queue);
   await controller.start();
   await Future<void>.delayed(Duration.zero);
   await controller.sendPrompt('opening ask');
@@ -154,6 +172,68 @@ void main() {
     expect(transport.sent.last.steer, isTrue);
     expect(controller.queuedSubmissions, isEmpty);
     controller.dispose();
+  });
+
+  test('a lost steer receipt survives reopening and a normal retry', () async {
+    final queue = SessionPromptQueue();
+    final first = _SteeringTransport();
+    final old = await _running(first, queue: queue);
+    await old.sendPrompt('follow up');
+    first.failure = const PromptOutcomeUnknown();
+    await old.steerNextQueued();
+    final attempt = first.sent.last;
+    expect(attempt.steer, isTrue);
+    expect(old.queueNotice, PromptOutcomeUnknown.notice);
+    old.dispose();
+
+    final peer = _SteeringTransport();
+    final reopened = await _running(peer, queue: queue);
+    addTearDown(reopened.dispose);
+    peer.failure = const PromptOutcomeUnknown();
+    await reopened.steerNextQueued();
+    expect(peer.sent.last, same(attempt));
+    peer.endTurn();
+    await Future<void>.delayed(Duration.zero);
+    peer.failure = null;
+    await reopened.sendNextQueued();
+    expect(peer.sent, hasLength(3));
+    expect(peer.sent.last, same(attempt));
+    expect(reopened.queuedSubmissions, isEmpty);
+    expect(reopened.queueNotice, isNull);
+  });
+
+  test('a rejected steer can still start a normal turn', () async {
+    final peer = _SteeringTransport();
+    final controller = await _running(peer);
+    addTearDown(controller.dispose);
+    await controller.sendPrompt('follow up');
+    final original = controller.queuedSubmissions.single;
+    peer.failure = const TransportException('rejected');
+    await controller.steerNextQueued();
+    peer.endTurn();
+    await Future<void>.delayed(Duration.zero);
+    peer.failure = null;
+    await controller.sendNextQueued();
+    expect(peer.sent.last, same(original));
+    expect(peer.sent.last.steer, isFalse);
+    expect(controller.queuedSubmissions, isEmpty);
+  });
+
+  test('removing an unconfirmed head releases its receipt only', () async {
+    final peer = _SteeringTransport();
+    final controller = await _running(peer);
+    addTearDown(controller.dispose);
+    await controller.sendPrompt('same');
+    await controller.sendPrompt('same');
+    peer.failure = const PromptOutcomeUnknown();
+    await controller.steerNextQueued();
+    final attempt = peer.sent.last;
+    controller.removeQueued(controller.queuedSubmissions.first);
+    expect(controller.queueNotice, isNull);
+    peer.failure = null;
+    await controller.steerNextQueued();
+    expect(peer.sent.last, isNot(same(attempt)));
+    expect(controller.queuedSubmissions, isEmpty);
   });
 
   testWidgets('long-pressing send while running offers 插话 and steers', (

@@ -125,6 +125,21 @@ void main() {
     );
   });
 
+  test('the Android limit includes JSON escapes and UTF-16 pairs', () {
+    HeaderLayout layout(String suffix) => HeaderLayout(
+      prompts: [
+        for (var i = 0; i < 15; i++)
+          HeaderPrompt(id: 'p$i', title: '标题', text: '文' * 4000),
+        HeaderPrompt(id: 'last', title: '最后', text: 'a$suffix'),
+      ],
+    );
+    final fill = 'x' * (65536 - layout('').encode().length - 4);
+    final exact = layout('$fill\n\u{1F600}');
+    expect(exact.encode().length, 65536);
+    expect(exact.fitsStorage, isTrue);
+    expect(layout('$fill\n\u{1F600}x').fitsStorage, isFalse);
+  });
+
   test('three symbols fit in one card width', () {
     expect(headerSymbolCount(112), 3);
     expect(headerSymbolCount(70), 2);

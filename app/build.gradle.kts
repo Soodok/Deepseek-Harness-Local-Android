@@ -460,14 +460,15 @@ android {
         // tool output renders in monospace with terminal codes stripped.
         // v1.6.0-beta.200 (2026-12-14): Every settings page reads radii, type and
         // timings from the design tokens, and the token gate no longer exempts them.
-        versionCode = 575
+        // v1.6.0-beta.201 (2026-12-14): Integrate mainline runtime 0.3 and extension center.
+        versionCode = 576
         // v1.5.0 起进入 1.5 系列：设备能力（蓝牙报文/WiFi 底层/定时提醒）+ AI 开关 UI。
         // versionName 允许带后缀（Android 不校验格式）。v1.5.0 起 CI 支持两种 tag 形态
         // （见 android-build.yml:68-86）：v1.5.0（正式版，prerelease: false）与
         // v1.5.0-beta.2（试发行，prerelease: true），但 tag 必须与 versionName 完全拼得上
         // （publish-release 的 `test "$GITHUB_REF_NAME" = "v$V"`），所以打 tag 前先确认这里。
         // 2026-11-16 17:40: conversation body excludes internal context; readable turn failures.
-        versionName = "1.6.0-beta.200"
+        versionName = "1.6.0-beta.201"
 
         ndk {
             abiFilters += listOf(targetAbi)

@@ -328,6 +328,7 @@ class NativeSettingsService
     required String baseUrl,
     required String api,
     String? apiKey,
+    String? provider,
   }) async {
     final endpoint = _providerEndpoint(baseUrl);
     if (endpoint == null ||
@@ -338,7 +339,12 @@ class NativeSettingsService
     }
     final raw = await rpc.call('llm/discoverModels', {
       'settingsNs': _providerNamespace,
-      'request': {'baseURL': baseUrl, 'api': api, 'apiKey': ?apiKey},
+      'request': {
+        'provider': ?provider,
+        'baseURL': baseUrl,
+        'api': api,
+        'apiKey': ?apiKey,
+      },
     });
     if (raw is! List || raw.length > 10000) {
       throw const FormatException('Invalid model directory');
@@ -378,7 +384,22 @@ class NativeSettingsService
       }
       return null;
     }
-    final raw = await rpc.call('account/getProfile', {'client': _client});
+    var raw = await rpc.call('account/getProfile', {'client': _client});
+    if (raw == null) {
+      final latestState = _state(await rpc.call('account/getState', {}));
+      if (latestState['status'] == 'signed-out') {
+        if (!_closed && epoch == _profileEpoch) unawaited(_mirrorProfile(null));
+        return null;
+      }
+      raw = await rpc.call('account/getProfile', {'client': _client});
+    }
+    if (raw == null) {
+      final latestState = _state(await rpc.call('account/getState', {}));
+      if (latestState['status'] == 'signed-out') {
+        if (!_closed && epoch == _profileEpoch) unawaited(_mirrorProfile(null));
+        return null;
+      }
+    }
     if (raw is! Map || raw['status'] != 'ready' || raw['value'] is! Map)
       throw StateError('无法读取DeepSeek个人资料，请刷新重试');
     final value = raw['value'] as Map;

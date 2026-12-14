@@ -2109,4 +2109,5 @@
     <!-- v1.10 扩展中心：分类 chip 行 -->
     <string name="ext_filter_show_all">显示全部</string>
     <string name="ext_filter_title">按分类筛选</string>
+    <string name="native_session_handoff_failed">未能打开该会话，请从会话列表选择。</string>
 </resources>

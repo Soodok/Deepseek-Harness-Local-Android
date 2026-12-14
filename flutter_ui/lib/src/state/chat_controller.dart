@@ -11,7 +11,7 @@ import 'session_prompt_queue.dart';
 
 class ChatController extends ChangeNotifier {
   ChatController(this.transport, {SessionPromptQueue? queue})
-      : _queue = queue ?? SessionPromptQueue() {
+    : _queue = queue ?? SessionPromptQueue() {
     _queue.addListener(_syncQueue);
     _syncQueue();
     if (transport is SessionComposerTransport) {
@@ -47,10 +47,12 @@ class ChatController extends ChangeNotifier {
   final SessionPromptQueue _queue;
   List<PromptSubmission> get queuedSubmissions => _queue.items;
   String? get queueNotice => _queue.notice;
-  bool canRemoveQueued(PromptSubmission item) => !_disposed && _queue.canRemove(item);
+  bool canRemoveQueued(PromptSubmission item) =>
+      !_disposed && _queue.canRemove(item);
   void removeQueued(PromptSubmission item) {
     if (!_disposed) _queue.remove(item);
   }
+
   PromptSubmission? _unconfirmedDraft;
   String? _modelId;
   String? _reasoningEffort;
@@ -65,6 +67,7 @@ class ChatController extends ChangeNotifier {
         ? (current as ModelCatalogTransport).loadModelCatalog()
         : null;
   }
+
   bool get supportsComposerOptions => transport is ComposerTransport;
   bool get supportsAttachments =>
       supportsComposerOptions &&
@@ -77,6 +80,7 @@ class ChatController extends ChangeNotifier {
     return !capabilities.permissionCatalogReady ||
         capabilities.permissions.contains(mode);
   }
+
   bool get supportsStructuredQuestions =>
       transport is StructuredQuestionTransport;
   String? get selectedModelId => _modelId;
@@ -275,8 +279,7 @@ class ChatController extends ChangeNotifier {
 
   String? get queuedDispatchError {
     final queued = _queue.first;
-    if (queued == null || transport is! SessionComposerTransport)
-      return null;
+    if (queued == null || transport is! SessionComposerTransport) return null;
     if (!queued.applyPermission &&
         (transport as SessionComposerTransport)
                 .composerConfiguration
@@ -339,7 +342,8 @@ class ChatController extends ChangeNotifier {
       attachments: _attachments,
     );
     final pending = _unconfirmedDraft;
-    final retry = pending != null &&
+    final retry =
+        pending != null &&
         pending.steer == current.steer &&
         pending.text == current.text &&
         pending.modelRevision == current.modelRevision &&
@@ -347,10 +351,12 @@ class ChatController extends ChangeNotifier {
         listEquals(pending.attachments, current.attachments);
     final submission = retry ? pending : current;
     if (submission.text.isEmpty && submission.attachments.isEmpty) return false;
-    final queued = !retry && !submission.steer && (
-        _queue.sending ||
-        _state.status == ChatStatus.streaming ||
-        _state.status == ChatStatus.waitingAction);
+    final queued =
+        !retry &&
+        !submission.steer &&
+        (_queue.sending ||
+            _state.status == ChatStatus.streaming ||
+            _state.status == ChatStatus.waitingAction);
     try {
       if (queued) {
         _queue.add(submission);
@@ -425,11 +431,15 @@ class ChatController extends ChangeNotifier {
     final submission = _queue.begin();
     if (submission == null) return;
     try {
-      await _dispatch(submission);
+      await _dispatch(_queue.dispatchAttempt(submission));
       _queue.finish(submission);
       _clearPromptNotice();
     } on PromptOutcomeUnknown {
-      _queue.finish(submission, error: PromptOutcomeUnknown.notice);
+      _queue.finish(
+        submission,
+        error: PromptOutcomeUnknown.notice,
+        retainSteerAttempt: true,
+      );
     } on Object catch (error) {
       _queue.finish(submission, error: error.toString());
     }
@@ -440,12 +450,17 @@ class ChatController extends ChangeNotifier {
     if (!canSteer || _disposed) return;
     final submission = _queue.begin();
     if (submission == null) return;
+    final attempt = _queue.steerAttempt(submission);
     try {
-      await _dispatch(submission.asSteer());
+      await _dispatch(attempt);
       _queue.finish(submission);
       _clearPromptNotice();
     } on PromptOutcomeUnknown {
-      _queue.finish(submission, error: PromptOutcomeUnknown.notice);
+      _queue.finish(
+        submission,
+        error: PromptOutcomeUnknown.notice,
+        retainSteerAttempt: true,
+      );
     } on Object catch (error) {
       _queue.finish(submission, error: error.toString());
     }

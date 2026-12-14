@@ -87,9 +87,7 @@ void main() {
     _expectPinned(tester);
   });
 
-  testWidgets('streaming output does not move the pinned turn', (
-    tester,
-  ) async {
+  testWidgets('streaming output does not move the pinned turn', (tester) async {
     final history = _history(8);
     await tester.pumpWidget(_app(history));
     await tester.pumpAndSettle();
@@ -156,6 +154,28 @@ void main() {
       await tester.pump();
       expect(tester.getTopLeft(_title).dy, closeTo(before, .5));
     }
+  });
+
+  testWidgets('sending from a frozen older page opens the live turn', (
+    tester,
+  ) async {
+    final history = _history(6);
+    await tester.pumpWidget(_app(history, pageSize: 4));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('history-older')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('history-newer')), findsOneWidget);
+    await tester.pumpWidget(_app([...history, _ask], pageSize: 4));
+    await tester.pumpAndSettle();
+    _expectPinned(tester);
+    await tester.pumpWidget(_app([...history, _ask, _answer(2)], pageSize: 4));
+    await _settle(tester);
+    _expectPinned(tester);
+    expect(find.byKey(const ValueKey('message-live')), findsOneWidget);
+    _position(tester).jumpTo(0);
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('history-newer')), findsNothing);
+    expect(find.byKey(const ValueKey('message-u4')), findsOneWidget);
   });
 
   testWidgets('a pinned live turn keeps its page instead of sliding', (

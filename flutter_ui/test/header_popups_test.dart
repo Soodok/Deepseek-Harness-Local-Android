@@ -268,6 +268,88 @@ void main() {
     expect(last.onPressed, isNull);
   });
 
+  testWidgets('the open editor follows a rejected host write', (tester) async {
+    final layout = ValueNotifier(HeaderLayout.defaults);
+    addTearDown(layout.dispose);
+    late BuildContext opener;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DshTheme.light(),
+        builder: (context, child) => ValueListenableBuilder(
+          valueListenable: layout,
+          builder: (context, value, _) => HeaderCardsScope(
+            symbols: false,
+            onChanged: (_) {},
+            layout: value,
+            onLayoutChanged: (next) => layout.value = next,
+            child: child!,
+          ),
+        ),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              opener = context;
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      ),
+    );
+    showHeaderCardEditor(
+      opener,
+      layout: layout.value,
+      catalog: _catalog,
+      onChanged: (next) => layout.value = next,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(_key('header-edit-remove-search'));
+    await tester.pumpAndSettle();
+    expect(_key('header-edit-remove-search'), findsNothing);
+    layout.value = HeaderLayout.defaults;
+    await tester.pumpAndSettle();
+    expect(_key('header-edit-remove-search'), findsOneWidget);
+    await tester.tap(_key('header-edit-remove-runtime'));
+    await tester.pumpAndSettle();
+    expect(layout.value.ids, ['search', 'new']);
+  });
+
+  testWidgets('an oversized layout keeps its prior value and shows an error', (
+    tester,
+  ) async {
+    final changes = await _editor(
+      tester,
+      HeaderLayout(
+        ids: const ['prompt:p0', 'search'],
+        prompts: [
+          HeaderPrompt(id: 'p0', title: '目标', text: 'short'),
+          for (var i = 1; i < 16; i++)
+            HeaderPrompt(id: 'p$i', title: '标题', text: 'a' * 4000),
+        ],
+      ),
+    );
+    final original = HeaderLayout(
+      ids: const ['prompt:p0', 'search'],
+      prompts: [
+        const HeaderPrompt(id: 'p0', title: '目标', text: 'short'),
+        for (var i = 1; i < 16; i++)
+          HeaderPrompt(id: 'p$i', title: '标题', text: 'a' * 4000),
+      ],
+    );
+    expect(original.fitsStorage, isTrue);
+    await tester.tap(_key('header-edit-prompt-p0'));
+    await tester.pumpAndSettle();
+    final field = _key('header-prompt-text');
+    final save = _key('header-prompt-save');
+    await tester.enterText(field, '"' * 4000);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(changes, isEmpty);
+    expect(_key('header-edit-save-error'), findsOneWidget);
+    expect(find.text('目标'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the editor reorders cards by dragging', (tester) async {
     final changes = await _editor(
       tester,

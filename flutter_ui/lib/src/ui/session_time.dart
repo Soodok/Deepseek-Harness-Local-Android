@@ -6,7 +6,7 @@ DateTime? sessionInstant(num updatedAt) {
   return DateTime.fromMillisecondsSinceEpoch(ms);
 }
 
-DateTime _day(DateTime t) => DateTime(t.year, t.month, t.day);
+DateTime _day(DateTime t) => DateTime.utc(t.year, t.month, t.day);
 
 const _weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 

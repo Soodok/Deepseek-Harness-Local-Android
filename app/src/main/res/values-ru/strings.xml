@@ -2103,4 +2103,8 @@
     <!-- v1.10 центр расширений: строка чипов-фильтров -->
     <string name="ext_filter_show_all">Показать все</string>
     <string name="ext_filter_title">Фильтр по категории</string>
+    <string name="native_session_handoff_failed">Не удалось открыть беседу. Выберите её в списке бесед.</string>
+    <string name="file_editor_changed">Файл изменён на диске. Перезагрузите его перед сохранением.</string>
+    <string name="import_preferences_done">Восстановлены настройки приложения: %1$d. Перезапустите приложение для применения.</string>
+    <string name="share_draft_failed">Не удалось импортировать вложения. Выберите до 5 доступных для чтения файлов общим размером не более 20 МиБ.</string>
 </resources>

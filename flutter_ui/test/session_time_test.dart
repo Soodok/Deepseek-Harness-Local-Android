@@ -46,6 +46,18 @@ void main() {
     );
   });
 
+  test('local calendar boundaries survive daylight saving changes', () {
+    for (final date in [DateTime(2026, 3, 8, 12), DateTime(2026, 11, 1, 12)]) {
+      final at = date.millisecondsSinceEpoch;
+      final tomorrow = DateTime(date.year, date.month, date.day + 1, 12);
+      final nextWeek = DateTime(date.year, date.month, date.day + 7, 12);
+      expect(sessionAge(at, tomorrow), SessionAge.yesterday);
+      expect(sessionTimeLabel(at, tomorrow), '昨天');
+      expect(sessionAge(at, nextWeek), SessionAge.older);
+      expect(sessionTimeLabel(at, nextWeek), '${date.month}月${date.day}日');
+    }
+  });
+
   test('ages group by calendar day', () {
     SessionAge age(DateTime at) => sessionAge(at.millisecondsSinceEpoch, _now);
     expect(age(DateTime(2026, 12, 6, 0, 1)), SessionAge.today);

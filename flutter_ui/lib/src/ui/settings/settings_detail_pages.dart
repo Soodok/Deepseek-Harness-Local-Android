@@ -471,6 +471,15 @@ class _ProviderSettingsState extends State<_ProviderSettings> {
     _snapshot = widget.service.loadModelProviders();
   }
 
+  @override
+  void didUpdateWidget(covariant _ProviderSettings oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.service != widget.service) {
+      _removeError = null;
+      _snapshot = widget.service.loadModelProviders();
+    }
+  }
+
   bool _removing = false;
   String? _removeError;
 
@@ -697,6 +706,10 @@ class _ProviderFormState extends State<_ProviderForm> {
         baseUrl: url,
         api: _api,
         apiKey: key.isEmpty ? null : key,
+        provider:
+            widget.profile?.baseUrl == url && widget.profile?.api == _api
+            ? widget.profile?.route
+            : null,
       );
       if (!mounted) return;
       final existing = _draftModels();

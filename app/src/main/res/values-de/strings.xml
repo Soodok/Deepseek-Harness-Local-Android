@@ -2109,4 +2109,8 @@ Nur der Entwickler kann ihn lesen. Nicht öffentlich, nicht indexiert, nach 30 T
     <!-- v1.10 Erweiterungszentrum: Chip-Filterzeile -->
     <string name="ext_filter_show_all">Alle anzeigen</string>
     <string name="ext_filter_title">Nach Kategorie filtern</string>
+    <string name="native_session_handoff_failed">Die Unterhaltung konnte nicht geöffnet werden. Wählen Sie sie in der Liste aus.</string>
+    <string name="file_editor_changed">Die Datei wurde auf dem Datenträger geändert. Laden Sie sie vor dem Speichern neu.</string>
+    <string name="import_preferences_done">%1$d App-Einstellungen wiederhergestellt. Öffnen Sie die App erneut, damit sie wirksam werden.</string>
+    <string name="share_draft_failed">Der geteilte Inhalt konnte nicht importiert werden. Wählen Sie bis zu 5 lesbare Dateien mit insgesamt höchstens 20 MiB.</string>
 </resources>

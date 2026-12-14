@@ -664,6 +664,11 @@ class _SessionListState extends State<SessionList> {
       now: now,
     );
     final rows = entries.whereType<SessionRowEntry>().length;
+    final hasHiddenSessions = entries.whereType<SessionWorkspaceEntry>().any(
+      (group) => group.count > 0,
+    );
+    final showEmpty = rows == 0 && !hasHiddenSessions;
+    final showStaleError = error != null && widget.sessions.isNotEmpty;
     // Rows listed under the 昨天 heading, which already names their day.
     final yesterday = <String>{};
     String? heading;
@@ -696,17 +701,46 @@ class _SessionListState extends State<SessionList> {
       key: const ValueKey('session-rows'),
       controller: _list,
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-      itemCount: entries.length + (rows == 0 ? 1 : 0),
+      itemCount:
+          entries.length + (showEmpty ? 1 : 0) + (showStaleError ? 1 : 0),
       itemBuilder: (context, index) {
-        if (index == entries.length) {
-          return _note(
-            searching
-                ? '没有匹配的会话'
-                : widget.showArchived
-                ? '没有已归档的会话'
-                : '没有未归档的会话',
-            key: const ValueKey('sessions-empty'),
-          );
+        if (index >= entries.length) {
+          final afterEntries = index - entries.length;
+          if (showStaleError && afterEntries == 0) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    error,
+                    key: const ValueKey('sessions-error'),
+                    style: TextStyle(
+                      color: palette.bad,
+                      fontSize: DshTokens.of(context).text.meta,
+                    ),
+                  ),
+                  if (widget.onRetry != null)
+                    TextButton(
+                      key: const ValueKey('sessions-retry'),
+                      onPressed: widget.loading ? null : widget.onRetry,
+                      child: const Text('重试'),
+                    ),
+                ],
+              ),
+            );
+          }
+          if (showEmpty && afterEntries == (showStaleError ? 1 : 0)) {
+            return _note(
+              searching
+                  ? '没有匹配的会话'
+                  : widget.showArchived
+                  ? '没有已归档的会话'
+                  : '没有未归档的会话',
+              key: const ValueKey('sessions-empty'),
+            );
+          }
+          return const SizedBox.shrink();
         }
         switch (entries[index]) {
           case SessionSectionEntry(:final label, :final id):

@@ -30,7 +30,7 @@ class PermissionRpc extends DshRpcConnection {
   Future<Object?> call(String endpoint, Map<String, Object?> args) async {
     calls.add((endpoint: endpoint, args: args));
     switch (endpoint) {
-      case 'session/modelCatalog':
+      case 'models/catalog':
         return {
           'default': {'provider': 'provider', 'model': 'm'},
           'groups': [

@@ -14,7 +14,7 @@ import tempfile
 import unittest
 
 
-DEFAULT_VERSION = "0.2.2-rc.5"
+DEFAULT_VERSION = "0.3.0-rc.1"
 SOURCE = Path(__file__).resolve().with_name("build-runtime.sh")
 BASH = shutil.which("bash")
 
@@ -43,7 +43,7 @@ class RuntimeVersionTest(unittest.TestCase):
         self.assertEqual(build.read_bytes(), SOURCE.read_bytes())
         collector = scripts / "collect-termux-runtime.sh"
         collector.write_text(
-            f'#!{BASH}\n'
+            '#!/usr/bin/env bash\n'
             f'printf "%s\\n" "${{DSH_VERSION:-{DEFAULT_VERSION}}}" "$2" > "$TEST_CAPTURE"\n'
             'exit 73\n', encoding="utf-8")
         # Filesystem-only adapters: Android toybox lacks realpath -m, and the
@@ -102,6 +102,21 @@ class RuntimeVersionTest(unittest.TestCase):
         for abi in ("arm64-v8a", "x86_64"):
             with self.subTest(abi=abi):
                 self.check_version(abi, "0.0.0-fixture-env", "0.0.0-fixture-cli", "0.0.0-fixture-cli")
+
+    def test_default_matches_collector_and_ci(self):
+        assignment = 'DSH_VERSION="${DSH_VERSION:-' + DEFAULT_VERSION + '}"'
+        for script in (SOURCE, SOURCE.with_name("collect-termux-runtime.sh")):
+            self.assertIn(assignment, script.read_text(encoding="utf-8").splitlines())
+        workflow = SOURCE.parents[1] / ".github/workflows/runtime-build.yml"
+        self.assertIn(f'DEFAULT_DSH_VERSION: "{DEFAULT_VERSION}"',
+                      workflow.read_text(encoding="utf-8"))
+        staging = SOURCE.parents[1] / ".github/workflows/upstream-staging.yml"
+        staging_text = staging.read_text(encoding="utf-8")
+        self.assertIn(f'default: "{DEFAULT_VERSION}"', staging_text)
+        self.assertIn('gradle-version: "9.5.0"', staging_text)
+        self.assertIn(
+            '-PruntimeZip="${{ github.workspace }}/app/src/main/assets/runtime.zip"',
+            staging_text)
 
     def test_existing_default_is_preserved(self):
         for abi in ("arm64-v8a", "x86_64"):

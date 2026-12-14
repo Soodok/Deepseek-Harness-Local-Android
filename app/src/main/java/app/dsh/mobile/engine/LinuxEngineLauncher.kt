@@ -349,6 +349,7 @@ class LinuxEngineLauncher(private val ctx: Context) {
             }
             // 入口 JS 走 bind 后的 guest 路径
             add("/eng/lib/node_modules/@deepseek-ai/dsh/lib/bin.js")
+            add("--profile")
             add("web")
             // patch 参数用 guest 路径：patch 文件在 engine 目录下（已被 /eng bind）
             patchPaths.forEach { p ->

@@ -172,6 +172,30 @@ void main() {
 
     Finder row(String id) => find.byKey(ValueKey('session-row-$id'));
 
+    testWidgets('a failed refresh keeps the rows and offers retry', (
+      tester,
+    ) async {
+      var retries = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DshTheme.light(),
+          home: Scaffold(
+            body: SessionDrawer(
+              sessions: _sessions,
+              now: () => _now,
+              sessionsError: '刷新失败',
+              onRefreshSessions: () => retries++,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('刷新失败'), findsOneWidget);
+      expect(row('a'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('sessions-retry')));
+      expect(retries, 1);
+    });
+
     testWidgets('typing filters the rows and clearing brings them back', (
       tester,
     ) async {
@@ -394,6 +418,33 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets('folding every workspace does not report an empty list', (
+      tester,
+    ) async {
+      final catalog = EngineWorkspaceCatalog()
+        ..accept({
+          'type': 'baseline',
+          'value': {
+            'items': [
+              {
+                'workspaceId': 'all',
+                'title': 'All',
+                'path': '/all',
+                'sessionIds': ['a', 'b', 'c', 'd'],
+              },
+            ],
+            'archivedSessionIds': [],
+            'pinnedSessionIds': [],
+          },
+        });
+      await pumpCatalog(tester, catalog);
+      expect(row('a'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('workspace-collapse-all')));
+      await tester.pumpAndSettle();
+      expect(row('a'), findsNothing);
+      expect(find.byKey(const ValueKey('sessions-empty')), findsNothing);
+    });
 
     testWidgets('group names stay on one line and their buttons line up', (
       tester,

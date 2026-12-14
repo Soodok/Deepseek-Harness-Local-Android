@@ -38,7 +38,8 @@ Future<void> showSettingsDestination(
   String? initialSearch,
 }) {
   final Widget page = switch (destination) {
-    SettingsDestination.models => _modelPage(context, chat),
+    SettingsDestination.models =>
+      Builder(builder: (context) => _modelPage(context, chat)),
     SettingsDestination.appearance => const PersonalizationPage(),
     SettingsDestination.instructions => const UserInstructionsPage(),
     SettingsDestination.connections => const ConnectionsPage(),

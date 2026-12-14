@@ -384,7 +384,7 @@ class NativeSessionTransport
     final generation = _generation;
     try {
       final catalog = _map(
-        await rpc.call('session/modelCatalog', <String, Object?>{}),
+        await rpc.call('models/catalog', <String, Object?>{}),
       );
       _check(generation);
       final groups = catalog?['groups'];

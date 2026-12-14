@@ -228,9 +228,27 @@ class _HeaderEditor extends StatefulWidget {
 
 class _HeaderEditorState extends State<_HeaderEditor> {
   late HeaderLayout _layout = widget.layout;
+  String? _saveError;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final persisted = HeaderCardsScope.maybeOf(context)?.layout;
+    if (persisted != null && persisted != _layout) {
+      _layout = persisted;
+      _saveError ??= '卡片设置未能保存，已恢复原设置。';
+    }
+  }
 
   void _set(HeaderLayout next) {
-    setState(() => _layout = next);
+    if (!next.fitsStorage) {
+      setState(() => _saveError = '卡片设置超过宿主保存上限，请缩短提示词。');
+      return;
+    }
+    setState(() {
+      _layout = next;
+      _saveError = null;
+    });
     widget.onChanged(next);
   }
 
@@ -353,91 +371,106 @@ class _HeaderEditorState extends State<_HeaderEditor> {
           ),
         ]),
     ];
-    return CustomScrollView(
-      key: const ValueKey('header-editor'),
-      controller: widget.scroll,
-      slivers: [
-        SliverToBoxAdapter(child: heading('已显示 · 拖动排序')),
-        SliverReorderableList(
-          proxyDecorator: dshReorderProxy,
-          itemCount: shown.length,
-          onReorderItem: (from, to) {
-            final ids = [for (final card in shown) card.id];
-            ids.insert(to, ids.removeAt(from));
-            _set(_layout.copyWith(ids: ids));
-          },
-          itemBuilder: (context, i) {
-            final card = shown[i];
-            return Material(
-              key: ValueKey('header-edit-shown-${card.id}'),
-              type: MaterialType.transparency,
-              child: tile(card, [
-                ?promptEdit(card),
-                IconButton(
-                  key: ValueKey('header-edit-remove-${card.id}'),
-                  tooltip: '移除',
-                  onPressed: shown.length < 2
-                      ? null
-                      : () => _set(
-                          _layout.copyWith(
-                            ids: [
-                              for (final id in _layout.ids)
-                                if (id != card.id) id,
-                            ],
+    return Column(
+      children: [
+        if (_saveError case final error?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text(
+              error,
+              key: const ValueKey('header-edit-save-error'),
+              style: TextStyle(color: palette.bad, fontSize: t.text.meta),
+            ),
+          ),
+        Expanded(
+          child: CustomScrollView(
+            key: const ValueKey('header-editor'),
+            controller: widget.scroll,
+            slivers: [
+              SliverToBoxAdapter(child: heading('已显示 · 拖动排序')),
+              SliverReorderableList(
+                proxyDecorator: dshReorderProxy,
+                itemCount: shown.length,
+                onReorderItem: (from, to) {
+                  final ids = [for (final card in shown) card.id];
+                  ids.insert(to, ids.removeAt(from));
+                  _set(_layout.copyWith(ids: ids));
+                },
+                itemBuilder: (context, i) {
+                  final card = shown[i];
+                  return Material(
+                    key: ValueKey('header-edit-shown-${card.id}'),
+                    type: MaterialType.transparency,
+                    child: tile(card, [
+                      ?promptEdit(card),
+                      IconButton(
+                        key: ValueKey('header-edit-remove-${card.id}'),
+                        tooltip: '移除',
+                        onPressed: shown.length < 2
+                            ? null
+                            : () => _set(
+                                _layout.copyWith(
+                                  ids: [
+                                    for (final id in _layout.ids)
+                                      if (id != card.id) id,
+                                  ],
+                                ),
+                              ),
+                        icon: Icon(
+                          Icons.remove_circle_outline_rounded,
+                          size: 21,
+                          color: shown.length < 2 ? palette.line : palette.bad,
+                        ),
+                      ),
+                      ReorderableDragStartListener(
+                        index: i,
+                        child: SizedBox(
+                          key: ValueKey('header-edit-drag-${card.id}'),
+                          width: 44,
+                          height: 48,
+                          child: Icon(
+                            Icons.drag_handle_rounded,
+                            size: 21,
+                            color: palette.inkFaint,
                           ),
                         ),
-                  icon: Icon(
-                    Icons.remove_circle_outline_rounded,
-                    size: 21,
-                    color: shown.length < 2 ? palette.line : palette.bad,
-                  ),
-                ),
-                ReorderableDragStartListener(
-                  index: i,
-                  child: SizedBox(
-                    key: ValueKey('header-edit-drag-${card.id}'),
-                    width: 44,
-                    height: 48,
-                    child: Icon(
-                      Icons.drag_handle_rounded,
-                      size: 21,
-                      color: palette.inkFaint,
+                      ),
+                    ]),
+                  );
+                },
+              ),
+              SliverList.list(
+                children: [
+                  ...group(
+                    '常用',
+                    hidden.where(
+                      (c) =>
+                          c.kind != HeaderCardKind.page &&
+                          c.kind != HeaderCardKind.prompt,
                     ),
                   ),
-                ),
-              ]),
-            );
-          },
-        ),
-        SliverList.list(
-          children: [
-            ...group(
-              '常用',
-              hidden.where(
-                (c) =>
-                    c.kind != HeaderCardKind.page &&
-                    c.kind != HeaderCardKind.prompt,
+                  ...group(
+                    '设置页面',
+                    hidden.where((c) => c.kind == HeaderCardKind.page),
+                  ),
+                  ...group(
+                    '提示词',
+                    hidden.where((c) => c.kind == HeaderCardKind.prompt),
+                  ),
+                  if (_layout.prompts.length < HeaderPrompt.maxCount)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('header-edit-new-prompt'),
+                        onPressed: _editPrompt,
+                        icon: const Icon(Icons.bolt_rounded, size: 18),
+                        label: const Text('新建提示词卡'),
+                      ),
+                    ),
+                ],
               ),
-            ),
-            ...group(
-              '设置页面',
-              hidden.where((c) => c.kind == HeaderCardKind.page),
-            ),
-            ...group(
-              '提示词',
-              hidden.where((c) => c.kind == HeaderCardKind.prompt),
-            ),
-            if (_layout.prompts.length < HeaderPrompt.maxCount)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                child: OutlinedButton.icon(
-                  key: const ValueKey('header-edit-new-prompt'),
-                  onPressed: _editPrompt,
-                  icon: const Icon(Icons.bolt_rounded, size: 18),
-                  label: const Text('新建提示词卡'),
-                ),
-              ),
-          ],
+            ],
+          ),
         ),
       ],
     );

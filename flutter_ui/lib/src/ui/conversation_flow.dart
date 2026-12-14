@@ -422,12 +422,12 @@ class _ConversationFlowState extends State<ConversationFlow> {
   /// Starts a turn: hold the current page so nothing above slides, turn a
   /// tail-anchored list forward, and move the title to the top.
   void _pinTurn(String id, List<ChatMessage> previous) {
+    _heldPageStartId = null;
+    _heldPageEndId = null;
     final size = widget.historyPageSize;
-    if (size != null && _heldPageEndId == null && previous.isNotEmpty) {
-      final start = _heldPageStartId == null
-          ? (previous.length - size).clamp(0, previous.length - 1)
-          : previous.indexWhere((m) => m.id == _heldPageStartId);
-      if (start >= 0) _heldPageStartId = previous[start].id;
+    if (size != null && previous.isNotEmpty) {
+      final start = (previous.length - size).clamp(0, previous.length - 1);
+      _heldPageStartId = previous[start].id;
     }
     _pinnedTurnId = id;
     _olderPages = 0;

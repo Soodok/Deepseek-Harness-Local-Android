@@ -2053,4 +2053,8 @@
     <!-- v1.10 ศูนย์ส่วนขยาย: แถวชิปตัวกรอง -->
     <string name="ext_filter_show_all">แสดงทั้งหมด</string>
     <string name="ext_filter_title">กรองตามหมวดหมู่</string>
+    <string name="native_session_handoff_failed">เปิดการสนทนาไม่ได้ โปรดเลือกจากรายการการสนทนา</string>
+    <string name="file_editor_changed">ไฟล์ถูกแก้ไขบนดิสก์ โปรดโหลดใหม่ก่อนบันทึก</string>
+    <string name="import_preferences_done">กู้คืนการตั้งค่าแอปแล้ว %1$d รายการ เปิดแอปอีกครั้งเพื่อให้มีผล</string>
+    <string name="share_draft_failed">นำเข้ารายการที่แชร์ไม่สำเร็จ เลือกไฟล์ที่อ่านได้สูงสุด 5 ไฟล์ รวมไม่เกิน 20 MiB</string>
 </resources>

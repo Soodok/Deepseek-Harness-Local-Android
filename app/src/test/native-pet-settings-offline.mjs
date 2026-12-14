@@ -23,7 +23,7 @@ const contracts = {
     assert.match(s.model, /^\s*pet\('悬浮桌宠',\s*'[^']+'\),/m);
   },
   'pet appears once in display and personalization with its own icon': s => {
-    const group = s.page.match(/_SettingsGroup\('显示与个性化',\s*\[([^\]]*)\]/)?.[1];
+    const group = s.page.match(/_SettingsGroup\('appearance',\s*'显示与个性化',\s*\[([^\]]*)\]/)?.[1];
     assert.ok(group, 'display and personalization group exists');
     assert.equal((group.match(/SettingsDestination\.pet\b/g) ?? []).length, 1);
     const groups = s.page.match(/const _groups = \[([\s\S]*?)\n\];/)?.[1];

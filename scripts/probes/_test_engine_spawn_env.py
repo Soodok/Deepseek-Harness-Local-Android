@@ -144,8 +144,8 @@ check("shellQuote 用 '\\'' 转义单引号", "'\\\\''" in raw)
 
 LIB = "/tmp/dsh lib/lib:$/tmp/other"
 FAKE = "/tmp/dsh spawn/fake node"
-ARGS = ["--expose-internals", "/tmp/a b/entry.js", "web", "--patch", "/tmp/p atch.yml",
-        "--no-open", "it's"]
+ARGS = ["--expose-internals", "/tmp/a b/entry.js", "--patch", "/tmp/p atch.yml",
+        "--profile", "web", "--no-open", "it's"]
 
 script = (
     "export LD_LIBRARY_PATH=" + kotlin_shell_quote(LIB) + "; "

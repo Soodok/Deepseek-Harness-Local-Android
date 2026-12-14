@@ -2063,4 +2063,8 @@ Somente o desenvolvedor lê. Não é público, não é indexado, é apagado apó
     <!-- v1.10 central de extensões: linha de chips de filtro -->
     <string name="ext_filter_show_all">Mostrar tudo</string>
     <string name="ext_filter_title">Filtrar por categoria</string>
+    <string name="native_session_handoff_failed">Não foi possível abrir a conversa. Selecione-a na lista de conversas.</string>
+    <string name="file_editor_changed">O arquivo foi alterado no disco. Recarregue-o antes de salvar.</string>
+    <string name="import_preferences_done">%1$d preferências do app restauradas. Reabra o app para aplicar.</string>
+    <string name="share_draft_failed">Não foi possível importar o compartilhamento. Escolha até 5 arquivos legíveis, totalizando no máximo 20 MiB.</string>
 </resources>

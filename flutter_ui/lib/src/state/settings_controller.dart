@@ -49,6 +49,7 @@ abstract interface class ModelProviderSettings {
     required String baseUrl,
     required String api,
     String? apiKey,
+    String? provider,
   });
   Future<void> setModelProviderKey(String reference, String value);
 }
@@ -85,6 +86,31 @@ class SettingsController extends ChangeNotifier {
     error = null;
     notifyListeners();
     await _load(epoch);
+  }
+
+  Future<void> refreshProfile() async {
+    if (_disposed || busy || loading) return;
+    final epoch = ++_epoch;
+    loading = true;
+    error = null;
+    notifyListeners();
+    await _readProfile(epoch);
+    if (!_current(epoch)) return;
+    loading = false;
+    notifyListeners();
+  }
+
+  Future<void> _readProfile(int epoch) async {
+    Object? profileError;
+    try {
+      final next = await service.loadProfile();
+      if (_current(epoch)) profile = next;
+    } catch (e) {
+      profileError = e;
+    }
+    if (!_current(epoch)) return;
+    error = _loadError(profileError, null);
+    notifyListeners();
   }
 
   Future<void> _load(int epoch) async {
@@ -158,6 +184,9 @@ class SettingsController extends ChangeNotifier {
     } catch (_) {
       /* The next refresh reconciles the host state. */
     } finally {
+      if (_current(epoch)) {
+        await _readProfile(epoch);
+      }
       if (_current(epoch)) {
         busy = false;
         notifyListeners();

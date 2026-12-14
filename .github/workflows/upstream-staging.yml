@@ -6,7 +6,7 @@ on:
       dsh_version:
         description: "Upstream dsh version to stage"
         required: true
-        default: "0.2.2-rc.5"
+        default: "0.3.0-rc.1"
 
 permissions:
   contents: read
@@ -278,6 +278,26 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Install Flutter 3.50.0
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.0"
+          channel: stable
+          cache: true
+      - name: Generate Flutter module Android wrapper
+        working-directory: flutter_ui
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f .android/include_flutter.groovy ]; then
+            tmp_module="$RUNNER_TEMP/dsh-native-chat-module"
+            rm -rf "$tmp_module"
+            flutter create --template module --project-name dsh_native_chat "$tmp_module"
+            cp -a "$tmp_module/.android" .android
+          fi
+          flutter pub get
+          test -f .android/include_flutter.groovy
+          test -f .android/Flutter/build.gradle
       - uses: actions/download-artifact@v4
         with:
           name: upstream-runtime-${{ matrix.abi }}
@@ -299,11 +319,13 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          gradle-version: "9.5.0"
       - name: Build staged debug APK
         run: |
           set -o pipefail
-          gradle -p . assembleDebug -Pabi=${{ matrix.abi }} --stacktrace 2>&1 | tee staged-${{ matrix.abi }}.log
+          gradle -p . assembleDebug -Pabi=${{ matrix.abi }} -Ppackage=full \
+            -PruntimeZip="${{ github.workspace }}/app/src/main/assets/runtime.zip" \
+            --stacktrace 2>&1 | tee staged-${{ matrix.abi }}.log
       - name: Verify staged APK ABI
         run: python3 scripts/verify-runtime-abi.py app/build/outputs/apk/debug/app-debug.apk "${{ matrix.abi }}"
       - name: Verify staged APK embeds the staged runtime

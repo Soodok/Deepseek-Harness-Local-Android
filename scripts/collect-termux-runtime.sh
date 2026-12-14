@@ -148,7 +148,7 @@ rm -rf "$ROOT/data"
 # session-persistence index.js / subprocess-local / agent-preset-registry /
 # sandbox-local / plugin-manager / api-session-controller /
 # client-ui-conversation）与 rc.3 字节相同。
-DSH_VERSION="${DSH_VERSION:-0.2.2-rc.5}"
+DSH_VERSION="${DSH_VERSION:-0.3.0-rc.1}"
 mkdir -p "$WORK/bundle" && cd "$WORK/bundle"
 printf '{"name":"dsh-runtime","private":true,"dependencies":{"@deepseek-ai/dsh":"%s"}}' \
   "$DSH_VERSION" > package.json

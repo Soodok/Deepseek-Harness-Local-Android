@@ -4,6 +4,10 @@
 
 - `feat/flutter-native-chat` 开始时干净，`e967c3ca`（beta.200/575）已保留到本地 `backup/native-chat-pre-main-20261214-e967c3ca`。上次整合的共同祖先为 `971b09dc`。本地 `main` 为 `f2d53df2`，`git -c http.proxy= fetch --no-tags origin main` 回读 `6619145e`，两线相互独有 430 和 6 个提交。主仓库工作区尚有未提交改动，未纳入本次合并。
 - 本地主线合并 `ae4d2335`。`node --test app/src/test/flutter-settings-entrypoints.mjs app/src/test/startup-critical-path.mjs` 通过 8 项。`flutter analyze --no-pub` 返回 37 项，均在 test_probe。远端合并保留中英文分享失败和扩展中心文案，ExtensionManager 同时含目录缓存、进度节流和启动迁移。下一步验证 0.3 引擎和 Flutter、Android 链路。
+- 20:39 JST，远端主线合并 `bf10a078`，`git rev-list --left-right --count main...HEAD` 返回 0/98，`origin/main...HEAD` 返回 0/522。Flutter 合并基线 1346 通过、1 跳过。beta.201/576 开始验证，收集脚本默认引擎与外层、CI 统一为 0.3.0-rc.1。
+- 本轮复核与修复已落在未提交工作树：Flutter 模型目录从已失效的 `session/modelCatalog` 改为 0.3 实际接口 `models/catalog`；插话未确认重试复用原提交、历史分页发新回合、列表刷新错误、DST 分组、顶栏断流/容量/保存错误均补行为测试。设置入口等待解析后不创建聊天会话，设置服务切换、账号回读/取消竞争、提供商发现 route 已补回归。真实隔离 DSH 0.3 烟测通过：session/create、account/settings、session/follow、权限目录、置顶/归档往返；Flutter 受影响测试全部通过。
+- Android/CI 修复：运行时 collector 默认与 CI 统一 `0.3.0-rc.1`；Flutter 3.50 module 创建移除不支持的 `--platforms=android`；启动参数保留 DSH 0.3 的 `--profile web`/`--patch` 解析顺序；主线恢复 WebView 重建遮罩、主文档成功判定、主题色和 handleHit 触控层；NativeChat 独立设置身份跨 Activity 重建保留；Gecko 状态订阅在销毁时取消。版本为 `1.6.0-beta.201 / 576`。
+- 验证证据：`python scripts/test_build_runtime_version.py` 5/5；入口 Node 回归 22/22；launcher/chroot 探针 30/30、46/46；i18n XML/locale parity 通过，剩余是仓库既有 Kotlin 中文字面量门禁；`flutter analyze` 目标文件 `No issues found`；`flutter test` 受影响套件全部通过；`./flutter_ui/.android/gradlew.bat ... :app:compileDebugKotlin` `BUILD SUCCESSFUL`；完整 Android 单测 282 项中 279 通过、1 跳过、3 项因 Windows `A required privilege is not held by the client` 无法创建 symlink 失败，失败均在 `NativeWorkspacePathsTest` 建链语句。
 
 ## 2026-12-14 · v1.6.0-beta.41（417）操作反馈、记忆和界面
 

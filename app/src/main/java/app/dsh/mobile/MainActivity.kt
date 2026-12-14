@@ -187,6 +187,9 @@ class MainActivity : ThemedActivity() {
     /** 是否已经淡出（幂等） */
     private var splashDismissed = false
     private var startupWebReady = false
+    private var webPageReady = false
+    private var mainFrameFailed = false
+    private var currentMainUrl: String? = null
     private var forwardedShare: String? = null
     /**
      * 本次冷启动还要不要按引导里的选择分流（打开模型配置 / 进原生界面）。
@@ -194,6 +197,13 @@ class MainActivity : ThemedActivity() {
      */
     private var launchRoutePending = false
     private var splashMinMs = 700L
+    private data class RecreatedSplashState(
+        val engineState: EngineSupervisor.State,
+        val bootSnapshot: BootTrace.Snapshot,
+    )
+    private var recreateTransitionState: EngineSupervisor.State? = null
+    private var recreateBootSnapshot: BootTrace.Snapshot? = null
+    private var recreateTransition = false
     /** 当前 Activity 已应用的主题；从设置页返回时检测变化并 recreate。 */
     private var appliedTheme: ThemeMode? = null
     /**
@@ -240,20 +250,24 @@ class MainActivity : ThemedActivity() {
             nativeEntryResults.launchedCode == null &&
             !RuntimeInstaller(this).needsRuntimeDownload()
         ) {
-            val forward = Intent(this, LowBrowserActivity::class.java)
+            val forward = Intent().setClassName(
+                packageName,
+                "app.dsh.mobile.LowBrowserActivity",
+            )
             if (BuildConfig.DEBUG) intent?.extras?.let { forward.putExtras(it) }
             startActivity(forward)
             finish()
             return
         }
-        launchRoutePending = savedInstanceState == null &&
-            intent?.action != NativeChatActivity.ACTION_SHARED_DRAFT
+        launchRoutePending = savedInstanceState?.getBoolean(KEY_LAUNCH_ROUTE_PENDING)
+            ?: (intent?.action != NativeChatActivity.ACTION_SHARED_DRAFT)
+        bottomToolbarCollapsed = savedInstanceState?.getBoolean("bottom_toolbar_collapsed") ?: false
         setContentView(R.layout.activity_main)
 
         // 记录本页生效的语言（onResume 里比对，设置页改过就重建本页）
         appliedLocale = LocaleHelper.get(this)
 
-        setupSplash()
+        setupSplash(lastNonConfigurationInstance as? RecreatedSplashState)
         statusBar = findViewById(R.id.statusBar)
         // 先赋值字段再配置：setupWebView 内部读取的是 this.webView，
         // 若写在 apply{} 里会在赋值完成前执行而触发 UninitializedPropertyAccessException。
@@ -538,11 +552,23 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                 OnboardingChoices.clearModelSetup(this)
             null -> Unit
         }
+        if (BuildConfig.HAS_GECKO &&
+            !OnboardingChoices.preferNativeUi(this) &&
+            nativeEntryResults.launchedCode == null &&
+            !RuntimeInstaller(this).needsRuntimeDownload()
+        ) {
+            launchRoutePending = false
+            startActivity(
+                Intent().setClassName(packageName, "app.dsh.mobile.LowBrowserActivity"),
+            )
+            finish()
+            return
+        }
         if (!OnboardingChoices.preferNativeUi(this)) {
             launchRoutePending = false
             return
         }
-        if (coldEntryCoordinator.request() == EntryDecision.Accepted) launchRoutePending = false
+        coldEntryCoordinator.request()
     }
 
     /**
@@ -807,11 +833,35 @@ runCatching { (application as DshApp).supervisor.webUrl() }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("bottom_toolbar_collapsed", bottomToolbarCollapsed)
+        outState.putBoolean(KEY_LAUNCH_ROUTE_PENDING, launchRoutePending)
         super.onSaveInstanceState(outState)
         sessionHandoff.save(outState)
         outState.putString("share.forwarded", forwardedShare)
         outState.putInt(ENTRY_NEXT_CODE, nativeEntryResults.nextCode)
         nativeEntryResults.launchedCode?.let { outState.putInt(ENTRY_CHILD_CODE, it) }
+    }
+
+    override fun onRetainNonConfigurationInstance(): Any? {
+        val state = (application as DshApp).supervisor.state.value
+        val snapshot = BootTrace.snapshot.value
+        return if (webPageReady && isUsableEngineState(state) && !snapshot.running) {
+            RecreatedSplashState(state, snapshot)
+        } else null
+    }
+
+    private fun isUsableEngineState(state: EngineSupervisor.State): Boolean = when (state) {
+        is EngineSupervisor.State.Healthy -> !state.tokenUrl.isNullOrEmpty()
+        is EngineSupervisor.State.SafeMode -> !state.tokenUrl.isNullOrEmpty()
+        else -> false
+    }
+
+    private fun sameEngineSession(a: EngineSupervisor.State, b: EngineSupervisor.State): Boolean = when {
+        a is EngineSupervisor.State.Healthy && b is EngineSupervisor.State.Healthy ->
+            a.port == b.port && a.tokenUrl == b.tokenUrl
+        a is EngineSupervisor.State.SafeMode && b is EngineSupervisor.State.SafeMode ->
+            a.port == b.port && a.tokenUrl == b.tokenUrl
+        else -> false
     }
 
     /**
@@ -1184,6 +1234,15 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         )
         webView.webViewClient = object : WebViewClient() {
             // onPageFinished/evaluateJavascript is too late for module initialization.
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                if (view === webView) {
+                    webPageReady = false
+                    mainFrameFailed = false
+                    currentMainUrl = url
+                }
+            }
+
             override fun shouldInterceptRequest(
                 view: WebView?, request: WebResourceRequest?,
             ): WebResourceResponse? = interceptWebUiDocument(request)
@@ -1195,7 +1254,17 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                 val url = request?.url?.toString() ?: "?"
                 val desc = error?.description?.toString() ?: "?"
                 val fatal = request?.isForMainFrame == true
+                if (view === webView && fatal) mainFrameFailed = true
                 logWebView("${if (fatal) "LOAD-FAIL" else "subresource"} $url — $desc")
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                response: android.webkit.WebResourceResponse?,
+            ) {
+                super.onReceivedHttpError(view, request, response)
+                if (view === webView && request?.isForMainFrame == true) mainFrameFailed = true
             }
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -1313,6 +1382,8 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                 // v1.4.8：首屏 Paint 是用户体感的一部分 —— 引擎 healthy 到页面可用之间
                 // 还有加载 WebUI 与执行客户端插件的空档。补记进 boot.log 便于对比。
                 BootTrace.noteWebViewLoaded(this@MainActivity)
+                webPageReady = view === webView && url != null && url == currentMainUrl &&
+                    !mainFrameFailed
                 val readyUri = url?.let(Uri::parse)
                 val enginePort = (application as DshApp).supervisor.healthyPort
                 if (view === webView && readyUri?.scheme == "http" &&
@@ -1573,6 +1644,9 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             ).show()
             true
         }
+        findViewById<View>(R.id.handleHit)?.setOnLongClickListener {
+            findViewById<View>(R.id.handleBar)?.performLongClick() == true
+        }
         applyDock()
     }
 
@@ -1803,7 +1877,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
     private var islandSafeTopPx = 0
 
     /** 灵动岛配色（v1.7.11）：跟着 设置→外观 的明暗走，浅色主题下岛也变浅。 */
-    private fun islandPal(): IslandPalette.Colors = IslandPalette.of(ThemeManager.isDarkNow(this))
+    private fun islandPal(): IslandPalette.Colors = IslandPalette.themed(this)
 
     /** 贴边把手：贴边侧圆角 0、外凸侧 10dp，与设计稿一致。 */
     private fun sideHandleBackground(): android.graphics.drawable.GradientDrawable {
@@ -2072,57 +2146,95 @@ runCatching { (application as DshApp).supervisor.webUrl() }
     private fun setupHandleBar() {
         // 摆放已由 setupIslandDock() 里的 applyDock() 完成（本函数只挂触摸手势）
         val handle = findViewById<View>(R.id.handleBar)
+        findViewById<View>(R.id.handleHit)?.let { attachHandleGesture(it, handle) }
+        attachHandleGesture(handle, handle)
+        handle.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            handle.post { placeHandleHit() }
+        }
+    }
+
+    private fun attachHandleGesture(source: View, target: View) {
         val slop = (6 * resources.displayMetrics.density).toFloat()
-        var rawX0 = 0f; var rawY0 = 0f
-        var initTx = 0f; var initTy = 0f
+        var rawX0 = 0f
+        var rawY0 = 0f
+        var initTx = 0f
+        var initTy = 0f
         var moved = false
-        handle.setOnTouchListener { v, ev ->
+        val hit = findViewById<View>(R.id.handleHit)
+        source.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
-                    rawX0 = ev.rawX; rawY0 = ev.rawY
-                    initTx = v.translationX; initTy = v.translationY
+                    rawX0 = ev.rawX
+                    rawY0 = ev.rawY
+                    initTx = target.translationX
+                    initTy = target.translationY
                     moved = false
                     true
                 }
                 android.view.MotionEvent.ACTION_MOVE -> {
-                    val dxm = ev.rawX - rawX0; val dym = ev.rawY - rawY0
-                    if (!moved && dxm * dxm + dym * dym > slop * slop) {
+                    val dx = ev.rawX - rawX0
+                    val dy = ev.rawY - rawY0
+                    if (!moved && dx * dx + dy * dy > slop * slop) {
                         moved = true
-                        // 拖离边缘时四角全圆：贴边那侧的直角只在贴边时有意义，
-                        // 悬空时留直角会像"被切掉一块"。
-                        if (islandDock != IslandDock.TOP) {
-                            v.background = floatingHandleBackground()
-                        }
+                        if (islandDock != IslandDock.TOP) target.background = floatingHandleBackground()
                     }
                     if (moved) {
-                        val parent = v.parent as View
-                        // ⚠️ 范围要按视图当前的 left/top 换算成「相对位移」：
-                        // 原来 translationY 下限写死 0，侧边停靠时把手本来就靠垂直居中，
-                        // 于是**永远拖不到顶部**（用户反馈「拖不到上方，恢复不了原来的灵动岛」）。
-                        val minTx = -v.left.toFloat()
-                        val maxTx = (parent.width - v.width - v.left).toFloat()
-                        val minTy = -v.top.toFloat()
-                        val maxTy = (parent.height - v.height - v.top).toFloat()
-                        v.translationX = (initTx + dxm).coerceIn(minTx, maxTx.coerceAtLeast(minTx))
-                        v.translationY = (initTy + dym).coerceIn(minTy, maxTy.coerceAtLeast(minTy))
+                        val parent = target.parent as View
+                        val minTx = -target.left.toFloat()
+                        val maxTx = (parent.width - target.width - target.left).toFloat()
+                        val minTy = -target.top.toFloat()
+                        val maxTy = (parent.height - target.height - target.top).toFloat()
+                        val tx = (initTx + dx).coerceIn(minTx, maxTx.coerceAtLeast(minTx))
+                        val ty = (initTy + dy).coerceIn(minTy, maxTy.coerceAtLeast(minTy))
+                        target.translationX = tx
+                        target.translationY = ty
+                        hit?.let {
+                            it.translationX = tx
+                            it.translationY = ty
+                        }
                     }
                     true
                 }
                 android.view.MotionEvent.ACTION_UP -> {
-                    val dx = ev.rawX - rawX0; val dy = ev.rawY - rawY0
-                    if (!moved || dx * dx + dy * dy < slop * slop) {
-                        toggleToolbar()
-                    } else {
-                        snapHandleToEdge(v)
-                    }
+                    val dx = ev.rawX - rawX0
+                    val dy = ev.rawY - rawY0
+                    if (!moved || dx * dx + dy * dy < slop * slop) toggleToolbar()
+                    else snapHandleToEdge(target)
                     true
                 }
                 android.view.MotionEvent.ACTION_CANCEL -> {
-                    if (moved) snapHandleToEdge(v)
+                    if (moved) snapHandleToEdge(target) else placeHandleHit()
                     true
                 }
                 else -> false
             }
+        }
+    }
+
+    private fun placeHandleHit() {
+        val handle = findViewById<View>(R.id.handleBar) ?: return
+        val hit = findViewById<View>(R.id.handleHit) ?: return
+        val parent = hit.parent as? View ?: return
+        if (handle.width <= 0 || handle.height <= 0) return
+        val dm = resources.displayMetrics
+        val pw = parent.width.takeIf { it > 0 } ?: dm.widthPixels
+        val ph = parent.height.takeIf { it > 0 } ?: dm.heightPixels
+        val minTouch = (IslandChrome.HANDLE_MIN_TOUCH_DP * dm.density).toInt()
+        val visual = IslandChrome.Metrics(handle.left, handle.top, handle.width, handle.height)
+        val metrics = IslandChrome.hitRect(visual, pw, ph, minTouch)
+        (hit.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let { lp ->
+            lp.gravity = android.view.Gravity.TOP or android.view.Gravity.START
+            lp.leftMargin = metrics.x
+            lp.topMargin = metrics.y
+            lp.width = metrics.w
+            lp.height = metrics.h
+            hit.layoutParams = lp
+        }
+        hit.translationX = 0f
+        hit.translationY = 0f
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            hit.systemGestureExclusionRects =
+                listOf(android.graphics.Rect(0, 0, metrics.w, metrics.h))
         }
     }
 
@@ -2404,19 +2516,36 @@ runCatching { (application as DshApp).supervisor.webUrl() }
      * 「看门狗触发」两个回调接上。旧实现在本类里堆了 15 个 splash 字段 +
      * 三套渲染路径，改一处要对照三处。
      */
-    private fun setupSplash() {
+    private fun setupSplash(retained: RecreatedSplashState? = null) {
         splashController?.dispose()
 
         val root = findViewById<android.view.View>(R.id.splash) ?: return
         splash = root
         splashDismissed = false
+        val state = (application as DshApp).supervisor.state.value
+        if (retained != null && isUsableEngineState(retained.engineState) &&
+            isUsableEngineState(state) && sameEngineSession(retained.engineState, state) &&
+            !retained.bootSnapshot.running &&
+            BootTrace.snapshot.value === retained.bootSnapshot &&
+            !RuntimeInstaller(this).needsRuntimeDownload()
+        ) {
+            recreateTransitionState = state
+            recreateBootSnapshot = retained.bootSnapshot
+            recreateTransition = true
+            root.findViewById<View>(R.id.splashScroll).visibility = View.INVISIBLE
+        } else {
+            recreateTransitionState = null
+            recreateBootSnapshot = null
+            recreateTransition = false
+            root.findViewById<View>(R.id.splashScroll).visibility = View.VISIBLE
+        }
 
         // 仅 debug 包：允许用 `am start ... --el splash_min_ms 20000` 拉长遮罩
         // 停留时间，方便验证展开步骤后的布局。release 包这段不生效。
         val debuggable =
             (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
         val override = if (debuggable) intent?.getLongExtra("splash_min_ms", 0L) ?: 0L else 0L
-        splashMinMs = override.takeIf { it > 0L } ?: 700L
+        splashMinMs = if (recreateTransition) 0L else override.takeIf { it > 0L } ?: 700L
 
         splashController = app.dsh.mobile.ui.SplashController(
             activity = this,
@@ -2467,7 +2596,17 @@ runCatching { (application as DshApp).supervisor.webUrl() }
 
     /** 把 BootTrace 快照交给控制器渲染；遮罩已收时是空操作。 */
     private fun renderSplashTrace(snap: BootTrace.Snapshot) {
+        if (recreateTransition && snap !== recreateBootSnapshot) restoreStartupSplash()
         if (!splashDismissed) splashController?.render(snap)
+    }
+
+    private fun restoreStartupSplash() {
+        if (!recreateTransition || splashDismissed) return
+        recreateTransition = false
+        recreateTransitionState = null
+        recreateBootSnapshot = null
+        splashController?.dispose()
+        setupSplash()
     }
 
     /**
@@ -2481,6 +2620,19 @@ runCatching { (application as DshApp).supervisor.webUrl() }
      */
     private fun dismissSplash() {
         if (splashDismissed) return
+        if (recreateTransition) {
+            val state = (application as DshApp).supervisor.state.value
+            val previous = recreateTransitionState
+            if (previous == null || !isUsableEngineState(state) ||
+                !sameEngineSession(previous, state) || BootTrace.snapshot.value !== recreateBootSnapshot
+            ) {
+                restoreStartupSplash()
+                if (state is EngineSupervisor.State.Idle ||
+                    state is EngineSupervisor.State.Installing ||
+                    state is EngineSupervisor.State.Starting || isUsableEngineState(state)
+                ) return
+            }
+        }
         splashDismissed = true
         splashController?.dismiss()
     }
@@ -2691,6 +2843,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                     val hideNav = immersiveNavEnabled(this)
                     if (Build.VERSION.SDK_INT >= 30) w2.setDecorFitsSystemWindows(false)
                     applyImmersiveLayoutFlags(w2, hideNav)
+                    w2.decorView.systemUiVisibility = w2.decorView.systemUiVisibility
                     var bars = WindowInsetsCompat.Type.statusBars()
                     if (hideNav) bars = bars or WindowInsetsCompat.Type.navigationBars()
                     WindowInsetsControllerCompat(w2, w2.decorView).hide(bars)
@@ -3239,6 +3392,12 @@ runCatching { (application as DshApp).supervisor.webUrl() }
 
     private fun render(state: EngineSupervisor.State) {
         lastRenderedState = state
+        if (recreateTransition &&
+            (!isUsableEngineState(state) ||
+                recreateTransitionState?.let { !sameEngineSession(it, state) } != false)
+        ) {
+            restoreStartupSplash()
+        }
         // ⚠️ v1.2.187（用户反馈「状态栏退出不彻底，后台仍以 380MB 运行、耗电」）：
         // 用户在通知栏点「退出」后，引擎停了但 Activity 还活着 —— WebView 与它
         // 的渲染进程继续占着 ~380MB。收到**显式退出**信号就结束任务栈：
@@ -4345,6 +4504,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         private const val REQ_NATIVE_CHAT = 1081
         private const val ENTRY_NEXT_CODE = "native.entry.nextCode"
         private const val ENTRY_CHILD_CODE = "native.entry.childCode"
+        private const val KEY_LAUNCH_ROUTE_PENDING = "native.launch.route.pending"
         /** Bounds PixelCopy + SID preparation only, not Flutter readiness or ANR. */
         private const val NATIVE_ENTRY_PREPARATION_TIMEOUT_MS = 10000L
         /** WebView 文件选择器的请求码（onShowFileChooser → onActivityResult） */

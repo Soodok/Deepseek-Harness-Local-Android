@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
@@ -45,6 +46,7 @@ class LowBrowserActivity : Activity() {
     private lateinit var runtime: GeckoRuntime
     private lateinit var status: TextView
     private var loadedUrl: String? = null
+    private var supervisorJob: Job? = null
 
     /**
      * 文件选择器的挂起请求。
@@ -371,7 +373,7 @@ class LowBrowserActivity : Activity() {
         // lifecycle-runtime-ktx，而且引擎监督器本来就比任何 Activity 活得久 ——
         // 旋转/重建时收集不该断掉，断掉就永远等不到 Healthy。
         // 所有 UI 与 GeckoSession 操作都切回主线程，GeckoSession 不是线程安全的。
-        app.appScope.launch {
+        supervisorJob = app.appScope.launch {
             app.supervisor.state.collect { state ->
                 val url = app.supervisor.webUrl()
                 runOnUiThread {
@@ -537,6 +539,8 @@ class LowBrowserActivity : Activity() {
     }
 
     override fun onDestroy() {
+        supervisorJob?.cancel()
+        supervisorJob = null
         cancelFilePrompt()
         runCatching { session.close() }
         super.onDestroy()

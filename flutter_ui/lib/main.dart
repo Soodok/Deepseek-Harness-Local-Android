@@ -118,6 +118,7 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
   Timer? _hostPoll;
   bool _hostResolved = false;
   Map<Object?, Object?>? _initialSettings;
+  bool _initialSettingsResolved = false;
   bool _initialSettingsScheduled = false;
   bool _initialSettingsFramePending = false;
   ThemeMode _themeMode = ThemeMode.dark;
@@ -173,10 +174,13 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
 
   Future<void> _consumeInitialSettings() async {
     final request = await HostBridge.consumeInitialSettings();
-    if (!mounted || request == null || request['destination'] is! String) {
-      return;
-    }
-    setState(() => _initialSettings = request);
+    if (!mounted) return;
+    setState(() {
+      if (request != null && request['destination'] is String) {
+        _initialSettings = request;
+      }
+      _initialSettingsResolved = true;
+    });
   }
 
   void _scheduleInitialSettings() {
@@ -421,7 +425,10 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
     }
   }
 
-  void _refreshHostInfo({bool refreshSettings = true}) {
+  void _refreshHostInfo({
+    bool refreshSettings = true,
+    bool refreshAccountOnResume = false,
+  }) {
     final readEpoch = ++_hostReadEpoch;
     HostBridge.readEngineInfo().then((info) {
       if (!mounted || readEpoch != _hostReadEpoch) return;
@@ -455,6 +462,12 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
         });
       }
       if (changed || refreshSettings) unawaited(_settings.refresh());
+      else if (refreshAccountOnResume &&
+          _settings.profile == null &&
+          !_settings.busy &&
+          !_settings.loading) {
+        unawaited(_settings.refreshProfile());
+      }
       if (_hostInfo != null && _hostPoll == null) _startHostPolling();
     });
   }
@@ -471,7 +484,10 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && !widget.preview) {
       _readLocale();
-      _refreshHostInfo(refreshSettings: false);
+      _refreshHostInfo(
+        refreshSettings: false,
+        refreshAccountOnResume: true,
+      );
       if (_hostInfo != null) _startHostPolling();
     } else {
       _hostPoll?.cancel();
@@ -563,6 +579,14 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
             home: Builder(
               builder: (context) {
                 if (_hostResolved) _scheduleInitialSettings();
+                if (!_initialSettingsResolved) {
+                  return const Scaffold(
+                    body: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                if (_initialSettings != null) {
+                  return const SizedBox.expand();
+                }
                 return !_hostResolved
                     ? const Scaffold(
                         body: Center(child: CircularProgressIndicator()),

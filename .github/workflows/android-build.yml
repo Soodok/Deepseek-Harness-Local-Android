@@ -300,7 +300,7 @@ jobs:
           if [ ! -f .android/include_flutter.groovy ]; then
             tmp_module="$RUNNER_TEMP/dsh-native-chat-module"
             rm -rf "$tmp_module"
-            flutter create --template module --platforms=android --project-name dsh_native_chat "$tmp_module"
+            flutter create --template module --project-name dsh_native_chat "$tmp_module"
             cp -a "$tmp_module/.android" .android
           fi
           flutter pub get
@@ -315,6 +315,8 @@ jobs:
       # 仓库不含 gradle-wrapper.jar（二进制不入库），与 build-apk 一样
       # 用 setup-gradle 提供 gradle 命令。
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.5.0"
 
       # 让 Gradle 自己解析 kotlinCompilerClasspath 并把 jar 绝对路径打出来。
       #
@@ -400,7 +402,7 @@ jobs:
           if [ ! -f .android/include_flutter.groovy ]; then
             tmp_module="$RUNNER_TEMP/dsh-native-chat-module"
             rm -rf "$tmp_module"
-            flutter create --template module --platforms=android --project-name dsh_native_chat "$tmp_module"
+            flutter create --template module --project-name dsh_native_chat "$tmp_module"
             cp -a "$tmp_module/.android" .android
           fi
           flutter pub get

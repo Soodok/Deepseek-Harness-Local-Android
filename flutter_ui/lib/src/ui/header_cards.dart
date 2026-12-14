@@ -82,6 +82,7 @@ class HeaderLayout {
   static const defaultIds = ['search', 'runtime', 'new'];
   static const defaults = HeaderLayout();
   static const _maxIds = 64;
+  static const maxStorageLength = 65536;
 
   final List<String> ids;
   final List<HeaderPrompt> prompts;
@@ -135,6 +136,8 @@ class HeaderLayout {
     'ids': ids,
     'prompts': [for (final p in prompts) p.toJson()],
   });
+
+  bool get fitsStorage => encode().length <= maxStorageLength;
 
   HeaderLayout copyWith({List<String>? ids, List<HeaderPrompt>? prompts}) =>
       HeaderLayout(ids: ids ?? this.ids, prompts: prompts ?? this.prompts);

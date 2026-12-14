@@ -77,6 +77,7 @@ class NativeChatActivity : FlutterActivity() {
      * 让 Web 打开同一个会话，而不是"最近的一个"。
      */
     private var sessionId: String? = null
+    private var settingsEntry = false
 
     override fun getBackgroundMode(): FlutterActivityLaunchConfigs.BackgroundMode =
         FlutterActivityLaunchConfigs.BackgroundMode.transparent
@@ -126,6 +127,9 @@ class NativeChatActivity : FlutterActivity() {
         } else {
             intent?.getStringExtra(EXTRA_SESSION_ID)?.takeIf { it.isNotBlank() }
         }
+        settingsEntry = savedInstanceState?.getBoolean(EXTRA_SETTINGS_ENTRY)
+            ?: intent?.hasExtra(EXTRA_INITIAL_SETTINGS)
+            ?: false
         backdropPath = intent?.getStringExtra(EXTRA_BACKDROP)?.takeIf { it.isNotBlank() }
         super.onCreate(savedInstanceState)
         publishSessionResult()
@@ -139,11 +143,12 @@ class NativeChatActivity : FlutterActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(EXTRA_SESSION_ID, sessionId)
+        outState.putBoolean(EXTRA_SETTINGS_ENTRY, settingsEntry)
     }
 
     override fun onResume() {
         super.onResume()
-        if (!intent.hasExtra(EXTRA_INITIAL_SETTINGS)) {
+        if (!settingsEntry) {
             liveChat = java.lang.ref.WeakReference(this)
             sharedLaunch.ready()
             sessionId?.let { rememberNativeSession(it) }
@@ -503,6 +508,7 @@ class NativeChatActivity : FlutterActivity() {
                                 "query" to intent.getStringExtra(EXTRA_INITIAL_SETTINGS_QUERY),
                             ),
                         )
+                        settingsEntry = true
                         intent.removeExtra(EXTRA_INITIAL_SETTINGS)
                         intent.removeExtra(EXTRA_INITIAL_SETTINGS_QUERY)
                     }
@@ -641,7 +647,7 @@ class NativeChatActivity : FlutterActivity() {
                     // Flutter 真正打开会话后上报，供"切回 Web"带回同一会话。
                     "setSession" -> {
                         sessionId = call.argument<String>("sessionId")?.takeIf { it.isNotBlank() }
-                        if (!intent.hasExtra(EXTRA_INITIAL_SETTINGS)) sessionId?.let { rememberNativeSession(it) }
+                        if (!settingsEntry) sessionId?.let { rememberNativeSession(it) }
                         publishSessionResult()
                         val selected = sessionId
                         draftIo.execute {
@@ -1303,11 +1309,13 @@ class NativeChatActivity : FlutterActivity() {
         const val CHANNEL = "app.dsh.mobile/native_chat"
         const val EXTRA_INITIAL_SETTINGS = "app.dsh.mobile.extra.INITIAL_SETTINGS"
         const val EXTRA_INITIAL_SETTINGS_QUERY = "app.dsh.mobile.extra.INITIAL_SETTINGS_QUERY"
+        const val EXTRA_SETTINGS_ENTRY = "app.dsh.mobile.extra.SETTINGS_ENTRY"
 
         fun settingsIntent(context: android.content.Context, destination: String, query: String? = null) =
             Intent(context, NativeChatActivity::class.java).apply {
                 setAction("app.dsh.mobile.settings.$destination")
                 putExtra(EXTRA_INITIAL_SETTINGS, destination)
+                putExtra(EXTRA_SETTINGS_ENTRY, true)
                 query?.let { putExtra(EXTRA_INITIAL_SETTINGS_QUERY, it) }
             }
 

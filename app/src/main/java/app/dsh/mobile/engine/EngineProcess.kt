@@ -270,7 +270,8 @@ class EngineProcess private constructor(
             var args = buildList {
                 add("--expose-internals")
                 addAll(extraFlags)
-                add(entryJs.absolutePath); add("web")
+                add(entryJs.absolutePath)
+                add("--profile"); add("web")
                 patchPaths.forEach { add("--patch"); add(it) }
                 add("--no-open")
             }.toTypedArray()

@@ -193,7 +193,7 @@ void main() {
           {'sessionId': 'parent', 'title': 'session'},
         ],
       },
-      'session/modelCatalog' => {
+      'models/catalog' => {
         'default': {'provider': 'provider', 'model': 'm'},
         'groups': [
           {
@@ -270,7 +270,7 @@ void main() {
     final original = host.onCall!;
     final modelEntered = Completer<void>();
     host.onCall = (call) {
-      if (call.endpoint == 'session/modelCatalog') {
+      if (call.endpoint == 'models/catalog') {
         modelEntered.complete();
         return models.future;
       }
@@ -289,7 +289,7 @@ void main() {
     try {
       await transport.connect().timeout(const Duration(seconds: 2));
       expect(
-        host.requests.where((call) => call.endpoint == 'session/modelCatalog'),
+        host.requests.where((call) => call.endpoint == 'models/catalog'),
         isEmpty,
       );
       final loading = transport.loadModelCatalog();
@@ -306,7 +306,7 @@ void main() {
       expect(host.requests.where((call) => call.endpoint == 'session/prompt'),
           hasLength(1));
       models.complete(await original(
-        host.requests.singleWhere((call) => call.endpoint == 'session/modelCatalog'),
+        host.requests.singleWhere((call) => call.endpoint == 'models/catalog'),
       ));
       await loading;
       expect(transport.models.single.label, 'Visible Model');
@@ -465,7 +465,7 @@ void main() {
 
   test('reopening a real read-only session displays its model and never upgrades on send', () async {
     final original = host.onCall!;
-    host.onCall = (r) async => r.endpoint == 'session/modelCatalog'
+    host.onCall = (r) async => r.endpoint == 'models/catalog'
         ? {
             'default': {'provider': 'provider', 'model': 'catalog-default'},
             'groups': [
@@ -614,7 +614,7 @@ void main() {
     'a restored model remains identifiable when its catalog is unavailable',
     () async {
       final original = host.onCall!;
-      host.onCall = (r) async => r.endpoint == 'session/modelCatalog'
+      host.onCall = (r) async => r.endpoint == 'models/catalog'
           ? {'groups': [], 'failures': []}
           : await original(r);
       host.onFrame = (r) {

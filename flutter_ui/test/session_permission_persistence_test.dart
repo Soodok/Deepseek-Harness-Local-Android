@@ -36,7 +36,7 @@ class PermissionHost {
     await host.start();
     host.onCall = (r) async {
       switch (r.endpoint) {
-        case 'session/modelCatalog':
+        case 'models/catalog':
           return {
             'default': {'provider': 'provider', 'model': 'm'},
             'groups': [

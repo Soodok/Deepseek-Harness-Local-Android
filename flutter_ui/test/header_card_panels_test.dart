@@ -520,6 +520,34 @@ void main() {
   });
 
   group('background commands', () {
+    testWidgets('a lost roster stops showing stale activity and can recover', (
+      tester,
+    ) async {
+      final transport = _ToolsFixture();
+      final controller = await _mount(tester, transport);
+      await _openCard(tester, 'jobs');
+      final rows = transport.rows!;
+      final active = [_job('dev', 'npm run dev', BackgroundJobStatus.running)];
+      rows.add(active);
+      await _frames(tester);
+      expect(find.text('1 个运行中'), findsOneWidget);
+      rows.addError(StateError('disconnected'));
+      await _frames(tester);
+      expect(find.byKey(const ValueKey('jobs-error')), findsOneWidget);
+      expect(find.byKey(const ValueKey('jobs-count')), findsNothing);
+      expect(find.byKey(const ValueKey('job-dev')), findsNothing);
+      rows.add(active);
+      await _frames(tester);
+      expect(find.text('1 个运行中'), findsOneWidget);
+      expect(find.byKey(const ValueKey('jobs-error')), findsNothing);
+      await rows.close();
+      await _frames(tester);
+      expect(find.byKey(const ValueKey('jobs-error')), findsOneWidget);
+      expect(find.byKey(const ValueKey('jobs-count')), findsNothing);
+      expect(find.byKey(const ValueKey('job-dev')), findsNothing);
+      await _close(tester, controller);
+    });
+
     testWidgets('running jobs come first and the count says how many run', (
       tester,
     ) async {

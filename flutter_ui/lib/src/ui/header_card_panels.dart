@@ -429,7 +429,21 @@ class _JobsPanelState extends State<JobsPanel> {
         _syncClock();
       },
       onError: (Object error) {
-        if (mounted) setState(() => _error = error);
+        if (mounted) {
+          setState(() {
+            _jobs = null;
+            _error = error;
+          });
+          _syncClock();
+        }
+      },
+      onDone: () {
+        if (!mounted) return;
+        setState(() {
+          _jobs = null;
+          _error ??= StateError('连接已断开');
+        });
+        _syncClock();
       },
     );
   }
