@@ -157,7 +157,10 @@ cp -a "$WORK/bundle/node_modules/." "$ROOT/lib/node_modules/"
 #   · 真机上既没有 linux-x64（已删）也没有 wasm32 → require("sharp") 必失败。
 # 这就是用户反复报 "Could not load the sharp module using the android-arm64 runtime"。
 # 于是这里**不问 npm 是否顺手带了**，直接独立装固定版本，缺失即中止构建。
-if [ ! -f "$ROOT/lib/node_modules/@img/sharp-wasm32/lib/"*.node.wasm ] 2>/dev/null; then
+# nullglob is enabled above for .deb collection. Test the array length so
+# a missing binary cannot collapse to the always-false [ ! -f ].
+SHARP_BINARIES=("$ROOT/lib/node_modules/@img/sharp-wasm32/lib/"*.node.wasm)
+if [ "${#SHARP_BINARIES[@]}" -eq 0 ]; then
   SHARP_VER="$(python3 - "$ROOT/lib/node_modules/sharp/package.json" <<'PY'
 import json, sys
 print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])
@@ -175,6 +178,9 @@ PY
   if [ -d "$WORK/sharp-wasm/node_modules/@emnapi" ]; then
     mkdir -p "$ROOT/lib/node_modules/@emnapi"
     cp -a "$WORK/sharp-wasm/node_modules/@emnapi/." "$ROOT/lib/node_modules/@emnapi/"
+  fi
+  if [ ! -e "$ROOT/lib/node_modules/tslib" ]; then
+    cp -a "$WORK/sharp-wasm/node_modules/tslib" "$ROOT/lib/node_modules/"
   fi
   cd "$ROOT"
 fi
