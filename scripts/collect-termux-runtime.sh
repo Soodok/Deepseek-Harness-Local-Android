@@ -446,6 +446,17 @@ python3 "$SCRIPTS_DIR/patch-agent-preset-fallback.py" "$ROOT" || {
   exit 1
 }
 
+# [dsh-client-connection] 同源栅栏的 GeckoView 窄化（2026-12-15）。
+# 0.3 的 isTrustedApiRequest() 见到 sec-fetch-site: cross-site 直接 403。
+# 系统 WebView 的 loadUrl 标 none，自带内核（GeckoView）的 session.loadUri()
+# 没有 initiator、恒标 cross-site，首页因此只剩纯文本 forbidden。补丁仅在请求带
+# cookie 时放行到签名校验；外站 cross-site 请求拿不到 SameSite=Strict 的 cookie，
+# 仍在同一行被拒。锚点在 0.3.0-rc.1 / rc.2 逐字相同。
+python3 "$SCRIPTS_DIR/patch-client-connection-trust.py" "$ROOT" || {
+  echo "错误：client-connection 同源栅栏补丁失败（上游形态已变？），中止构建" >&2
+  exit 1
+}
+
 # [node-pty / subprocess-local] Android 终端支持（issue #18）：
 #   · node-pty 无 Android 预编译产物 → 换成本仓库实现（转发原生助手 dsh_pty_exec）
 #   · subprocess-local 的进程探测器只认 linux/darwin/win32，Termux node 报告的是
