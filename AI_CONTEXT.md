@@ -19615,3 +19615,58 @@ deny 走 `status: 403` → webserver 写 `forbidden`（这就是页面上那两�
 
 **目前状态**：gecko 分支 `feat/gecko-arm64-release` = `6f23dc84`（602/1.6.0-gecko.2，
 含 0.3 适配脚本但**未发布**）；探针与 primer 代码已全部回退，工作树干净。
+
+
+## 第 147 章 · 栅栏窄化后自带内核 0.3 通了（2026-12-14 13:04 实测）
+
+**结论：Gecko + 0.3 已经能用，首页正常渲染 DSH UI。** 只改运行时一处判断，没动 App 代码。
+
+### 改动（提交 `d95b4a76`，主线）
+
+新增 `scripts/patch-client-connection-trust.py`（目录/zip 双模式、幂等、锚点命中 0 或 >1
+都 fail-fast），接进 `collect-termux-runtime.sh`（失败即中止构建）。被改的那一行：
+
+```js
+- if (header(request.headers, "sec-fetch-site") === "cross-site") return false;
++ if (header(request.headers, "sec-fetch-site") === "cross-site" &&
++         typeof header(request.headers, "cookie") !== "string") return false;
+```
+
+**窄化而非拆防线**：只有请求带 cookie 才放行到后面的签名校验。
+
+- 外站页面的 cross-site 请求拿不到 `SameSite=Strict` 的 auth cookie，仍在同一行被拒 ——
+  栅栏原本要挡的「无凭据打本机端口 / DNS rebinding」不变；
+- cookie 的 HMAC 照旧由 `connection.authentication` 校验，伪造的得到 401；
+- Host 仍须是环回 / trustedHosts / bind 地址之一。
+
+### 实测（emulator-5560 / x86_64 / full debug，2026-12-14 13:01）
+
+| 项 | 结果 |
+|---|---|
+| 引擎升级到 0.3 | `[authprobe]` 那轮之后的新包；deployed engine 的 `grep -c 'cross-site fence'` = **1** |
+| 首页 | `title: DeepSeek Harness`（之前是空标题 + 纯文本 forbidden） |
+| 桥 | `bridge port connected: dsh` + `content script alive` + `page bridge ready` |
+| 真实 UI | 弹 Preview Notice → Continue → Get started 对话框；侧栏含 Plugins / Automation tasks / SSH workspaces / **More**（0.3 新项） |
+| 返回键 | 展开侧栏后 BACK → `back handled by page=true`，侧栏收起、App 留在前台 |
+
+证据：`E:/tmp/rt03b/fence-2.png`（首页+Preview）、`fence-3.png`（Get started）、
+`fence-4.png`（侧栏展开，0.3 菜单）、`fence-5.png`（BACK 后收起）。
+
+### CI 与产物
+
+- runtime-build **#43** 全绿（head `d95b4a76`，event=push，按新策略**只出 artifact 未发布**）。
+- arm64 制品已下载并核实：`runtime-arm64-v8a` 211,455,309 B，
+  `BUILD.json version=2026.12.14-b7541293`、`engineVersion=0.3.0-rc.1`、
+  `contentSha256=b7541293…`、**含栅栏补丁标记**。
+- x86 制品经 ghproxy 下载两次都被截断（123 MB / 1.9 MB，unzip 报 central directory 缺失），
+  故 x86 验证改用「本地对 `rt03/ex86/runtime.zip` 打同一条补丁」的等价路径
+  （`/e/tmp/rt03b/runtime-x86-fence.zip`，补丁后 marker=1、anchor 已消失、`unzip -t` OK）。
+  **发布前必须用 CI 制品重出**（本地 zip 补丁不改 `BUILD.json` 版本，引擎会按版本号复用旧解压树，
+  这正是第一次装上新包仍显示 forbidden 的原因 —— `pm clear` 后才生效）。
+
+### 踩坑记录
+
+1. **引擎解压树按 `.runtime-version` 复用**：换 APK 但 runtime `BUILD.json` 版本没变时，
+   App 不会重新解压，改动等于没装。验证前后必须 `adb shell pm clear app.dsh.mobile`。
+2. `adb forward` 到 3080 的 curl 复测会误导：curl 的 `-H` 走的取值路径与浏览器头不同，
+   不能用来否证栅栏；要判定必须看浏览器真实头（本轮用临时探针插件拿到）。
