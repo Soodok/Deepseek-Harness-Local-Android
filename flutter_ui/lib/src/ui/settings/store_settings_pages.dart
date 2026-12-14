@@ -792,6 +792,10 @@ class _StorePageState extends State<_StorePage> {
                 child: !_installed && _categories.isNotEmpty
                     ? DropdownButton<String>(
                         key: const ValueKey('store-category'),
+                        borderRadius: BorderRadius.circular(
+                          DshTokens.of(context).radius.md,
+                        ),
+                        dropdownColor: DshPalette.of(context).surface,
                         value: _category,
                         isExpanded: true,
                         items: [

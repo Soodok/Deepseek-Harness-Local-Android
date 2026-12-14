@@ -50,6 +50,7 @@ class DshTypeScale {
     this.label = 13,
     this.meta = 12,
     this.mono = 13,
+    this.caption = 11,
   });
 
   /// The one large line on an empty screen, such as the new-chat greeting.
@@ -60,6 +61,9 @@ class DshTypeScale {
   final double label;
   final double meta;
   final double mono;
+
+  /// The quiet time beside a list title, such as a drawer row's 1 小时前.
+  final double caption;
 
   FontWeight get regular => FontWeight.w400;
   FontWeight get strong => FontWeight.w600;

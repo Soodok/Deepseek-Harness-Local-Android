@@ -285,9 +285,10 @@ class DshPalette {
       DshMood.sand => lightMode ? sandLight : sandDark,
       DshMood.sage => lightMode ? sageLight : sageDark,
       DshMood.plum => lightMode ? plumLight : plumDark,
-      DshMood.system => systemSeed == null
-          ? (lightMode ? light : dark)
-          : _tonal(systemSeed!, DynamicSchemeVariant.tonalSpot, brightness),
+      DshMood.system =>
+        systemSeed == null
+            ? (lightMode ? light : dark)
+            : _tonal(systemSeed!, DynamicSchemeVariant.tonalSpot, brightness),
       DshMood.gblue => _tonal(
         _googleBlue,
         DynamicSchemeVariant.tonalSpot,
@@ -452,6 +453,8 @@ class DshTheme {
     double touch(double dp) => dp / displayFactor;
     final minSquare = Size(touch(48), touch(48));
     final minWide = Size(touch(64), touch(48));
+    const radii = DshRadii();
+    const fieldRadius = 14.0;
     final scheme =
         ColorScheme.fromSeed(
           seedColor: colors.ice,
@@ -524,7 +527,9 @@ class DshTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: ink,
           minimumSize: minWide,
-          side: BorderSide(color: colors.line),
+          // The plain line colour vanishes on glass panels; the faint ink
+          // still reads as an outline there.
+          side: BorderSide(color: colors.inkFaint.withValues(alpha: .55)),
           padding: const EdgeInsets.symmetric(horizontal: 16),
           textStyle: const TextStyle(
             fontSize: 14.5,
@@ -554,19 +559,36 @@ class DshTheme {
         fillColor: brightness == Brightness.dark
             ? colors.surfaceRaised
             : colors.paperDeep,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.all(Radius.circular(14)),
-          borderSide: BorderSide(color: colors.line),
+        // Filled fields with the label inside the fill. An outlined border
+        // lifts a floating label into a notch in its top edge, which on a
+        // filled field reads as a bump above the box.
+        border: UnderlineInputBorder(
+          borderRadius: BorderRadius.all(Radius.circular(fieldRadius)),
+          borderSide: BorderSide.none,
         ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.all(Radius.circular(14)),
-          borderSide: BorderSide(color: colors.line),
+        enabledBorder: UnderlineInputBorder(
+          borderRadius: BorderRadius.all(Radius.circular(fieldRadius)),
+          borderSide: BorderSide.none,
         ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.all(Radius.circular(14)),
-          borderSide: BorderSide(color: colors.ice, width: 1.2),
+        focusedBorder: UnderlineInputBorder(
+          borderRadius: BorderRadius.all(Radius.circular(fieldRadius)),
+          borderSide: BorderSide(color: colors.ice, width: 1.6),
         ),
-        contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        // Dense, so a field with its label inside stays near the height the
+        // outlined field had.
+        isDense: true,
+        contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      ),
+      // Menus are cards: rounded, on the surface, with the hairline cards use.
+      popupMenuTheme: PopupMenuThemeData(
+        color: colors.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 6,
+        shadowColor: Colors.black.withValues(alpha: .12),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(radii.md)),
+          side: BorderSide(color: colors.line.withValues(alpha: .6)),
+        ),
       ),
     );
   }

@@ -227,7 +227,8 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('session-row-archive')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('workspace-collapse-z')));
-    await tester.pump();
+    // The rows shrink away with the chevron's turn, then leave the list.
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('session-row-earlier')), findsNothing);
     expect(find.byKey(const ValueKey('session-row-recent')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('workspace-collapse-z')));
@@ -266,7 +267,7 @@ void main() {
 
     // No brand line: the drawer opens on the list's own heading, with the
     // search box and the new-session button right under it.
-    expect(find.text('DSH Mobile'), findsNothing);
+    expect(find.text('Chat Mobile'), findsNothing);
     final heading = tester.getRect(
       find.byKey(const ValueKey('sessions-heading')),
     );

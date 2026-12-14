@@ -36,6 +36,11 @@ final class SessionWorkspaceEntry extends SessionListEntry {
   final EngineWorkspace? workspace;
   final int count;
   final bool collapsed;
+
+  /// What the 未分组 group folds under in the collapsed set.
+  static const ungroupedId = 'ungrouped';
+
+  String get id => workspace?.id ?? ungroupedId;
 }
 
 final class SessionRowEntry extends SessionListEntry {
@@ -122,7 +127,9 @@ List<SessionListEntry> sessionListEntries({
       if (!listed.contains(row.id)) row,
   ];
   if (workspaces.isNotEmpty && rest.isNotEmpty) {
-    entries.add(SessionWorkspaceEntry(null, rest.length));
+    final folded = collapsed.contains(SessionWorkspaceEntry.ungroupedId);
+    entries.add(SessionWorkspaceEntry(null, rest.length, collapsed: folded));
+    if (folded) return entries;
   }
   // Sessions arrive newest first; a day heading goes in front of each run.
   SessionAge? section;
@@ -149,7 +156,7 @@ class SessionSectionHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = DshPalette.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 14, 12, 4),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
       child: Text(
         label,
         style: TextStyle(
@@ -173,7 +180,7 @@ class SessionWorkspaceHeading extends StatelessWidget {
 
   final SessionWorkspaceEntry entry;
 
-  /// Null for the 未分组 group, which does not fold.
+  /// Null when the group cannot fold.
   final VoidCallback? onToggle;
   final VoidCallback? onCreate;
 
@@ -185,7 +192,7 @@ class SessionWorkspaceHeading extends StatelessWidget {
     final palette = DshPalette.of(context);
     final workspace = entry.workspace;
     final label = workspace?.title ?? '未分组';
-    final id = workspace?.id ?? 'ungrouped';
+    final id = entry.id;
     final calm = MediaQuery.disableAnimationsOf(context);
     return Padding(
       padding: const EdgeInsets.only(top: 6),
@@ -328,9 +335,11 @@ class _SessionRowState extends State<SessionRow> {
       withClock: widget.withClock,
       dayKnown: widget.dayKnown,
     );
+    // The time is secondary to the title: smaller and lighter, so the eye
+    // reads the titles first.
     final faint = TextStyle(
-      color: palette.inkFaint,
-      fontSize: DshTokens.of(context).text.meta,
+      color: palette.inkFaint.withValues(alpha: .72),
+      fontSize: DshTokens.of(context).text.caption,
     );
     // The … stays in place while an action runs elsewhere, only disabled.
     final hasMenu = widget.actions.isNotEmpty;
@@ -359,7 +368,7 @@ class _SessionRowState extends State<SessionRow> {
                       ? null
                       : () => _menu.currentState?.showButtonMenu(),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 11, 6, 11),
+                    padding: const EdgeInsets.fromLTRB(4, 8, 6, 8),
                     child: Row(
                       children: [
                         // The open session's accent; it fades across when
@@ -390,7 +399,7 @@ class _SessionRowState extends State<SessionRow> {
                             text: widget.name,
                             style: TextStyle(
                               color: current ? palette.ink : palette.inkSoft,
-                              fontSize: DshTokens.of(context).text.label,
+                              fontSize: DshTokens.of(context).text.body,
                               fontWeight: current
                                   ? FontWeight.w600
                                   : FontWeight.w400,
@@ -549,6 +558,10 @@ class SessionList extends StatefulWidget {
 
 class _SessionListState extends State<SessionList> {
   final _collapsed = <String>{};
+
+  /// Groups just folded whose rows are still shrinking away, and groups just
+  /// opened whose rows are still growing in. Both clear once the rows settle.
+  final _folding = <String>{}, _unfolding = <String>{};
   final _list = ScrollController();
 
   /// Rows built in the list's first frame rise in one after another; rows
@@ -594,6 +607,28 @@ class _SessionListState extends State<SessionList> {
     SessionAction.archive => widget.onSetArchived?.call(row, true),
     SessionAction.unarchive => widget.onSetArchived?.call(row, false),
   };
+
+  void _toggle(String id) => setState(() {
+    final calm = MediaQuery.disableAnimationsOf(context);
+    if (_collapsed.remove(id)) {
+      _folding.remove(id);
+      if (!calm) _unfolding.add(id);
+    } else {
+      _collapsed.add(id);
+      _unfolding.remove(id);
+      if (!calm) _folding.add(id);
+    }
+  });
+
+  void _settle(String id) {
+    if (!mounted || !(_folding.contains(id) || _unfolding.contains(id))) {
+      return;
+    }
+    setState(() {
+      _folding.remove(id);
+      _unfolding.remove(id);
+    });
+  }
 
   Widget _note(String text, {Key? key}) => Padding(
     key: key,
@@ -652,17 +687,25 @@ class _SessionListState extends State<SessionList> {
     }
     final archived = catalog?.archived ?? const <String>{};
     final now = widget.now();
-    final entries = sessionListEntries(
-      sessions: widget.sessions,
-      workspaces: workspaces,
-      archived: archived,
-      pinned: catalog?.pinned ?? const [],
-      collapsed: _collapsed,
-      showArchived: widget.showArchived,
-      query: widget.query,
-      nameOf: _name,
-      now: now,
-    );
+    // A folding group keeps its rows until they have shrunk away; only its
+    // heading reads as folded already.
+    final entries = [
+      for (final entry in sessionListEntries(
+        sessions: widget.sessions,
+        workspaces: workspaces,
+        archived: archived,
+        pinned: catalog?.pinned ?? const [],
+        collapsed: _collapsed.difference(_folding),
+        showArchived: widget.showArchived,
+        query: widget.query,
+        nameOf: _name,
+        now: now,
+      ))
+        if (entry is SessionWorkspaceEntry && _folding.contains(entry.id))
+          SessionWorkspaceEntry(entry.workspace, entry.count, collapsed: true)
+        else
+          entry,
+    ];
     final rows = entries.whereType<SessionRowEntry>().length;
     final hasHiddenSessions = entries.whereType<SessionWorkspaceEntry>().any(
       (group) => group.count > 0,
@@ -697,6 +740,26 @@ class _SessionListState extends State<SessionList> {
       for (final entry in entries)
         inGroups = inGroups || entry is SessionWorkspaceEntry,
     ];
+    // The group each line sits in, so its rows fold with it.
+    String? group;
+    final groupOf = [
+      for (final entry in entries)
+        group = entry is SessionWorkspaceEntry ? entry.id : group,
+    ];
+    // Keyed by what they hold: the list matches lines by position, and a row
+    // that opens into another's old slot must not take over its settled state.
+    Widget folds(int index, String line, Widget child) {
+      final id = groupOf[index];
+      if (id == null || entries[index] is SessionWorkspaceEntry) return child;
+      return _Fold(
+        key: ValueKey('fold-$line'),
+        open: !_collapsed.contains(id),
+        grow: _unfolding.contains(id),
+        onSettled: () => _settle(id),
+        child: child,
+      );
+    }
+
     return ListView.builder(
       key: const ValueKey('session-rows'),
       controller: _list,
@@ -744,22 +807,23 @@ class _SessionListState extends State<SessionList> {
         }
         switch (entries[index]) {
           case SessionSectionEntry(:final label, :final id):
-            return _inGroup(
-              grouped[index],
-              SessionSectionHeading(key: ValueKey('session-$id'), label: label),
+            return folds(
+              index,
+              id,
+              _inGroup(
+                grouped[index],
+                SessionSectionHeading(
+                  key: ValueKey('session-$id'),
+                  label: label,
+                ),
+              ),
             );
           case final SessionWorkspaceEntry entry:
             final workspace = entry.workspace;
             return SessionWorkspaceHeading(
               key: ValueKey('session-workspace-${workspace?.id ?? '-'}'),
               entry: entry,
-              onToggle: workspace == null
-                  ? null
-                  : () => setState(() {
-                      if (!_collapsed.remove(workspace.id)) {
-                        _collapsed.add(workspace.id);
-                      }
-                    }),
+              onToggle: () => _toggle(entry.id),
               onCreate: create == null
                   ? null
                   : () {
@@ -770,31 +834,35 @@ class _SessionListState extends State<SessionList> {
           case SessionRowEntry(session: final row, :final pinned):
             final isArchived = archived.contains(row.id);
             final actions = _actions(pinned, isArchived);
-            return _inGroup(
-              grouped[index],
-              RowEntrance(
-                key: ValueKey('entrance-session-${row.id}'),
-                animate: _entering,
-                delay: Duration(milliseconds: 24 * index.clamp(0, 8)),
-                child: SessionRow(
-                  session: row,
-                  name: _name(row),
-                  withClock: repeated.contains(_name(row)),
-                  dayKnown: yesterday.contains(row.id),
-                  current: row.id == widget.currentSessionId,
-                  pinned: pinned,
-                  archived: isArchived,
-                  now: now,
-                  onOpen: widget.onOpen == null || !row.openable || isArchived
-                      ? null
-                      : () {
-                          widget.onNavigate();
-                          widget.onOpen!(row);
-                        },
-                  actions: actions,
-                  onAction: !widget.online || widget.actionPending
-                      ? null
-                      : (action) => _act(row, action),
+            return folds(
+              index,
+              'session-${row.id}',
+              _inGroup(
+                grouped[index],
+                RowEntrance(
+                  key: ValueKey('entrance-session-${row.id}'),
+                  animate: _entering,
+                  delay: Duration(milliseconds: 24 * index.clamp(0, 8)),
+                  child: SessionRow(
+                    session: row,
+                    name: _name(row),
+                    withClock: repeated.contains(_name(row)),
+                    dayKnown: yesterday.contains(row.id),
+                    current: row.id == widget.currentSessionId,
+                    pinned: pinned,
+                    archived: isArchived,
+                    now: now,
+                    onOpen: widget.onOpen == null || !row.openable || isArchived
+                        ? null
+                        : () {
+                            widget.onNavigate();
+                            widget.onOpen!(row);
+                          },
+                    actions: actions,
+                    onAction: !widget.online || widget.actionPending
+                        ? null
+                        : (action) => _act(row, action),
+                  ),
                 ),
               ),
             );
@@ -863,5 +931,90 @@ class _BreathingDotState extends State<BreathingDot>
         decoration: BoxDecoration(color: widget.color, shape: BoxShape.circle),
       ),
     ),
+  );
+}
+
+/// A line of a group that is folding or opening: it shrinks away (or grows
+/// in) and fades with the chevron's turn, instead of vanishing a frame
+/// before it. Rows that were already there start settled.
+class _Fold extends StatefulWidget {
+  const _Fold({
+    super.key,
+    required this.open,
+    required this.grow,
+    required this.onSettled,
+    required this.child,
+  });
+
+  final bool open;
+
+  /// Built open but starting from nothing: the group was just opened.
+  final bool grow;
+
+  /// Called once the line reaches [open].
+  final VoidCallback onSettled;
+  final Widget child;
+
+  @override
+  State<_Fold> createState() => _FoldState();
+}
+
+class _FoldState extends State<_Fold> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    value: widget.open && !widget.grow ? 1 : 0,
+  );
+  late CurvedAnimation _curve;
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final motion = DshTokens.of(context).motion;
+    _controller
+      ..duration = motion.base
+      ..reverseDuration = motion.exitOf(motion.base);
+    _curve = CurvedAnimation(
+      parent: _controller,
+      curve: motion.enter,
+      reverseCurve: motion.exitReverse,
+    );
+    if (_started) return;
+    _started = true;
+    _run();
+  }
+
+  @override
+  void didUpdateWidget(_Fold oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.open != widget.open) _run();
+  }
+
+  void _run() {
+    final target = widget.open ? 1.0 : 0.0;
+    if (_controller.value == target) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onSettled();
+      });
+      return;
+    }
+    final run = widget.open ? _controller.forward() : _controller.reverse();
+    run.whenCompleteOrCancel(() {
+      if (mounted) widget.onSettled();
+    });
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizeTransition(
+    sizeFactor: _curve,
+    alignment: AlignmentDirectional.topStart,
+    child: FadeTransition(opacity: _curve, child: widget.child),
   );
 }

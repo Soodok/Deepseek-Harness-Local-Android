@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/dsh_theme.dart';
 import '../../theme/dsh_tokens.dart';
 import '../chat_strings.dart';
 import 'settings_background.dart';
@@ -862,6 +863,8 @@ class _VoicePageState extends State<AccessibilityVoicePage> {
       isExpanded: true,
       initialValue: options.containsKey(value) ? value : null,
       decoration: InputDecoration(labelText: label),
+      borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
+      dropdownColor: DshPalette.of(context).surface,
       items: [
         for (final entry in options.entries)
           DropdownMenuItem(value: entry.key, child: Text(entry.value)),

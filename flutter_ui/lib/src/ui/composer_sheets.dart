@@ -73,10 +73,14 @@ Future<void> showAttachmentActions(
                       child: Material(
                         color: DshPalette.of(sheetContext).inkFaint
                             .withValues(alpha: .08),
-                        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
+                        borderRadius: BorderRadius.circular(
+                          DshTokens.of(context).radius.sm,
+                        ),
                         child: InkWell(
                           key: ValueKey(action.key),
-                          borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
+                          borderRadius: BorderRadius.circular(
+                            DshTokens.of(context).radius.sm,
+                          ),
                           onTap: () async {
                             Navigator.of(sheetContext).pop();
                             await action.callback();
@@ -124,12 +128,6 @@ Future<void> showSessionPermissionSelector(
   return _show(context, controller, false, persist: true);
 }
 
-String? _currentModelLine(ChatController controller) {
-  final id = controller.selectedModelId;
-  final model = controller.models.where((m) => m.id == id).firstOrNull;
-  return model == null ? null : '当前：' + model.label;
-}
-
 Future<void> _show(
   BuildContext context,
   ChatController controller,
@@ -155,8 +153,9 @@ Future<void> _show(
               children: [
                 SheetHeader(
                   title: models ? '选择模型' : '工具权限',
+                  // The model list marks the current model itself.
                   subtitle: models
-                      ? _currentModelLine(controller)
+                      ? null
                       : controller.transport.isFixture
                       ? '仅影响当前对话的演示工具，不修改手机系统权限。'
                       : persist

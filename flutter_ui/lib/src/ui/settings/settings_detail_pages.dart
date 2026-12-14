@@ -706,8 +706,7 @@ class _ProviderFormState extends State<_ProviderForm> {
         baseUrl: url,
         api: _api,
         apiKey: key.isEmpty ? null : key,
-        provider:
-            widget.profile?.baseUrl == url && widget.profile?.api == _api
+        provider: widget.profile?.baseUrl == url && widget.profile?.api == _api
             ? widget.profile?.route
             : null,
       );
@@ -883,6 +882,10 @@ class _ProviderFormState extends State<_ProviderForm> {
                   DropdownButtonFormField<String>(
                     initialValue: _api,
                     decoration: const InputDecoration(labelText: '接口协议'),
+                    borderRadius: BorderRadius.circular(
+                      DshTokens.of(context).radius.md,
+                    ),
+                    dropdownColor: DshPalette.of(context).surface,
                     isExpanded: true,
                     items: [
                       if (!ModelProviderProfile.protocols.contains(_api))
