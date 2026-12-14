@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Signed APK smoke tests for the disposable CI emulator. Never run against a personal device."""
+"""Full APK smoke tests for the disposable CI emulator. Never run against a personal device."""
+from contextlib import ExitStack
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import re
@@ -114,33 +115,34 @@ def main():
     adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS", check=False)
     with ThreadingHTTPServer((HOST, 0), Sentinel) as httpd:
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        cases = ((), (3080,), (3083,), (3080, 3083), (3080, 3083, 13080, 13083))
         try:
-            for i, occupied in enumerate(((), (3080,), (3083,), (3080, 3083), (3080, 3083, 13080, 13083))):
+            for i, occupied in enumerate(cases):
                 adb("shell", "am", "force-stop", PACKAGE)
                 time.sleep(2)
-                adb("reverse", "--remove-all")
-                for port in occupied:
-                    adb("reverse", f"tcp:{port}", f"tcp:{httpd.server_port}")
-                assert_previous(occupied)
-                selected = launch(occupied, first=(i == 0))
-                if i == 0:
-                    # The web client itself must call initializeDefault, beyond a 401 probe.
-                    directory = "'/sdcard/Download/DSH MOBILE/deepseek-harness/default-workspace'"
-                    for _ in range(30):
-                        if adb("shell", f"test -d {directory} && echo populated", check=False) == "populated":
-                            print("Web client created the default workspace", flush=True)
-                            break
-                        time.sleep(1)
-                    else:
-                        raise AssertionError("default workspace not found")
-                if occupied == (3080, 3083):
-                    adb("shell", "am", "force-stop", PACKAGE)
-                    time.sleep(2)
+                with ExitStack() as listeners:
+                    for port in occupied:
+                        adb("reverse", "--no-rebind", f"tcp:{port}", f"tcp:{httpd.server_port}")
+                        listeners.callback(adb, "reverse", "--remove", f"tcp:{port}", check=False)
                     assert_previous(occupied)
-                    assert launch(occupied) == selected, "restart changed the origin"
-                print("PASS", occupied, flush=True)
+                    selected = launch(occupied, first=(i == 0))
+                    if i == 0:
+                        # The web client itself must call initializeDefault, beyond a 401 probe.
+                        directory = "'/sdcard/Download/DSH MOBILE/deepseek-harness/default-workspace'"
+                        for _ in range(30):
+                            if adb("shell", f"test -d {directory} && echo populated", check=False) == "populated":
+                                print("Web client created the default workspace", flush=True)
+                                break
+                            time.sleep(1)
+                        else:
+                            raise AssertionError("default workspace not found")
+                    if occupied == (3080, 3083):
+                        adb("shell", "am", "force-stop", PACKAGE)
+                        time.sleep(2)
+                        assert_previous(occupied)
+                        assert launch(occupied) == selected, "restart changed the origin"
+                    print("PASS", occupied, flush=True)
         finally:
-            adb("reverse", "--remove-all", check=False)
             httpd.shutdown()
 
 
