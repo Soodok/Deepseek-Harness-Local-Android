@@ -65,7 +65,7 @@ def assertion_py() -> str:
 def install_block() -> str | None:
     """把 collect 里「缺失则显式安装 @img/sharp-wasm32」那段 shell 原样截出来。"""
     text = io.open(COLLECT, encoding="utf-8").read()
-    start = text.find('if [ ! -f "$ROOT/lib/node_modules/@img/sharp-wasm32/lib/"*.node.wasm ]')
+    start = text.find('SHARP_BINARIES=(')
     if start < 0:
         return None
     end = text.find(chr(10) + "fi" + chr(10), start)
@@ -157,7 +157,7 @@ def main() -> int:
                 os.makedirs(d)
                 io.open(os.path.join(d, 'sharp-wasm32-0.35.5.node.wasm'), 'wb').write(b'x')
             env = dict(os.environ, ROOT=root, WORK=work)
-            proc = subprocess.run(['bash', '-c', block], capture_output=True, text=True,
+            proc = subprocess.run(['bash', '-O', 'nullglob', '-c', block], capture_output=True, text=True,
                                   encoding='utf-8', errors='replace', env=env, timeout=900)
             wd = os.path.join(root, 'lib', 'node_modules', '@img', 'sharp-wasm32', 'lib')
             wasm = [n for n in os.listdir(wd) if n.endswith('.node.wasm')] if os.path.isdir(wd) else []

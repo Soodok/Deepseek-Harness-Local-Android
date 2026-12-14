@@ -132,13 +132,21 @@ def patch_text(text: str) -> tuple[str, list[str]]:
     if MARK in text:
         return text, ["already"]
 
-    if ANCHOR not in text:
+    # 0.3 uses requested() to distinguish an explicitly missing preset
+    # from a deployment with no default. Preserve the latter's error.
+    original = "const wanted = id ?? this.defaultId;"
+    requested = "const wanted = this.requested(id);"
+    anchor, patched = ANCHOR, PATCHED
+    if ANCHOR.replace(original, requested) in text:
+        anchor = ANCHOR.replace(original, requested)
+        patched = PATCHED.replace(original, requested)
+    if text.count(anchor) != 1:
         raise SystemExit(
             "错误：找不到 resolve() 的锚点。上游形态已变（升级了包版本？），"
             "请重新核对 lib/index.js 里 async resolve(id) 的实现再更新本补丁。"
         )
 
-    text = text.replace(ANCHOR, PATCHED, 1)
+    text = text.replace(anchor, patched, 1)
     applied.append("resolve() falls back to the default preset")
 
     # 诊断信息里带上降级来源，保证「不静默」

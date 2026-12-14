@@ -532,7 +532,7 @@ main().catch((e) => {
         val root = EngineConfig.engineRoot(ctx)
         val env = pb.environment()
         runCatching {
-            EngineConfig.buildEnv(ctx, EngineConfig.DEFAULT_PORT).forEach { kv ->
+            EngineConfig.buildEnv(ctx, LocalPorts.web).forEach { kv ->
                 val i = kv.indexOf('=')
                 if (i > 0) env[kv.substring(0, i)] = kv.substring(i + 1)
             }

@@ -41,9 +41,11 @@ function apply(ctx) {
   ctx.shellEnv.register({
     name,
     variables: {
+      DSH_BRIDGE_PORT: { description: "Listening port of this app’s Android device bridge." },
+      DSH_WEB_PORT: { description: "Listening port of this app’s local DSH web server." },
       [TOKEN_KEY]: {
         description:
-          "Per-process token for the Android bridge on 127.0.0.1:3083 (device " +
+          "Per-process token for the Android bridge on 127.0.0.1:$DSH_BRIDGE_PORT (device " +
           "capabilities: screen reading, tapping, notifications, TTS). The gate " +
           "scripts (scr / notify / say) send it automatically; only read this " +
           "directly if you talk to the bridge yourself.",
@@ -53,7 +55,11 @@ function apply(ctx) {
     // but resolving keeps the registry from caching a value across engine
     // restarts. Empty string when the app did not export it (engine started
     // outside the app) - the bridge then fails closed, which is intended.
-    resolve: () => ({ [TOKEN_KEY]: process.env[TOKEN_ENV] || "" }),
+    resolve: () => ({
+      [TOKEN_KEY]: process.env[TOKEN_ENV] || "",
+      DSH_BRIDGE_PORT: process.env.DSH_BRIDGE_PORT || "3083",
+      DSH_WEB_PORT: process.env.DSH_WEB_PORT || "3080",
+    }),
   });
 }
 

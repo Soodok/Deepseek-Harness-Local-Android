@@ -1426,6 +1426,7 @@
     <string name="ext_linux_reinstall_msg">Reinstalar %1$s?\n\nPacotes: %2$s</string>
 
     <string name="degraded_title">Motor em execução, mas faltam recursos</string>
+    <string name="degraded_plugins_body">Falha ao carregar %1$d plugin(s)\n\n%2$s</string>
     <string name="degraded_body">%1$d recurso(s) indisponível(is) porque seus plugins não carregaram:\n\n%2$s</string>
     <string name="degraded_open_maintenance">Abrir manutenção</string>
     <string name="status_degraded">Motor degradado · %1$d indisponível(is)</string>
@@ -1437,9 +1438,9 @@
         <string name="failure_confirm_body">Esta ação altera ou remove configuração. Continuar?</string>
     <string name="failure_confirm_yes">Continuar</string>
 <string name="failure_no_action">Nenhuma correção automática se aplica — veja as evidências acima</string>
-    <string name="cause_port_foreign">A porta 3080 está ocupada por outro app</string>
-    <string name="cause_port_orphan">A porta 3080 está ocupada por um processo antigo deste app</string>
-    <string name="cause_port_unknown_owner">A porta 3080 está ocupada (dono não identificado)</string>
+    <string name="cause_port_foreign">A porta da interface web está ocupada por outro app</string>
+    <string name="cause_port_orphan">A porta da interface web está ocupada por um processo antigo deste app</string>
+    <string name="cause_port_unknown_owner">A porta da interface web está ocupada (dono não identificado)</string>
     <string name="cause_plugin_inactive">Um plugin obrigatório não carregou</string>
     <string name="cause_profile_corrupt">Um arquivo de configuração não pode ser lido</string>
     <string name="cause_runtime_missing">O runtime embutido está incompleto</string>
@@ -1449,7 +1450,7 @@
     <string name="cause_system_killed">O sistema encerrou o processo</string>
     <string name="cause_auth_expired">Login ou chave de API expirou</string>
     <string name="cause_unknown">Causa não identificada</string>
-    <string name="fix_reclaim_port">Liberar a porta e tentar de novo</string>
+    <string name="fix_reclaim_port">Tentar novamente com uma porta livre</string>
     <string name="fix_restart_engine">Reiniciar o motor</string>
     <string name="fix_run_self_check">Executar verificação completa</string>
     <string name="fix_quarantine_plugin">Desativar o plugin que falhou</string>

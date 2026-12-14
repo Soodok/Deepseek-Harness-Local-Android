@@ -15,6 +15,7 @@
 import io
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,8 @@ ZIP = "_runtime_bak/rt-x86_64-current.zip"
 PATCHER = "scripts/patch-steer-android.py"
 SC_ENTRY = "lib/node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js"
 CONV_ENTRY = "lib/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js"
+
+STEER_METHOD = re.compile(r"\basync\s+steerQueue\(session,\s*shell\)\s*(?=\{)")
 
 ok = 0
 fail = 0
@@ -92,15 +95,20 @@ def main():
         sc = io.open(os.path.join(tmp, SC_ENTRY), encoding="utf-8").read()
 
         # ── A. 取补丁后的 steerQueue 并真跑 ────────────────────────────
-        idx = conv.find("async steerQueue(session, shell)")
-        check("能在补丁后的 client.js 里找到 steerQueue", idx >= 0)
-        body = brace_block(conv, idx) if idx >= 0 else None
+        # npm 压缩版去掉了参数逗号后的空格。两种形态都执行原方法体。
+        methods = list(STEER_METHOD.finditer(conv))
+        check("能在补丁后的 client.js 里找到唯一的 steerQueue", len(methods) == 1)
+        if len(methods) != 1:
+            return 1
+        body = brace_block(conv, methods[0].start())
         check("能按花括号切出完整函数体", body is not None and body.rstrip().endswith("}"))
+        if not body:
+            return 1
 
         # ⚠️ client.js 里它是**类方法**（`async steerQueue(...) { ... }` 没有 function 关键字），
         # 原样塞进脚本 = "Unexpected identifier 'steerQueue'"（第一版就栽在这）。
         # 改写成函数表达式再执行：参数与 this 用法都不变，被执行的仍是补丁后的那段代码。
-        fn_expr = body.replace("async steerQueue(session, shell)", "const steerQueue = async function (session, shell)", 1)
+        fn_expr = STEER_METHOD.sub("const steerQueue = async function (session, shell)", body, count=1)
         harness = """
 const results = [];
 %(fn_expr)s;
@@ -146,39 +154,33 @@ const results = [];
         check("A3 队列为空时一次都不调", data.get("empty") == [], data.get("empty"))
 
         # ── A' 对照：对**未打补丁**的原始文件跑同一套 → 必须复现缺陷（否则判据无效）──
-        raw = None
         with zipfile.ZipFile(ZIP) as z:
-            raw = z.read(CONV_ENTRY).decode("utf-8")
-        raw_idx = raw.find("async steerQueue(session, shell)")
-        raw_body = brace_block(raw, raw_idx) if raw_idx >= 0 else None
-        if raw_body:
-            raw_expr = raw_body.replace(
-                "async steerQueue(session, shell)",
-                "const steerQueueUnpatched = async function (session, shell)", 1)
-            raw_harness = """
-%(fn)s;
-(async () => {
-  const makeSession = (inbox, calls) => ({
-    projections: { faceOf: () => ({ getSnapshot: () => inbox }) },
-    updateQueue: async (id, action) => { calls.push([id, action.kind]); return { ok: true }; },
-  });
-  const quiet = { notify: () => {}, t: () => "t" };
-  const host = { t: (k) => k };
-  const calls = [];
-  await steerQueueUnpatched.call(host, makeSession({ "next-step": [{ id: "s1" }] }, calls), quiet);
-  console.log(JSON.stringify({ step_only: calls }));
-})();
-""" % {"fn": raw_expr}
-            raw_path = os.path.join(tmp, "raw.mjs")
-            io.open(raw_path, "w", encoding="utf-8").write(raw_harness)
-            rrun = subprocess.run(["node", raw_path], capture_output=True, text=True,
-                                  encoding="utf-8", errors="replace")
-            try:
-                rdata = __import__("json").loads(rrun.stdout.strip().splitlines()[-1])
-            except Exception:
-                rdata = {}
-            check("A'1 未打补丁的原始实现**不会** steer next-step（缺陷可复现）",
-                  rdata.get("step_only") == [], rdata.get("step_only"))
+            raw = z.read(CONV_ENTRY).decode("utf-8").replace("\r\n", "\n")
+        raw_method = STEER_METHOD.search(raw)
+        raw_body = brace_block(raw, raw_method.start()) if raw_method else None
+        check("能切出对照组的 steerQueue", raw_body is not None)
+        if not raw_body:
+            return 1
+
+        # 发布版 ZIP 可能已打过补丁。仅在对照组还原队列读取语句，保留其余真实逻辑。
+        for original, patched in runpy.run_path(PATCHER)["CONV_QUEUE"].values():
+            if patched in raw_body:
+                raw_body = raw_body.replace(patched, original, 1)
+                break
+        raw_expr = STEER_METHOD.sub("const steerQueue = async function (session, shell)", raw_body, count=1)
+        raw_path = os.path.join(tmp, "raw.mjs")
+        with io.open(raw_path, "w", encoding="utf-8") as f:
+            f.write(harness.replace(fn_expr, raw_expr, 1))
+        rrun = subprocess.run(["node", raw_path], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace")
+        check("对照组 steerQueue 能被执行", rrun.returncode == 0, rrun.stdout + rrun.stderr)
+        try:
+            rdata = __import__("json").loads(rrun.stdout.strip().splitlines()[-1])
+        except Exception:
+            rdata = {}
+        check("A'1 未打补丁的队列读取不会 steer next-step（缺陷可复现）",
+              rdata.get("step_only") == [], rdata.get("step_only"))
+        check("A'2 对照组仍能处理 next-turn", rdata.get("both") == [["t1", "steer"]], rdata.get("both"))
 
         # ── B. 取补丁后的 steer 守卫条件并真跑 ──────────────────────────
         m = re.search(r"if \(request\.action\.kind === \"steer\" && ([^\n{]+)\)\s*throw", sc)

@@ -41,10 +41,10 @@ env:
   # 这里只影响步骤内 date 等本地时间，发布说明脚本用的是 date -u，不受影响）。
   TZ: Asia/Shanghai
   # 内置 SSH 远程工作区插件（@xiaopb/dsh-hardssh）：不再从源码构建，
-  # 也不再塞进 runtime.zip。构建时解析 npm 最新版本，从上游 Release 取 tgz
+  # 也不再塞进 runtime.zip。构建时解析 npm 指定版本，从上游 Release 取 tgz
   # （与 npm 包同 integrity），组装成 APK 的 assets/hardssh/ 内置副本。
-  # 升级插件 = 让上游发版；需要钉死时在仓库 Variables 设置 HARDSSH_VERSION。
-  HARDSSH_VERSION: latest
+  # 固定已验证过 Cordis 兼容补丁的版本。升级时需复查设置监听逻辑。
+  HARDSSH_VERSION: "0.2.13"
   # 内置「用户态插件」（@xiaopb/dsh-mobile-layout）：tgz 原样随 APK 分发，
   # App 首启用 `dsh plugin --profile web add <tgz>` 装进 profile，之后由 WebUI
   # 插件管理页接管（可开关/升级/卸载）。
@@ -53,10 +53,8 @@ env:
   # 出问题时无法复现。升级版本 = 改这一行（顺手看上游 README 的兼容表）。
   # 仍需临时覆盖时，仓库 Variables 里的 MOBILE_LAYOUT_VERSION 优先级更高。
   #
-  # 0.4.8 的依据（上游 README 兼容表）：0.2.2-rc.1 引擎要求 ≥0.4.8，
-  # 「0.4.6 及以下不要用」；0.4.7 起才是首个适配版本，0.4.8 带二轮修复 +
-  # 平板宽屏侧栏手势。本仓引擎 0.2.1-rc.2 也声明 0.4.8 为兼容线。
-  MOBILE_LAYOUT_VERSION: "0.4.8"
+  # 与 DSH 0.3.0-rc.2 兼容性测试所用版本一致。
+  MOBILE_LAYOUT_VERSION: "0.4.12"
   # update: 2026-11-12 —— solution-explorer 原先没有默认值，matrix 里只有
   # version_var 名，pack-profile-plugin.sh 的 ${!VERSION_VAR:-latest} 就会退回 latest。
   # 同一个 matrix 里一个钉死、一个跟随，等于两套信任标准：同样的源码两次构建
@@ -80,7 +78,7 @@ jobs:
   # ---------------------------------------------------------------------------
   # 内置 SSH 远程工作区插件（@xiaopb/dsh-hardssh）
   #
-  # 设计约束（v1.4.20）：插件源码/发布包都不进入本仓库；CI 解析 npm 最新版本，
+  # 设计约束（v1.4.20）：插件源码/发布包都不进入本仓库；CI 解析 npm 指定版本，
   # 从上游 Release 取 tgz 并校验 npm integrity，组装成 APK 内置目录。
   # 纯 JS 包（ssh2/ws），与 ABI 无关，只构建一次，两个架构复用。
   # ---------------------------------------------------------------------------
@@ -109,7 +107,7 @@ jobs:
 
       - name: 组装内置 SSH 插件（上游 Release tgz）
         env:
-          HARDSSH_VERSION: ${{ vars.HARDSSH_VERSION }}
+          HARDSSH_VERSION: ${{ vars.HARDSSH_VERSION || env.HARDSSH_VERSION }}
         run: |
           chmod +x scripts/pack-hardssh.sh
           ./scripts/pack-hardssh.sh dist
@@ -155,7 +153,7 @@ jobs:
 
       - name: 打包 ${{ matrix.pkg }}（上游 Release tgz + bundle 契约校验）
         env:
-          PLUGIN_VERSION: ${{ vars[matrix.version_var] }}
+          PLUGIN_VERSION: ${{ vars[matrix.version_var] || env[matrix.version_var] }}
         run: |
           chmod +x scripts/pack-profile-plugin.sh
           ./scripts/pack-profile-plugin.sh "${{ matrix.pkg }}" "${{ matrix.asset }}" dist
@@ -192,6 +190,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.24.0"
 
       - name: 安装兜底构建依赖
         run: |
@@ -898,6 +900,88 @@ jobs:
                 "${API_BASE_URL}/releases/assets/${asset_id}" >/dev/null
             fi
           done <<< "$ASSETS"
+  # 只在外部贡献分支和 PR 上验证完整包，无需发布密钥，不改变上游发版条件。
+  verify-startup:
+    needs: [build-apk]
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'push' && github.event.repository.fork &&
+       github.ref_type == 'branch' && github.ref_name != github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 21
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: dsh-android-apk-x86_64-full
+          path: candidate
+      - name: 检查 x86_64 完整调试包
+        run: |
+          set -euo pipefail
+          apk=$(find candidate -name '*-debug.apk' -print -quit)
+          test -f "$apk"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs "$apk"
+          echo "APK_UNDER_TEST=$apk" >> "$GITHUB_ENV"
+      - name: 启动全新 Android 15 模拟器
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          if ! test -w /dev/kvm; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          image="system-images;android-35;google_apis;x86_64"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          for n in 1 2 3; do
+            if sdkmanager --install emulator platform-tools "$image" > "$RUNNER_TEMP/sdk.log" 2>&1; then break; fi
+            tail -c 480 "$RUNNER_TEMP/sdk.log"
+            sleep 5
+          done
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME/dsh.avd"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/dsh.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/dsh.ini"
+          cat > "$ANDROID_AVD_HOME/dsh.avd/config.ini" <<'AVD'
+          AvdId=dsh
+          abi.type=x86_64
+          hw.cpu.arch=x86_64
+          image.sysdir.1=system-images/android-35/google_apis/x86_64/
+          tag.id=google_apis
+          hw.lcd.width=720
+          hw.lcd.height=1600
+          hw.lcd.density=320
+          hw.ramSize=3072
+          disk.dataPartition.size=6G
+          hw.gpu.enabled=yes
+          hw.gpu.mode=swiftshader_indirect
+          hw.keyboard=yes
+          showDeviceFrame=no
+          AVD
+          test -f "$ANDROID_HOME/system-images/android-35/google_apis/x86_64/system.img"
+          emulator -list-avds | grep -x dsh
+          adb start-server
+          nohup emulator @dsh -accel on -no-window -no-boot-anim -no-snapshot -no-audio -no-metrics -gpu swiftshader_indirect -memory 3072 -cores 2 > "$RUNNER_TEMP/emu.log" 2>&1 </dev/null &
+          emulator_pid=$!
+          for i in {1..85}; do
+            kill -0 "$emulator_pid" 2>/dev/null || { tail -25 "$RUNNER_TEMP/emu.log"; exit 1; }
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 || { tail -20 "$RUNNER_TEMP/emu.log"; exit 1; }
+          adb shell wm size 720x1600
+          adb shell wm density 320
+          adb shell wm dismiss-keyguard
+          adb shell svc power stayon true
+          for k in transition_animation_scale window_animation_scale animator_duration_scale; do adb shell settings put global "$k" 0; done
+          adb shell dumpsys webviewupdate | grep 'Current WebView package'
+      - name: 验证默认工作区、引擎健康、端口冲突与重启
+        run: python3 -u scripts/test-android-startup.py "$APK_UNDER_TEST"
+
   # ---------------------------------------------------------------------------
   # 正式发布（v1.4.18）：tag v* 触发，发布 debug + release 两个变体。
   # 前置：仓库 Secrets 已配置 RELEASE_*（见 docs/RELEASE.md）；build-apk 里 tag

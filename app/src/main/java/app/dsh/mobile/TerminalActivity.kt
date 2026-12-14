@@ -144,7 +144,7 @@ class TerminalActivity : Activity(), TerminalViewClient, TerminalPtySession.List
             // 环境变量与引擎内 AI 的 bash 工具保持一致；引擎未就绪时用默认端口，
             // 此时仅影响 notify/scr 等闸门脚本里的端口，bash 本身照常工作。
             val port = (application as DshApp).supervisor.healthyPort
-                .takeIf { it > 0 } ?: EngineConfig.DEFAULT_PORT
+                .takeIf { it > 0 } ?: app.dsh.mobile.engine.LocalPorts.web
             // 初始 80x24 只是占位：attachSession 之后 TerminalView 会按控件实测的
             // 字宽重新算行列并通知 PTY（否则 TUI 的边框会错位）。
             //

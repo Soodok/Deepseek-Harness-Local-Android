@@ -157,8 +157,44 @@ LIST_NEW_RC2 = """		} catch (error) {
 		}"""
 
 
+SHARED = "lib/node_modules/@deepseek-ai/dsh-util-file-operations/lib/index.js"
+SHARED_MARK = "[dsh-android] shared file operations"
+
+
+def patch_shared(text: str) -> tuple[str, list[str]]:
+    # fileOperation is also serialized to other hosts. Only use its own
+    # parameters / locals, and only change Android behavior.
+    listing = """const { real } = await resolveTarget(path, name);
+				const child = await probe(real);"""
+    safe_listing = """// [dsh-android] shared file operations: unreadable siblings
+				let real = P.join(path, name);
+				let child = null;
+				try {
+					({ real } = await resolveTarget(path, name));
+					child = await probe(real);
+				} catch (error) {
+					if (env.platform !== "android" || !(permission(error) || codeOf(error) === "FS_PERMISSION_DENIED")) throw error;
+				}"""
+    link = "await (hooks.linkFile ?? fs.link)(tempPath, path);"
+    safe_link = """// [dsh-android] shared file operations: Android FUSE can deny link().
+				try {
+					await (hooks.linkFile ?? fs.link)(tempPath, path);
+				} catch (linkError) {
+					if (platform !== "android" || !["EPERM", "EACCES", "EXDEV", "ENOTSUP", "ENOSYS", "EMLINK"].includes(codeOf(linkError))) throw linkError;
+					await fs.copyFile(tempPath, path, fs.constants.COPYFILE_EXCL);
+				}"""
+    if safe_listing in text and safe_link in text:
+        return text, ["shared operations already patched"]
+    if SHARED_MARK in text or text.count(listing) != 1 or text.count(link) != 1:
+        raise SystemExit("Unexpected shared file-operation implementation")
+    return text.replace(listing, safe_listing).replace(link, safe_link), [
+        "Android directory listing", "exclusive create fallback"]
+
+
 def patch_text(text: str) -> tuple[str, list[str]]:
     """应用两处替换，返回 (新文本, 已应用的标记列表)。已打过的跳过。"""
+    if "async function fileOperation(request, env)" in text:
+        return patch_shared(text)
     applied: list[str] = []
 
     # 先认「已打过」的两种形态，再按 新版(rc.2) → 旧版(≤rc.1) 顺序找锚点。
@@ -208,6 +244,13 @@ def patch_dir(root: str) -> None:
     target = os.path.join(
         root, "lib", "node_modules", "@deepseek-ai", "dsh-fs-local", "lib", "index.js"
     )
+    shared = os.path.join(root, SHARED)
+    if os.path.isfile(shared):
+        with open(target, encoding="utf-8") as source:
+            delegates = "@deepseek-ai/dsh-util-file-operations" in source.read()
+        if not delegates:
+            raise SystemExit("fs-local no longer delegates to shared file operations")
+        target = shared
     if not os.path.isfile(target):
         raise SystemExit(f"错误：找不到 {target}")
     patch_file(target)
@@ -216,6 +259,8 @@ def patch_dir(root: str) -> None:
 def patch_zip(zip_path: str, backup_dir: str | None) -> None:
     member = "lib/node_modules/@deepseek-ai/dsh-fs-local/lib/index.js"
     with zipfile.ZipFile(zip_path, "r") as z:
+        if SHARED in z.namelist():
+            member = SHARED
         try:
             data = z.read(member)
         except KeyError:

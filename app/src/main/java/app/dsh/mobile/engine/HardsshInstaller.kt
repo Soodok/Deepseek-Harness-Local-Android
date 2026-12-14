@@ -19,7 +19,7 @@ import java.io.File
  * 不影响引擎启动。
  *
  * ## 幂等与失败降级
- * - 版本戳 + 目标文件都存在才跳过；
+ * - 版本、打包内容摘要和目标文件均匹配才跳过，同版本兼容性补丁也需要更新；
  * - 先复制到临时目录并校验，再整体换名，避免半装；
  * - 任何异常只记日志并返回 null：SSH 不可用，但引擎照常启动。
  */
@@ -34,7 +34,7 @@ class HardsshInstaller(private val ctx: Context) {
             return null
         }
         val dest = EngineConfig.sshPluginDir(ctx)
-        if (isComplete(dest) && readStampVersion() == bundle.version) {
+        if (isComplete(dest) && readStamp() == bundle) {
             Log.i(TAG, "bundled ssh plugin ${bundle.version} already installed")
             return bundle.version
         }
@@ -97,10 +97,14 @@ class HardsshInstaller(private val ctx: Context) {
 
     private fun stampFile(): File = File(EngineConfig.engineRoot(ctx), ".hardssh.json")
 
-    private fun readStampVersion(): String? = runCatching {
+    private fun readStamp(): BundleInfo? = runCatching {
         val f = stampFile()
         if (!f.isFile) return@runCatching null
-        JSONObject(f.readText()).optString("version").takeIf { it.isNotBlank() }
+        val stamp = JSONObject(f.readText())
+        BundleInfo(
+            stamp.optString("version"),
+            stamp.optString("bundleSha256").takeIf { it.isNotBlank() },
+        )
     }.getOrNull()
 
     private fun writeStamp(bundle: BundleInfo) {

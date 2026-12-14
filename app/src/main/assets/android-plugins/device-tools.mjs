@@ -34,7 +34,7 @@ async function request(method, endpoint, body) {
   try {
     const headers = { "X-DSH-Token": process.env.DSH_BRIDGE_TOKEN || "" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    const response = await fetch(`http://127.0.0.1:3083${endpoint}`, {
+    const response = await fetch(`http://127.0.0.1:${process.env.DSH_BRIDGE_PORT || "3083"}${endpoint}`, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: controller.signal,
     });
     const text = await response.text();

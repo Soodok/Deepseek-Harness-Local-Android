@@ -16,7 +16,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 ABI=""
 OUT=""
 CHECK=""
-DSH_VERSION="${DSH_VERSION:-0.2.2-rc.3}"
+DSH_VERSION="${DSH_VERSION:-0.3.0-rc.2}"
 
 usage() {
   echo "usage: $0 --abi arm64-v8a|x86_64 --out <zip> | --check <zip> --abi ..." >&2
