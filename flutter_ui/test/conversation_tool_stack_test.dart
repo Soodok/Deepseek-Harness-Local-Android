@@ -38,13 +38,15 @@ Finder _processCard(String id) =>
     find.descendant(of: _card(id), matching: find.byType(ToolProcessCard));
 
 /// The space from the line above a folded capsule to it, and from it to the
-/// line below, both measured on the text line boxes.
+/// line below, both measured on the text line boxes. A user's question is a
+/// bubble, whose visible edge is the bubble itself: pass it as [aboveEdge].
 Future<(double, double)> _capsuleGaps(
   WidgetTester tester, {
   required List<ChatMessage> messages,
   required List<ToolRun> tools,
   required String above,
   required String below,
+  Finder? aboveEdge,
 }) async {
   await _pumpFlow(tester, messages: messages, tools: tools);
   await tester.pumpAndSettle();
@@ -56,7 +58,7 @@ Future<(double, double)> _capsuleGaps(
     ),
   );
   final top = tester.getRect(
-    find.textContaining(above, findRichText: true).last,
+    aboveEdge ?? find.textContaining(above, findRichText: true).last,
   );
   final bottom = tester.getRect(
     find.textContaining(below, findRichText: true).last,
@@ -622,46 +624,45 @@ void main() {
     },
   );
 
-  testWidgets(
-    'expanding clipped reasoning reveals it above the latest button',
-    (tester) async {
-      await _pumpFlow(
-        tester,
-        height: 400,
-        leading: const [SizedBox(height: 260)],
-        messages: [
-          ChatMessage(
-            id: 'clipped-thought',
-            role: ChatRole.assistant,
-            text: '',
-            reasoning: List.generate(40, (i) => 'THOUGHT-$i').join('\n'),
-          ),
-          for (var i = 0; i < 12; i++)
-            ChatMessage(id: 'tail-$i', role: ChatRole.user, text: 'Tail $i'),
-        ],
-        tools: const [],
-      );
-      final toggle = find.byKey(
-        const ValueKey('message-reasoning-toggle-clipped-thought'),
-      );
-      await tester.pumpAndSettle();
-      final latest = find.byKey(const ValueKey('conversation-scroll-bottom'));
-      expect(latest, findsOneWidget);
-      expect(
-        tester.getTopLeft(latest).dy - tester.getBottomLeft(toggle).dy,
-        inExclusiveRange(0, 120),
-      );
-      await tester.tapAt(tester.getTopLeft(toggle) + const Offset(16, 16));
-      await tester.pumpAndSettle();
-      final content = find.byKey(
-        const ValueKey('message-reasoning-content-clipped-thought'),
-      );
-      expect(
-        tester.getTopLeft(latest).dy - tester.getBottomLeft(content).dy,
-        inInclusiveRange(4, 12),
-      );
-    },
-  );
+  testWidgets('expanding clipped reasoning reveals it above the latest button', (
+    tester,
+  ) async {
+    await _pumpFlow(
+      tester,
+      height: 400,
+      leading: const [SizedBox(height: 260)],
+      messages: [
+        ChatMessage(
+          id: 'clipped-thought',
+          role: ChatRole.assistant,
+          text: '',
+          reasoning: List.generate(40, (i) => 'THOUGHT-$i').join('\n'),
+        ),
+        for (var i = 0; i < 12; i++)
+          ChatMessage(id: 'tail-$i', role: ChatRole.user, text: 'Tail $i'),
+      ],
+      tools: const [],
+    );
+    final toggle = find.byKey(
+      const ValueKey('message-reasoning-toggle-clipped-thought'),
+    );
+    await tester.pumpAndSettle();
+    final latest = find.byKey(const ValueKey('conversation-scroll-bottom'));
+    expect(latest, findsOneWidget);
+    expect(
+      tester.getTopLeft(latest).dy - tester.getBottomLeft(toggle).dy,
+      inExclusiveRange(0, 120),
+    );
+    await tester.tapAt(tester.getTopLeft(toggle) + const Offset(16, 16));
+    await tester.pumpAndSettle();
+    final content = find.byKey(
+      const ValueKey('message-reasoning-content-clipped-thought'),
+    );
+    expect(
+      tester.getTopLeft(latest).dy - tester.getBottomLeft(content).dy,
+      inInclusiveRange(4, 12),
+    );
+  });
 
   testWidgets(
     'projected prose and real turn boundaries keep separate execution summaries',
@@ -1328,6 +1329,7 @@ void main() {
         ],
         tools: [_command('1', 'u'), _command('2', 'u')],
         above: '检查一下',
+        aboveEdge: find.byKey(const ValueKey('message-bubble-u')),
         below: '结果如下',
       );
       expect(above, below);

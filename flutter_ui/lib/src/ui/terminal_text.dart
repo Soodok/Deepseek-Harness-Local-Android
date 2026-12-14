@@ -16,3 +16,15 @@ String withoutTerminalCodes(String text) {
   if (!text.contains('\x1B') && !text.contains('\x9B')) return text;
   return text.replaceAll(_terminalCode, '');
 }
+
+/// Whether [text] reads as machine output (structured data or several
+/// lines of log) rather than a sentence; such output is set in monospace,
+/// like a terminal, while a one-line answer keeps the reading font.
+bool readsAsMachineOutput(String text) {
+  final body = text.trim();
+  if (body.isEmpty) return false;
+  return body.startsWith('{') ||
+      body.startsWith('[') ||
+      body.startsWith('<') ||
+      body.contains('\n');
+}

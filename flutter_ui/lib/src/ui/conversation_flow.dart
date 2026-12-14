@@ -407,8 +407,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
     });
   }
 
-  static Object? _entranceLabel(Key? key) =>
-      key is ValueKey ? key.value : key;
+  static Object? _entranceLabel(Key? key) => key is ValueKey ? key.value : key;
 
   void _clearPin() {
     _pinnedTurnId = null;
@@ -564,11 +563,8 @@ class _ConversationFlowState extends State<ConversationFlow> {
       final newestAsk = widget.messages
           .lastWhere(
             (m) => m.role == ChatRole.user,
-            orElse: () => const ChatMessage(
-              id: '',
-              role: ChatRole.user,
-              text: '',
-            ),
+            orElse: () =>
+                const ChatMessage(id: '', role: ChatRole.user, text: ''),
           )
           .id;
       // Only an ask added to a transcript already on screen starts a turn; the
@@ -770,11 +766,6 @@ class _ConversationFlowState extends State<ConversationFlow> {
                 widget.tools.any((t) => t.status == ToolStatus.running))
         ? lastTurnId
         : null;
-    final firstVisibleTurnId = messages
-        .where((m) => m.role == ChatRole.user)
-        .firstOrNull
-        ?.id;
-
     final searchHits = <Key, ConversationSearchHit>{};
     final matchingTools = <String>{};
     if (_query.isNotEmpty) {
@@ -836,9 +827,6 @@ class _ConversationFlowState extends State<ConversationFlow> {
               beforeExecution: beforeExecution,
               turnNumber: turnNumbers[message.id],
               turnLive: liveTurnId == message.id,
-              turnDivider:
-                  message.role == ChatRole.user &&
-                  message.id != firstVisibleTurnId,
             ),
           );
           // Step thoughts inside an execution trace hang on the timeline.
@@ -1019,8 +1007,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
         key: const ValueKey('turn-spacer'),
         build: (_) => ValueListenableBuilder<double>(
           valueListenable: _spacerHeight,
-          builder: (_, height, _) =>
-              SizedBox(key: _spacerKey, height: height),
+          builder: (_, height, _) => SizedBox(key: _spacerKey, height: height),
         ),
       ));
       _scheduleSpacer();
@@ -1054,8 +1041,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
       _freshRows = {
         for (final key in indices.keys)
           // The spacer is measured for pinning and has nothing to show.
-          if (!_knownRows.contains(key) &&
-              key != const ValueKey('turn-spacer'))
+          if (!_knownRows.contains(key) && key != const ValueKey('turn-spacer'))
             key,
       };
     }
@@ -1112,7 +1098,9 @@ class _ConversationFlowState extends State<ConversationFlow> {
                 child: SizedBox(
                   width: double.infinity,
                   child: RowEntrance(
-                    key: ValueKey('entrance-${_entranceLabel(orderedRows[index].key)}'),
+                    key: ValueKey(
+                      'entrance-${_entranceLabel(orderedRows[index].key)}',
+                    ),
                     animate: _freshRows.contains(orderedRows[index].key),
                     child: ConversationSearchHighlight(
                       hit: searchHits[orderedRows[index].key],
@@ -1188,39 +1176,39 @@ class _ConversationFlowState extends State<ConversationFlow> {
           child: !_searchOpen
               ? const SizedBox(width: double.infinity)
               : Padding(
-            padding: EdgeInsets.fromLTRB(
-              gutter,
-              (widget.padding?.top ?? 0) + 4,
-              gutter,
-              4,
-            ),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: (MediaQuery.sizeOf(context).height / 3).clamp(
-                  72,
-                  double.infinity,
-                ),
-              ),
-              child: SingleChildScrollView(
-                child: ConversationSearchBar(
-                  controller: _search,
-                  loadedCount: messages.length,
-                  hitCount: _hits.length,
-                  selectedIndex: _hits.indexWhere(
-                    (hit) => hit.rowKey == _selectedHit,
+                  padding: EdgeInsets.fromLTRB(
+                    gutter,
+                    (widget.padding?.top ?? 0) + 4,
+                    gutter,
+                    4,
                   ),
-                  seeking: _seeking,
-                  onChanged: _searchChanged,
-                  onPrevious: () => _moveHit(-1),
-                  onNext: () => _moveHit(1),
-                  onClose: () {
-                    FocusScope.of(context).unfocus();
-                    setState(_resetSearch);
-                  },
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: (MediaQuery.sizeOf(context).height / 3).clamp(
+                        72,
+                        double.infinity,
+                      ),
+                    ),
+                    child: SingleChildScrollView(
+                      child: ConversationSearchBar(
+                        controller: _search,
+                        loadedCount: messages.length,
+                        hitCount: _hits.length,
+                        selectedIndex: _hits.indexWhere(
+                          (hit) => hit.rowKey == _selectedHit,
+                        ),
+                        seeking: _seeking,
+                        onChanged: _searchChanged,
+                        onPrevious: () => _moveHit(-1),
+                        onNext: () => _moveHit(1),
+                        onClose: () {
+                          FocusScope.of(context).unfocus();
+                          setState(_resetSearch);
+                        },
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ),
         ),
         Expanded(
           key: const ValueKey('conversation-transcript'),
@@ -1245,7 +1233,6 @@ class ConversationMessage extends StatelessWidget {
     this.beforeExecution = false,
     this.turnNumber,
     this.turnLive = false,
-    this.turnDivider = false,
   });
 
   final ChatMessage message;
@@ -1266,9 +1253,6 @@ class ConversationMessage extends StatelessWidget {
 
   /// True while the turn this user message opens is still running.
   final bool turnLive;
-
-  /// Separates this turn from the one above it.
-  final bool turnDivider;
 
   @override
   Widget build(BuildContext context) {
@@ -1319,104 +1303,125 @@ class ConversationMessage extends StatelessWidget {
           const SizedBox(height: 3),
           SelectableText(
             message.text,
-            style: TextStyle(color: palette.ink, fontSize: DshTokens.of(context).text.body, height: 1.5),
+            style: TextStyle(
+              color: palette.ink,
+              fontSize: DshTokens.of(context).text.body,
+              height: 1.5,
+            ),
           ),
         ],
       ),
     );
   }
 
-  /// A person's own message opens a turn: a numbered meta line, then the ask
-  /// as the turn's title on the reading line. Tapping the title edits it, and
-  /// the two icons below it copy or retract the whole Turn from here.
+  /// A person's own message opens a turn: a chat bubble on the right, at most
+  /// 80% of the reading width. Tapping the bubble edits it, and the two icons
+  /// below it copy or retract the whole Turn from here.
   Widget _userBubble(BuildContext context) {
     final palette = DshPalette.of(context);
     final bindings = actions;
     // Editing is only meaningful for a durable message: a row the Host has not
     // recorded cannot be rewound, so tapping it must not open a dead end.
     final canEdit = bindings != null && message.seq != null && !editing;
-    final title = Container(
+    final tokens = DshTokens.of(context);
+    final radius = tokens.radius;
+    // A chat bubble: tinted, card-rounded, with a small tail corner on the
+    // side it was sent from.
+    final bubble = Container(
       key: ValueKey('message-bubble-' + message.id),
-      width: double.infinity,
-      padding: editing
-          ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
-          : EdgeInsets.zero,
+      padding: EdgeInsets.symmetric(
+        horizontal: tokens.space.s12,
+        vertical: tokens.space.s8,
+      ),
       decoration: BoxDecoration(
-        color: editing ? palette.userWash.withValues(alpha: .55) : null,
-        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
+        color: palette.userWash,
+        borderRadius: BorderRadius.only(
+          topLeft: Radius.circular(radius.md),
+          topRight: Radius.circular(radius.md),
+          bottomLeft: Radius.circular(radius.md),
+          bottomRight: Radius.circular(radius.xs),
+        ),
         border: editing
             ? Border.all(color: palette.ice.withValues(alpha: .55))
             : null,
       ),
-      child: Text(
-        message.text,
+      child: _FoldedUserText(
+        id: message.id,
+        text: message.text,
+        // Without action buttons (a sub-agent's transcript) nothing else
+        // copies the ask, so a long press selects it; with them a tap edits.
+        selectable: bindings == null,
         style: TextStyle(
           color: palette.ink,
-          fontSize: DshTokens.of(context).text.cardTitle,
-          fontWeight: FontWeight.w600,
-          height: 1.5,
+          fontSize: tokens.text.body,
+          height: 1.45,
         ),
       ),
     );
     final number = turnNumber;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (turnDivider)
-          Padding(
-            padding: EdgeInsets.only(top: afterExecution ? 10 : 14),
-            child: Divider(
-              key: ValueKey('turn-divider-' + message.id),
-              height: 1,
-              thickness: 1,
-              color: palette.line,
-            ),
-          ),
-        Padding(
-          padding: EdgeInsets.only(
-            top: turnDivider ? 18 : (afterExecution ? 8 : 14),
-            // With actions this space sits between the bubble and its icons;
-            // without them it is the gap above a capsule, matched to the gap
-            // below it (see _answer).
-            bottom: beforeExecution && bindings != null ? 2 : 6,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (number != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: TurnTitleMeta(
-                    messageId: message.id,
-                    number: number,
-                    live: turnLive,
+    return Padding(
+      padding: EdgeInsets.only(
+        top: afterExecution ? tokens.space.s8 : tokens.space.s16,
+        // With actions this space sits between the bubble and its icons;
+        // without them it is the gap above a capsule, matched to the gap
+        // below it (see _answer).
+        bottom: beforeExecution && bindings != null ? 2 : 6,
+      ),
+      // The turn number is no longer drawn, but a screen reader still hears
+      // where each turn starts.
+      child: Semantics(
+        container: true,
+        label: number == null ? null : '回合 $number',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            // At most 80% of the reading width, so a long ask still reads as
+            // sent from the right and never meets the answer's edge.
+            FractionallySizedBox(
+              widthFactor: .8,
+              alignment: Alignment.centerRight,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  // The live marker sits beside the bubble, on its line, so
+                  // a turn starting or finishing never moves a pinned row.
+                  if (turnLive) ...[
+                    TurnTitleMeta(
+                      messageId: message.id,
+                      number: null,
+                      live: true,
+                    ),
+                    SizedBox(width: tokens.space.s8),
+                  ],
+                  Flexible(
+                    child: canEdit
+                        ? Semantics(
+                            button: true,
+                            hint: '编辑消息',
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => bindings.edit(message),
+                              child: bubble,
+                            ),
+                          )
+                        : bubble,
                   ),
-                ),
-              canEdit
-                  ? Semantics(
-                      button: true,
-                      hint: '编辑消息',
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => bindings.edit(message),
-                        child: title,
-                      ),
-                    )
-                  : title,
-            ],
-          ),
+                ],
+              ),
+            ),
+            if (bindings != null)
+              UserMessageActions(
+                keySuffix: '-' + message.id,
+                copied: bindings.wasCopied(message.id),
+                onCopy: () => bindings.copy(message),
+                // Copy needs only the text; retracting needs the Host's seq.
+                onRetract: message.seq == null || bindings.isBusy(message.id)
+                    ? null
+                    : () => bindings.retract(message),
+              ),
+          ],
         ),
-        if (bindings != null)
-          UserMessageActions(
-            keySuffix: '-' + message.id,
-            copied: bindings.wasCopied(message.id),
-            onCopy: () => bindings.copy(message),
-            // Copy needs only the text; retracting needs the Host's seq.
-            onRetract: message.seq == null || bindings.isBusy(message.id)
-                ? null
-                : () => bindings.retract(message),
-          ),
-      ],
+      ),
     );
   }
 
@@ -1498,6 +1503,81 @@ class ConversationMessage extends StatelessWidget {
 typedef _MessagePart = ({String text, String? label, String? id});
 
 /// Parsing is retained when tool/status updates rebuild an unchanged message.
+/// A user message's text, folded to a preview when it runs past
+/// [_foldedLines], so a pasted log does not fill the screen. Copy still takes
+/// the whole message; only the display folds.
+class _FoldedUserText extends StatefulWidget {
+  const _FoldedUserText({
+    required this.id,
+    required this.text,
+    required this.style,
+    required this.selectable,
+  });
+
+  final String id, text;
+  final TextStyle style;
+  final bool selectable;
+
+  @override
+  State<_FoldedUserText> createState() => _FoldedUserTextState();
+}
+
+/// The same preview length as other long content in the transcript.
+const _foldedLines = 12;
+
+class _FoldedUserTextState extends State<_FoldedUserText> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final painter = TextPainter(
+          text: TextSpan(text: widget.text, style: widget.style),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: _foldedLines,
+        )..layout(maxWidth: box.maxWidth);
+        final long = painter.didExceedMaxLines;
+        painter.dispose();
+        final lines = long && !_open ? _foldedLines : null;
+        final plain = Text(
+          widget.text,
+          style: widget.style,
+          maxLines: lines,
+          overflow: lines == null ? null : TextOverflow.ellipsis,
+        );
+        final text = widget.selectable ? SelectionArea(child: plain) : plain;
+        if (!long) return text;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            text,
+            Semantics(
+              expanded: _open,
+              child: TextButton(
+                key: ValueKey('message-bubble-more-' + widget.id),
+                onPressed: () => setState(() => _open = !_open),
+                style: TextButton.styleFrom(
+                  minimumSize: DshDisplayScope.targetSize(context, width: 0),
+                  padding: EdgeInsets.zero,
+                  alignment: Alignment.centerLeft,
+                  foregroundColor: DshPalette.of(context).inkSoft,
+                  textStyle: TextStyle(
+                    fontSize: DshTokens.of(context).text.label,
+                  ),
+                ),
+                child: Text(_open ? '收起' : '展开全文'),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _MessageText extends StatefulWidget {
   const _MessageText({super.key, required this.message});
   final ChatMessage message;
@@ -1717,7 +1797,9 @@ class _MessageBlockState extends State<_MessageBlock> {
                     part.label!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: DshTokens.of(context).text.label),
+                    style: TextStyle(
+                      fontSize: DshTokens.of(context).text.label,
+                    ),
                   ),
                 ),
               ),
@@ -1832,7 +1914,9 @@ class _MessageBlockState extends State<_MessageBlock> {
                           part.label!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: DshTokens.of(context).text.meta),
+                          style: TextStyle(
+                            fontSize: DshTokens.of(context).text.meta,
+                          ),
                         ),
                       ),
                       if (!_expanded) ...[
@@ -1941,7 +2025,11 @@ class _ReasoningViewportState extends State<_ReasoningViewport> {
   @override
   Widget build(BuildContext context) {
     final colors = DshPalette.of(context);
-    final style = TextStyle(color: colors.inkSoft, fontSize: DshTokens.of(context).text.meta, height: 1.3);
+    final style = TextStyle(
+      color: colors.inkSoft,
+      fontSize: DshTokens.of(context).text.meta,
+      height: 1.3,
+    );
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: (MediaQuery.sizeOf(context).height * .3).clamp(96, 192),

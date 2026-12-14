@@ -2306,6 +2306,9 @@ void main() {
     await _settle(tester);
     expect(_transport(tester).sessionId, 'origin');
     final retract = find.byKey(const ValueKey('message-retract-origin:event:1'));
+    // The connection banner grows the floating header; the transcript's top
+    // padding follows one frame later. Tap once the button is clear of it.
+    await tester.pump();
     await tester.ensureVisible(retract);
     await tester.tap(retract);
     await _settle(tester);

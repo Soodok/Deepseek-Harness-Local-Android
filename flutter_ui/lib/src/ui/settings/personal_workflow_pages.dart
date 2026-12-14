@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'settings_detail_pages.dart' show SettingsDetailPage;
+import 'settings_detail_pages.dart' show SettingsDetailPage, SettingsGroup;
 
 const _channel = MethodChannel('app.dsh.mobile/native_chat');
 
@@ -281,23 +281,26 @@ class _FeedbackSettingsPageState extends State<FeedbackSettingsPage> {
         readOnly: _busy,
         decoration: const InputDecoration(labelText: '联系方式（可选）'),
       ),
-      const SizedBox(height: 8),
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('附带最近日志'),
-        value: _attachLogs,
-        onChanged: _busy
-            ? null
-            : (value) => setState(() => _attachLogs = value),
+      const SizedBox(height: 16),
+      SettingsGroup(
+        children: [
+          SwitchListTile(
+            title: const Text('附带最近日志'),
+            value: _attachLogs,
+            onChanged: _busy
+                ? null
+                : (value) => setState(() => _attachLogs = value),
+          ),
+          SwitchListTile(
+            title: const Text('包含设备型号'),
+            value: _attachDevice,
+            onChanged: _busy
+                ? null
+                : (value) => setState(() => _attachDevice = value),
+          ),
+        ],
       ),
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('包含设备型号'),
-        value: _attachDevice,
-        onChanged: _busy
-            ? null
-            : (value) => setState(() => _attachDevice = value),
-      ),
+      const SizedBox(height: 12),
       if (_error case final error?)
         Semantics(liveRegion: true, child: Text(error)),
       Align(
@@ -467,11 +470,16 @@ class _DeveloperSettingsPageState extends State<DeveloperSettingsPage> {
     children: [
       if (_busy) const LinearProgressIndicator(),
       if (_enabled case final enabled?)
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('开发者模式'),
-          value: enabled,
-          onChanged: enabled && !_busy ? (_) => _update(disable: true) : null,
+        SettingsGroup(
+          children: [
+            SwitchListTile(
+              title: const Text('开发者模式'),
+              value: enabled,
+              onChanged: enabled && !_busy
+                  ? (_) => _update(disable: true)
+                  : null,
+            ),
+          ],
         ),
       if (_error case final error?) ...[
         Semantics(liveRegion: true, child: Text(error)),

@@ -166,7 +166,10 @@ class _SessionDrawerState extends State<SessionDrawer> {
         .length;
     final liveCount = widget.sessions.length - archivedCount;
     final showToggle = workspaces?.catalog.ready == true || _showArchived;
-    final faint = TextStyle(color: palette.inkFaint, fontSize: DshTokens.of(context).text.meta);
+    final faint = TextStyle(
+      color: palette.inkFaint,
+      fontSize: DshTokens.of(context).text.meta,
+    );
     return _frame(
       context,
       child: SafeArea(
@@ -232,8 +235,16 @@ class _SessionDrawerState extends State<SessionDrawer> {
                           ),
                           const SizedBox(width: 5),
                           Text(
-                            _showArchived ? '返回会话' : '归档 $archivedCount',
-                            style: TextStyle(fontSize: DshTokens.of(context).text.meta),
+                            _showArchived
+                                ? '返回会话'
+                                // A zero count is noise; the entry stays so
+                                // the archive is always one tap away.
+                                : archivedCount == 0
+                                ? '归档'
+                                : '归档 $archivedCount',
+                            style: TextStyle(
+                              fontSize: DshTokens.of(context).text.meta,
+                            ),
                           ),
                         ],
                       ),
@@ -282,8 +293,9 @@ class _SessionDrawerState extends State<SessionDrawer> {
                   const SizedBox(width: 8),
                   TextButton.icon(
                     key: const ValueKey('drawer-new-session'),
+                    // A plain action beside the search field: one filled box
+                    // on the line is enough, and the field is the one to fill.
                     style: TextButton.styleFrom(
-                      backgroundColor: palette.surface,
                       foregroundColor: palette.ink,
                       disabledForegroundColor: palette.inkFaint,
                       minimumSize: Size(
@@ -292,7 +304,9 @@ class _SessionDrawerState extends State<SessionDrawer> {
                       ),
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
+                        borderRadius: BorderRadius.circular(
+                          DshTokens.of(context).radius.md,
+                        ),
                       ),
                       textStyle: TextStyle(
                         fontSize: DshTokens.of(context).text.label,
@@ -322,7 +336,10 @@ class _SessionDrawerState extends State<SessionDrawer> {
                 padding: const EdgeInsets.fromLTRB(22, 0, 22, 4),
                 child: Text(
                   error,
-                  style: TextStyle(color: palette.bad, fontSize: DshTokens.of(context).text.meta),
+                  style: TextStyle(
+                    color: palette.bad,
+                    fontSize: DshTokens.of(context).text.meta,
+                  ),
                 ),
               ),
             Expanded(
@@ -397,10 +414,16 @@ class _SessionDrawerState extends State<SessionDrawer> {
         key: const ValueKey('sessions-search'),
         controller: _search,
         textInputAction: TextInputAction.search,
-        style: TextStyle(fontSize: DshTokens.of(context).text.label, color: palette.ink),
+        style: TextStyle(
+          fontSize: DshTokens.of(context).text.label,
+          color: palette.ink,
+        ),
         decoration: InputDecoration(
           hintText: '搜索会话',
-          hintStyle: TextStyle(fontSize: DshTokens.of(context).text.label, color: palette.inkFaint),
+          hintStyle: TextStyle(
+            fontSize: DshTokens.of(context).text.label,
+            color: palette.inkFaint,
+          ),
           isDense: true,
           filled: true,
           fillColor: palette.surface,
@@ -420,7 +443,9 @@ class _SessionDrawerState extends State<SessionDrawer> {
                   onPressed: _search.clear,
                 ),
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
+            borderRadius: BorderRadius.circular(
+              DshTokens.of(context).radius.md,
+            ),
             borderSide: BorderSide.none,
           ),
         ),

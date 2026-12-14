@@ -186,7 +186,8 @@ class _RailPainter extends CustomPainter {
       old.progress != progress;
 }
 
-/// 「回合 N」 above a turn title, with a live marker while the turn runs.
+/// A turn's live marker while it runs, optionally after 「回合 N」. The chat
+/// layout shows the marker alone ([number] null) beside the user's bubble.
 class TurnTitleMeta extends StatelessWidget {
   const TurnTitleMeta({
     super.key,
@@ -195,7 +196,7 @@ class TurnTitleMeta extends StatelessWidget {
     required this.live,
   });
   final String messageId;
-  final int number;
+  final int? number;
   final bool live;
 
   @override
@@ -229,10 +230,10 @@ class TurnTitleMeta extends StatelessWidget {
           ),
           const SizedBox(width: 8),
         ],
-        Text('回合 $number', style: style),
+        if (number != null) Text('回合 $number', style: style),
         if (live)
           Text(
-            ' · 进行中',
+            number == null ? '进行中' : ' · 进行中',
             style: style.copyWith(
               color: palette.sendBlue,
               fontWeight: FontWeight.w600,

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../theme/dsh_theme.dart';
 import 'settings_background.dart';
+import 'settings_detail_pages.dart';
 import 'store_settings_pages.dart';
 
 const MethodChannel _petChannel = MethodChannel('app.dsh.mobile/native_chat');
@@ -1182,55 +1183,9 @@ class _PetIndexDialogState extends State<_PetIndexDialog> {
   );
 }
 
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
-    child: Text(
-      text,
-      style: TextStyle(
-        color: DshPalette.of(context).inkSoft,
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-      ),
-    ),
-  );
-}
-
-class _SettingsGroup extends StatelessWidget {
-  const _SettingsGroup({required this.children});
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = DshPalette.of(context);
-    return Material(
-      color: colors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colors.line.withValues(alpha: .42)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          for (int i = 0; i < children.length; i++) ...[
-            if (i > 0)
-              Divider(
-                height: 1,
-                indent: 20,
-                endIndent: 20,
-                color: colors.line.withValues(alpha: .5),
-              ),
-            children[i],
-          ],
-        ],
-      ),
-    );
-  }
-}
+// The shared settings group and title, so this page matches the others.
+typedef _SectionTitle = SettingsSectionTitle;
+typedef _SettingsGroup = SettingsGroup;
 
 class _PetReadinessPanel extends StatelessWidget {
   const _PetReadinessPanel({

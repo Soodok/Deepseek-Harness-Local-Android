@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A Host transport whose turns run until finished; [steering] says whether it
-/// declares DSH steering support.
+/// declares Chat steering support.
 class _Transport implements DshTransport, ComposerTransport {
   _Transport({this.snapshot = const []});
 
@@ -233,6 +233,7 @@ void main() {
   testWidgets('a steering message sits inside its turn, not as a new turn', (
     tester,
   ) async {
+    final semantics = tester.ensureSemantics();
     final controller = ChatController(
       _Transport(
         snapshot: const [
@@ -247,8 +248,11 @@ void main() {
 
     expect(find.byKey(const ValueKey('steering-mid')), findsOneWidget);
     expect(find.text('顺便看测试'), findsOneWidget);
-    expect(find.byKey(const ValueKey('turn-meta-mid')), findsNothing);
-    expect(find.byKey(const ValueKey('turn-meta-ask')), findsOneWidget);
+    // Turns are announced to screen readers rather than labelled on screen:
+    // the ask opens turn 1 and the steering message opens none.
+    expect(find.bySemanticsLabel(RegExp('回合 1')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('回合 2')), findsNothing);
+    semantics.dispose();
     controller.dispose();
   });
 }

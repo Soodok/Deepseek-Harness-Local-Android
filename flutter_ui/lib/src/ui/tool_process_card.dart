@@ -1354,6 +1354,9 @@ class _OutputFields extends StatelessWidget {
   Widget build(BuildContext context) {
     final content = tool.content;
     final detail = tool.detail;
+    // Structured data and logs read like a terminal; a one-line answer
+    // (a forecast, an error sentence) keeps the reading font.
+    final machine = readsAsMachineOutput(detail);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1368,7 +1371,7 @@ class _OutputFields extends StatelessWidget {
           ToolInlineOutput(
             id: tool.id + '-detail',
             text: detail,
-            monospace: false,
+            monospace: machine,
           )
         else if (detail.isNotEmpty) ...[
           _TextOutput(
@@ -1376,7 +1379,7 @@ class _OutputFields extends StatelessWidget {
             label: 'output',
             text: detail,
             accent: DshPalette.of(context).terminal,
-            monospace: false,
+            monospace: machine,
             fullAction: false,
           ),
           Align(
@@ -1390,7 +1393,7 @@ class _OutputFields extends StatelessWidget {
                     id: 'detail-' + tool.id,
                     title: tool.name,
                     text: detail,
-                    monospace: false,
+                    monospace: machine,
                   ),
                 ),
               ),

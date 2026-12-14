@@ -34,41 +34,49 @@ class DiagnosticsOverviewPage extends StatelessWidget {
     return SettingsDetailPage(
       title: '诊断与日志',
       children: [
-        ListTile(
-          leading: const Icon(Icons.monitor_heart_outlined),
-          title: const Text('健康体检'),
-          subtitle: const Text('运行时、存储权限与配置'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => open(const _DiagnosticsReadPage(health: true)),
+        SettingsGroup(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.monitor_heart_outlined),
+              title: const Text('健康体检'),
+              subtitle: const Text('运行时、存储权限与配置'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => open(const _DiagnosticsReadPage(health: true)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.timeline),
+              title: const Text('启动详情'),
+              subtitle: const Text('最近一次启动的阶段和耗时'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => open(const _DiagnosticsReadPage(health: false)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.article_outlined),
+              title: const Text('查看日志'),
+              subtitle: const Text('引擎日志与启动日志'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => open(const DiagnosticsSettingsPage()),
+            ),
+          ],
         ),
-        ListTile(
-          leading: const Icon(Icons.timeline),
-          title: const Text('启动详情'),
-          subtitle: const Text('最近一次启动的阶段和耗时'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => open(const _DiagnosticsReadPage(health: false)),
-        ),
-        ListTile(
-          leading: const Icon(Icons.article_outlined),
-          title: const Text('查看日志'),
-          subtitle: const Text('引擎日志与启动日志'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => open(const DiagnosticsSettingsPage()),
-        ),
-        const Divider(),
-        ListTile(
-          leading: const Icon(Icons.build_outlined),
-          title: const Text('一键修复'),
-          subtitle: const Text('修复常见的本机引擎问题'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => open(const _DiagnosticsRepairPage()),
-        ),
-        ListTile(
-          leading: const Icon(Icons.settings_backup_restore),
-          title: const Text('高级维护'),
-          subtitle: const Text('删除对话、清理数据与插件应急开关'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => open(const AdvancedMaintenancePage()),
+        SizedBox(height: SettingsGroup.gapOf(context)),
+        SettingsGroup(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.build_outlined),
+              title: const Text('一键修复'),
+              subtitle: const Text('修复常见的本机引擎问题'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => open(const _DiagnosticsRepairPage()),
+            ),
+            ListTile(
+              leading: const Icon(Icons.settings_backup_restore),
+              title: const Text('高级维护'),
+              subtitle: const Text('删除对话、清理数据与插件应急开关'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => open(const AdvancedMaintenancePage()),
+            ),
+          ],
         ),
       ],
     );

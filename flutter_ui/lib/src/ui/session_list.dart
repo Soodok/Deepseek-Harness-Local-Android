@@ -177,6 +177,9 @@ class SessionWorkspaceHeading extends StatelessWidget {
   final VoidCallback? onToggle;
   final VoidCallback? onCreate;
 
+  /// The folder icon and the gap after it; a group's rows indent by both.
+  static const double iconSize = 17, iconGap = 8;
+
   @override
   Widget build(BuildContext context) {
     final palette = DshPalette.of(context);
@@ -193,7 +196,8 @@ class SessionWorkspaceHeading extends StatelessWidget {
           borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
           onTap: onToggle,
           child: Padding(
-            padding: const EdgeInsets.only(left: 8),
+            // The folder icon sits on the section headings' left edge.
+            padding: const EdgeInsets.only(left: 12),
             child: Row(
               children: [
                 Icon(
@@ -202,10 +206,10 @@ class SessionWorkspaceHeading extends StatelessWidget {
                       : entry.collapsed
                       ? Icons.folder_outlined
                       : Icons.folder_open_outlined,
-                  size: 17,
+                  size: iconSize,
                   color: palette.inkFaint,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: iconGap),
                 // The name takes all the room the buttons leave, on one line,
                 // so every group's + and chevron line up on the right.
                 Expanded(
@@ -285,6 +289,7 @@ class SessionRow extends StatefulWidget {
     required this.actions,
     required this.onAction,
     this.withClock = false,
+    this.dayKnown = false,
   });
 
   final EngineSession session;
@@ -294,6 +299,9 @@ class SessionRow extends StatefulWidget {
   /// Whether another visible row has the same name: the time then gives the
   /// time of day, the one thing left to tell them apart.
   final bool withClock;
+
+  /// Whether the heading above already names the row's day (昨天).
+  final bool dayKnown;
   final DateTime now;
   final VoidCallback? onOpen;
 
@@ -318,8 +326,12 @@ class _SessionRowState extends State<SessionRow> {
       row.updatedAt,
       widget.now,
       withClock: widget.withClock,
+      dayKnown: widget.dayKnown,
     );
-    final faint = TextStyle(color: palette.inkFaint, fontSize: DshTokens.of(context).text.meta);
+    final faint = TextStyle(
+      color: palette.inkFaint,
+      fontSize: DshTokens.of(context).text.meta,
+    );
     // The … stays in place while an action runs elsewhere, only disabled.
     final hasMenu = widget.actions.isNotEmpty;
     final menu = hasMenu ? widget.onAction : null;
@@ -339,7 +351,9 @@ class _SessionRowState extends State<SessionRow> {
               Expanded(
                 child: InkWell(
                   key: ValueKey('session-row-${row.id}'),
-                  borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
+                  borderRadius: BorderRadius.circular(
+                    DshTokens.of(context).radius.sm,
+                  ),
                   onTap: widget.onOpen,
                   onLongPress: menu == null
                       ? null
@@ -361,19 +375,16 @@ class _SessionRowState extends State<SessionRow> {
                             height: 18,
                             decoration: BoxDecoration(
                               color: palette.sendBlue,
-                              borderRadius: BorderRadius.circular(DshTokens.of(context).radius.xs),
+                              borderRadius: BorderRadius.circular(
+                                DshTokens.of(context).radius.xs,
+                              ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        if (row.running)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 7),
-                            child: BreathingDot(
-                              key: ValueKey('session-running-${row.id}'),
-                              color: palette.ice,
-                            ),
-                          ),
+                        // Padding, bar and gap add up to the section
+                        // headings' inset, so every title starts on their
+                        // left edge.
+                        const SizedBox(width: 5),
                         Expanded(
                           child: OverflowTitle(
                             text: widget.name,
@@ -397,13 +408,23 @@ class _SessionRowState extends State<SessionRow> {
                             ),
                           ),
                         // Running says so in place of the time, so every row
-                        // keeps one line.
+                        // keeps one line and the title stays on its edge.
                         if (row.running)
                           Padding(
                             padding: const EdgeInsets.only(left: 8),
-                            child: Text(
-                              '运行中',
-                              style: faint.copyWith(color: palette.ice),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                BreathingDot(
+                                  key: ValueKey('session-running-${row.id}'),
+                                  color: palette.ice,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  '运行中',
+                                  style: faint.copyWith(color: palette.ice),
+                                ),
+                              ],
                             ),
                           )
                         else if (time != null)
@@ -579,7 +600,10 @@ class _SessionListState extends State<SessionList> {
     padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
     child: Text(
       text,
-      style: TextStyle(color: DshPalette.of(context).inkFaint, fontSize: DshTokens.of(context).text.meta),
+      style: TextStyle(
+        color: DshPalette.of(context).inkFaint,
+        fontSize: DshTokens.of(context).text.meta,
+      ),
     ),
   );
 
@@ -599,7 +623,11 @@ class _SessionListState extends State<SessionList> {
             Text(
               error,
               key: const ValueKey('sessions-error'),
-              style: TextStyle(color: palette.bad, fontSize: DshTokens.of(context).text.meta, height: 1.5),
+              style: TextStyle(
+                color: palette.bad,
+                fontSize: DshTokens.of(context).text.meta,
+                height: 1.5,
+              ),
             ),
             if (widget.onRetry != null)
               TextButton(
@@ -636,12 +664,34 @@ class _SessionListState extends State<SessionList> {
       now: now,
     );
     final rows = entries.whereType<SessionRowEntry>().length;
+    // Rows listed under the 昨天 heading, which already names their day.
+    final yesterday = <String>{};
+    String? heading;
+    for (final entry in entries) {
+      switch (entry) {
+        case SessionSectionEntry(:final id):
+          heading = id;
+        case SessionWorkspaceEntry():
+          heading = null;
+        case SessionRowEntry(:final session)
+            when heading == 'age-${SessionAge.yesterday.name}':
+          yesterday.add(session.id);
+        case SessionRowEntry():
+      }
+    }
     final seen = <String>{}, repeated = <String>{};
     for (final entry in entries.whereType<SessionRowEntry>()) {
       final name = _name(entry.session);
       if (!seen.add(name)) repeated.add(name);
     }
     final create = widget.online ? widget.onCreate : null;
+    // Everything after the first workspace heading belongs to a group; the
+    // pinned section above them does not.
+    var inGroups = false;
+    final grouped = [
+      for (final entry in entries)
+        inGroups = inGroups || entry is SessionWorkspaceEntry,
+    ];
     return ListView.builder(
       key: const ValueKey('session-rows'),
       controller: _list,
@@ -660,9 +710,9 @@ class _SessionListState extends State<SessionList> {
         }
         switch (entries[index]) {
           case SessionSectionEntry(:final label, :final id):
-            return SessionSectionHeading(
-              key: ValueKey('session-$id'),
-              label: label,
+            return _inGroup(
+              grouped[index],
+              SessionSectionHeading(key: ValueKey('session-$id'), label: label),
             );
           case final SessionWorkspaceEntry entry:
             final workspace = entry.workspace;
@@ -686,34 +736,50 @@ class _SessionListState extends State<SessionList> {
           case SessionRowEntry(session: final row, :final pinned):
             final isArchived = archived.contains(row.id);
             final actions = _actions(pinned, isArchived);
-            return RowEntrance(
-              key: ValueKey('entrance-session-${row.id}'),
-              animate: _entering,
-              delay: Duration(milliseconds: 24 * index.clamp(0, 8)),
-              child: SessionRow(
-                session: row,
-                name: _name(row),
-                withClock: repeated.contains(_name(row)),
-                current: row.id == widget.currentSessionId,
-                pinned: pinned,
-                archived: isArchived,
-                now: now,
-                onOpen: widget.onOpen == null || !row.openable || isArchived
-                    ? null
-                    : () {
-                        widget.onNavigate();
-                        widget.onOpen!(row);
-                      },
-                actions: actions,
-                onAction: !widget.online || widget.actionPending
-                    ? null
-                    : (action) => _act(row, action),
+            return _inGroup(
+              grouped[index],
+              RowEntrance(
+                key: ValueKey('entrance-session-${row.id}'),
+                animate: _entering,
+                delay: Duration(milliseconds: 24 * index.clamp(0, 8)),
+                child: SessionRow(
+                  session: row,
+                  name: _name(row),
+                  withClock: repeated.contains(_name(row)),
+                  dayKnown: yesterday.contains(row.id),
+                  current: row.id == widget.currentSessionId,
+                  pinned: pinned,
+                  archived: isArchived,
+                  now: now,
+                  onOpen: widget.onOpen == null || !row.openable || isArchived
+                      ? null
+                      : () {
+                          widget.onNavigate();
+                          widget.onOpen!(row);
+                        },
+                  actions: actions,
+                  onAction: !widget.online || widget.actionPending
+                      ? null
+                      : (action) => _act(row, action),
+                ),
               ),
             );
         }
       },
     );
   }
+
+  /// Rows and day headings inside a workspace group start under the group's
+  /// name (past its folder icon and gap), so the nesting reads at a glance.
+  static const _groupIndent =
+      SessionWorkspaceHeading.iconSize + SessionWorkspaceHeading.iconGap;
+
+  Widget _inGroup(bool grouped, Widget child) => grouped
+      ? Padding(
+          padding: const EdgeInsets.only(left: _groupIndent),
+          child: child,
+        )
+      : child;
 }
 
 /// A small dot that breathes while its session runs; still under reduced

@@ -214,25 +214,29 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage>
       title: '升级',
       children: [
         if (_readFailed)
-          ListTile(
-            leading: const Icon(Icons.error_outline),
-            title: const Text('无法读取升级状态'),
-            subtitle: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton(
-                onPressed: () => _refresh(replace: true),
-                child: const Text('重新读取'),
+          SettingsGroup(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.error_outline),
+                title: const Text('无法读取升级状态'),
+                subtitle: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton(
+                    onPressed: () => _refresh(replace: true),
+                    child: const Text('重新读取'),
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
         if (snapshot == null && !_readFailed)
           const Center(child: CircularProgressIndicator()),
         if (snapshot != null) ...[
-          ..._appSection(snapshot),
-          const Divider(),
-          ..._runtimeSection(snapshot),
-          const Divider(),
-          ..._preferencesSection(snapshot.object('preferences')),
+          ..._grouped(_appSection(snapshot)),
+          SizedBox(height: SettingsGroup.gapOf(context)),
+          ..._grouped(_runtimeSection(snapshot)),
+          SizedBox(height: SettingsGroup.gapOf(context)),
+          ..._grouped(_preferencesSection(snapshot.object('preferences'))),
         ],
       ],
     );
@@ -286,7 +290,6 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage>
     return [
       _sectionTitle('应用更新'),
       ListTile(
-        contentPadding: EdgeInsets.zero,
         leading: const Icon(Icons.system_update_outlined),
         title: Text(version.isEmpty ? '当前应用版本未知' : '当前应用版本 $version'),
         subtitle: Text(
@@ -302,7 +305,6 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage>
       if (downloaded > 0) ...[
         if (phase != 'downloaded' || downloadedName.isNotEmpty)
           ListTile(
-            contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.inventory_2_outlined),
             title: Text(
               '已下载安装包 ${downloadedName.isNotEmpty ? downloadedName : downloaded}',
@@ -423,7 +425,6 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage>
     return [
       _sectionTitle('运行时更新'),
       ListTile(
-        contentPadding: EdgeInsets.zero,
         leading: const Icon(Icons.memory_outlined),
         title: Text(installed.isEmpty ? '未检测到已安装的运行时' : '当前运行时 $installed'),
         subtitle: status.isEmpty ? null : Text(status),
@@ -461,14 +462,12 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage>
         _run(() => _setPreference('proxyFallback', value));
       }),
       ListTile(
-        contentPadding: EdgeInsets.zero,
         title: const Text('安装包策略'),
         subtitle: Text(_strategyLabel(strategy)),
         trailing: const Icon(Icons.chevron_right),
         onTap: _canEdit ? () => _changeStrategy(strategy) : null,
       ),
       ListTile(
-        contentPadding: EdgeInsets.zero,
         title: const Text('已忽略的版本'),
         subtitle: Text(
           ignoredVersion <= 0
@@ -490,16 +489,46 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage>
 
   Widget _switchRow(String label, bool value, ValueChanged<bool> change) =>
       SwitchListTile(
-        contentPadding: EdgeInsets.zero,
         title: Text(label),
         value: value,
         onChanged: _canEdit ? change : null,
       );
 
-  Widget _sectionTitle(String title) => Padding(
-    padding: const EdgeInsets.only(top: 8),
-    child: Text(title, style: Theme.of(context).textTheme.titleMedium),
-  );
+  Widget _sectionTitle(String title) => SettingsSectionTitle(title);
+
+  /// A section's title over one shared group. Rows divide the group; a
+  /// button bar or progress bar stays with the row above it, inset like the
+  /// row's text, so no line cuts a row from its actions.
+  List<Widget> _grouped(List<Widget> section) {
+    final [title, ...rows] = section;
+    final blocks = <List<Widget>>[];
+    for (final row in rows) {
+      final isRow = row is ListTile || row is SwitchListTile;
+      if (isRow || blocks.isEmpty) blocks.add([]);
+      blocks.last.add(
+        isRow
+            ? row
+            : Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: row,
+              ),
+      );
+    }
+    return [
+      title,
+      SettingsGroup(
+        children: [
+          for (final block in blocks)
+            block.length == 1
+                ? block.single
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: block,
+                  ),
+        ],
+      ),
+    ];
+  }
 
   Widget _progressBar(int progress, String label) => Padding(
     padding: const EdgeInsets.only(bottom: 8),

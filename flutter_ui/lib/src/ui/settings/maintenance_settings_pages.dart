@@ -322,80 +322,97 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
       title: '备份与恢复',
       children: [
         if (_busy) LinearProgressIndicator(value: _progress),
-        if (_note case final note?)
-          ListTile(
-            leading: const Icon(Icons.info_outline),
-            title: Text(note),
-            trailing: info == null
-                ? TextButton(onPressed: _load, child: const Text('重试'))
-                : null,
+        if (_note case final note?) ...[
+          SettingsGroup(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.info_outline),
+                title: Text(note),
+                trailing: info == null
+                    ? TextButton(onPressed: _load, child: const Text('重试'))
+                    : null,
+              ),
+            ],
           ),
-        _MaintenanceHeading('应用数据'),
-        if (_text(info?['workspacePath']) case final path when path.isNotEmpty)
-          _PathRow(label: '工作区目录', path: path),
-        ListTile(
-          leading: const Icon(Icons.file_upload_outlined),
-          title: const Text('导出备份'),
-          subtitle: const Text('会话、工作区、登记数据与部分应用偏好，不含登录凭据'),
-          enabled: enabled,
-          onTap: enabled ? () => _pick('export') : null,
+          SizedBox(height: SettingsGroup.gapOf(context)),
+        ],
+        const SettingsSectionTitle('应用数据'),
+        SettingsGroup(
+          children: [
+            if (_text(info?['workspacePath']) case final path
+                when path.isNotEmpty)
+              _PathRow(label: '工作区目录', path: path),
+            ListTile(
+              leading: const Icon(Icons.file_upload_outlined),
+              title: const Text('导出备份'),
+              subtitle: const Text('会话、工作区、登记数据与部分应用偏好，不含登录凭据'),
+              enabled: enabled,
+              onTap: enabled ? () => _pick('export') : null,
+            ),
+            ListTile(
+              leading: const Icon(Icons.file_download_outlined),
+              title: const Text('导入备份'),
+              subtitle: const Text('合并 ZIP 备份，保留现有文件和偏好'),
+              enabled: enabled,
+              onTap: enabled ? () => _pick('import') : null,
+            ),
+            ListTile(
+              leading: const Icon(Icons.restore_rounded),
+              title: const Text('恢复对话'),
+              subtitle: const Text('扫描并登记本机未列出的会话'),
+              enabled: enabled,
+              onTap: enabled ? _recover : null,
+            ),
+          ],
         ),
-        ListTile(
-          leading: const Icon(Icons.file_download_outlined),
-          title: const Text('导入备份'),
-          subtitle: const Text('合并 ZIP 备份，保留现有文件和偏好'),
-          enabled: enabled,
-          onTap: enabled ? () => _pick('import') : null,
-        ),
-        ListTile(
-          leading: const Icon(Icons.restore_rounded),
-          title: const Text('恢复对话'),
-          subtitle: const Text('扫描并登记本机未列出的会话'),
-          enabled: enabled,
-          onTap: enabled ? _recover : null,
-        ),
-        const Divider(),
-        _MaintenanceHeading('配置与兼容'),
-        if (ids.isEmpty) const ListTile(title: Text('暂无可编辑的配置文件')),
-        for (final id in ids.where(_configLabels.containsKey))
-          ListTile(
-            leading: const Icon(Icons.description_outlined),
-            title: Text(_configLabels[id]!),
-            trailing: const Icon(Icons.chevron_right),
-            enabled: enabled,
-            onTap: enabled
-                ? () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) => _BackupConfigPage(id: id),
-                    ),
-                  )
-                : null,
-          ),
-        SwitchListTile(
-          title: const Text('官方 Chat 导出包导入'),
-          subtitle: Text(
-            info?['chatImportAvailable'] == true ? '重启引擎后生效' : '当前运行时不提供此能力',
-          ),
-          value:
-              info?['chatImportAvailable'] == true &&
-              info?['chatImportEnabled'] == true,
-          onChanged: enabled && info['chatImportAvailable'] == true
-              ? (value) => _operate(() async {
-                  final applied = await _channel.invokeMethod<bool>(
-                    'backupSetChatImport',
-                    {'enabled': value},
-                  );
-                  if (applied != value)
-                    throw StateError('Preference not applied');
-                  if (mounted) {
-                    setState(() {
-                      _info = {...info, 'chatImportEnabled': applied};
-                      _restartNeeded = true;
-                    });
-                  }
-                  return '已保存，重启引擎后生效';
-                })
-              : null,
+        SizedBox(height: SettingsGroup.gapOf(context)),
+        const SettingsSectionTitle('配置与兼容'),
+        SettingsGroup(
+          children: [
+            if (ids.isEmpty) const ListTile(title: Text('暂无可编辑的配置文件')),
+            for (final id in ids.where(_configLabels.containsKey))
+              ListTile(
+                leading: const Icon(Icons.description_outlined),
+                title: Text(_configLabels[id]!),
+                trailing: const Icon(Icons.chevron_right),
+                enabled: enabled,
+                onTap: enabled
+                    ? () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => _BackupConfigPage(id: id),
+                        ),
+                      )
+                    : null,
+              ),
+            SwitchListTile(
+              title: const Text('官方 Chat 导出包导入'),
+              subtitle: Text(
+                info?['chatImportAvailable'] == true
+                    ? '重启引擎后生效'
+                    : '当前运行时不提供此能力',
+              ),
+              value:
+                  info?['chatImportAvailable'] == true &&
+                  info?['chatImportEnabled'] == true,
+              onChanged: enabled && info['chatImportAvailable'] == true
+                  ? (value) => _operate(() async {
+                      final applied = await _channel.invokeMethod<bool>(
+                        'backupSetChatImport',
+                        {'enabled': value},
+                      );
+                      if (applied != value)
+                        throw StateError('Preference not applied');
+                      if (mounted) {
+                        setState(() {
+                          _info = {...info, 'chatImportEnabled': applied};
+                          _restartNeeded = true;
+                        });
+                      }
+                      return '已保存，重启引擎后生效';
+                    })
+                  : null,
+            ),
+          ],
         ),
         if (_restartNeeded)
           Align(
@@ -786,7 +803,6 @@ class _AboutSettingsPageState extends State<AboutSettingsPage> {
             title: '隐私',
             children: [
               SwitchListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                 title: const Text('关闭问题反馈'),
                 subtitle: const Text('关闭后不再询问是否发送问题报告'),
                 value: info?['reportDisabled'] == true,
@@ -836,15 +852,23 @@ class _AboutSettingsPageState extends State<AboutSettingsPage> {
                       builder: (creditsContext) => SettingsDetailPage(
                         title: '开源致谢',
                         children: [
-                          _AboutLink(
-                            icon: const Icon(Icons.description_outlined, size: 22),
-                            title: 'Flutter 与 Dart 许可证',
-                            external: false,
-                            onTap: () => showLicensePage(
-                              context: creditsContext,
-                              applicationName: 'DSH Mobile',
-                              applicationVersion: version,
-                            ),
+                          _AboutSection(
+                            title: '许可证',
+                            children: [
+                              _AboutLink(
+                                icon: const Icon(
+                                  Icons.description_outlined,
+                                  size: 22,
+                                ),
+                                title: 'Flutter 与 Dart 许可证',
+                                external: false,
+                                onTap: () => showLicensePage(
+                                  context: creditsContext,
+                                  applicationName: 'DSH Mobile',
+                                  applicationVersion: version,
+                                ),
+                              ),
+                            ],
                           ),
                           if (contributors.isNotEmpty)
                             _AboutSection(
@@ -882,22 +906,24 @@ class _AboutSettingsPageState extends State<AboutSettingsPage> {
                 ),
             ],
           ),
-        if (info?['developerEnabled'] == true) ...[
-          const Divider(),
-          _AboutLink(
-            icon: const Icon(Icons.developer_mode, size: 22),
-            title: '开发者选项',
-            external: false,
-            onTap: () async {
-              await Navigator.of(context).push<void>(
-                MaterialPageRoute(
-                  builder: (_) => const DeveloperSettingsPage(),
-                ),
-              );
-              if (mounted) await _load();
-            },
+        if (info?['developerEnabled'] == true)
+          SettingsGroup(
+            children: [
+              _AboutLink(
+                icon: const Icon(Icons.developer_mode, size: 22),
+                title: '开发者选项',
+                external: false,
+                onTap: () async {
+                  await Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => const DeveloperSettingsPage(),
+                    ),
+                  );
+                  if (mounted) await _load();
+                },
+              ),
+            ],
           ),
-        ],
       ],
     );
   }
@@ -909,27 +935,15 @@ class _AboutSection extends StatelessWidget {
   final String title;
   final List<Widget> children;
 
+  // The shared title over a shared group, as on every settings page.
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
+    padding: EdgeInsets.only(bottom: SettingsGroup.gapOf(context)),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 12, 8, 4),
-          child: Semantics(
-            header: true,
-            child: Text(
-              title,
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: DshPalette.of(context).inkSoft,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ),
-        ...children,
+        SettingsSectionTitle(title),
+        SettingsGroup(children: children),
       ],
     ),
   );
@@ -952,7 +966,6 @@ class _AboutLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListTile(
-    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
     leading: SizedBox.square(dimension: 32, child: Center(child: icon)),
     title: Text(title),
     subtitle: subtitle == null ? null : Text(subtitle!),
@@ -985,23 +998,6 @@ class _AboutBrandIcon extends StatelessWidget {
           height: 22,
           excludeFromSemantics: true,
         ),
-      ),
-    ),
-  );
-}
-
-class _MaintenanceHeading extends StatelessWidget {
-  const _MaintenanceHeading(this.title);
-  final String title;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
-    child: Text(
-      title,
-      style: TextStyle(
-        color: DshPalette.of(context).inkSoft,
-        fontWeight: FontWeight.w600,
       ),
     ),
   );

@@ -9,6 +9,7 @@ import '../../model/settings_model.dart';
 import '../../state/chat_controller.dart';
 import '../../state/settings_controller.dart';
 import '../../transport/dsh_rpc_connection.dart';
+import '../../theme/dsh_tokens.dart';
 import '../../theme/display_scale.dart';
 import '../../theme/dsh_theme.dart';
 import '../chat_strings.dart';
@@ -1273,7 +1274,12 @@ class _LanguageSettingsPageState extends State<LanguageSettingsPage> {
             return const LinearProgressIndicator();
           }
           final current = _current ?? snapshot.data;
-          if (current == null) return const Text('当前无法更改应用语言。');
+          // The same unavailable row the container page shows.
+          if (current == null) {
+            return const _SettingsGroup(
+              children: [ListTile(title: Text('当前无法更改应用语言。'))],
+            );
+          }
           return _SettingsGroup(
             children: [
               for (final language in _languages.entries)
@@ -1757,33 +1763,46 @@ class SettingsDetailPage extends StatelessWidget {
   }
 }
 
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
+typedef _SectionTitle = SettingsSectionTitle;
+typedef _SettingsGroup = SettingsGroup;
+
+/// The one section title every settings page uses above a [SettingsGroup].
+class SettingsSectionTitle extends StatelessWidget {
+  const SettingsSectionTitle(this.text, {super.key});
   final String text;
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
-    child: Text(
-      text,
-      style: TextStyle(
-        color: DshPalette.of(context).inkSoft,
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
+    child: Semantics(
+      header: true,
+      child: Text(
+        text,
+        style: TextStyle(
+          color: DshPalette.of(context).inkSoft,
+          fontSize: DshTokens.of(context).text.label,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     ),
   );
 }
 
-class _SettingsGroup extends StatelessWidget {
-  const _SettingsGroup({required this.children});
+/// Rows of one section on a rounded surface, divided by inset lines. Every
+/// settings page puts its rows in one, so the pages read alike.
+class SettingsGroup extends StatelessWidget {
+  const SettingsGroup({super.key, required this.children});
   final List<Widget> children;
+
+  /// The gap between one group and the next section title.
+  static double gapOf(BuildContext context) => DshTokens.of(context).space.s24;
+
   @override
   Widget build(BuildContext context) {
     final colors = DshPalette.of(context);
     return Material(
       color: colors.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
         side: BorderSide(color: colors.line.withValues(alpha: .42)),
       ),
       clipBehavior: Clip.antiAlias,

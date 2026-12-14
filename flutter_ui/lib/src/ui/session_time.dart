@@ -13,10 +13,14 @@ const _weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '
 /// [withClock] adds the time of day to labels that name only a day (and
 /// gives the clock time in place of "N 小时前"), so two rows from the same day
 /// can be told apart.
+///
+/// [dayKnown] says a heading above the row already names its day (昨天), so
+/// the row gives only the time of day instead of repeating it.
 String? sessionTimeLabel(
   num updatedAt,
   DateTime now, {
   bool withClock = false,
+  bool dayKnown = false,
 }) {
   final at = sessionInstant(updatedAt);
   if (at == null) return null;
@@ -29,7 +33,7 @@ String? sessionTimeLabel(
   String day(String label) => withClock ? '$label $clock' : label;
   final days = _day(now).difference(_day(at)).inDays;
   if (days == 0) return withClock ? clock : '${gap.inHours} 小时前';
-  if (days == 1) return day('昨天');
+  if (days == 1) return dayKnown ? clock : day('昨天');
   if (days < 7) return day(_weekdays[at.weekday - 1]);
   if (at.year == now.year) return day('${at.month}月${at.day}日');
   return day('${at.year}/${at.month}/${at.day}');

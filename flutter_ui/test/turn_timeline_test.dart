@@ -43,9 +43,10 @@ Widget _app(Widget child, {bool dark = false}) => MaterialApp(
 );
 
 void main() {
-  testWidgets('each user message opens a numbered, left-aligned turn', (
+  testWidgets('each user message opens a numbered turn in a bubble', (
     tester,
   ) async {
+    final semantics = tester.ensureSemantics();
     await tester.pumpWidget(
       _app(
         ConversationFlow(
@@ -60,24 +61,29 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final meta1 = find.byKey(const ValueKey('turn-meta-u1'));
-    final meta2 = find.byKey(const ValueKey('turn-meta-u2'));
-    expect(find.descendant(of: meta1, matching: find.text('回合 1')), findsOne);
-    expect(find.descendant(of: meta2, matching: find.text('回合 2')), findsOne);
-    // The ask is a title on the reading line, not a bubble pushed right.
-    final title = tester.getRect(find.byKey(const ValueKey('message-bubble-u1')));
+    // Each ask still opens a numbered turn; the number is announced to
+    // screen readers instead of drawn as a chapter label.
+    expect(find.bySemanticsLabel(RegExp('回合 1')), findsOne);
+    expect(find.bySemanticsLabel(RegExp('回合 2')), findsOne);
+    expect(find.textContaining('回合'), findsNothing);
+    // The ask is a chat bubble pushed right, not a title on the reading line.
+    final bubble = tester.getRect(
+      find.byKey(const ValueKey('message-bubble-u1')),
+    );
     final answer = tester.getRect(find.text('回答一'));
-    expect(title.left, closeTo(answer.left, 1));
+    expect(bubble.left, greaterThan(answer.left));
     final style = tester.widget<Text>(find.text('第一个问题')).style!;
-    expect(style.fontWeight, FontWeight.w600);
-    // Only a later turn is separated from the one before it.
+    expect(style.fontWeight, anyOf(isNull, FontWeight.w400));
+    // Bubbles separate turns on their own; no divider is drawn.
     expect(find.byKey(const ValueKey('turn-divider-u1')), findsNothing);
-    expect(find.byKey(const ValueKey('turn-divider-u2')), findsOne);
+    expect(find.byKey(const ValueKey('turn-divider-u2')), findsNothing);
+    semantics.dispose();
   });
 
   testWidgets('turn numbers count the whole history, not the visible page', (
     tester,
   ) async {
+    final semantics = tester.ensureSemantics();
     await tester.pumpWidget(
       _app(
         ConversationFlow(
@@ -93,13 +99,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('turn-meta-u5')),
-        matching: find.text('回合 5'),
-      ),
-      findsOne,
-    );
+    expect(find.bySemanticsLabel(RegExp('回合 5')), findsOne);
+    semantics.dispose();
   });
 
   testWidgets('only the running last turn is marked live', (tester) async {
