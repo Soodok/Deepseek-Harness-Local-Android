@@ -1,6 +1,7 @@
 // Exercise the shipped JS on the build host. The ELF check is separate.
 import assert from "node:assert/strict"
 import fs from "node:fs/promises"
+import { existsSync } from "node:fs"
 import { createRequire } from "node:module"
 import os from "node:os"
 import path from "node:path"
@@ -12,6 +13,19 @@ const modules = path.resolve(root, "lib/node_modules")
 const load = createRequire(path.join(modules, "probe.cjs"))
 const dsh = load("./@deepseek-ai/dsh/package.json")
 assert.equal(dsh.version, expectedVersion)
+// Validate saved profiles against the schema in the actual shipped dependency.
+// Older manually staged engines can still intentionally reject this field.
+if (dsh.version === "0.3.0-rc.2") {
+  const { AgentLoop } = await import(pathToFileURL(load.resolve("@deepseek-ai/dsh-agent-loop")))
+  for (const agents of [null, [], [{ id: "legacy" }]]) {
+    const config = AgentLoop.Config({ agents, maxParallelToolCalls: 4 })
+    assert.equal(config.maxParallelToolCalls.get(), 4)
+  }
+  assert.throws(() => AgentLoop.Config({ agents: [], maxParallelToolCalls: 0 }))
+  console.log("Legacy agents accepted and parallel-call limit validated")
+}
+assert(!existsSync(path.join(modules, "@deepseek-ai/dsh-cua-windows/native/bin/win-x64")),
+  "Windows helper should not ship in Android runtime")
 const fileOps = path.join(modules, "@deepseek-ai/dsh-util-file-operations/lib/index.js")
 const { fileOperation } = await import(pathToFileURL(fileOps))
 const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "dsh-android-"))

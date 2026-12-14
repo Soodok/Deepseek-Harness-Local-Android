@@ -139,7 +139,7 @@ rm -rf "$ROOT/data"
 # 新增包均无原生依赖（唯一 .wasm 是 libreoffice-kit-wasm 的 soffice.wasm，
 # 由 make-lite-runtime.py 在 lite 包里剥掉），node-pty/koffi 打桩路径不变。
 # 0.3.0 moved guarded creates to dsh-util-file-operations and changed the Messages request iterator.
-DSH_VERSION="${DSH_VERSION:-0.3.0-rc.1}"
+DSH_VERSION="${DSH_VERSION:-0.3.0-rc.2}"
 mkdir -p "$WORK/bundle" && cd "$WORK/bundle"
 printf '{"name":"dsh-runtime","private":true,"dependencies":{"@deepseek-ai/dsh":"%s"}}' \
   "$DSH_VERSION" > package.json
@@ -959,6 +959,8 @@ find "$ROOT" \( -name "*.a" -o -name "*.map" \) -delete 2>/dev/null || true
 # sherpa-onnx 属实验性语音输入，移动端本就不加载。
 # 0.3 ships native LibreOfficeKit for the npm host. It is a glibc-only
 # optional dependency, not a usable Android engine. Keep its JS interface.
+# Keep the Computer Use JS plugin, but omit its Windows desktop helper.
+rm -rf "$NM/@deepseek-ai/dsh-cua-windows/native/bin/win-x64"
 rm -rf "$NM/@deepseek-ai/libreoffice-kit-linux-x64-glibc" \
        "$NM/@deepseek-ai/libreoffice-kit/frame-forwarding/prebuilds" \
        "$NM/@deepseek-ai/node-addon-system-linux-x64" \
