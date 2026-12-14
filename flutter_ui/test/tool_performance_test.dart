@@ -146,7 +146,9 @@ void main() {
       ),
     );
     expect(find.byType(SelectableText), findsNothing);
-    await t.tap(find.text('长输出'));
+    // The card's title row names the step; its output section is the
+    // disclosure that unfolds the log.
+    await t.tap(find.byKey(const ValueKey('tool-card-long')));
     await t.pumpAndSettle();
     expect(find.text('查看完整输出'), findsOneWidget);
     final text = t

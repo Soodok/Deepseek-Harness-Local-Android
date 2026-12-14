@@ -7,6 +7,7 @@ import 'package:dsh_native_chat/src/theme/dsh_theme.dart';
 import 'package:dsh_native_chat/src/ui/action_cards.dart';
 import 'package:dsh_native_chat/src/ui/conversation_flow.dart';
 import 'package:dsh_native_chat/src/ui/execution_group.dart';
+import 'package:dsh_native_chat/src/ui/tool_process_card.dart';
 import 'package:dsh_native_chat/src/ui/tool_run_card.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,6 +34,9 @@ Finder _card(String id) => find.byWidgetPredicate(
   (widget) => widget is ToolRunCard && widget.tool.id == id,
 );
 
+Finder _processCard(String id) =>
+    find.descendant(of: _card(id), matching: find.byType(ToolProcessCard));
+
 /// The space from the line above a folded capsule to it, and from it to the
 /// line below, both measured on the text line boxes.
 Future<(double, double)> _capsuleGaps(
@@ -51,7 +55,9 @@ Future<(double, double)> _capsuleGaps(
           (w.key as ValueKey<String>).value.startsWith('execution-capsule-'),
     ),
   );
-  final top = tester.getRect(find.textContaining(above, findRichText: true).last);
+  final top = tester.getRect(
+    find.textContaining(above, findRichText: true).last,
+  );
   final bottom = tester.getRect(
     find.textContaining(below, findRichText: true).last,
   );
@@ -616,45 +622,46 @@ void main() {
     },
   );
 
-  testWidgets('expanding clipped reasoning reveals it above the latest button', (
-    tester,
-  ) async {
-    await _pumpFlow(
-      tester,
-      height: 400,
-      leading: const [SizedBox(height: 260)],
-      messages: [
-        ChatMessage(
-          id: 'clipped-thought',
-          role: ChatRole.assistant,
-          text: '',
-          reasoning: List.generate(40, (i) => 'THOUGHT-$i').join('\n'),
-        ),
-        for (var i = 0; i < 12; i++)
-          ChatMessage(id: 'tail-$i', role: ChatRole.user, text: 'Tail $i'),
-      ],
-      tools: const [],
-    );
-    final toggle = find.byKey(
-      const ValueKey('message-reasoning-toggle-clipped-thought'),
-    );
-    await tester.pumpAndSettle();
-    final latest = find.byKey(const ValueKey('conversation-scroll-bottom'));
-    expect(latest, findsOneWidget);
-    expect(
-      tester.getTopLeft(latest).dy - tester.getBottomLeft(toggle).dy,
-      inExclusiveRange(0, 120),
-    );
-    await tester.tapAt(tester.getTopLeft(toggle) + const Offset(16, 16));
-    await tester.pumpAndSettle();
-    final content = find.byKey(
-      const ValueKey('message-reasoning-content-clipped-thought'),
-    );
-    expect(
-      tester.getTopLeft(latest).dy - tester.getBottomLeft(content).dy,
-      inInclusiveRange(4, 12),
-    );
-  });
+  testWidgets(
+    'expanding clipped reasoning reveals it above the latest button',
+    (tester) async {
+      await _pumpFlow(
+        tester,
+        height: 400,
+        leading: const [SizedBox(height: 260)],
+        messages: [
+          ChatMessage(
+            id: 'clipped-thought',
+            role: ChatRole.assistant,
+            text: '',
+            reasoning: List.generate(40, (i) => 'THOUGHT-$i').join('\n'),
+          ),
+          for (var i = 0; i < 12; i++)
+            ChatMessage(id: 'tail-$i', role: ChatRole.user, text: 'Tail $i'),
+        ],
+        tools: const [],
+      );
+      final toggle = find.byKey(
+        const ValueKey('message-reasoning-toggle-clipped-thought'),
+      );
+      await tester.pumpAndSettle();
+      final latest = find.byKey(const ValueKey('conversation-scroll-bottom'));
+      expect(latest, findsOneWidget);
+      expect(
+        tester.getTopLeft(latest).dy - tester.getBottomLeft(toggle).dy,
+        inExclusiveRange(0, 120),
+      );
+      await tester.tapAt(tester.getTopLeft(toggle) + const Offset(16, 16));
+      await tester.pumpAndSettle();
+      final content = find.byKey(
+        const ValueKey('message-reasoning-content-clipped-thought'),
+      );
+      expect(
+        tester.getTopLeft(latest).dy - tester.getBottomLeft(content).dy,
+        inInclusiveRange(4, 12),
+      );
+    },
+  );
 
   testWidgets(
     'projected prose and real turn boundaries keep separate execution summaries',
@@ -853,7 +860,9 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('process-command-window-b')));
       await tester.pumpAndSettle();
       expect(find.text('WINDOW-R1'), findsOneWidget);
-      final toolState = tester.state(_card('window-b'));
+      // Open sections are held by the ToolProcessCard inside the row. The
+      // same state object after paging means the row was kept, not rebuilt.
+      final toolState = tester.state(_processCard('window-b'));
       final output = find.byKey(
         const ValueKey('process-output-window-b-stdout'),
       );
@@ -891,7 +900,7 @@ void main() {
       expect(_card('window-b'), findsOneWidget);
       expect(_thought(journal, 'WINDOW-R1'), findsOneWidget);
       expect(find.text('WINDOW-R1'), findsOneWidget);
-      expect(tester.state(_card('window-b')), same(toolState));
+      expect(tester.state(_processCard('window-b')), same(toolState));
       expect(_thought(journal, 'WINDOW-R2'), findsOneWidget);
       expect(output, findsOneWidget);
       expect(find.text('OUTPUT-window-b'), findsOneWidget);

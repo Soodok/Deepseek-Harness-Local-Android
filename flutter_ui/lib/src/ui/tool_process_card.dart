@@ -3,10 +3,13 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../bridge/host_bridge.dart';
 import '../model/chat_model.dart';
 import '../model/tool_content.dart';
 import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
+import 'terminal_text.dart';
+import 'tool_content_view.dart';
 import 'tool_motion.dart';
 import '../theme/dsh_tokens.dart';
 
@@ -27,18 +30,28 @@ TextStyle _codeStyle(BuildContext context) => TextStyle(
   height: 1.55,
 );
 
-/// Compact presentation of explicit reasoning, command results and code edits.
+/// Compact presentation of every tool step: explicit reasoning, command
+/// results, code edits, and the plain output of any other tool.
 /// Tool status and the command's exit code are independent observations.
+///
+/// A step with no command, no edits and no reasoning is an "output step": it
+/// renders one section labelled with the tool's name (compact) or `输出`, whose
+/// body is [ToolRun.detail] plus any plan or resources the content carries.
+/// Its disclosure header keeps the `tool-card-<id>` key.
 class ToolProcessCard extends StatefulWidget {
   const ToolProcessCard({
     super.key,
     required this.tool,
     this.compact = false,
+    this.showPlan = true,
     this.executionReasoning,
   });
 
   final ToolRun tool;
   final bool compact;
+
+  /// Whether an output step lists its plan steps inside its body.
+  final bool showPlan;
   final String? executionReasoning;
 
   @override
@@ -63,13 +76,25 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
     if (oldWidget.tool.id != widget.tool.id) _expanded.clear();
   }
 
+  ToolRun? _source;
+  ToolRun? _shown;
+
+  /// The tool as the card shows it: output text without terminal control
+  /// sequences. Everything below (rows, copies, full pages) reads this, so
+  /// none of them can show a raw colour code. Kept until the tool changes.
+  ToolRun _displayed(ToolRun tool) {
+    if (identical(tool, _source)) return _shown!;
+    _source = tool;
+    return _shown = _withoutTerminalCodes(tool);
+  }
+
   void _toggle(String section) => setState(() {
     if (!_expanded.remove(section)) _expanded.add(section);
   });
 
   @override
   Widget build(BuildContext context) {
-    final tool = widget.tool;
+    final tool = _displayed(widget.tool);
     final content = tool.content;
     final command = content?.command;
     final executionReasoning = widget.executionReasoning ?? '';
@@ -91,6 +116,11 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
     final generatedCommandDetail = command != null && generatedDetail;
     final compactStandaloneDetail =
         widget.compact && command == null && edits.isEmpty;
+    // Nothing structured to show: the step's output gets the single section.
+    final outputStep =
+        command == null &&
+        edits.isEmpty &&
+        (content?.reasoning.isEmpty ?? true);
     final statusTip =
         statusLabel +
         (tool.elapsedMs == null
@@ -177,7 +207,10 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
                   child: Text(
                     statusLabel,
                     key: ValueKey(tool.status),
-                    style: TextStyle(color: statusColor, fontSize: DshTokens.of(context).text.meta),
+                    style: TextStyle(
+                      color: statusColor,
+                      fontSize: DshTokens.of(context).text.meta,
+                    ),
                   ),
                 ),
                 if (tool.elapsedMs != null) ...[
@@ -196,7 +229,58 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
               ],
             ),
           ),
-        if (content != null &&
+        if (outputStep)
+          _ProcessSection(
+            key: ValueKey('output-' + tool.id),
+            headerKey: ValueKey('tool-card-' + tool.id),
+            // Compact rows name the step itself, as command rows do; the full
+            // card already shows the name in its title row, so the section
+            // names its role, like `命令`.
+            label: widget.compact ? tool.name : '输出',
+            compact: widget.compact,
+            icon: Icons.build_outlined,
+            accent: DshPalette.of(context).terminal,
+            shimmer: running,
+            expanded: _expanded.contains('output'),
+            // A step that did not finish says so in words beside its mark, so
+            // the outcome never rests on the icon's colour alone.
+            trailing: widget.compact
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (tool.status == ToolStatus.failed ||
+                          tool.status == ToolStatus.cancelled) ...[
+                        Text(
+                          tool.status == ToolStatus.failed ? '失败' : '已停止',
+                          style: TextStyle(
+                            color: statusColor,
+                            fontSize: DshTokens.of(context).text.meta,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      ?compactStatus,
+                    ],
+                  )
+                : running
+                ? _RunningMark(color: DshPalette.of(context).terminal)
+                : null,
+            menu: widget.compact
+                ? ToolRunDetailsMenu(
+                    tool: tool,
+                    executionReasoning: executionReasoning,
+                  )
+                : null,
+            onToggle: () => _toggle('output'),
+            body: () => _OutputFields(
+              tool: tool,
+              compact: widget.compact,
+              showPlan: widget.showPlan,
+              executionReasoning: executionReasoning,
+            ),
+          ),
+        if (!outputStep &&
+            content != null &&
             (content.reasoning.isNotEmpty || executionReasoning.isNotEmpty) &&
             !(widget.compact && command != null) &&
             !generatedCommandDetail)
@@ -520,6 +604,44 @@ class _ToolProcessCardState extends State<ToolProcessCard> {
   }
 }
 
+ToolRun _withoutTerminalCodes(ToolRun tool) {
+  final detail = withoutTerminalCodes(tool.detail);
+  final content = tool.content;
+  final command = content?.command;
+  final stdout = withoutTerminalCodes(command?.stdout ?? '');
+  final stderr = withoutTerminalCodes(command?.stderr ?? '');
+  final commandChanged =
+      command != null &&
+      (!identical(stdout, command.stdout) ||
+          !identical(stderr, command.stderr));
+  if (identical(detail, tool.detail) && !commandChanged) return tool;
+  return ToolRun(
+    id: tool.id,
+    name: tool.name,
+    status: tool.status,
+    detail: detail,
+    elapsedMs: tool.elapsedMs,
+    messageId: tool.messageId,
+    content: !commandChanged
+        ? content
+        : ToolContent(
+            title: content!.title,
+            reasoning: content.reasoning,
+            command: CommandResult(
+              command: command.command,
+              cwd: command.cwd,
+              stdout: stdout,
+              stderr: stderr,
+              exitCode: command.exitCode,
+            ),
+            edits: content.edits,
+            steps: content.steps,
+            agents: content.agents,
+            resources: content.resources,
+          ),
+  );
+}
+
 String _summary(String text) {
   final end = text.length < 160 ? text.length : 160;
   return text.substring(0, _safeEnd(text, end)).split('\n').first.trim();
@@ -625,7 +747,9 @@ class _ProcessSection extends StatelessWidget {
                   child: InkWell(
                     key: headerKey,
                     onTap: onToggle,
-                    borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
+                    borderRadius: BorderRadius.circular(
+                      DshTokens.of(context).radius.sm,
+                    ),
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
                         minHeight: compact
@@ -675,7 +799,9 @@ class _ProcessSection extends StatelessWidget {
                                           color: DshPalette.of(context)
                                               .inkFaint,
                                           fontFamily: 'monospace',
-                                          fontSize: DshTokens.of(context).text.mono,
+                                          fontSize: DshTokens.of(context)
+                                              .text
+                                              .mono,
                                         ),
                                       ),
                                     ),
@@ -708,7 +834,12 @@ class _ProcessSection extends StatelessWidget {
             ),
             // The menu is a sibling of the disclosure, never a descendant: one
             // tap can never both expand the section and open its actions.
-            ?menu,
+            // Compact rows keep the menu's slot even without a menu, so every
+            // chevron in a run of steps ends on the same vertical line.
+            if (menu != null)
+              menu!
+            else if (compact)
+              SizedBox(width: DshDisplayScope.minTargetOf(context)),
           ],
         ),
         AnimatedSize(
@@ -759,6 +890,7 @@ class _TextOutput extends StatefulWidget {
     this.showCopy = true,
     this.compactMaxLines,
     this.inline = false,
+    this.fullAction = true,
   });
   final String id;
   final String label;
@@ -766,6 +898,10 @@ class _TextOutput extends StatefulWidget {
   final Color accent;
   final bool monospace;
   final bool compact;
+
+  /// Whether a truncated preview offers its own `查看完整内容` button. Off when
+  /// the caller already places a full-output action below the field.
+  final bool fullAction;
 
   /// Compact rows move every per-field action into one header menu, so the
   /// field itself renders text only.
@@ -782,6 +918,7 @@ class _TextOutput extends StatefulWidget {
       showCopy == other.showCopy &&
       compactMaxLines == other.compactMaxLines &&
       inline == other.inline &&
+      fullAction == other.fullAction &&
       text == other.text;
 
   @override
@@ -817,6 +954,7 @@ class _TextOutputState extends State<_TextOutput> {
       :showCopy,
       :compactMaxLines,
       :inline,
+      :fullAction,
     ) = widget;
     final source = compact && !monospace && !inline
         ? text.replaceAll(RegExp(r'\n{2,}'), '\n')
@@ -828,7 +966,13 @@ class _TextOutputState extends State<_TextOutput> {
             maxLines: compact ? (compactMaxLines ?? (monospace ? 2 : 4)) : 60,
             maxCharacters: compact ? (monospace ? 240 : 280) : 1600,
           );
-    final heading = Text(label, style: TextStyle(color: accent, fontSize: DshTokens.of(context).text.meta));
+    final heading = Text(
+      label,
+      style: TextStyle(
+        color: accent,
+        fontSize: DshTokens.of(context).text.meta,
+      ),
+    );
     final body = RepaintBoundary(
       key: ValueKey('process-preview-boundary-' + id),
       child: inline
@@ -840,13 +984,19 @@ class _TextOutputState extends State<_TextOutput> {
               maxLines: compactMaxLines ?? (monospace ? 1 : 4),
               overflow: TextOverflow.ellipsis,
               style: (monospace ? _codeStyle(context) : _bodyStyle(context))
-                  .copyWith(fontSize: DshTokens.of(context).text.meta, height: 1.3),
+                  .copyWith(
+                    fontSize: DshTokens.of(context).text.meta,
+                    height: 1.3,
+                  ),
             )
           : SelectableText(
               preview,
               key: ValueKey('process-output-' + id),
               style: (monospace ? _codeStyle(context) : _bodyStyle(context))
-                  .copyWith(fontSize: DshTokens.of(context).text.label, height: null),
+                  .copyWith(
+                    fontSize: DshTokens.of(context).text.label,
+                    height: null,
+                  ),
             ),
     );
     final copy = showCopy
@@ -884,25 +1034,26 @@ class _TextOutputState extends State<_TextOutput> {
             // Truncation is the one case where the field keeps an inline
             // action: a reader who reached the cut needs the rest immediately,
             // not two taps into a menu.
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                key: ValueKey('process-full-' + id),
-                style: _actionStyle(context),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => ToolFullOutputPage(
-                      id: id,
-                      title: '完整输出',
-                      label: label,
-                      text: text,
-                      monospace: monospace,
+            if (fullAction)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  key: ValueKey('process-full-' + id),
+                  style: _actionStyle(context),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ToolFullOutputPage(
+                        id: id,
+                        title: '完整输出',
+                        label: label,
+                        text: text,
+                        monospace: monospace,
+                      ),
                     ),
                   ),
+                  child: const Text('查看完整内容'),
                 ),
-                child: const Text('查看完整内容'),
               ),
-            ),
           ],
         ],
       ),
@@ -1029,8 +1180,10 @@ class _ProcessMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (entries.isEmpty) return const SizedBox.shrink();
     final size = DshDisplayScope.minTargetOf(context);
+    // Nothing to offer still holds the slot, so the row's chevron stays in
+    // line with its neighbours.
+    if (entries.isEmpty) return SizedBox(width: size);
     return SizedBox(
       width: size,
       height: DshDisplayScope.executionRowHeightOf(context),
@@ -1053,7 +1206,10 @@ class _ProcessMenu extends StatelessWidget {
             PopupMenuItem<String>(
               value: entry.value,
               height: size,
-              child: Text(entry.label, style: TextStyle(fontSize: DshTokens.of(context).text.label)),
+              child: Text(
+                entry.label,
+                style: TextStyle(fontSize: DshTokens.of(context).text.label),
+              ),
             ),
         ],
         icon: const Icon(Icons.more_horiz_rounded, size: 18),
@@ -1177,6 +1333,90 @@ class ToolRunDetailsMenu extends StatelessWidget {
   );
 }
 
+/// Body of an output step: the content's plan and resources, then the output,
+/// then the turn's reasoning for this step. Compact rows keep the output in a
+/// bounded inline scroller and put its actions in the header menu; the full
+/// card shows a preview with a `查看完整输出` action under it.
+class _OutputFields extends StatelessWidget {
+  const _OutputFields({
+    required this.tool,
+    required this.compact,
+    required this.showPlan,
+    required this.executionReasoning,
+  });
+
+  final ToolRun tool;
+  final bool compact;
+  final bool showPlan;
+  final String executionReasoning;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = tool.content;
+    final detail = tool.detail;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (content != null)
+          ToolContentView(
+            content: content,
+            showPlan: showPlan,
+            showAgents: false,
+            onOpenResource: HostBridge.openResource,
+          ),
+        if (detail.isNotEmpty && compact)
+          ToolInlineOutput(
+            id: tool.id + '-detail',
+            text: detail,
+            monospace: false,
+          )
+        else if (detail.isNotEmpty) ...[
+          _TextOutput(
+            id: tool.id + '-detail',
+            label: 'output',
+            text: detail,
+            accent: DshPalette.of(context).terminal,
+            monospace: false,
+            fullAction: false,
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: ValueKey('process-full-' + tool.id + '-detail'),
+              style: _actionStyle(context),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ToolFullOutputPage(
+                    id: 'detail-' + tool.id,
+                    title: tool.name,
+                    text: detail,
+                    monospace: false,
+                  ),
+                ),
+              ),
+              child: const Text('查看完整输出'),
+            ),
+          ),
+        ],
+        if (executionReasoning.isNotEmpty)
+          ToolExecutionReasoningDetail(
+            id: tool.id + '-execution-reasoning',
+            text: executionReasoning,
+            compact: compact,
+          ),
+        if (detail.isEmpty && content == null && executionReasoning.isEmpty)
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: compact ? 4 : 8),
+            child: Text(
+              tool.status == ToolStatus.running ? '等待结果…' : '没有附加输出',
+              style: _bodyStyle(context),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class ToolExecutionReasoningDetail extends StatelessWidget {
   const ToolExecutionReasoningDetail({
     super.key,
@@ -1290,7 +1530,7 @@ List<_ProjectedField> _projectedFields(
 }
 
 /// Whether a result text is what the console already shows: the output
-/// itself, or the rendered DSH text the console's fields were read from.
+/// itself, or the rendered Chat text the console's fields were read from.
 bool _shownInConsole(String text, CommandResult command) {
   if (text == command.stdout || text == command.stderr) return true;
   final read = CommandResult.fromDsh(command: '', text: text);
@@ -1473,7 +1713,11 @@ class _CommandConsole extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = DshPalette.of(context);
     final hasOutput = command.stdout.isNotEmpty || command.stderr.isNotEmpty;
-    final mono = TextStyle(fontFamily: 'monospace', fontSize: DshTokens.of(context).text.mono, height: 1.3);
+    final mono = TextStyle(
+      fontFamily: 'monospace',
+      fontSize: DshTokens.of(context).text.mono,
+      height: 1.3,
+    );
     return DecoratedBox(
       key: ValueKey('command-console-' + tool.id),
       decoration: BoxDecoration(
@@ -1546,9 +1790,7 @@ class _CommandConsole extends StatelessWidget {
               ),
             if (command.stdout.isNotEmpty)
               KeyedSubtree(
-                key: ValueKey(
-                  'process-output-section-' + tool.id + '-stdout',
-                ),
+                key: ValueKey('process-output-section-' + tool.id + '-stdout'),
                 child: RepaintBoundary(
                   key: ValueKey(
                     'process-preview-boundary-' + tool.id + '-stdout',
@@ -1566,7 +1808,9 @@ class _CommandConsole extends StatelessWidget {
                   top: command.stdout.isNotEmpty ? 6 : 0,
                 ),
                 child: DecoratedBox(
-                  key: ValueKey('process-output-section-' + tool.id + '-stderr'),
+                  key: ValueKey(
+                    'process-output-section-' + tool.id + '-stderr',
+                  ),
                   decoration: BoxDecoration(
                     color: palette.bad.withValues(alpha: .07),
                     border: Border(
@@ -1848,7 +2092,10 @@ class _ToolFullOutputPageState extends State<ToolFullOutputPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text(widget.title, style: TextStyle(fontSize: DshTokens.of(context).text.cardTitle)),
+      title: Text(
+        widget.title,
+        style: TextStyle(fontSize: DshTokens.of(context).text.cardTitle),
+      ),
       actions: [_CopyAction(id: 'full-' + widget.id, text: widget.text)],
     ),
     body: Column(
@@ -2291,7 +2538,12 @@ class _FullDiffPageState extends State<_FullDiffPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('完整改动', style: TextStyle(fontSize: DshTokens.of(context).text.cardTitle))),
+    appBar: AppBar(
+      title: Text(
+        '完整改动',
+        style: TextStyle(fontSize: DshTokens.of(context).text.cardTitle),
+      ),
+    ),
     body: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
