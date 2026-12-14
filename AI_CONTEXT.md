@@ -3,7 +3,7 @@
 ## 2026-12-14 原生聊天重构复核与主线同步
 
 - `feat/flutter-native-chat` 开始时干净，`e967c3ca`（beta.200/575）已保留到本地 `backup/native-chat-pre-main-20261214-e967c3ca`。上次整合的共同祖先为 `971b09dc`。本地 `main` 为 `f2d53df2`，`git -c http.proxy= fetch --no-tags origin main` 回读 `6619145e`，两线相互独有 430 和 6 个提交。主仓库工作区尚有未提交改动，未纳入本次合并。
-- 进度为处理本地主线冲突。下一步合入远端扩展中心，检查 0.3 运行时与重构后界面，执行 Flutter、Android 和桥接回归。
+- 本地主线合并 `ae4d2335`。`node --test app/src/test/flutter-settings-entrypoints.mjs app/src/test/startup-critical-path.mjs` 通过 8 项。`flutter analyze --no-pub` 返回 37 项，均在 test_probe。远端合并保留中英文分享失败和扩展中心文案，ExtensionManager 同时含目录缓存、进度节流和启动迁移。下一步验证 0.3 引擎和 Flutter、Android 链路。
 
 ## 2026-12-14 · v1.6.0-beta.41（417）操作反馈、记忆和界面
 

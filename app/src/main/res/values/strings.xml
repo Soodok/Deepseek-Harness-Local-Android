@@ -2094,4 +2094,16 @@ Only the developer can read it. Not public, not indexed, deleted after 30 days.<
     <string name="full_repair_restart">Restart engine</string>
     <string name="full_repair_failed">Repair aborted unexpectedly; see full-repair-last.txt</string>
     <string name="share_draft_failed">Could not import this share. Choose up to 5 readable files totaling 20 MiB or less.</string>
+
+    <!-- v1.10 扩展中心（M3E 重写新增） -->
+    <string name="ext_empty_filter">No extension matches the current filter</string>
+    <string name="ext_filter_all">All</string>
+    <string name="ext_state_no_bins">Main executables missing</string>
+    <string name="ext_action_checking">Checking…</string>
+    <string name="ext_action_installing">Installing…</string>
+    <string name="ext_health_line">%1$s: %2$s</string>
+
+    <!-- v1.10 extension center: chip filter row (official ChipSamples single-line pattern) -->
+    <string name="ext_filter_show_all">Show all</string>
+    <string name="ext_filter_title">Filter by category</string>
 </resources>
