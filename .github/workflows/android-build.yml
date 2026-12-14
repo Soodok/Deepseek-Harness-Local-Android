@@ -53,10 +53,8 @@ env:
   # 出问题时无法复现。升级版本 = 改这一行（顺手看上游 README 的兼容表）。
   # 仍需临时覆盖时，仓库 Variables 里的 MOBILE_LAYOUT_VERSION 优先级更高。
   #
-  # 0.4.8 的依据（上游 README 兼容表）：0.2.2-rc.1 引擎要求 ≥0.4.8，
-  # 「0.4.6 及以下不要用」；0.4.7 起才是首个适配版本，0.4.8 带二轮修复 +
-  # 平板宽屏侧栏手势。本仓引擎 0.2.1-rc.2 也声明 0.4.8 为兼容线。
-  MOBILE_LAYOUT_VERSION: "0.4.8"
+  # 与 vendor/mobile-layout 和 DSH 0.3.0-rc.1 兼容性测试所用版本一致。
+  MOBILE_LAYOUT_VERSION: "0.4.12"
   # update: 2026-11-12 —— solution-explorer 原先没有默认值，matrix 里只有
   # version_var 名，pack-profile-plugin.sh 的 ${!VERSION_VAR:-latest} 就会退回 latest。
   # 同一个 matrix 里一个钉死、一个跟随，等于两套信任标准：同样的源码两次构建
@@ -155,7 +153,7 @@ jobs:
 
       - name: 打包 ${{ matrix.pkg }}（上游 Release tgz + bundle 契约校验）
         env:
-          PLUGIN_VERSION: ${{ vars[matrix.version_var] }}
+          PLUGIN_VERSION: ${{ vars[matrix.version_var] || env[matrix.version_var] }}
         run: |
           chmod +x scripts/pack-profile-plugin.sh
           ./scripts/pack-profile-plugin.sh "${{ matrix.pkg }}" "${{ matrix.asset }}" dist
@@ -192,6 +190,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.24.0"
 
       - name: 安装兜底构建依赖
         run: |
