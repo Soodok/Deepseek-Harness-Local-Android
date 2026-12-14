@@ -496,13 +496,14 @@ android {
         // v1.6.0-beta.37（2026-12-04）：端点目录数据按主题拆到 engine/catalog/（主文件 2600 -> 510 行，
         // golden 逐字段锁死等价性，设备侧 /dev/help 178 条 0 差异）；设置页扩展补链迁移改为进程内
         // 只跑一次，扩展计数移出主线程并加代次守卫；发布页只发 arm64（x86_64 与 debug 仍构建、不上传）。
-        versionCode = 413
+        // v1.6.0-beta.39 (2026-12-14): Android command receipts and verified screen batches.
+        versionCode = 415
         // v1.5.0 起进入 1.5 系列：设备能力（蓝牙报文/WiFi 底层/定时提醒）+ AI 开关 UI。
         // versionName 允许带后缀（Android 不校验格式）。v1.5.0 起 CI 支持两种 tag 形态
         // （见 android-build.yml:68-86）：v1.5.0（正式版，prerelease: false）与
         // v1.5.0-beta.2（试发行，prerelease: true），但 tag 必须与 versionName 完全拼得上
         // （publish-release 的 `test "$GITHUB_REF_NAME" = "v$V"`），所以打 tag 前先确认这里。
-        versionName = "1.6.0-beta.37"
+        versionName = "1.6.0-beta.39"
 
         ndk {
             abiFilters += listOf(targetAbi)
@@ -571,6 +572,11 @@ android {
                 enableV3Signing = true
             }
         }
+    }
+
+    // 单测里 android.util.Log 等 stub 返回默认值而不是抛 "not mocked"
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
 
     buildTypes {
@@ -736,6 +742,15 @@ val prepareRuntimeAssets by tasks.registering {
                 projRoot,
                 if (abi == "x86_64") "_runtime_bak/rt-x86_64-current.zip" else "_runtime_bak/rt-arm64-work.zip",
             )
+            // -PruntimeZip 指到不存在的文件时必须在**这里**就说清楚。否则下面的
+            // zipText 只会返回空串，报出「lacks the PTC patch / lacks the WebView
+            // polyfill」这类假结论，把人引向「补丁丢了」而不是「路径写错了」
+            // （2026-12-07 实测踩到：探针把 zip 写到 E:\e\tmp 却传了 E:\tmp）。
+            if (zipOverride != null && !zipOverride.isFile) {
+                throw GradleException(
+                    "runtime: -PruntimeZip points to a missing file: ${zipOverride.absolutePath}",
+                )
+            }
             val src = zipOverride
                 ?: listOf(bakMain, bakRaw, legacyZip).firstOrNull { it.isFile }
                 ?: throw GradleException(
@@ -782,18 +797,78 @@ val prepareRuntimeAssets by tasks.registering {
             // CI three times in a row. Only patch-webview-polyfill.py owns the
             // version - every validator must accept any vN.
             val polyVer = Regex("legacy-webview polyfill v[0-9]+").find(poly)?.value
+            // [capability-coverage] 需求跟着**前端真实用到的 API** 走（issue #129 复发类）。
+            // 只断言三个与 canParse 无关的标记，会让「polyfill 退回 v4 + 前端已用
+            // URL.canParse」的包**全绿发出**，在旧 WebView 上必崩；而无条件要求
+            // canParse 又会把「前端没用过 + v4 补丁」的正确产物假红（x86_64 实测 0 处）。
+            // 逐文件读、命中即止：前端 assets 合计约 4.6 MB，拼成一个字符串再
+            // contains 会把构建期的内存与耗时放大十倍，而这些 API 几乎总在头几个文件里。
+            val frontendAssets = zfEntries(src)
+                .filter { it.startsWith("lib/node_modules/@deepseek-ai/dsh-web-frontend/dist/assets/") }
+                .filter { it.endsWith(".js") }
+            fun frontendUses(api: String): Boolean = runCatching {
+                ZipFile(src).use { zf ->
+                    frontendAssets.any { name ->
+                        val entry = zf.getEntry(name) ?: return@any false
+                        zf.getInputStream(entry).bufferedReader().use { it.readText().contains(api) }
+                    }
+                }
+            }.getOrDefault(false)
+            // 右侧必须是 polyfill 里的**定义原文**（def(...) 用单引号），不是 API 名字：
+            // polyfill 顶部的版本注释里也写着这些名字，只判名字会把「定义被删、
+            // 注释还在」判成绿（2026-12-07 的负向对照正是这么假绿过一次）。
+            val capabilityCases = listOf(
+                "URL.canParse" to "def(URL, 'canParse'",
+                "URL.parse" to "def(URL, 'parse'",
+                "Promise.withResolvers" to "def(Promise, 'withResolvers'",
+                "AbortSignal.any" to "def(AbortSignal, 'any'",
+                "AbortSignal.prototype.throwIfAborted" to "def(AbortSignal.prototype, 'throwIfAborted'",
+                "structuredClone" to "globalThis.structuredClone =",
+                "Object.hasOwn" to "def(Object, 'hasOwn'",
+                "Object.groupBy" to "def(Object, 'groupBy'",
+                "Array.fromAsync" to "def(Array, 'fromAsync'",
+                "String.prototype.replaceAll" to "def(String.prototype, 'replaceAll'",
+                "Array.prototype.at" to "def(Array.prototype, 'at'",
+                "Array.prototype.findLast" to "def(Array.prototype, 'findLast'",
+            )
+            val coverageMissing = capabilityCases.filter { (api, mark) ->
+                frontendUses(api) && !poly.contains(mark)
+            }.map { it.first }
             val polyOk = polyVer != null &&
                 poly.contains("throwIfAborted") &&
                 poly.contains("AbortSignal.any") &&
-                poly.contains("Promise.withResolvers")
+                poly.contains("Promise.withResolvers") &&
+                coverageMissing.isEmpty()
             if (!polyOk) {
                 throw GradleException(
                     "runtime: ${src.name} lacks the WebView polyfill" +
                         (if (polyVer != null) " (found $polyVer but capability markers are missing)" else "") +
+                        (if (coverageMissing.isNotEmpty())
+                            " (polyfill misses API(s) the frontend uses: ${coverageMissing.joinToString()})" else "") +
                         ". Build it with scripts/build-runtime.sh.",
                 )
             }
-            logger.lifecycle("runtime: webview polyfill $polyVer")
+            logger.lifecycle("runtime: webview polyfill $polyVer [capability-coverage] assets=${frontendAssets.size}")
+
+            // 白屏两条补丁（反馈 80fd70d6a5c9 / issue #138）必须**在包里**才算修：
+            // collect 里接一次线不代表产物带补丁。build-runtime.sh 的 verify_zip 已经
+            // 断言这两条，但 APK 侧此前只验 PTC / polyfill / sharp —— 2026-12-07 实测：
+            // 用 beta.36 arm64 的原始 zip 打 debug 包**全绿**，而那个包里两条补丁都没有，
+            // 装上去白屏照旧。所以这里补齐同样两条。
+            val noStoreOk = zipText(src, "lib/node_modules/@deepseek-ai/dsh-host-frontend-static/lib/index.js")
+                .contains("no-store")
+            val diagOk = zipText(src, "lib/node_modules/@deepseek-ai/dsh-client-modules/lib/index.js")
+                .contains("[diagnostics: script tags: ")
+            if (!noStoreOk || !diagOk) {
+                throw GradleException(
+                    "runtime: ${src.name} lacks the cold-start white-screen patch(es): " +
+                        (if (!noStoreOk) "frontend-static no-store " else "") +
+                        (if (!diagOk) "client-modules diagnostics " else "") +
+                        "- run scripts/patch-frontend-static-no-store.py / " +
+                        "scripts/patch-client-modules-diagnostics.py against the runtime.",
+                )
+            }
+            logger.lifecycle("runtime: white-screen patches present (no-store + diagnostics)")
 
             // [sharp] On Android the ONLY loadable sharp variant is the wasm fallback
             // (@img/sharp-wasm32), reached via the android-arm64 case that
@@ -1007,6 +1082,7 @@ dependencies {
     // 的逻辑必须能在本机跑，不能只靠 py 探针读源码 —— 探针只能证明「代码长这样」，
     // 证明不了「跑起来是这个结果」。junit4 + 纯 kotlin stdlib 足够，不引 Robolectric。
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303") // JVM tests need a real JSON parser.
 }
 
 // ---------------------------------------------------------------------------
