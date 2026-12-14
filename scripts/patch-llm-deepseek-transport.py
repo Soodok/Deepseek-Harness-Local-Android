@@ -87,9 +87,18 @@ function transportDetail(error) {
 # 上游 fetch 前那一行是唯一能看到最终 payload 的地方，且只出现一次。锚点只截到
 # 反引号为止，避开后面模板字符串里的花括号（那串在各层转义里极易写坏）。
 PAYLOAD_ANCHOR = "\t\t\t\tconst response = await fetch(" + chr(96)
+
+# 0.3 起 URL 先被算进 messagesURL 变量，fetch 的第一个实参不再是模板字符串。
+# 语义不变：这里仍是唯一能看到最终 payload 的地方，且只出现一次。
+PAYLOAD_ANCHOR_V03 = "\t\t\t\tconst response = await fetch(messagesURL, {"
 PAYLOAD_PATCHED = (
     "\t\t\t\tconst requestBodyBytes = extensions.payload.length;\n"
     "\t\t\t\tconst response = await fetch(" + chr(96)
+)
+
+PAYLOAD_PATCHED_V03 = (
+    "\t\t\t\tconst requestBodyBytes = extensions.payload.length;\n"
+    "\t\t\t\tconst response = await fetch(messagesURL, {"
 )
 
 TRANSPORT_TAIL_MARKER = "· request body "
@@ -123,10 +132,17 @@ def patch_payload_bytes(text: str) -> tuple[str, list[str]]:
     """第二层：采集请求体字节并拼进 TRANSPORT 文案（幂等）。"""
     if TRANSPORT_TAIL_MARKER in text:
         return text, ["already-has-body-size"]
-    if text.count(PAYLOAD_ANCHOR) != 1:
+    # 两代形态二选一：0.2.x 是 fetch(`…` 模板字符串，0.3 起是 fetch(messagesURL, {。
+    # 只接受「恰好一处」的那种；两代都对不上就是上游又变了，必须红。
+    if text.count(PAYLOAD_ANCHOR) == 1 and text.count(PAYLOAD_ANCHOR_V03) == 0:
+        payload_anchor, payload_patched = PAYLOAD_ANCHOR, PAYLOAD_PATCHED
+    elif text.count(PAYLOAD_ANCHOR_V03) == 1 and text.count(PAYLOAD_ANCHOR) == 0:
+        payload_anchor, payload_patched = PAYLOAD_ANCHOR_V03, PAYLOAD_PATCHED_V03
+    else:
         raise SystemExit(
-            "错误：请求体字节采集锚点出现 %d 次（期望 1）—— 上游 fetch 调用形态变了？"
-            % text.count(PAYLOAD_ANCHOR)
+            "错误：请求体字节采集锚点对上 %d 次（旧形态）/ %d 次（0.3 形态），期望恰好 1 次——"
+            " 上游 fetch 调用形态变了？"
+            % (text.count(PAYLOAD_ANCHOR), text.count(PAYLOAD_ANCHOR_V03))
         )
     if text.count(TRANSPORT_WITH_BYTES_OLD) != 1:
         raise SystemExit(
@@ -138,7 +154,7 @@ def patch_payload_bytes(text: str) -> tuple[str, list[str]]:
             "错误：找不到注入点 var DeepSeekAdapter = class extends LlmAdapter {"
         )
     applied: list[str] = []
-    text = text.replace(PAYLOAD_ANCHOR, PAYLOAD_PATCHED, 1)
+    text = text.replace(payload_anchor, payload_patched, 1)
     applied.append("payload-bytes")
     text = text.replace(TRANSPORT_WITH_BYTES_OLD, TRANSPORT_WITH_BYTES_NEW, 1)
     applied.append("transport-body-size")

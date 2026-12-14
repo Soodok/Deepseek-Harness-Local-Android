@@ -18,6 +18,7 @@ import io
 import os
 import re
 import sys
+from _catalog_src import read_catalog as _catalog_text
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(ROOT)
@@ -31,7 +32,7 @@ GATE = p("app", "src", "main", "assets", "gates", "root")
 SCR = p("app", "src", "main", "assets", "gates", "scr")
 CONFIG = p("app", "src", "main", "java", "app", "dsh", "mobile", "engine", "EngineConfig.kt")
 SEED = p("app", "src", "main", "java", "app", "dsh", "mobile", "engine", "AgentContextSeed.kt")
-CATALOG = p("app", "src", "main", "java", "app", "dsh", "mobile", "engine", "EndpointCatalog.kt")
+CATALOG = None  # 拆分后改用 _catalog_text()（见 _catalog_src.py）
 GATEKEEPER = p("app", "src", "main", "java", "app", "dsh", "mobile", "engine", "CapabilityGate.kt")
 SENSITIVE = p("app", "src", "main", "java", "app", "dsh", "mobile", "engine", "SensitiveAccess.kt")
 CENTER = p("app", "src", "main", "java", "app", "dsh", "mobile", "PermissionCenterActivity.kt")
@@ -70,7 +71,7 @@ scr = read(SCR)
 scr_code = code_only(scr)
 gk = read(GATEKEEPER)
 seed = read(SEED)
-catalog = read(CATALOG)
+catalog = _catalog_text()
 sensitive = read(SENSITIVE)
 center = read(CENTER)
 layout = read(LAYOUT)
@@ -506,7 +507,7 @@ check(
 )
 
 # ── 4i. 目录与种子对口 ────────────────────────────────────────────
-cat_all = read(CATALOG)
+cat_all = _catalog_text()
 check("catalog lists node endpoint", '"/dev/node"' in cat_all)
 check("catalog root params include content", "content | appops" in cat_all)
 seed_all = read(SEED)

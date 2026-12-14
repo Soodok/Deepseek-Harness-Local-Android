@@ -17,6 +17,7 @@ fun UpdateFailure.textRes(): Int = when (this) {
     UpdateFailure.Channel -> R.string.update_fail_channel
     UpdateFailure.TooOld -> R.string.update_fail_too_old
     UpdateFailure.NoAsset -> R.string.update_fail_no_asset
+    UpdateFailure.DebugNotPublished -> R.string.update_fail_debug_not_published
 }
 
 /** 失败态的人话描述；非失败态返回空串（调用方按状态自行处理）。 */

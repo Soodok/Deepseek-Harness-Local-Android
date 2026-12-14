@@ -26,6 +26,7 @@
 import os
 import re
 import sys
+from _catalog_src import read_catalog as _catalog_text
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 JAVA = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile")
@@ -215,8 +216,8 @@ def main():
     # docs/CAPABILITY_MAP.md 里写的「假绿」：断言只看实现，不看暴露面。
     pca_p = os.path.join(JAVA, "PermissionCenterActivity.kt")
     pca = strip_comments(read(pca_p))
-    cat_p = os.path.join(JAVA, "engine", "EndpointCatalog.kt")
-    cat = strip_comments(read(cat_p))
+    cat_p_p = None  # 拆分后改用 _catalog_text()（见 _catalog_src.py）
+    cat = strip_comments(_catalog_text())
     seed_p = os.path.join(JAVA, "engine", "AgentContextSeed.kt")
     seed = strip_comments(read(seed_p))
 

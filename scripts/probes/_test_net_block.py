@@ -17,6 +17,7 @@
 import pathlib
 import re
 import sys
+from _catalog_src import read_catalog as _catalog_text
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 APP = ROOT / "app/src/main/java/app/dsh/mobile"
@@ -112,7 +113,7 @@ bridge = read(APP / "engine/AgentBridge.kt")
 check("route POST /dev/net is registered", '"POST /dev/net" to Route("POST")' in bridge)
 check("route GET /dev/net is registered", '"GET /dev/net" to Route("GET")' in bridge)
 
-catalog = read(APP / "engine/EndpointCatalog.kt")
+catalog = _catalog_text()
 check("catalog documents the net endpoint", '"net", "POST", "/dev/net"' in catalog)
 check("catalog documents op list", "op=status|list|block|unblock" in catalog)
 check("catalog warns ping is not a valid check", "不要用 ping 验证成败" in catalog)

@@ -25,6 +25,14 @@
     <string name="btn_hide">Hide</string>
     <string name="btn_back">← Home</string>
     <string name="status_preview">Preview · 127.0.0.1:%1$d</string>
+    <!-- 自带内核（-PwithGecko=true）网页宿主的少量文案 -->
+    <string name="low_browser_booting">Starting the built-in browser engine…</string>
+    <string name="low_browser_title">Built-in browser</string>
+    <string name="low_browser_load_failed">Page failed to load</string>
+    <string name="low_browser_crashed">The page crashed. Tap to retry.</string>
+    <string name="low_browser_killed">The page was reclaimed by the system. Tap to retry.</string>
+    <string name="low_browser_engine_failed">Engine error: %1$s</string>
+    <string name="low_browser_unavailable">This build has no built-in browser engine. Install the standard build.</string>
     <string name="menu_title">Settings</string>
     <string name="menu_landscape">Landscape mode</string>
     <string name="menu_hide_toolbar">Hide toolbar</string>
@@ -1016,6 +1024,7 @@
     <string name="update_fail_too_old">This build is too old for the channel</string>
     <string name="update_fail_no_asset">No package matches this device</string>
     <string name="update_fail_unknown">Update check failed</string>
+    <string name="update_fail_debug_not_published">Debug builds are no longer published. Install the release-signed build from the Releases page to keep getting updates.</string>
     <string name="about_update_install_failed">Install failed: %1$s</string>
     <string name="about_update_tap_hint">Downloading in the background · check the notification</string>
     <string name="about_runtime_bg_started">Runtime update running in background — progress in notifications</string>

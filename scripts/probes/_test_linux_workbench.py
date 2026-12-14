@@ -25,6 +25,7 @@ import io
 import os
 import re
 import sys
+from _catalog_src import read_catalog as _catalog_text
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 checks = 0
@@ -101,7 +102,7 @@ UI_C = kt_code(UI)
 GATE = read("app/src/main/java/app/dsh/mobile/engine/CapabilityGate.kt")
 GATE_C = kt_code(GATE)
 BRIDGE_C = kt_code(read("app/src/main/java/app/dsh/mobile/engine/AgentBridge.kt"))
-EPC = read("app/src/main/java/app/dsh/mobile/engine/EndpointCatalog.kt")
+EPC = _catalog_text()
 EPC_C = kt_code(EPC)
 ENGINE_C = kt_code(read("app/src/main/java/app/dsh/mobile/engine/EngineConfig.kt"))
 PERM_C = kt_code(read("app/src/main/java/app/dsh/mobile/PermissionCenterActivity.kt"))
@@ -476,9 +477,15 @@ ok("I1 引导卡三步齐全，标记由状态函数给（不写死）",
    "三步对应页面上三个真实区块；标记写死的话缺依赖时第 3 步不会高亮")
 
 # I2 就绪后整块消失（不占地、不反复打扰）
+# 971b09dc（2026-12-04 perf(linux) 首屏先出骨架）把 LOADING 也纳入了「整块不出」：
+# 读盘还没有可信的「当前第几步」时，画一条假进度比不画更糟。断言跟着放宽到
+# READY 或 READY/LOADING —— 但必须仍然是「满足即 GONE」，否则就退化成常驻占位。
+_I2_GONE = (r"setupCard\.visibility\s*=\s*"
+            r"if\s*\(state\.phase\s*==\s*Phase\.READY"
+            r"(?:\s*\|\|\s*state\.phase\s*==\s*Phase\.LOADING)?\)"
+            r"\s*View\.GONE\s*else\s*View\.VISIBLE")
 ok("I2 就绪态引导整块不占位（不是靠用户手动收起）",
-   re.search(r"setupCard\.visibility = if \(state\.phase == Phase\.READY\) "
-             r"View\.GONE else View\.VISIBLE", VIEW_C) is not None,
+   re.search(_I2_GONE, VIEW_C) is not None,
    "单页滚动里引导常驻会顶掉真正内容")
 
 # I3 缺依赖态直接给「补齐依赖」

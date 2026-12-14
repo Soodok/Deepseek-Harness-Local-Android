@@ -13,6 +13,7 @@
 import pathlib
 import struct
 import sys
+from _catalog_src import read_catalog as _catalog_text
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 APP = ROOT / "app/src/main/java/app/dsh/mobile"
@@ -230,7 +231,7 @@ check("runSu no longer does a blocking readText after waitFor",
 check("runSu joins the reader before returning", "reader.join(" in su_body)
 check("runSu drains with a bounded chunk loop", "CharArray(8192)" in su_body)
 
-catalog = read(APP / "engine/EndpointCatalog.kt")
+catalog = _catalog_text()
 check("catalog documents format=text|binary", "format=text|binary" in catalog)
 check("catalog warns that tail slicing is the default", "256KB" in catalog)
 check("catalog states frames are HCI not app-level", "HCI 帧" in catalog)

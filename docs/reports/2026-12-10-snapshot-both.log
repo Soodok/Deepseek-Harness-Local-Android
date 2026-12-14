@@ -1,0 +1,26 @@
+# 2026-12-10 双设备快照 2026-12-11T00:19:46Z
+== 真机 arm64 (192.168.101.21:9000) ==
+MATRIX PASS=39 FAIL=0 TOTAL=39
+M3_MATRIX PASS=14 FAIL=0 TOTAL=14
+M7_MATRIX PASS=10 FAIL=0 TOTAL=10
+===== SUMMARY =====
+A=PASS
+B=PASS
+C=PASS
+D=SKIP (arch)
+DELIVERABLE_GATE=PASS
+== 模拟器 x86_64 (emulator-5570) ==
+MATRIX PASS=42 FAIL=0 TOTAL=42
+PRECHECK_FAIL INIT not executable (try: chmod 755 /data/local/tmp/miniinit): /data/local/tmp/miniinit
+M7_MATRIX PASS=10 FAIL=0 TOTAL=10
+===== SUMMARY =====
+A=PASS
+B=PASS
+C=PASS
+D=PASS
+DELIVERABLE_GATE=PASS
+
+# 注：上面模拟器 M3 那行 PRECHECK_FAIL 是「miniinit 丢执行位」造成的前置失败，
+# 不是能力退化。执行 `SERIAL=emulator-5570 ABI=x86_64 bash scripts/bootstrap_device.sh`
+# 后（本轮新增的「设备侧补执行位」段生效），复跑：
+#   M3_MATRIX PASS=14 FAIL=0 TOTAL=14

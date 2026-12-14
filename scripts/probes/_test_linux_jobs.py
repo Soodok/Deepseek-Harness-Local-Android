@@ -35,11 +35,12 @@ import io
 import os
 import re
 import sys
+from _catalog_src import read_catalog as _catalog_text
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 JOBSCAP = os.path.join(ROOT, 'app', 'src', 'main', 'java', 'app', 'dsh', 'mobile', 'engine', 'cap', 'JobsCap.kt')
 BRIDGE = os.path.join(ROOT, 'app', 'src', 'main', 'java', 'app', 'dsh', 'mobile', 'engine', 'AgentBridge.kt')
-CATALOG = os.path.join(ROOT, 'app', 'src', 'main', 'java', 'app', 'dsh', 'mobile', 'engine', 'EndpointCatalog.kt')
+CATALOG = None  # 拆分后改用 _catalog_text()（见 _catalog_src.py）
 ENGINECFG = os.path.join(ROOT, 'app', 'src', 'main', 'java', 'app', 'dsh', 'mobile', 'engine', 'EngineConfig.kt')
 GATE = os.path.join(ROOT, 'app', 'src', 'main', 'assets', 'gates', 'dev-jobs')
 
@@ -130,7 +131,7 @@ def main():
     cap_raw = read(JOBSCAP)
     cap = strip_comments(cap_raw)
     bridge = strip_comments(read(BRIDGE))
-    catalog = strip_comments(read(CATALOG))
+    catalog = strip_comments(_catalog_text())
     cfg = strip_comments(read(ENGINECFG))
 
     print('\n=== A 门禁：每个方法第一行都要查 cap.linux ===')

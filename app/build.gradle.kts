@@ -12,6 +12,17 @@ plugins {
 // 构建目标 ABI 可由 -Pabi=x86_64 覆盖（CI 双架构矩阵 / 模拟器测试用），默认真机 arm64
 val targetAbi = (project.findProperty("abi") as String?) ?: "arm64-v8a"
 
+// ── 自带网页内核（Gecko）开关 ─────────────────────────────────────────────
+// -PwithGecko=true 时打进 GeckoView 并要求使用 LowBrowserActivity；
+// 默认 false，标准包不含任何内核依赖，体积与产物与以前完全一致。
+//
+// 为什么不用 product flavor：本项目 CI 与发布脚本大量依赖 assembleDebug /
+// assembleRelease 这类**不带变体前缀**的任务名与 APK 路径，加 flavor 会把它们
+// 全部改写成 assembleStandardDebug / apk/standard/debug/...，改动面远大于收益。
+// 用属性开关把「内核只出现在用户显式要求的构建里」这件事做到同样效果，
+// 而默认构建保持零影响。等 low 包真的要进入发布矩阵，再迁移到 flavor。
+val withGecko = (project.findProperty("withGecko") as String?) == "true"
+
 // ── 自动更新链接：Fork 构建自动指向 Fork ─────────────────────────────────
 // Soodok 上游构建原样保留；Fork 构建（GITHUB_REPOSITORY owner != Soodok）时
 // 由 scripts/apply-fork-links.py 用正则把 Soodok/Deepseek-Harness-Local-Android
@@ -224,6 +235,12 @@ tasks.matching { it.name.startsWith("process") && it.name.endsWith("Resources") 
 
 android {
     namespace = "app.dsh.mobile"
+
+    // 内核宿主实现按开关二选一：gecko 版真正接 GeckoView，nogecko 版是同名空壳，
+    // 这样 AndroidManifest 可以无条件声明 LowBrowserActivity，标准包也不会缺类。
+    sourceSets.getByName("main") {
+        java.srcDir(if (withGecko) "src/gecko/java" else "src/nogecko/java")
+    }
     // CI 上 compileSdk=35；本地 SDK 只有 33/36/36.1 时可临时降/升到此值，
     // compileSdk 仅决定编译期 API 可见性，不影响运行时行为（targetSdk=28 才是生效阈值）。
     compileSdk = 36
@@ -234,8 +251,15 @@ android {
     // 本地 / CI / 文档三处的版本号才对得上，构建产物也可复现。
     ndkVersion = "26.1.10909125"
 
+    buildFeatures {
+        // 需要 BuildConfig.HAS_GECKO：MainActivity 据此把启动交给 LowBrowserActivity。
+        // 默认构建的字段值是 false，行为与之前完全一致。
+        buildConfig = true
+    }
+
     defaultConfig {
         applicationId = "app.dsh.mobile"
+        buildConfigField("boolean", "HAS_GECKO", withGecko.toString())
         minSdk = 26
         // 关键决策：targetSdk 28 —— sideload 分发，豁免 Android 10+ 的 W^X 限制，
         // 允许从 filesDir 直接 execve bionic 二进制（Termux 同款策略）。
@@ -514,6 +538,11 @@ android {
         }
     }
 
+    // 单测里 android.util.Log 等 stub 返回默认值而不是抛 "not mocked"
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -678,6 +707,15 @@ val prepareRuntimeAssets by tasks.registering {
                 projRoot,
                 if (abi == "x86_64") "_runtime_bak/rt-x86_64-current.zip" else "_runtime_bak/rt-arm64-work.zip",
             )
+            // -PruntimeZip 指到不存在的文件时必须在**这里**就说清楚。否则下面的
+            // zipText 只会返回空串，报出「lacks the PTC patch / lacks the WebView
+            // polyfill」这类假结论，把人引向「补丁丢了」而不是「路径写错了」
+            // （2026-12-07 实测踩到：探针把 zip 写到 E:\e\tmp 却传了 E:\tmp）。
+            if (zipOverride != null && !zipOverride.isFile) {
+                throw GradleException(
+                    "runtime: -PruntimeZip points to a missing file: ${zipOverride.absolutePath}",
+                )
+            }
             val src = zipOverride
                 ?: listOf(bakMain, bakRaw, legacyZip).firstOrNull { it.isFile }
                 ?: throw GradleException(
@@ -724,18 +762,78 @@ val prepareRuntimeAssets by tasks.registering {
             // CI three times in a row. Only patch-webview-polyfill.py owns the
             // version - every validator must accept any vN.
             val polyVer = Regex("legacy-webview polyfill v[0-9]+").find(poly)?.value
+            // [capability-coverage] 需求跟着**前端真实用到的 API** 走（issue #129 复发类）。
+            // 只断言三个与 canParse 无关的标记，会让「polyfill 退回 v4 + 前端已用
+            // URL.canParse」的包**全绿发出**，在旧 WebView 上必崩；而无条件要求
+            // canParse 又会把「前端没用过 + v4 补丁」的正确产物假红（x86_64 实测 0 处）。
+            // 逐文件读、命中即止：前端 assets 合计约 4.6 MB，拼成一个字符串再
+            // contains 会把构建期的内存与耗时放大十倍，而这些 API 几乎总在头几个文件里。
+            val frontendAssets = zfEntries(src)
+                .filter { it.startsWith("lib/node_modules/@deepseek-ai/dsh-web-frontend/dist/assets/") }
+                .filter { it.endsWith(".js") }
+            fun frontendUses(api: String): Boolean = runCatching {
+                ZipFile(src).use { zf ->
+                    frontendAssets.any { name ->
+                        val entry = zf.getEntry(name) ?: return@any false
+                        zf.getInputStream(entry).bufferedReader().use { it.readText().contains(api) }
+                    }
+                }
+            }.getOrDefault(false)
+            // 右侧必须是 polyfill 里的**定义原文**（def(...) 用单引号），不是 API 名字：
+            // polyfill 顶部的版本注释里也写着这些名字，只判名字会把「定义被删、
+            // 注释还在」判成绿（2026-12-07 的负向对照正是这么假绿过一次）。
+            val capabilityCases = listOf(
+                "URL.canParse" to "def(URL, 'canParse'",
+                "URL.parse" to "def(URL, 'parse'",
+                "Promise.withResolvers" to "def(Promise, 'withResolvers'",
+                "AbortSignal.any" to "def(AbortSignal, 'any'",
+                "AbortSignal.prototype.throwIfAborted" to "def(AbortSignal.prototype, 'throwIfAborted'",
+                "structuredClone" to "globalThis.structuredClone =",
+                "Object.hasOwn" to "def(Object, 'hasOwn'",
+                "Object.groupBy" to "def(Object, 'groupBy'",
+                "Array.fromAsync" to "def(Array, 'fromAsync'",
+                "String.prototype.replaceAll" to "def(String.prototype, 'replaceAll'",
+                "Array.prototype.at" to "def(Array.prototype, 'at'",
+                "Array.prototype.findLast" to "def(Array.prototype, 'findLast'",
+            )
+            val coverageMissing = capabilityCases.filter { (api, mark) ->
+                frontendUses(api) && !poly.contains(mark)
+            }.map { it.first }
             val polyOk = polyVer != null &&
                 poly.contains("throwIfAborted") &&
                 poly.contains("AbortSignal.any") &&
-                poly.contains("Promise.withResolvers")
+                poly.contains("Promise.withResolvers") &&
+                coverageMissing.isEmpty()
             if (!polyOk) {
                 throw GradleException(
                     "runtime: ${src.name} lacks the WebView polyfill" +
                         (if (polyVer != null) " (found $polyVer but capability markers are missing)" else "") +
+                        (if (coverageMissing.isNotEmpty())
+                            " (polyfill misses API(s) the frontend uses: ${coverageMissing.joinToString()})" else "") +
                         ". Build it with scripts/build-runtime.sh.",
                 )
             }
-            logger.lifecycle("runtime: webview polyfill $polyVer")
+            logger.lifecycle("runtime: webview polyfill $polyVer [capability-coverage] assets=${frontendAssets.size}")
+
+            // 白屏两条补丁（反馈 80fd70d6a5c9 / issue #138）必须**在包里**才算修：
+            // collect 里接一次线不代表产物带补丁。build-runtime.sh 的 verify_zip 已经
+            // 断言这两条，但 APK 侧此前只验 PTC / polyfill / sharp —— 2026-12-07 实测：
+            // 用 beta.36 arm64 的原始 zip 打 debug 包**全绿**，而那个包里两条补丁都没有，
+            // 装上去白屏照旧。所以这里补齐同样两条。
+            val noStoreOk = zipText(src, "lib/node_modules/@deepseek-ai/dsh-host-frontend-static/lib/index.js")
+                .contains("no-store")
+            val diagOk = zipText(src, "lib/node_modules/@deepseek-ai/dsh-client-modules/lib/index.js")
+                .contains("[diagnostics: script tags: ")
+            if (!noStoreOk || !diagOk) {
+                throw GradleException(
+                    "runtime: ${src.name} lacks the cold-start white-screen patch(es): " +
+                        (if (!noStoreOk) "frontend-static no-store " else "") +
+                        (if (!diagOk) "client-modules diagnostics " else "") +
+                        "- run scripts/patch-frontend-static-no-store.py / " +
+                        "scripts/patch-client-modules-diagnostics.py against the runtime.",
+                )
+            }
+            logger.lifecycle("runtime: white-screen patches present (no-store + diagnostics)")
 
             // [sharp] On Android the ONLY loadable sharp variant is the wasm fallback
             // (@img/sharp-wasm32), reached via the android-arm64 case that
@@ -872,6 +970,21 @@ tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }
 
 dependencies {
     implementation(project(":flutter"))
+    // 自带网页内核：只在 -PwithGecko=true 时进依赖图，标准包不受任何影响。
+    //
+    // 选 GeckoView 而不是 Cefrium 的依据（同机实测，见
+    // docs/reports/2026-12-04-builtin-browser-feasibility.md §五之九）：
+    //   arm64 release 空壳包 85.5 MB vs 154.8 MB、连续运行不崩 vs 每次启动必崩。
+    // 版本与 DSH-APP/DSHA 的 low 变体保持一致，那套宿主代码（MIT）可直接借鉴。
+    if (withGecko) {
+        // ★ 必须排掉 GeckoView 带的 kotlin-stdlib 2.2.x：本项目 Kotlin 编译器是 1.9.24，
+        //   读到 2.2.0 的 metadata 会直接 "incompatible version of Kotlin" 报错，
+        //   连本文件里的基本语法都解释不了（报的错会指到 apply/gravity 这些无关行）。
+        //   GeckoView 的对外 API 全是 Java，运行时只需一个能用的 stdlib。
+        implementation("org.mozilla.geckoview:geckoview-$targetAbi:143.0.20251003115653") {
+            exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
+        }
+    }
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     // 扩展中心解包链路：Termux .deb 的 data.tar.xz 解码（纯 Java 实现，~110KB）
     implementation("org.tukaani:xz:1.10")
@@ -934,7 +1047,7 @@ dependencies {
     // 的逻辑必须能在本机跑，不能只靠 py 探针读源码 —— 探针只能证明「代码长这样」，
     // 证明不了「跑起来是这个结果」。junit4 + 纯 kotlin stdlib 足够，不引 Robolectric。
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20240303") // JVM tests need a real JSON parser.
 }
 
 // ---------------------------------------------------------------------------

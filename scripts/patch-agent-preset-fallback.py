@@ -106,6 +106,41 @@ PATCHED = (
 )
 
 
+# 0.3 起 resolve() 改用 requested(id)（它内部做 id ?? defaultId，并在都没有时抛
+# agent-preset/no-default），其余三行未变。ANCHOR/PATCHED 只差第一行，语义一致。
+ANCHOR_V03 = (
+    "\t\tasync resolve(id) {\n"
+    "\t\t\tconst wanted = this.requested(id);\n"
+    "\t\t\tconst record = this.definitions.get(wanted);\n"
+    "\t\t\tif (record === void 0) throw new RemoteError(\"agent-preset/not-found\", "
+    "`Unknown agent preset: ${wanted}`, {\n"
+    "\t\t\t\tagentPreset: wanted,\n"
+    "\t\t\t\tavailable: [...this.definitions.keys()]\n"
+    "\t\t\t});\n"
+)
+
+PATCHED_V03 = (
+    "\t\tasync resolve(id) {\n"
+    "\t\t\tconst wanted = this.requested(id);\n"
+    "\t\t\tlet record = this.definitions.get(wanted);\n"
+    "\t\t\t// " + MARK + "\n"
+    "\t\t\t// 会话记录里的 preset 引用可能指向已删除/改名的预设。上游在这里抛\n"
+    "\t\t\t// agent-preset/not-found，而调用方 composeAgent() 没有 try/catch，\n"
+    "\t\t\t// 于是一个会话的预设失效会让整个会话列表渲染失败（标题显示 session id、\n"
+    "\t\t\t// 消息布局错位）。降级到默认预设：会话本体都在，继续可用。\n"
+    "\t\t\tlet fellBackFrom = null;\n"
+    "\t\t\tif (record === void 0) {\n"
+    "\t\t\t\tconst fallback = this.definitions.get(this.defaultId);\n"
+    "\t\t\t\tif (fallback === void 0) throw new RemoteError(\"agent-preset/not-found\", "
+    "`Unknown agent preset: ${wanted}`, {\n"
+    "\t\t\t\t\tagentPreset: wanted,\n"
+    "\t\t\t\t\tavailable: [...this.definitions.keys()]\n"
+    "\t\t\t\t});\n"
+    "\t\t\t\trecord = fallback;\n"
+    "\t\t\t\tfellBackFrom = wanted;\n"
+    "\t\t\t}\n"
+)
+
 OLD_DIAG = (
         "\t\t\tconst broken = await this.diagnostic(record);\n"
         "\t\t\treturn {\n"
@@ -132,13 +167,18 @@ def patch_text(text: str) -> tuple[str, list[str]]:
     if MARK in text:
         return text, ["already"]
 
-    if ANCHOR not in text:
+    # 两代形态二选一：0.2.x 是 const wanted = id ?? this.defaultId，
+    # 0.3 起是 const wanted = this.requested(id)。只接受恰好命中一代。
+    if ANCHOR in text and ANCHOR_V03 not in text:
+        text = text.replace(ANCHOR, PATCHED, 1)
+    elif ANCHOR_V03 in text and ANCHOR not in text:
+        text = text.replace(ANCHOR_V03, PATCHED_V03, 1)
+    else:
         raise SystemExit(
-            "错误：找不到 resolve() 的锚点。上游形态已变（升级了包版本？），"
-            "请重新核对 lib/index.js 里 async resolve(id) 的实现再更新本补丁。"
+            "错误：找不到 resolve() 的锚点（旧形态 %d 次 / 0.3 形态 %d 次）。上游形态已变"
+            "（升级了包版本？），请重新核对 lib/index.js 里 async resolve(id) 的实现再更新本补丁。"
+            % (text.count(ANCHOR), text.count(ANCHOR_V03))
         )
-
-    text = text.replace(ANCHOR, PATCHED, 1)
     applied.append("resolve() falls back to the default preset")
 
     # 诊断信息里带上降级来源，保证「不静默」

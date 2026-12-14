@@ -16,6 +16,7 @@ import io
 import os
 import re
 import sys
+from _catalog_src import read_catalog as _catalog_text
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 fails = []
@@ -69,7 +70,7 @@ bridge = read("app/src/main/java/app/dsh/mobile/engine/AgentBridge.kt")
 gates_kt = read("app/src/main/java/app/dsh/mobile/engine/EngineConfig.kt")
 perm_center = read("app/src/main/java/app/dsh/mobile/PermissionCenterActivity.kt")
 perm_layout = read("app/src/main/res/layout/activity_permission_center.xml")
-catalog = read("app/src/main/java/app/dsh/mobile/engine/EndpointCatalog.kt")
+catalog = _catalog_text()
 gate_kt = read("app/src/main/java/app/dsh/mobile/engine/CapabilityGate.kt")
 
 # ============ 1. 门脚本 ============

@@ -229,12 +229,16 @@ git rev-list --objects --all | grep -E "dsh-debug\.(keystore|fingerprint)"   # �
 
 ## 4. CI 行为
 
+> **2026-12-04 起发布页只发 arm64-v8a**：debug 与 x86_64 仍然构建（用于资产、
+> ABI、签名校验与模拟器自测），但上传前被物理剔除。x86_64 只是电脑模拟器用，
+> 手机用户看不出该下哪个，下错会报 `INSTALL_FAILED_NO_MATCHING_ABIS`。
+
 | 触发 | 行为 |
 |---|---|
 | push 分支（非 main）/ PR | 构建双架构 × full/noruntime 的 **debug**（无签名材料时不跑 release） |
-| push `main` | 构建 8 个变体，**edge 只发布 4 个 noruntime**（debug + release）；缺 secrets 时该腿失败并提示 |
-| 每日 01:30（Asia/Shanghai） | 构建 8 个变体 → **preview** 滚动预发布（debug + release，full + noruntime；需要 `RELEASE_*` 才能凑齐 8 个） |
-| push tag `v<major>.<minor>.<patch>` | 必须 `RELEASE_*`；构建 8 个 APK + 2 个 runtime zip，`publish-release` 发布并归档（`prerelease: false`） |
+| push `main` | 构建 8 个变体，**edge 只发布 1 个**（arm64 release-noruntime）；缺 secrets 时该腿失败并提示 |
+| 每日 01:30（Asia/Shanghai） | 构建 8 个变体 → **preview** 只发布 2 个（arm64 full + noruntime） |
+| push tag `v<major>.<minor>.<patch>` | 必须 `RELEASE_*`；构建 8 个 APK + 2 个 runtime zip，`publish-release` 只发布 **2 个 arm64 APK** 并归档（`prerelease: false`） |
 | push tag `v<major>.<minor>.<patch>-<预发布标识>` | 同上，但 Release 标 `prerelease: true`（试发行）；不出现在 `releases/latest` |
 | tag 且通过 | `runtime-index.json`（+ `.sig`，Phase 4）随 tag 发布；App 通过 `releases/latest/download/` 读取 |
 
@@ -306,8 +310,9 @@ runtime-x86_64.zip
   构建与依赖 / CI/CD / 文档 / 测试 / 代码风格 / 其他。
 - **版本信息**：tag、`versionName`、`versionCode`、提交短 SHA、提交数量、构建时间（UTC）、
   架构、签名方式、内置 `dsh-hardssh` 的 npm 版本（`HARDSSH_VERSION`）。
-- **安装包表**：每个 APK 的架构（arm64-v8a / x86_64）、类型（release / debug）、大小、
-  SHA-256，方便下载后校验。
+- **安装包表**：每个已发布 APK 的架构（发布页只有 arm64-v8a）、类型（release）、大小、
+  SHA-256，方便下载后校验。表里列出的与真正上传的资产一一对应 ——
+  debug 与 x86_64 在生成说明之前就被移除。
 - **签名与安装**：正式 / debug 签名区别、旧证书升级失败时的处理、`apksigner` 校验命令；
   末尾附「本次更新贡献者」与「项目累计 Top 10」两张清单，以及 GitHub compare 链接；CI 通过 GitHub API（compare / contributors）把贡献者映射为 GitHub 账号链接，API 不可用时回退纯 git 名称。
 

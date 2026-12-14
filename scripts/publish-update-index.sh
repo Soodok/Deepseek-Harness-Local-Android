@@ -20,6 +20,10 @@ APK_DIR="apk"
 OUT_DIR="release"
 NOTES_URL=""
 MIN_APP_CODE="0"
+# 2026-12-04 用户决策：发布渠道只发 release 签名包，不再外发 debug。
+# 索引必须跟着收窄 —— 否则 debuggable 的开发包去做自动更新时，会拿到一条
+# 指向已经被剔除的 debug 资产的记录，下载必 404。
+ONLY_VARIANT="release"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -29,6 +33,7 @@ while [[ $# -gt 0 ]]; do
     --out-dir) OUT_DIR="$2"; shift 2 ;;
     --notes-url) NOTES_URL="$2"; shift 2 ;;
     --min-app-version-code) MIN_APP_CODE="$2"; shift 2 ;;
+    --only-variant) ONLY_VARIANT="$2"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -80,6 +85,10 @@ if ! grep -q "PRIVATE KEY" "$KEY"; then
 fi
 chmod 600 "$KEY"
 
+# --only-variant 传空串表示不过滤（保留给以后可能出现的特殊渠道）
+ONLY_ARGS=()
+if [ -n "$ONLY_VARIANT" ]; then ONLY_ARGS=(--only-variant "$ONLY_VARIANT"); fi
+
 python3 scripts/write-update-index.py \
   --apk-dir "$APK_DIR" \
   --version-code "$C" \
@@ -88,6 +97,7 @@ python3 scripts/write-update-index.py \
   --channel "$CHANNEL" \
   --min-app-version-code "$MIN_APP_CODE" \
   --notes-url "$NOTES_URL" \
+  "${ONLY_ARGS[@]}" \
   --out "$OUT_DIR/update-index.json"
 
 python3 scripts/sign-runtime-index.py --key "$KEY" \

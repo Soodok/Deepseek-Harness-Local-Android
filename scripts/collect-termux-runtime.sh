@@ -138,7 +138,17 @@ rm -rf "$ROOT/data"
 # dsh-deepseek-account-platform / dsh-office-to-pdf 与四个 experimental-agent-team。
 # 新增包均无原生依赖（唯一 .wasm 是 libreoffice-kit-wasm 的 soffice.wasm，
 # 由 make-lite-runtime.py 在 lite 包里剥掉），node-pty/koffi 打桩路径不变。
-DSH_VERSION="${DSH_VERSION:-0.2.2-rc.3}"
+# v1.7.x 升级到 0.2.2-rc.5（2026-12-07）：rc.3 → rc.5 依赖清单不变（91 项、
+# @deepseek-ai 下 338 包），只有 14 个包内容变了。补丁锚点文件里仅两份字节变化：
+#   · session-persistence worker.cjs  错误码表多一项 CONTENT_REFUSED，
+#                                     `link: node_fs_promises.link,` 属性仍命中
+#   · llm-deepseek lib/index.js       新增 refusal 停止原因分支，transport 补丁五项
+#                                     在未打补丁的副本上实打全部命中
+# 其余锚点文件（ptc-runtime-node / fs-local / attachment-local / web-frontend /
+# session-persistence index.js / subprocess-local / agent-preset-registry /
+# sandbox-local / plugin-manager / api-session-controller /
+# client-ui-conversation）与 rc.3 字节相同。
+DSH_VERSION="${DSH_VERSION:-0.2.2-rc.5}"
 mkdir -p "$WORK/bundle" && cd "$WORK/bundle"
 printf '{"name":"dsh-runtime","private":true,"dependencies":{"@deepseek-ai/dsh":"%s"}}' \
   "$DSH_VERSION" > package.json
@@ -212,6 +222,30 @@ if command -v python3 >/dev/null 2>&1; then
   python3 "$SCRIPTS_DIR/patch-webview-syntax-floor.py" "$ROOT" \
     || echo "WARN: webview syntax floor patch failed (低版本 WebView 会白屏，需人工确认)"
   python3 "$SCRIPTS_DIR/patch-webview-polyfill.py" || echo "WARN: webview polyfill patch failed"
+  # 首页响应必须 no-store（反馈 80fd70d6a5c9 冷启白屏）。
+  #
+  # 首页是按请求**现场渲染**的 shell，里面的 bundle URL 带 rev（由文件元信息哈希
+  # 得出）。静态资源都有 no-cache + etag，唯独首页没有任何缓存指令 —— 一旦被缓存，
+  # 缓存的是一组会失效的 URL。这条与 polyfill 一样属于「漏打就必现故障」，所以是
+  # fail-fast（不是 WARN）：静默跳过的成本远高于构建失败。
+  python3 "$SCRIPTS_DIR/patch-frontend-static-no-store.py" \
+    || { echo "错误：首页 no-store 补丁失败（冷启白屏未修）" >&2; exit 1; }
+  # 白屏时唯一线索是「HTML did not preload」，它分不清「标签没渲染 / 被拦截 /
+  # 执行报错」三种原因（反馈 80fd70d6a5c9）。这条补丁把 script 标签、performance
+  # 条目与 SW 控制状态拼进同一条错误消息，属于可观测性改进；失败退化为原消息即可，
+  # 因此用 WARN 而不是 fail-fast —— 打不上也不会让故障更严重。
+  python3 "$SCRIPTS_DIR/patch-client-modules-diagnostics.py" \
+    || echo "WARN: client-modules 诊断补丁失败（白屏排障信息仍缺）"
+# [dsh-client-connection] 同源栅栏的 Android/Gecko 窄化（2026-12-14）。
+# 0.3 的 isTrustedApiRequest() 见 sec-fetch-site=cross-site 直接 403；系统 WebView
+# 的 loadUrl 标 none 没事，GeckoView 的 loadUri 恒标 cross-site，内核版首页因此
+# 拿到纯文本 forbidden。只要请求带 cookie 就放行到签名校验（外站 cross-site 请求
+# 拿不到 SameSite=Strict cookie，仍在同一行被拒）。锚点逐字相同且只出现一次。
+python3 "$SCRIPTS_DIR/patch-client-connection-trust.py" "$ROOT" || {
+  echo "错误：client-connection 同源栅栏补丁失败" >&2
+  exit 1
+}
+
 fi
 
 # [koffi] FFI 库：仅 glibc/x64 预编译。真实消费方只有 dsh-subprocess-local 的
@@ -646,41 +680,55 @@ echo "ripgrep 平台包注入 ok: @vscode/ripgrep-android-$NODE_ARCH/bin/rg"
 FSL="$NM/@deepseek-ai/dsh-fs-local/lib/index.js"
 node -e '
 const fs = require("fs");
-const p = process.argv[1];
-let s = fs.readFileSync(p, "utf8");
-const pat = /[ \t]*await linkFile\(tempPath, absolutePath\);/;
-if (!pat.test(s)) {
-  console.error("dsh-fs-local patch failed: linkFile call not found");
+const pathMod = require("path");
+const NM = process.argv[1];
+const LEGACY = pathMod.join(NM, "@deepseek-ai/dsh-fs-local/lib/index.js");
+const V03 = pathMod.join(NM, "@deepseek-ai/dsh-util-file-operations/lib/index.js");
+const ANDR_LEGACY = "\t\t\tif (process.platform === \"android\") {\n\t\t\t\t// Android SELinux forbids hard links (EACCES). Keep the\n\t\t\t\t// no-overwrite-create semantics with an lstat guard + atomic rename.\n\t\t\t\tlet existing;\n\t\t\t\ttry {\n\t\t\t\t\texisting = await inspectPublicationTarget(absolutePath);\n\t\t\t\t} catch (metadataError) {\n\t\t\t\t\tif (!isENOENT(metadataError) && !isENOTDIR(metadataError)) throw new FsError(`cannot write \"${createIfAbsent.displayPath}\": ${errorMessage(metadataError)}`, \"FS_IO_ERROR\", { cause: metadataError });\n\t\t\t\t}\n\t\t\t\tif (existing !== void 0) {\n\t\t\t\t\tif (!existing.isFile()) throw new FsError(`cannot write \"${createIfAbsent.displayPath}\": not a regular file`, \"FS_NOT_REGULAR_FILE\");\n\t\t\t\t\tthrow new FsError(`cannot overwrite existing \"${createIfAbsent.displayPath}\" without reading it first`, \"FS_NOT_OBSERVED\");\n\t\t\t\t}\n\t\t\t\tawait rename(tempPath, absolutePath);\n\t\t\t} else {\n\t\t\t\tawait linkFile(tempPath, absolutePath);\n\t\t\t}".split("\n").join("\n");
+const ANDR_V03 = "\t\t\t\tif (platform === \"android\") {\n\t\t\t\t\t// [dsh-android] Android SELinux forbids hard links (EACCES). Keep the\n\t\t\t\t\t// no-overwrite-create semantics with an lstat guard + atomic rename.\n\t\t\t\t\tlet existing;\n\t\t\t\t\ttry {\n\t\t\t\t\t\texisting = await (hooks.inspectPublicationTarget ?? ((target) => fs.lstat(target, { bigint: true })))(path);\n\t\t\t\t\t} catch (metadataError) {\n\t\t\t\t\t\tif (!absent(metadataError)) throw fail(\"FS_IO_ERROR\", `cannot write \"${display}\": ${messageOf(metadataError)}`, metadataError);\n\t\t\t\t\t}\n\t\t\t\t\tif (existing !== void 0 && existing !== null && !existing.isFile()) throw fail(\"FS_NOT_REGULAR_FILE\", `cannot write \"${display}\": not a regular file`);\n\t\t\t\t\tif (existing !== void 0 && existing !== null) throw fail(\"FS_NOT_OBSERVED\", `cannot overwrite existing \"${display}\" without reading it first`);\n\t\t\t\t\tawait fs.rename(tempPath, path);\n\t\t\t\t} else\n\t\t\t\t\tawait (hooks.linkFile ?? fs.link)(tempPath, path);".split("\n").join("\n");
+
+function patchLegacy() {
+  if (!fs.existsSync(LEGACY)) return false;
+  let s = fs.readFileSync(LEGACY, "utf8");
+  const pat = /[ \t]*await linkFile\(tempPath, absolutePath\);/;
+  if (!pat.test(s)) return false;
+  s = s.replace(pat, ANDR_LEGACY);
+  fs.writeFileSync(LEGACY, s);
+  return true;
+}
+
+function patchV03() {
+  if (!fs.existsSync(V03)) return false;
+  let s = fs.readFileSync(V03, "utf8");
+  const pat = /[ \t]*await \(hooks\.linkFile \?\? fs\.link\)\(tempPath, path\);/;
+  if (!pat.test(s)) return s.includes("await fs.rename(tempPath, path);");
+  s = s.replace(pat, ANDR_V03);
+  fs.writeFileSync(V03, s);
+  return true;
+}
+
+const didV03 = patchV03();
+const didLegacy = patchLegacy();
+if (!didV03 && !didLegacy) {
+  console.error("dsh-fs-local patch failed: createIfAbsent anchor not found in either generation");
   process.exit(1);
 }
-const andr = [
-"\t\t\tif (process.platform === \"android\") {",
-"\t\t\t\t// Android SELinux forbids hard links (EACCES). Keep the",
-"\t\t\t\t// no-overwrite-create semantics with an lstat guard + atomic rename.",
-"\t\t\t\tlet existing;",
-"\t\t\t\ttry {",
-"\t\t\t\t\texisting = await inspectPublicationTarget(absolutePath);",
-"\t\t\t\t} catch (metadataError) {",
-"\t\t\t\t\tif (!isENOENT(metadataError) && !isENOTDIR(metadataError)) throw new FsError(`cannot write \"${createIfAbsent.displayPath}\": ${errorMessage(metadataError)}`, \"FS_IO_ERROR\", { cause: metadataError });",
-"\t\t\t\t}",
-"\t\t\t\tif (existing !== void 0) {",
-"\t\t\t\t\tif (!existing.isFile()) throw new FsError(`cannot write \"${createIfAbsent.displayPath}\": not a regular file`, \"FS_NOT_REGULAR_FILE\");",
-"\t\t\t\t\tthrow new FsError(`cannot overwrite existing \"${createIfAbsent.displayPath}\" without reading it first`, \"FS_NOT_OBSERVED\");",
-"\t\t\t\t}",
-"\t\t\t\tawait rename(tempPath, absolutePath);",
-"\t\t\t} else {",
-"\t\t\t\tawait linkFile(tempPath, absolutePath);",
-"\t\t\t}",
-].join("\n");
-s = s.replace(pat, andr);
-fs.writeFileSync(p, s);
-const out = fs.readFileSync(p, "utf8");
-if (!out.includes("await rename(tempPath, absolutePath);")) {
-  console.error("dsh-fs-local patch failed: android branch not installed");
-  process.exit(1);
+if (didLegacy) {
+  const out = fs.readFileSync(LEGACY, "utf8");
+  if (!out.includes("await rename(tempPath, absolutePath);")) {
+    console.error("dsh-fs-local patch failed: android branch not installed");
+    process.exit(1);
+  }
 }
-console.log("dsh-fs-local patched ok: createIfAbsent -> lstat+rename");
-' "$FSL"
+if (didV03) {
+  const out = fs.readFileSync(V03, "utf8");
+  if (!out.includes("await fs.rename(tempPath, path);")) {
+    console.error("dsh-fs-local(v0.3) patch failed: android branch not installed");
+    process.exit(1);
+  }
+}
+console.log("dsh-fs-local patched ok: createIfAbsent -> lstat+rename (v0.3=" + didV03 + ", legacy=" + didLegacy + ")");
+' "$NM"
 
 # ---- 3.7 SONAME 别名副本（真机 m1.5 事故：bash 报 CANNOT LINK libreadline.so.8）----
 # Android linker 按 NEEDED 里记录的 SONAME 精确文件名查找；deb 只带完整版本号

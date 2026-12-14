@@ -31,6 +31,14 @@ class OpenBridge(private val ctx: Context) {
     fun share(absolutePath: String?, mime: String?): Boolean =
         dispatch(Intent.ACTION_SEND, absolutePath, mime)
 
+    /**
+     * 自带内核（Gecko）宿主用：WebExtension 收到桥消息后走同一条分发逻辑。
+     * 不复制一份实现 —— 权限、FileProvider 子树、异常兜底三处规则必须与
+     * WebView 的 [open]/[share] 完全一致，复制两份必然漂移。
+     */
+    fun dispatchFromHost(action: String, absolutePath: String?, mime: String?): Boolean =
+        dispatch(action, absolutePath, mime)
+
     private fun dispatch(action: String, absolutePath: String?, mime: String?): Boolean {
         if (absolutePath.isNullOrBlank()) return false
         return try {

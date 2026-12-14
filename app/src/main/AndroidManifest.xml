@@ -1463,6 +1463,16 @@
             </intent-filter>
         </activity>
 
+        <!-- 自带网页内核宿主（-PwithGecko=true 才有真实实现；标准包里是同名空壳，
+             被误启动只会提示「此版本不含内置内核」，不会 NoClassDefFoundError）。
+             不做 launcher：用户在「关于」里手动进入或由未来 low 包入口调起。 -->
+        <activity
+            android:name=".LowBrowserActivity"
+            android:exported="false"
+            android:label="@string/low_browser_title"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- 扩展包装包走统一 ApkInstaller + InstallResultReceiver（KIND_EXTENSION），
              不需要上游的 ExtensionApkInstallActivity 专用回调，故不注册。 -->
 

@@ -1,0 +1,10 @@
+== 1/4 前置检查
+  OK   /data/local/tmp/rootfs-x86/lib/ld-musl-x86_64.so.1
+  OK   /data/local/tmp/libdsh_alpine.so
+  OK   /data/local/tmp/amshook.dex
+== 2/4 容器文件视图门禁（m2_demo）
+M2_DEMO PASS=5 FAIL=0
+== 3/4 M7 骨架门禁（m7_demo）
+M7_DEMO PASS=4 FAIL=0
+== 4/4 汇总
+FULL_CHAIN RESULT=ALL_PASS

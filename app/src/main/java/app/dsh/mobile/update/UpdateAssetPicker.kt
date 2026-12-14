@@ -29,6 +29,25 @@ sealed interface PickResult {
 }
 
 /**
+ * 「同变体没有资产」归因为哪一种失败。
+ *
+ * debug 构建 + 本 ABI 的**正式包确实存在** = 发布侧不再发 debug 这一类，
+ * 是产品决策，用户该做的是装正式版；其余情况才是「这次发布缺了包」。
+ *
+ * 两个条件必须同时满足：只看 `debuggable` 会把「真的缺货」也说成「不再发布」，
+ * 用户照着提示去找正式包，结果那里也没有 —— 比原来的模糊文案更糟。
+ *
+ * 纯函数，便于单测（见 DebugNotPublishedTest）。
+ */
+fun classifyNoAsset(index: UpdateIndex, env: RuntimeEnv): UpdateFailure {
+    val releaseExists = index.assets.any {
+        it.variant == IndexAsset.VARIANT_RELEASE && it.abi == env.abi
+    }
+    return if (env.debuggable && releaseExists) UpdateFailure.DebugNotPublished
+    else UpdateFailure.NoAsset
+}
+
+/**
  * 资产选择（纯函数，不依赖 Android 框架 → 可被 `scripts/probes/_test_update_asset_picker.py`
  * 用同一套规则复刻断言）。
  *

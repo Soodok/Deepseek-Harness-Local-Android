@@ -569,6 +569,7 @@ Windows Git Bash 用 `gradle.bat` 替代 `./gradlew`。
 | [docs/android-agent-routes.zh.md](docs/android-agent-routes.zh.md) | Android Agent 路线对比长文 |
 | [docs/RELEASE.md](docs/RELEASE.md) | 签名、构建、发布流程 |
 | [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md) | 参考来源与致谢（含模块化方案说明） |
+| [docs/CODE_OPTIMIZATION.md](docs/CODE_OPTIMIZATION.md) | 代码优化清单（可感知优先，含实测数字与已否掉的方向） |
 
 ---
 

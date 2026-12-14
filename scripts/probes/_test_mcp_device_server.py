@@ -13,10 +13,11 @@ Each check names the failure it prevents.
 import re
 import sys
 from pathlib import Path
+from _catalog_src import read_catalog as _catalog_text
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "app/src/main/assets/tools/mcp-device.mjs"
-CATALOG = ROOT / "app/src/main/java/app/dsh/mobile/engine/EndpointCatalog.kt"
+CATALOG = None  # 拆分后改用 _catalog_text()（见 _catalog_src.py）
 ENGINE = ROOT / "app/src/main/java/app/dsh/mobile/engine/EngineConfig.kt"
 
 checks = []
@@ -153,7 +154,7 @@ check(
 # The catalog doubled POST /dev/sms with two different field names (`to` vs
 # `number`); PersonalCap.smsCompose only reads `to`, so the second entry
 # documented a request shape that cannot work.
-cat = read(CATALOG)
+cat = _catalog_text()
 sms_posts = re.findall(r'e\(\s*"sms",\s*"POST",\s*"/dev/sms"', cat)
 check(
     "catalog registers POST /dev/sms exactly once",

@@ -22,9 +22,10 @@ import io
 import os
 import re
 import sys
+from _catalog_src import read_catalog as _catalog_text
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CATALOG = os.path.join(ROOT, "app/src/main/java/app/dsh/mobile/engine/EndpointCatalog.kt")
+CATALOG = None  # 改由 _catalog_text() 读取（拆分后见 _catalog_src.py）
 SEED = os.path.join(ROOT, "app/src/main/java/app/dsh/mobile/engine/AgentContextSeed.kt")
 GATE_DEV = os.path.join(ROOT, "app/src/main/assets/gates/dev")
 
@@ -172,7 +173,7 @@ def score(entry: tuple[str, str, str], words: list[str],
 
 
 def main() -> int:
-    catalog = read(CATALOG)
+    catalog = _catalog_text()
     seed = read(SEED)
     gate = read(GATE_DEV)
     catalog_code = strip_comments(catalog)

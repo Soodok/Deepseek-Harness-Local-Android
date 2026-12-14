@@ -1,5 +1,300 @@
 # DSH Android · 交接文档
 
+## 2026-12-14 原生聊天重构复核与主线同步
+
+- `feat/flutter-native-chat` 开始时干净，`e967c3ca`（beta.200/575）已保留到本地 `backup/native-chat-pre-main-20261214-e967c3ca`。上次整合的共同祖先为 `971b09dc`。本地 `main` 为 `f2d53df2`，`git -c http.proxy= fetch --no-tags origin main` 回读 `6619145e`，两线相互独有 430 和 6 个提交。主仓库工作区尚有未提交改动，未纳入本次合并。
+- 进度为处理本地主线冲突。下一步合入远端扩展中心，检查 0.3 运行时与重构后界面，执行 Flutter、Android 和桥接回归。
+
+## 2026-12-14 · v1.6.0-beta.41（417）操作反馈、记忆和界面
+
+- 本轮共享工作区最终检出 main，HEAD 2ea9b421，保留既有修改。未提交、安装或发布，未新增设备权限。beta.40（416）为中间构建，备份在 C:/Users/Qt/AppData/Local/Temp/tmp.wr9rqonMuk/previous.apk。
+- engine/AgentBridge.kt、ActionFeedback.kt、LocalLoopExecutor.kt、MemoryRoutes.kt 从响应体读取操作结果。自动学习要求至少两步成功且末次操作有验证证据，用户停止不学习。记忆回放不会再次录为新路径。beta.41 修复跳过已满足的中间步骤导致悬浮窗与回放详情判定不同的问题。
+- engine/MemoryReplay.kt、MemoryStore.kt、MemoryCodec.kt 记录验证后的复用和脱敏失败原因。按意图自动复用还要求记忆已确认、启用、无连续失败、应用版本可读且匹配、创建或上次复用距今不超过 90 天。显式 ID 试跑保留，应用界面操作前弹窗确认。旧条目不删除。页面校验依赖指纹中新增的预期信息，动态内容可能导致保守判为未验证。
+- StatusOverlay.kt、overlay_status.xml 显示批次、循环与回放进度，区分暂停与停止。MemoryPanelActivity.kt、MemoryEntryAdapter.kt、MemoryDetailActivity.kt 增加本地搜索、状态筛选、全局累计复用、试跑摘要、部分文字点击目标修订和版本恢复。默认 WebView 的 android-plugins/chat-perf/client.js 为可识别的批次、回放及 Shizuku 回执显示折叠摘要，依赖上游工具行结构。
+- 本机验收使用 Temurin 17、Gradle 9.5.0 --offline --no-watch-fs --max-workers=2 -Pkotlin.incremental=false -Ppackage=noruntime :app:testDebugUnitTest :app:assembleDebug。BUILD SUCCESSFUL，28 套件 217 项，失败/错误/跳过均 0，含 ActionFeedbackTest 7 项、MemoryUiTest 3 项。python -X utf8 scripts/test_chat_receipts.py -v 7/7（Chrome 模拟工具块），scripts/probes/_test_android_feedback.py 5/5（本机回环及接线），node --check 和 git diff --check 通过。checker 未返回独立审查报告，主对话已复核并补测跳步场景。
+- app/build/outputs/apk/debug/app-debug.apk 为无内置运行时调试包。aapt 验证 app.dsh.mobile 1.6.0-beta.41 / 417，46058160 字节，SHA-256 c481f19a60dac4815be7edac5f282834898277bb46b0752b439607fc025b696a。apksigner v2 通过，APK 中聊天脚本逐字节一致，四个界面布局均已入包。
+- 待设备授权后核实实际 WebView 工具行、不同字体和键盘下的记忆页、悬浮窗拖动与停止后迟到的手势、真实应用升级后的路径确认与试跑。尚未做真机视觉及操作验证。
+
+## 2026-12-06 用户态 binder / servicemanager 兼容层（P1–P3 已完成）
+
+在无 root 的普通 App 进程里实现了 servicemanager 兼容层，并用**设备自带 AOSP 工具**验收：
+
+- `/system/bin/service list` → `Found 1 services: 0 demo.echo: []`（我们注册的服务）
+- `/system/bin/service check demo.echo` → `found`；`no.such.svc` → `not found`
+- `/system/bin/getprop demo.prop` → `usbinder-ok`（属性层由独立 `libprop_shim.so` 接管）
+- AIDL 闭环：`server_aidl demo.aidl` 用 code 5 注册 → 真实 `service check` 认出 →
+  `client_aidl demo.aidl hi` → `status=0 reply=aidl-server:hi`
+
+实现位置：`dsh-linux-runtime/src/usbinder/`（broker.c 路由 + shim.c 拦截 + server*.c/client*.c 夹具 +
+`regression.sh` 设备端回归，9 项 ALL PASS，含负对照）。
+
+实测常量（不要照抄头文件）：`BR_SPAWN_LOOPER`=0x720c；addService=5、getService=4、checkService=2、
+listServices=6；getService 回复 52 字节 + 双偏移 `[20,0]`；**`bwr.write_consumed` 必须上报**。
+
+仍未通：NDK `AIBinder_prepareTransaction` 在本机对 remote binder 恒 -38（直接/dlsym 都是，真实服务亦然），
+所以 AIDL 客户端回归改用自写 C 客户端；服务端 `ABinderProcess_joinThreadPool` 仍 abort。
+
+2026-12-06 夜补记：fd 透传已通（dsh-linux-runtime 提交 `764077a`）——带 shim 的真实 `dumpsys activity` 输出 `usbinder-dump-ok svc=activity`。
+同日再补：`ABinderProcess_joinThreadPool` 的 abort 已修（提交 `240bf53`，根因：shim 把 parcel 计入 read_consumed → `BAD COMMAND 0`）；真实 `service call` 拿到结构化 Parcel。回归 11 项 ALL PASS。
+原文与未验证项见 `docs/reports/2026-12-06-usbinder-handoff.md` 的 P4 小节与 P4 续。
+同夜再补：`cmd demo.aidl hello world` 打通（rc=0，含服务→客户端的反向回调；提交 `1297c4e`、`f7580aa`），回归 13 项 ALL PASS，见交接文档「P4 续二」。
+任务 D 原型（提交 `70aac53`）：ptrace 版 `syscall_server` 跑通**未修改**的 AOSP `service check/list`、`dumpsys activity`（不设 LD_PRELOAD），回归 17 项 ALL PASS。未通：`cmd` 的反向回调（纯读不阻塞），见交接文档「任务 D」。
+完整计划与证据见 `docs/reports/2026-12-05-android-services-plan.md`；
+**接手请先读 `docs/reports/2026-12-06-usbinder-handoff.md`**（实现要点、已知问题、P4/P5 任务与验收判据、调试开关、红线）。
+
+
+## 2026-12-05 自带网页内核（Gecko）：宿主已跑通，桥未接
+
+**决策依据**（详见 docs/reports/2026-12-04-builtin-browser-feasibility.md）：
+- 成为系统 WebView provider 不可能；自带内核只渲染自己页面可行（Edge 同款）。
+- Cefrium 0.23.0 同机实测每次启动必崩（AudioThread，缺 Java 静态方法），
+  arm64 release 空壳 154,772,494 B；GeckoView 143 稳定，空壳 85,536,470 B。
+  → 停止投 Cefrium，改用 GeckoView。
+- 同类先例 DSH-APP/DSHA（MIT）做过 low/GeckoView 变体并有真机证据，
+  但 build209 整条删除、放弃 Android ≤10；其宿主代码可直接借鉴。
+
+**本轮已实现**（提交 c59eaf98）：
+- `-PwithGecko=true` 才加 `org.mozilla.geckoview:geckoview-<abi>:143.0.20251003115653`；
+  默认构建零影响（已用标准构建编译验证）。
+- 源码按开关二选一：`app/src/gecko/java/.../LowBrowserActivity.kt`（真实现）/
+  `app/src/nogecko/java/...`（同名空壳），清单无条件声明该 Activity。
+- `MainActivity` 在 `BuildConfig.HAS_GECKO` 时转交；不做 launcher、不 exported，
+  避免把「启动引擎并加载本机页面」暴露给任意 App。
+- 踩坑：GeckoView 带 kotlin-stdlib 2.2.x，Kotlin 1.9.24 读不了其 metadata，
+  必须 exclude；不能用 lifecycleScope 收集状态，改用 app.appScope + runOnUiThread。
+
+**已验证**（emulator-5554 / x86_64 / Android 16，2026-12-05）：
+- Gecko 内加载 `http://127.0.0.1:3080/?token=…` 成功：title=DeepSeek Harness、
+  page stop success=true，界面正常渲染（侧边栏、鲸鱼、Get started 弹窗）。
+
+**未做 / 下一步**：
+1. **四个 JS 桥全未接**：下载落盘、剪贴板、系统打开、返回栈。Gecko 没有
+   `addJavascriptInterface`，要按 DSHA 的方式用 WebExtension + Port
+   （`assets/web-integration/`）；25 处 `evaluateJavascript` 也要换成
+   `session.evaluateJS`。**在此之前 low 包只能看不能操作，不能发给用户。**
+2. 发布形态：独立 applicationId / versionName / 分发脚本 / CI 任务名。
+3. 真机验证（现在只有模拟器）。
+
+构建命令：`gradle :app:assembleDebug -PwithGecko=true -Pabi=<abi> -Ppackage=noruntime`
+
+### 2026-12-05 追加：桥的验证状态（提交 c5df5326）
+
+- 扩展**安装成功**，metadata 读回正确：`dsh-bridge@dsh.mobile` / name=DSH native bridge /
+  origins=`http://127.0.0.1/*,http://localhost/*` / perms=nativeMessaging。
+- 但页面侧消息**没有到达原生**：无 hello 自检、无 copy 回执。
+- **★四个桥全部实测通过（2026-12-05 19:45，emulator-5560 / Android 11 / x86_64）**：
+  独立探针页 + adb reverse，不依赖 DSH 宿主。证据：
+  `page bridge ready: {"type":"pageReady"}`、`copy ok=true`、
+  `download result: ok`（落盘 content://media/external/downloads/18，21 B）、
+  `backState: {"canGoBack":true}`、真实点击 Browse 后 documentsui/PickActivity 置顶。
+  **三条缺陷叠加**，缺一条都是「扩展装好、页面用不了」：
+  ① manifest 缺 `nativeMessagingFromContent`（466df60d）；
+  ② 委托须挂 **session 级 controller**（`session.webExtensionController.setMessageDelegate`），
+     扩展级只能让 onConnect 触发、消息不派发；另去掉 `if (source === port)` 引用相等过滤；
+  ③ **最本质**：内容脚本跑在隔离作用域，它写的 `window.DshAndroid*` 页面看不见 ——
+     WebView 的 addJavascriptInterface 直接挂页面 window，所以标准包从未暴露此问题。
+     新增 `page-bridge.js` 走 `web_accessible_resources` + `<script src>` 注入页面世界，
+     两边用 `window.postMessage` 通信（DSHA 的 blob.js 同一手法）。提交 1b778720。
+  **安全**：`dsh_test_url` 已限定 `BuildConfig.DEBUG`（MainActivity 是 exported=true）。
+- **★补齐并实测（2026-12-05 21:05，emulator-5560 / Android 11）**：
+  ① **系统返回键**原来直接 finish 回桌面，现接 `NavigationDelegate.onCanGoBack`，
+     先 `session.goBack()` 再退出。实测 page2.html → BACK → index.html，Activity 保留。
+  ② **Activity 重建必崩**：`GeckoRuntime.create` 每进程只能调一次，第二次进抛
+     `IllegalStateException: Only one GeckoRuntime instance is allowed`（抛在 onCreate，
+     表现为一进就闪退）。改用 `GeckoRuntime.getDefault`（DSHA 同样用法）。
+  ③ **外站链接**：点击命中 `onLoadRequest` 的 external 分支，Chrome 置顶，
+     页内导航被 DENY（`page stop: success=false` 属正常）。
+  ④ `hello` 日志曾自相矛盾（`bridge ready: downloader=false`）—— 内容脚本在隔离作用域
+     必然读不到页面全局。改为只报「内容脚本活着」，页面世界由 `pageReady` 证明。
+  提交 ad87f8bf。
+- **★在真实 DSH 源上验证（2026-12-05 21:30）**：用 `adb reverse tcp:54953`
+  指向本机正在运行的 dsh web（`http://127.0.0.1:54953/`），宿主加载后：
+  `page bridge ready: {"url":"http://127.0.0.1:54953/","type":"pageReady"}` +
+  `content script alive`。**说明 manifest 的 origins 匹配对真实 DSH 源同样成立**，
+  桥会自动接上，不需要任何额外配置。
+  页面本身回 401（`dsh web authentication required`）——因为缺当前会话的 token，
+  token 只在 dsh web 启动时打印、不落盘，所以**真实 WebUI 的视觉渲染未验**。
+- **★返回键三级降级（2026-12-05 22:28 实测，提交 2927fcfe）**：
+  ① 发 `{type:"back", id}` 给页面 → 页面世界里判最上层浮层
+     （`[role=dialog]` / `[aria-modal]` / `[role=menu]` / `dialog[open]` 且可见），
+     用 `dispatchEvent(Escape)` 让 React 自己关，页面不删自己的 DOM；
+  ② 页面回 `{id, handled}`：true 停手；③ false 或 **1200ms 无答复**回退历史；
+  ④ 历史退不动才退出宿主。id 比对让连按两次时迟到答复不误判。
+  实测：开浮层 BACK → `DIALOG-OPEN`→`ESC-CLOSED` + `back handled by page=true`（URL 未变）；
+  无浮层 BACK → `back handled by page=false` → 回到上一页。
+- **★★真实 WebUI 渲染已在 Gecko 内验证（2026-12-05 23:26，emulator-5560 / Android 11）**：
+  另起一个 `dsh --profile web --no-open --port 0` 拿到带 token 的地址
+  （`http://127.0.0.1:51668/?token=…`），`adb reverse` 后由宿主加载：
+  `title: DeepSeek Harness`、`page stop: success=true`、`page bridge ready`、
+  `content script alive`。截图 `/tmp/realdsh.png` 显示完整 DSH UI（左侧栏图标组、
+  深海鲸、`Into the Unknown` + Preview、工作区 `shi vela`、模式 `Standard mode`、
+  输入框、模型 `DeepSeek-V41-F…`、发送按钮、底部齿轮）。**渲染与桥都成立**。
+- **CSS 能力实测（同一台设备上的对照，探针页 css.html）**：
+  `has=true colorMix=true dvh=true container=true backdrop=true offscreen=true wasm=true`，
+  **`positionAnchor=false`、`viewTransition=false`** —— 与该机系统 WebView
+  （`com.google.android.webview 83.0.4103.106`，等价 Chrome 83）形成明确差距：
+  后者连 `:has()`（105）、`color-mix()`（111）都没有。项目已有
+  `assets/android-plugins/chat-anchor-fallback` 兜底 anchor 定位，View Transitions
+  在 DSH UI 里不是必需路径。
+- **★★端到端回合已打通（2026-12-05 23:58）**：在 Gecko 内的真实 DSH UI 里
+  点输入框、输入 `hello-from-gecko`、点发送，**完整跑完一个 AI 回合**：
+  `title: hello-from-gecko — DeepSeek Harness` → `hello-from-gecko project update …`，
+  回复正文正常渲染（中文、markdown 列表、工具行 Glob/Think/Read 都显示）。
+  证据 `D:/dsh-native-chat-validation/gecko-ui/`：`real-dsh-welcome.png`、
+  `real-dsh-message-typed.png`、`real-dsh-turn-completed.png`、`css-capability.png`。
+  **结论：自带内核这条线从「能渲染」到「能真正用」的全部判据都通过了。**
+  仍未验：外站链接之外的深链、分享、下载在真实 UI 里的触发路径。
+- **已打通（2026-12-05 15:21 实测）**：补齐 manifest 权限后
+  `bridge port connected: dsh` 出现，且每次启动都连上（07:21:50、07:25:41 两次）。
+  根因是 **缺 `nativeMessagingFromContent`**——只有 `nativeMessaging` 时 content script
+  侧的原生消息会被静默拒绝。DSHA 的权限是三项
+  `["nativeMessaging","nativeMessagingFromContent","geckoViewAddons"]`，我们原来只有第一项。
+  提交 466df60d。
+- **尚未验证**：页面侧 `hello` 未出现，因为本轮两次启动都只加载了 `about:blank`
+  （进程内 3080 端口未监听，宿主未起来；数据目录在，但引擎状态未核）。
+  即「通道已建立」已证，「真实页面消息往返」未证。
+- **假设①已排除（2026-12-05 15:00 实测）**：content script 确实注入 ——
+  页面标题被改成 `BRIDGE-OK · BRIDGE-OK · DeepSeek Harness`，宿主 onTitleChange 读到。
+  前缀出现两次说明注入了两次（可能多个 frame），待核。
+- 真正的问题在**原生端口连不上**：从未出现 `bridge port connected`
+  （`MessageDelegate.onConnect` 未触发），也没有 copy/hello 到达。
+- 下一轮判据已埋好：content.js 发 'ping'，收到后台 pong 就把标题换成 `BG-OK`，
+  失败换 `BG-DEAD`/`BG-THROW` —— 一条标题即可区分「后台页没起来」与「原生端口拒绝」。
+- ⚠️ 标题探针是诊断脚手架，接桥完成前必须删掉（会改用户看到的页面标题）。
+- 另注：**并发 Gradle 会话会锁住 `app/build/intermediates`**，表现为
+  `processDebugResources` 报 "Couldn't delete ... R.jar"；用
+  `--init-script` 改 buildDir 或等对方构建结束再跑。
+
+
+
+
+## 2026-12-04 发布页只发 arm64；内置 WebView 内核改为「Android 10+ 独立特殊包」
+
+### 一、发布页收窄（已落地，提交见 git log 最新两条）
+
+- **用户原话**：「那个 release X86 版本也不发布，防止用户下错，把叉八六也去掉」。
+- **改法**：debug 与 x86_64 都**仍然构建**（build-apk 继续用它们做资产、ABI、签名校验，
+  模拟器自测也在 x86_64 上跑），只是**上传前物理剔除**。三个发布作业（preview / release / edge）
+  的剔除步骤从「只剔 debug」扩成「剔 debug 与 x86_64」；「APK 齐全」检查收窄到 arm64
+  （preview/release 各 2 个、edge 1 个），并加反向断言「x86_64 不该还在发布目录里」。
+- **为什么必须物理删而不是只改 files glob**：发布说明的安装包表由 `apk/` 目录生成、
+  `update-index.json` 也从同一目录扫 —— 只改 glob 会留下「说明里列着、但下不到」的包。
+- **配套**：`generate-release-notes.sh` 架构行与安装说明改写；`docs/RELEASE.md` CI 行为表同步；
+  新增离线探针 `scripts/probes/_test_release_arm64_only.py`（+ `.gitignore` 白名单）。
+- **验证**：新探针 all checks passed；**负向对照**把 `rm` 里的 x86_64 去掉后 3 项立刻转红；
+  冻结探针与 i18n 仍通过；workflow YAML 可解析；notes 脚本 `bash -n` 通过。
+- **边界**：运行时 zip 的归档仍按两个 ABI 循环（`release/runtime-<abi>.zip` 是 noruntime
+  首启下载的资产，不是 APK），刻意保留。
+
+### 二、内置 WebView 内核（调研完成，未动主工程）
+
+完整证据与决策记录在 `docs/reports/2026-12-04-builtin-browser-feasibility.md`。要点：
+
+1. **「成为系统 WebView provider」不可能**（包名白名单 + release 签名 + targetSdk 三条系统约束）；
+   **「自带内核只渲染自己页面」可行** —— Android 版 Edge 就是这样，微软 2017-10-05 官方说明原文可查。
+2. **方案 Cefrium**（CEF 移植到原生 Android，Chromium 158 / SDK 0.23.0，Maven `maven.cefrium.com`）。
+   实测：`cefrium-native-libre-arm64-v8a` AAR 90,409,924 B、`cefrium-sdk-core` 42,915,662 B。
+3. **硬约束（两条，都实测）**：
+   - Cefrium 的 **minSdk 29 是 Chromium 自己的地板**，改不了 → 想保 Android 8/9 就只能双引擎；
+   - Cefrium 的 AAR 全是 **Java 25 class（major 69）**，而 **AGP 8.6.1 的 D8 直接拒绝**：
+     `desugarDebugFileDependencies` 报 `Unsupported class file major version 69`；
+     init script `force 'com.android.tools:r8:9.5.34'` **也绕不过**（desugar 用的 D8 换不掉）。
+     所以「独立 Gradle build」不是绕开字节码版本的手段，必须升 AGP。
+4. **用户最终决策**：「就只做安卓10以上，然后把内置 web view 内核作为一个特殊版本，跟之前 debug 版
+   一样的逻辑分发」→ 两个独立产物，各自单引擎：普通包 minSdk 26 走 WebView，
+   特殊包 minSdk 29 内嵌 Cefrium。**不需要**类加载器隔离，也**不需要**在同一 APK 里维护两套 JS 桥。
+5. **工具链已在本机备好并逐项验证**：JDK 25.0.5.1+2、Gradle 9.7.1、AGP 9.4.1、compileSdk 37
+   （`android-37.0` 在位）。POC 工程在 `D:/dsh-native-chat-validation/_poc/cefrium-poc`。
+6. **当前唯一阻塞**：依赖下载慢。`maven.cefrium.com` 实测 11 KB/s，Codeberg 镜像 59 KB/s；
+   三个必需 AAR 合计 224 MB，按 Codeberg 约 63 分钟，中途会 `SSL peer shut down incorrectly`，
+   用 `curl -C -` 断点续传。
+7. **未做**：未改主工程构建脚本、未引入 Cefrium 依赖、未建 `cefrium-shell/`、未动 CI 特殊包产物线。
+
+
+## 2026-12-04 端点目录拆分：2600 行 → 510 行 + 九个主题数据文件
+
+- **动机**：`EndpointCatalog.kt` 里 2127 行是纯数据字面量（`private val GROUPS`，23 个三元组、178 条端点），
+  和逻辑混在一个文件里，任何单点改端点都要在 2600 行里翻。拆成「逻辑留主文件、数据按主题分文件」。
+- **判据先立**：拆分前先用临时 dump 测试导出 178 条端点全 10 字段到 `app/src/test/resources/catalog/golden.txt`
+  （73,859 B，扁平 key=value），新增 `EndpointCatalogGoldenTest` 逐条比对 + 校验 23 组分组顺序。
+  原打算用 Python 解析 Kotlin 字面量，三次都栽在引号/括号边界（`unterminated string`），
+  改走「真实运行时产出 golden」比文本解析可靠。
+- **落点**：`app/src/main/java/app/dsh/mobile/engine/catalog/` 九个文件
+  Perception 326 / Radio 288 / ScreenInteraction 319 / Privileged 238 / ScreenAction 409 /
+  TaskHandoff 261 / Memory 156 / SelfInspection 104 / UserData 142 行，合计覆盖 23 组、无遗漏无重复。
+  新增 `catalog/EntryDsl.kt` 提供包级 `internal fun e(...)`，主文件删掉私有 `e()`，
+  `GROUPS` 改为九段相加 —— 因此 178 处 `e(` 调用文本**一字未改**，顺序也保持原样
+  （`renderRoster` / `search` / `flatMap` 都依赖顺序，这点必须守住）。
+- **主文件体积**：2600 行 → `EndpointCatalog.kt` 约 510 行。
+- **负对照（都实跑过，破坏后逐条转红、还原后复跑绿并比对字节）**：
+  1. 把 `watch` 端点 path 改成 `/dev/watch-BROKEN` → golden 恰 1/178 转红，报 `want=/dev/watch got=/dev/watch-BROKEN`；
+  2. `PerceptionEntries.kt` 里 `op=system` 改成 `op=sistema` → `_test_system_toggles` 转红；
+  3. 引导卡常驻占位（把 `READY||LOADING` 改成 `NEEDS_SETUP`）→ `_test_linux_workbench` 的 I2 转红；
+  4. 往受管 `.kt` 里注入 `legacy-webview polyfill v4` → `_test_webview_polyfill_gate` 转红。
+- **验证到的**：`compileDebugKotlin` BUILD SUCCESSFUL（首次 `Daemon compilation failed: null`，
+  改 `-Dkotlin.compiler.execution.strategy=in-process` 后 4m30s 通过）；`testDebugUnitTest`
+  **150 tests / 0 failures / 0 errors**（19 个测试类，含 golden 2 项）；`check-i18n.py` exit 0；
+  `check-ui-tokens.py` exit 0；全量静态探针 **181 通过 / 0 失败 / 3 跳过**（跳过项是 CI 里已注明需本地 runtime zip 的两个）。
+- **顺带修掉两处原本就红的探针**（与本轮拆分无关，但会挡住「全绿」结论）：
+  1. `_test_linux_workbench.py` 的 I2：`971b09dc`（perf(linux) 首屏先出骨架）把 `LOADING` 也纳入「整块不出」，
+     断言还按旧的 `== READY` 单条件写，因此假红。放宽到 `READY` 或 `READY||LOADING`，
+     但保留「满足即 GONE」语义 —— 常驻占位仍会红（上面负对照 3 证明了）。
+  2. `_test_webview_polyfill_gate.py` 的全仓扫描把 `.scratch/` 下三份整仓备份副本（`pre-recovery` /
+     `stagedtree` / `verify-head`）里的旧 patch 脚本也扫进来，于是「谁本地留过备份」就长期假红。
+     `.scratch/` 是 `.gitignore:3` 忽略的本地目录，不是仓库内容，加入目录排除；
+     受管文件写死版本号照样红（负对照 4 证明了判据没被放宽）。
+- **脚本同步**：新增 `scripts/probes/_catalog_src.py`，提供 `read_catalog()` 把主文件 + 九个数据文件
+  按固定顺序拼成一整段源码（14.4 万字符，`watch` 与 `peersync` 都能读到），语义等价于拆分前的单文件。
+  15 个探针的直读改成 `_catalog_text()`；顺带修三处真崩溃：`_test_system_toggles` 的
+  `os.path.isfile(None)`、`_test_root_channels` 的 import 误插到文件中部（已归位顶部）、
+  两处漏改的 `read(CATALOG)`。
+  `_verify_root_channels_backwards.py` 的变异目标（一条 `limits`）落在数据段，指向改为 `PerceptionEntries.kt`；
+  `_verify_capability_discovery_backwards.py` 的五个变异目标都在主文件逻辑段（已逐条 grep 确认），保持原路径。
+- **i18n 白名单**：端点摘要是给模型读的工具文档、不是 UI 文案，拆文件后 `check-i18n.py` 报 973 处 CJK。
+  九个文件名按 `EndpointCatalog.kt` 同一理由加入 `ALLOWED_CJK_FILES`，并在注释里写明「拆分不改语义」。
+- **未验证**：真机未装（工作树 vC556 低于设备已装的 beta.181，降级覆盖有风险）；
+  拆分后未重跑 `assembleDebug`（只到 compile + 单测）；`scripts/count-catalog-limits.py`
+  与 `scripts/fix-kotlin-string-newlines.py` 仍指向主文件路径，本次未改（前者是统计工具、后者是批量修复工具，
+  都不在门禁链上，留作后续）。
+- **回滚方式**：撤掉本轮未提交改动即可（`engine/catalog/`、`EndpointCatalogGoldenTest.kt`、
+  `app/src/test/resources/`、主文件 `GROUPS` 段、i18n 白名单、15 个探针与 `_catalog_src.py`）。
+  不要动 `AI_CONTEXT.md` 里已提交的其他章节、`docs/CODE_OPTIMIZATION.md` 之外的他人 WIP。
+
+## 2026-12-04 代码优化第一批：设置页主线程 IO 移出 + 优化清单建档
+
+- **动机**：用户要求「先做成优化清单，先把目前可以感知的代码优化一下」。先全库体检，再动可感知项。
+- **先纠正一处度量错误**：上一轮报告说 `EndpointCatalog.e()` 2149 行，**是错的**。`e()` 实际是
+  `EndpointCatalog.kt:42-53` 的 12 行单表达式函数；长的是 `private val GROUPS`（`:60` 到 `:2190` 前，
+  约 2130 行数据字面量）。函数长=逻辑复杂，数据长=表大，两者不可混谈。
+  可信度量（第三版解析脚本，排除无块体声明）：块函数 3,393 个，>150 行 49 个，>300 行 9 个，
+  最长 `BehaviourTest.readTraceFile` 1,610 行。
+- **改动 1（可感知）**：`ExtensionManager.kt` 的 `init` 里「已装扩展补链迁移」原来**无守卫**，
+  而该类非单例（`DshApp:21` lazy、`SettingsActivity:492`、`AgentBridge:1095/1727`、
+  `EngineSupervisor:913`、`FullRepair:304` 各自 new）。实测后果：每次打开设置页都在**主线程**
+  重跑：解析 26,133 B 的 `extensions/catalog.zh-rCN.json`、逐扩展重建 sh/bash 软链、
+  重放 link manifest、探测声明 bins。改为抽 `migrateInstalledExtensions()` + `startupMigrateDone`
+  （AtomicBoolean，与既有 `startupCleanupDone` 同款），进程内只跑一次。新装扩展走
+  `installPhase` 里 `:819` 那处 `ensureShimInterpreters`，不受影响。
+- **改动 2**：`otherExtBins` 原每次自调 `extRoot.listFiles()`，而被调点在**每个扩展的循环体内**
+  → N² 次目录列举。改为接受 `allDirs` 参数，调用点只列一次（默认参数保留原行为）。
+- **改动 3（可感知）**：`SettingsActivity.refreshExtEntry` 原在 `onResume` 主线程直调
+  `ExtensionManager(this).activeCount()`（内含逐扩展 marker 探测，首次还 `walkFileTree` 整树修软链）。
+  改为占位 `setting_ext_count_pending` + 后台线程算完 `runOnUiThread` 回填，失败回落 0，
+  `isFinishing||isDestroyed` 丢弃。**占位文案六语言全补**（en/de/pt-rBR/ru/th/zh-rCN）。
+- **验证到的**：`compileDebugKotlin` BUILD SUCCESSFUL 18s；`testDebugUnitTest` BUILD SUCCESSFUL 50s
+  （16 个测试类全过）；`check-i18n.py` exit 0；`check-ui-tokens.py` exit 0；`git diff --check` exit 0；
+  `assembleDebug` BUILD SUCCESSFUL 1m2s。
+- **未验证（明确标注）**：真机耗时收益。设备 192.168.101.21:9000（PLZ110/Android16/SDK36）装的是
+  versionCode **556 / 1.6.0-beta.181**，工作树是 **412** → 装 debug 包属**降级覆盖**，会毁掉日常在用包；
+  且该 debug 包是 `-x :app:prepareRuntimeAssets` 出的，**不含通过校验的 runtime zip**
+  （`_runtime_bak/rt-arm64-20261112.zip` 被 prepareRuntimeAssets 判 "lacks the sharp Android fallback"），
+  装上跑不起引擎。真机量化必须走一次正式构建授权。
+- **新增文档**：`docs/CODE_OPTIMIZATION.md`（体检数据、已做三项、P1/P2 待做项到行号、已否掉方向、
+  复跑命令），并登记进 README 文档索引。
+- **待做要点**：`runCatching` 1,976 处/208 文件、`getOrNull/getOrDefault` 823 处（静默失败面）；
+  测试/源码 2,026 / 120,825 行 ≈ 1.7%，androidTest 为 0；gradle 无 ktlint/detekt/spotless；
+  >2000 行文件 10 个、最大 `AgentBridge.kt` 5,282 行。
+
 ## 2026-12-05 未提交改动复核、修复与提交
 
 - 详细记录：`docs/reports/2026-12-05-uncommitted-work-review-handoff.md`；同日界面设计改动见 `docs/reports/2026-12-05-native-ui-dsh-go-polish.md`。
@@ -19893,3 +20188,583 @@ E 不再新增途径（`runAll` 已清、全仓 0 引用、`repair/apply` 那条
 - 截图可见原生顶部栏、引擎状态、消息区、工具汇总行、回答操作区和原生输入栏。当前历史样本中工具明细未呈现可读的命令文本，点击工具汇总行及明细行后截图未出现可读命令内容。
 - 该样本显示“模型请求失败，正在重试（第 1/5 次）”，服务端返回 `503`，响应文本为 `QA temporary failure`。
 - **未验证**：当前截图样本未能用于量测多条结构化工具命令的实际垂直间距。
+
+## 附 · 本仓 AI_CONTEXT 被截断后的抢救记录（2026-12-14）
+
+本仓 `AI_CONTEXT.md` 在本地提交链上被截成 372 行（`git show HEAD:AI_CONTEXT.md | wc -l`）。
+完整版本仍在 `origin/main`（18,693 行）与 `8a6e73ec`（19,082 行）里，本文件以下内容以
+`8a6e73ec` 为准恢复；被截断副本里**独有**的新章节（R247 等）原样附在本章之后，
+未做合并去重——留待后续人工整理。
+
+（这是一次事故记录，不是新增交接内容。）
+
+
+## 附 · 从被截断副本抢救的尾部内容（原样，未去重）
+
+<!-- 2026-12-11 06:30 设备状态变更 -->
+## 设备状态变更（2026-12-11 06:30 EST）
+
+真机 `192.168.101.21:9000` **再次离线**：
+
+```
+adb devices            → 只剩 emulator-5554 / emulator-5570
+adb -s 192.168.101.21:9000 get-state → error: device not found
+ping 192.168.101.21   → Sent=2 Received=0 Lost=2 (100% loss)
+```
+
+### 影响
+
+- 12-11 早上那一串真机结论（R233 4/0、M7 10/0、M3 14/0、MATRIX 39/0、总门禁 A/B/C/E=PASS D=SKIP）**在其时间点成立且已留快照**（`docs/reports/2026-12-11-snapshot.log`），但在真机恢复前**无法复现**。
+- 现在能跑的只有模拟器：`MATRIX 42/0`、`M3 14/0`、`M7 10/0`、`R233 SKIP (arch)`、总门禁 `A/B/C/D=PASS E=SKIP`。
+- 需要 arm64 的项（R247、真机 R233、D 组要求 x86 反向）全部只能等设备回来。
+
+### 复核方式（设备回来后先做）
+
+```sh
+adb devices -l | grep 192.168.101.21
+ping -n 2 192.168.101.21
+SERIAL=192.168.101.21:9000 ABI=arm64 bash scripts/bootstrap_device.sh   # 应打印 TARGET … abi=arm64-v8a
+adb -s 192.168.101.21:9000 shell "sh /data/local/tmp/deliverable_gate.sh"
+```
+
+注意：不要把「12-11 早上的快照」当成「当前仍然为真」——**设备掉线期间这些 PASS 不可采信为现状**。
+
+<!-- 2026-12-11 早：bootstrap 目标设备硬校验 -->
+## 2026-12-11：bootstrap 加「目标设备硬校验」，PASS 不再可能覆盖另一台设备
+
+### 问题
+
+`SERIAL` 默认值是真机 serial（`192.168.101.21:9000`）。在模拟器上不加 `SERIAL=emulator-5570`，
+脚本会**静默把产物推到真机**，然后照样打印 `BOOTSTRAP_RESULT=PASS`。
+12-10 那次「换 loader 后总门禁 PASS」就是这么错的——PASS 覆盖的是另一台设备。
+
+### 改法（`scripts/bootstrap_device.sh`，新增 0/5 步）
+
+```sh
+step '0/5 校验目标设备'
+DEV_STATE=$("$ADB" -s "$SERIAL" get-state 2>&1 | tr -d '\r')
+[ "$DEV_STATE" = "device" ] || fail "device not ready: $SERIAL ($DEV_STATE)"
+DEV_MODEL=$(A shell getprop ro.product.model 2>/dev/null | tr -d '\r')
+DEV_ABI=$(A shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r')
+echo "  TARGET serial=$SERIAL model=$DEV_MODEL abi=$DEV_ABI  build_abi=$ABI"
+case "$ABI:$DEV_ABI" in
+  arm64:arm64-v8a|arm64:arm64) ;;
+  x86_64:x86_64|x86_64:x86) ;;
+  *) fail "ABI 不匹配：编译的是 $ABI，设备 $SERIAL 是 $DEV_ABI" ;;
+esac
+```
+
+### 三态实测
+
+| 状态 | 命令 | 结果 |
+|---|---|---|
+| 正例（模拟器） | `SERIAL=emulator-5570 ABI=x86_64` | `TARGET … abi=x86_64`、`PASS`、rc=0 |
+| 正例（真机） | `SERIAL=192.168.101.21:9000 ABI=arm64` | `TARGET … model=PLZ110 abi=arm64-v8a`、`PASS`、rc=0 |
+| 负对照 | `SERIAL=真机 ABI=x86_64` | `BOOTSTRAP_FAIL: ABI 不匹配`、**REAL_RC=1** |
+
+### 回归（双设备总门禁，rc 全部 0）
+
+```
+真机 arm64 ：A=PASS B=PASS C=PASS E=PASS  D=SKIP (arch)  DELIVERABLE_GATE=PASS
+模拟器 x86_64：A=PASS B=PASS C=PASS E=SKIP  D=PASS        DELIVERABLE_GATE=PASS
+```
+
+### 现在 `BOOTSTRAP_RESULT=PASS` 的含义
+
+1. 目标设备就是日志里 `TARGET serial=…` 那台；
+2. 它的架构与本次编译架构一致；
+3. 清单全部文件 sha256 与本地一致。
+
+文件：`docs/reports/2026-12-11-bootstrap-target-check.md`（提交 `57c19897`）
+
+<!-- 2026-12-10 夜：R233 三轮 -->
+## 2026-12-10 夜：R233（假 AMS 跑 Activity）三轮递进
+
+### 现在的结论
+
+| 能力 | 状态 | 证据 |
+|---|---|---|
+| 创建并登记 1 个 Activity | ✅ | `LAUNCH_NEWACT ok` + `mActivities size=1` |
+| 两次启动同一类 | ✅ | `LAUNCH_NEWACT0/1`、`size=2`、`HLA_ERR=0`、稳定 3 分钟 |
+| 两个**不同类**（A→B 创建层） | ✅ | MainActivity + QuaresActivity → `size=2` |
+| onCreate 走完（不依赖系统权限的 Activity） | ✅ | CaptivePortalLogin：`HLA_ERR=0`、`CP_CALL asBinder/call/query` |
+| onCreate 走完（依赖 PMS 的 Activity） | ❌ | EasterEgg MainActivity → `SecurityException: Attempt to change component state` |
+| 可见窗口 / 可交互跳转 | ❌ | 需真实 WMS + SurfaceFlinger |
+
+### 三个关键实现（都在 `harness/amshook/AmsHook.java`）
+
+1. **IContentProvider 桩**：假 AMS 的 `getContentProvider*` 返回 `ContentProviderHolder`，其 provider 是 `IContentProvider` 动态代理，所有方法返回默认值。
+   修掉了 `NPE: IContentProvider.call(...) on a null object reference`。
+2. **包名推导**：原来写死 `actApk.contains("EasterEgg") ? com.android.egg : com.android.dreams.basic`，
+   任何别的 APK 都被映射成 dreams.basic。现支持 `HAPP_ACT_PKG` 显式指定，否则按 APK 路径倒数第二段推导；类名缺失时打 `LAUNCH_WARN`。
+3. **第二次换类**：`HAPP_ACT2_PKG` / `HAPP_ACT2_CLS`，用于 A→B。
+
+### 复跑命令（真机非 root）
+
+```sh
+run-as app.dsh.runtime sh -c 'CLASSPATH=files/amshook.dex \
+  HAPP_CLASS=android.app.Application \
+  HAPP_ACT_APK=/system/app/CaptivePortalLogin/CaptivePortalLogin.apk \
+  HAPP_ACT_PKG=com.android.captiveportallogin \
+  HAPP_ACT_CLS=com.android.captiveportallogin.CaptivePortalLoginActivity \
+  app_process /system/bin AmsHook'
+```
+
+判读：`grep -c LAUNCH_NEWACT`、`grep -o 'mActivities size=[0-9]*'`、`grep -c HLA_ERR`。
+
+### 这条线的边界（写死，别再试）
+
+- 目标 Activity 的 onCreate 若要求系统身份（改别的包组件状态、读系统 Provider），**非 root 必然被 PMS 拒**；
+  这不是桥接缺陷，是权限模型。
+- 可见/可交互需要真实 WMS + SurfaceFlinger，属 M6 边界（R189/R198-212 已定）。
+
+### 文件
+
+- `docs/reports/2026-12-10-r233-two-launches.md`（两次创建 + 包名缺陷）
+- `docs/reports/2026-12-10-r233-cp-stub.md`（CP 桩，HLA_ERR=0、稳定 3 分钟）
+- `docs/reports/2026-12-10-r233-a-to-b.md`（A→B 异类创建 + PMS 卡点）
+
+<!-- 2026-12-10 深夜：双设备全门禁 -->
+## 2026-12-10 深夜：真机 arm64 与模拟器 x86_64 全门禁同规格跑通
+
+### 结果（`docs/reports/2026-12-10-snapshot-both.log`）
+
+| 门禁 | 真机 arm64（非 root） | 模拟器 x86_64 |
+|---|---|---|
+| M2 容器矩阵 | `PASS=39 FAIL=0`（4 SKIP） | `PASS=42 FAIL=0`（1 SKIP） |
+| M3 init 矩阵 | `PASS=14 FAIL=0` | `PASS=14 FAIL=0` |
+| M7 AMS 矩阵 | `PASS=10 FAIL=0` | `PASS=10 FAIL=0` |
+| 总门禁 A/B/C/D | `PASS`（D=SKIP 架构） | `PASS`（D=16/16） |
+
+### 真机首次跑通时修的判据问题（都属判据缺陷，不是能力问题）
+
+| 项 | 问题 | 修法 |
+|---|---|---|
+| `sqlite_count` | `if $(cmd \| head)` 判的是 head 的退出码，恒 0 → 没装被判成装了 | 改 `test -x` |
+| `sys_class` | 真机 `/sys/class` 首项大写（`SYNX_DEVICE_NAME`） | `[a-z]` → `[A-Za-z]` |
+| `err_enotempty` | 靠 `rmdir /tmp` 触发，空 /tmp 上不成立 | 自造非空目录 |
+| `m7_appctx` / `m7_matrix` | 断言英文文案 `Basic Daydreams`，中文 ROM 是另一串 | 断言资源 ID `0x7f050000` |
+| `net_unix` | guest 在 shell 域 unix bind EACCES | 记 SKIP 并打印原因 |
+| M3 `PRECHECK_FAIL` | `adb push` 保留 644，miniinit 不可执行 | bootstrap 新增「设备侧补执行位」 |
+
+### 跨架构要点（新增）
+
+- `m2_matrix.sh` 的 `INTERP` 已可配：x86_64 用 `/lib/ld-musl-x86_64.so.1`，aarch64 用 `/lib/ld-musl-aarch64.so.1`。
+- 真机 arm64 的 rootfs 在 `/data/local/tmp/rootfs-arm64`，`statprobe`/`netprobe` 需 arm64 静态版（本轮编好并推入 `rootfs-arm64/tmp/`）。
+- `m7_matrix.sh` 的 `OUT` 已可配（App 域写不了 `/data/local/tmp`）。
+
+<!-- 2026-12-10 晚：arm64 编译修复 + 真机 R247 -->
+## 2026-12-10 晚：arm64 首次编得出来，真机 R247 13/13
+
+### 关键事实
+
+- 真机 `192.168.101.21:9000`（PLZ110 / arm64 / SDK 36 / uid 2000 非 root）**2026-12-10 恢复在线，2026-12-11 06:30 再次离线**（见文末设备状态段）。
+- `bootstrap_device.sh` 第 15 行 `SERIAL` 默认是**真机**；在模拟器上必须显式 `SERIAL=emulator-5570`，否则静默推到真机（当天踩过，见 `2026-12-10-bootstrap-device-mixup.md`）。
+- 之前 `build/` 只有 x86_64 产物，**不是没编，是编不过**：aarch64 没有 `SYS_dup2/unlink/rename/mkdir/rmdir/link/symlink/mknod`（`2026-12-10-arm64-build-fix.md`）。
+
+### 改了什么（runtime `0d3bc46`）
+
+| 位置 | 改法 |
+|---|---|
+| `cp_place_fds()` | `#ifdef SYS_dup2` 用 dup2，否则 `dup3(old,new,0)`（此处保证 old != new，语义等价） |
+| `cache_drop()` 判据 | `*at` 形态常态参与；老式编号用 `#if defined(DSH_ARCH_X86_64)` 包住 |
+
+产物：x86_64 69920 字节 `/ 0x2000029EC0`；aarch64 **52864** 字节 `/ 0x20000270AC`。
+
+### 验证
+
+```
+x86_64:  R230 PASS=5/5   M2_DEMO PASS=5/5
+arm64 :  R247 PASS=13 FAIL=0 TOTAL=13（真机非 root）
+         PERF attach t=29ms rss=169720KB
+         BIND returned OK t=271ms rss=183156KB
+         PERF app_ready t=431ms rss=224112KB
+         fatal_signals=0
+```
+
+### 注意
+
+`bootstrap_device.sh` 的「门禁脚本」段不含 `r247_m7_nk.sh`，真机上需手动 push。
+
+<!-- 2026-12-10 门禁假绿清查 + loader stderr 噪声修复 -->
+## 2026-12-10：门禁弱断言清查（9 条修完，第 10 条撞出 loader 真缺陷）
+
+### 做了什么
+
+| 项 | 内容 | 证据 |
+|---|---|---|
+| m2 七条裸词断言 | `gcc`/`bin`/`usr`/`RAND:`/`SOCK:`/`SYSC:`/`apex` → 结构化标记 | `MATRIX PASS=42 FAIL=0` +1 SKIP ×3；负对照（去掉 `-m /system:/system`）→ `PASS=39 FAIL=3` |
+| m3 两条 | `*oneshot*`/`*disabled*` → `grep 'svc s_once .*oneshot'` | `M3_MATRIX PASS=14 FAIL=0` ×3；负对照删 rc 里 oneshot 行 → `PASS=12 FAIL=2` |
+| r14/r230 三条 | `busybox` ×2、单字符 `w` → 锚定 `^/bin/busybox$`、`^w$` | 宿主机逻辑对照 + R230 上机 `PASS=5 FAIL=0` |
+| 审计工具 | `scripts/probes/gate_assert_audit.sh` + `.awk` | 66 个脚本 83 条 REVIEW 候选；m2 17 条逐条复核全部合理 |
+
+### 撞出来的 loader 缺陷（runtime `54860c7`）
+
+`src/dsh_alpine.c:755` 的 `ldr_log2("CLOOP_RECV …")` **无条件**写 stderr，cleaner 每次 exec 都打一行 → 污染任何 `$(...)` 捕获。
+表现：`r230` 的 `stat -c %s` 结果被污染成 `CLOOP_RECVn=0ngot=0534792` → 断言判红。
+修法：`if (g_dbg) ldr_log2(...)`（`g_dbg` 定义在 1436 行、赋值 5425 行，均在 755 之后 → 文件作用域补 tentative definition）。
+
+### 回归（新 loader 69920 字节 / Entry `0x2000029EC0`）
+
+```
+R230        PASS=5  FAIL=0 TOTAL=5
+M2_DEMO     PASS=5  FAIL=0
+R8_GATE     PASS=16 FAIL=0   DELIVERABLE_FDPASS=PASS
+M3_MATRIX   PASS=14 FAIL=0   (×3)
+M7_MATRIX   PASS=10 FAIL=0   (×3)
+```
+
+**总门禁（x86_64 bootstrap 重推 + 新 loader）**：`DELIVERABLE_GATE=PASS`
+——A binder 10/10、B 渲染 9/9、C 崩溃重启 `restarts=7 max_gap_ms=1314`、D fd 传递 16/16。
+
+### 三条可复用教训
+
+1. **收紧断言必须正例+负对照都跑**——只跑负对照会以为「变红=修好了」，本轮两次正例先红（`LS_ROOT:.*,bin,`、`svc s2`）。
+2. **断言变红不等于断言写错**：先看输入文件里到底有什么，可能是被测程序污染了 stderr。
+3. **库往 stderr 打调试行是缺陷**——会毁掉所有 `$(...)` 捕获，包括自己的门禁。
+
+### 文件
+
+- `docs/reports/2026-12-10-m2-false-green-audit.md`
+- `docs/reports/2026-12-10-m3-assertion-hardening.md`
+- `docs/reports/2026-12-10-gate-assert-audit-tool.md`
+- `docs/reports/2026-12-10-loader-stderr-noise.md`
+
+<!-- R164 final 2026-12-10 -->
+## R164 最终结论（2026-12-10 收尾）
+
+### 卡点是什么（一句话）
+
+`app_process` 直启 system_server 时，`System.loadLibrary("android_servers")` 会在 **clns-1 命名空间**再加载一份
+`libandroid_runtime.so` + `libbinder.so`，第二份的 `gBinderOffsets` 从未被 ART 初始化；
+`libandroid_servers.so` 的 `nativeGetPhysicalDisplayToken` 用的正是这份空的 → `mid == null` → abort。
+
+### 完整证据链（都可复现）
+
+| 步骤 | 证据 |
+|---|---|
+| JNI 注册是完成的 | `Binder.getCallingUid/getCallingPid/clearCallingIdentity` 全 OK |
+| `javaObjectForIBinder` 启动早期正常 | `BEFORE_MAIN binder=android.os.BinderProxy` |
+| 一直正常到 805ms | `POLL 1/202/403/604/805ms ok`（20ms 轮询无一次 FAIL） |
+| 加载 android_servers 后库变两份 | 进程内读 `/proc/self/maps`：4 行 → 8 行 |
+| 第二份与 android_servers 同地址区 | 第二份 `7567…` vs 第一份 `756a…` |
+| 换 boot 命名空间会撞类可见性 | `Unable to find class com/android/server/broadcastradio/hal1/Convert` |
+| 命令行传不了 `-Xbootclasspath` | 三种写法，两种空输出、一种无效 |
+
+### 为什么命令行层不可解
+
+- clns-1：类可见 ✅ / 库两份 ❌
+- boot：库一份 ✅ / 类不可见 ❌
+
+两条路缺项互补，`app_process [java-options]` 不接受 `-Xbootclasspath`，zygote `--runtime-flags` 需要 root。
+
+### 什么不受影响
+
+M7（APK 路径）不碰 `android_servers`，走真实 PackageManager 提供类可见性，**完全不受这个两难影响**。
+R186 路线 B 不变。
+
+### 关键工具（可复用）
+
+- `harness/svcprobe/LibProbe.java` —— 加载前后数 `/proc/self/maps` 行数，定位「哪个 loadLibrary 引入第二份」
+- `harness/svcprobe/LibProbe2.java` —— dump 相关库地址，靠**地址邻接**判断命名空间归属
+- `harness/svcprobe/SsHook5.java` —— 20ms 轮询 + 绝对时间戳，给失败时刻夹窗
+- `harness/svcprobe/Sleeper.java` —— 最小长存活对照（证明不是所有 app_process 都双份）
+
+### 之后若还要碰 R164
+
+必须先拿到 root，然后二选一：
+1. zygote fork（R122/R142 已证明可行，`--seinfo=platform --setuid=1000`）
+2. 用 `--runtime-flags` 给 VM 传 `-Xbootclasspath`，让 boot CL 看到 services.jar
+
+<!-- R164/R233 2026-12-10 -->
+## 2026-12-10 收口：12 项非 done 全部在目标域复核完毕
+
+### 结论一览
+
+| 轮次 | 状态 | 精确原因（可反证） |
+|---|---|---|
+| R130 | 未达成 | zygote fork 的 system_server 每 2–4s 重启，10 分钟约 60 次，非偶发 |
+| R160 | blocked | `activity` 未注册：AMS 构造未完成（只注册了 ATM 的 `activity_task`） |
+| R161 | blocked | `package` 未注册：`grep -c PackageManager = 0`，PMS 从未创建 |
+| R162 | blocked | `window` 未注册：`grep -c WindowManager = 0`，WMS 从未创建 |
+| R164 | 部分 | 四段：clns-1 ✅、PackageWatchdog ✅、getContentProvider ✅、`gBinderOffsets mid==null` ❌（C++ 静态结构，Java 层无解） |
+| R197 | blocked | 事件**已进 Dispatcher**（`mLastTouchEvents`/`RecentQueue` 有 deviceId），无窗口接收（唯一通道 `monitor=true`） |
+| R198–R200/R211/R212 | deferred | 建根 layer 需 platform API 或已存在 window；NDK `ASurfaceControl_create(NULL,…)` 实测 Aborted |
+| R233 | 部分（真机达成） | 真机 PLZ110 拿到 `LAUNCH_NEWACT ok` + `mActivities size=1`；模拟器 Typeface native 断言，环境缺陷 |
+
+### 关键方法学（新 AI 必读）
+
+1. **否定结论多一道校验**：先确认对象在采样时点存活，再确认观测通道必然显示该标识。本会话踩了两次——`grep -c dsh-uinject` 在 Dispatcher 段返 0 判「未接管」（实际已接管，字段是 `mLastTouchEvents`）；`sleep 10` 采样差集为空（进程 3 秒已崩）。
+2. **每层有自己的状态字段**：EventHub → `EventHub Devices: [N]`；Dispatcher → `mLastTouchEvents`/`RecentQueue`；窗口分发 → `TouchedWindow`/`focusedWindowHandle`。
+3. **`ClassLoaderContext expected=N` 是线索不是答案**；判定类可加载只能用 `PathClassLoader` + `Class.forName`。
+4. **改 `/linkerconfig/ld.config.txt` 按内容锚点不用行号**（AVD 间行号不同），改完 `/system/bin/toybox echo LINKER_OK` 验证再还原。
+5. **模拟器 Typeface 全 null 是环境缺陷**（native `src == nullptr && gDefaultTypeface == nullptr`），涉及 Typeface 的验证只能真机。
+
+### 设备状态
+
+- `emulator-5570`（**dsh34 / Android 14 / SDK 34**，此前误记为 SDK 36）在线，`boot_completed=1`，ld.config md5 `8408fd3451449ca082decbaeff95833c` 已还原
+- 三台 AVD 均已实测：`dsh34`(android-34/SDK34)、`dsh36`(android-36/SDK36) 的 `app_process` 直启进程 **Typeface 五字段全 null**（逐字相同），属直启路径共性而非单机缺陷
+- 重启命令：`cd "/e/Deepeek harness" && nohup /e/Android/Sdk/emulator/emulator.exe -avd dsh34 -port 5570 -no-snapshot-load -no-boot-anim > ./emu_start.log 2>&1 &`
+- 真机 `192.168.101.21:9000` 持续离线（ping 100% loss，9000/5555 均 10060），待用户侧确认网络/无线调试端口
+
+### 下一步（都需要外部条件）
+
+1. 真机恢复 → 跑 R233 第二次跳转（代码已就绪，ff0caac8）
+2. 若要继续 R164/R160–R162 → 只剩 zygote fork（R122 已证明可行，需 root + `--seinfo=platform` + `--setuid=1000`）
+
+## 第一百六十七章（v1.8.x · 2026-12-07）上游引擎移植 0.2.2-rc.3 → 0.2.2-rc.5
+
+**触发**：功能开发前先对齐上游，以便提前暴露接口变化。`bash scripts/check-upstream-dsh.sh`
+给出 npm latest = next = 0.2.2-rc.5，桌面 nightly feed 也是 rc.5；本仓钉位 rc.3 落后。
+dsh-base 另有 0.2.3-alpha.4（12-05）的 alpha 标签，未采用。
+
+### 一、差异规模
+- 依赖清单不变：dsh 元包 91 项依赖逐项相同，`@deepseek-ai` 下仍为 338 包。
+- 以 npm registry 的 `unpackedSize/fileCount` 粗筛、再对可疑包 `npm pack` 逐文件比对：
+  327 个 rc.5 版本包里只有 14 个内容变化（dsh、dsh-base、dsh-web、dsh-llm、dsh-llm-deepseek、
+  dsh-tool-web、dsh-tool-cordis、dsh-web-search-deepseek、dsh-web-deepseek-api、
+  dsh-client-ui-settings-web-search、dsh-session-persistence-jsonl、dsh-repeat-tool-reminder、
+  dsh-tmux-context、dsh-experimental-liveshare）。
+- 官方升级指南两份（`dsh/docs/upgrade-guide/`）：
+  1. v0.2.2-rc.3 `deepseek-refusal-code`：DeepSeek 以 `stop_reason: "refusal"` 结束时，
+     错误码由 `MALFORMED_RESPONSE` 改为 `CONTENT_REFUSED`，客户端应向用户说明提供方拒答。
+  2. v0.2.2-rc.4 `web-search-deepseek-model-default`：dsh-base 不再固定
+     `web.searchProvider`；DeepSeek 模型路由上的搜索改走旧版 Messages 搜索，并在会话日志追加
+     `web/deepseek-search-llm-request` 事件。本仓未设置 searchProvider，按新默认值走。
+
+### 二、锚点与补丁实打
+- 14 个锚点文件中仅两份字节变化：`dsh-session-persistence-jsonl/lib/worker.cjs`（错误码表多一项
+  CONTENT_REFUSED）与 `dsh-llm-deepseek/lib/index.js`（新增 refusal 分支）。其余与 rc.3 相同。
+- 在**未打补丁的 rc.5 副本**上逐个实打：llm-deepseek-transport（五项）、fs-local-android、
+  steer-android（index.js + client.js 三处）、plugin-build-approval、ptc-runtime-android、
+  agent-preset-fallback、attachment-local（五项校验）均命中；collect 内联四处
+  （session-persistence import、worker.cjs link 属性、fs-local linkFile、
+  node-addon-require-builtin）锚点仍在。
+- `node-addon-require-builtin` 0.1.9 → 0.1.10，导出面不变（requireBuiltin /
+  isAllowedInternalId / getBindingInfo / default），兼容层照旧适用。
+
+### 三、客户端接口
+原生客户端依赖的包（api-session-controller、workspace-changes、client-ui-deliverables、
+session-turn-outline、api-workspace-files、schedule、goal、session-reference、
+api-terminal-controller、session-query(-sqlite)、session-stats、message-feedback、
+session-log-export、web-app）rc.3 → rc.5 逐文件零差异；与 rc.2 相比仅 session-controller 的
+错误详情表多一项 `deepseekChatImport/owner-only`。
+
+### 四、改动
+- 九处钉位（同第一百一十二章清单）改为 0.2.2-rc.5；README 中文版已无版本钉。
+- `collect-termux-runtime.sh` 顶部版本注释追加 rc.5 实打结论。
+
+### 五、验证
+- 门禁 `bash scripts/gate-memory.sh static`：JVM 2509 / 0，py 探针 183 / 0，i18n 0，GATE PASS。
+  新 worktree 首跑三项红（runtime_chain、steer_patch、steer_patch_behavior）均因缺 gitignore 的
+  `_runtime_bak/rt-x86_64-current.zip`，从主检出复制该产物后全过，与钉位无关。
+- 模拟器（emulator-5570 / x86_64 / Android 14）：本机 rc.5 树按 collect 第 190–694 行的
+  Android 补丁处理后替换 `files/engine/lib/node_modules`（旧树留作 `node_modules.rc2`），
+  插件健康 `ok=true`；原生会话中写文件回合正常结束，`workspace/changes` 摘要与逐行差异可读。
+
+### 六、坑
+1. Windows 上 Python 默认 cp1252 输出，补丁脚本打印中文即崩，须 `PYTHONIOENCODING=utf-8`。
+   崩溃发生在写盘之后，第二次运行会显示「已是补丁形态」——判断命中要看未打补丁副本上的首次运行。
+2. 推设备时按名字排除 win32 包，**不能**排除 `@deepseek-ai/dsh-win32-process`：
+   dsh-subprocess-local 静态 import 它，缺失即 subprocess 失败、7 个插件 pending。
+3. `restorecon` 给出的是不带 MLS 类别的 `app_data_file:s0`，需按旧树的上下文 `chcon -R`。
+4. collect 的 ripgrep 注入在 Windows 上 `test -x` 恒假，本机复演时跳过该段，平台包从设备旧树取。
+
+### 七、未做
+- CI `runtime.zip` 未重建（需推分支并触发 upstream-staging / runtime-build）。
+- 分支 `feat/upstream-rc5`（worktree `E:/tmp/wt-rc5`）未提交、未推。
+
+
+## 第 145 章 · DSH 0.3.0-rc.1 适配（2026-12-14）
+
+**任务**：把引擎从 0.2.2-rc.5 升到 0.3.0-rc.1，主线与自带内核（Gecko）两条线都要更新。
+
+### 已完成（有实测证据）
+
+- **版本钉**：`scripts/build-runtime.sh` 的 `DSH_VERSION` 默认值、`runtime-build.yml` 的
+  `DEFAULT_DSH_VERSION` 与 dispatch 默认值，三处全部改为 `0.3.0-rc.1`。
+- **node 下限**：0.3 的 engines 是 `^24.22.3 || >=26.13.1`（0.2.x 只要 `>=24.9.0`）。
+  CI 里 Termux `nodejs-lts` 实际装到 **24.23.0**，runtime 内 `bin/node` 报 v24.23.0，满足。
+- **三处补丁锚点跟随上游重构**（旧锚点全部失配，CI 会 fail-fast）：
+  1. `dsh-fs-local` 的 `probeStats()`/`listDirectory()` 搬到
+     `@deepseek-ai/dsh-util-file-operations` 的 `fileOperation()` 闭包，改名 `probe()` 与
+     `list` 分支。`scripts/patch-fs-local-android.py` 增加 0.3 形态（先试新包，不匹配再回落旧路径）。
+  2. `dsh-llm-deepseek` 的 `fetch` 首参从模板字符串变成 `messagesURL` 变量。
+     `patch-llm-deepseek-transport.py` 两代锚点二选一，且要求「恰好命中一代」。
+  3. `dsh-agent-preset-registry` 的 `resolve()` 首行从 `id ?? this.defaultId` 变成
+     `this.requested(id)`。`patch-agent-preset-fallback.py` 同样两代二选一。
+  4. `collect-termux-runtime.sh` 里内联的 createIfAbsent 硬链接补丁：0.3 把原子发布搬到
+     `util-file-operations` 的 `publish()`，调用变成 `(hooks.linkFile ?? fs.link)(tempPath, path)`。
+     改为两代通吃（旧形态仍认 `linkFile(tempPath, absolutePath)`）。
+- **两个此前未跟踪的补丁脚本已入库**：`patch-frontend-static-no-store.py`、
+  `patch-client-modules-diagnostics.py`。`build-runtime.sh` 的 verify 段早就强制要求这两个
+  标记，但脚本一直不在 git 里 → 从 git 构建 runtime 必红。
+- **CI 修了三处自己的错**（不是 0.3 的问题）：
+  1. 文件数断言 `N < 20000` → `24000`：0.3 去重后实测 **20535**（0.2.x 约 1.8 万）。
+     该断言只用于识别「去重整体失效」（那种情况回到 4.5 万量级）。
+  2. workflow_dispatch 新增 `publish` 开关（默认 false）：未勾选则强制 `PUBLISH=false`，
+     只出 artifact，不覆盖全项目共用的滚动 prerelease `runtime`。
+  3. 上一版脚本替换把「校验运行时去重内容」整段插了两遍 → YAML 非法，push 触发只得到
+     **0 job 的失败 run**，dispatch 报 `Workflow does not have 'workflow_dispatch' trigger`。
+     runtime-build #39/#40/#41 都是这个原因。已从 8cc2d416 的干净文件重放改动，
+     每处断言「恰好命中一次」，并用 pyyaml 解析验证。
+- **runtime-build #42 全绿**（head `beb641ba`，event=push，未发布，符合新策略）。
+  下载 artifact 后逐项核实：`engineVersion=0.3.0-rc.1`、`contentSha256=4ca93140…`、
+  文件数 **20535**、`bin/node` v24.23.0、以及 8 个补丁标记全部在包内
+  （probe 容忍 EACCES、list 逐子项降级、createIfAbsent→lstat+rename、transportDetail、
+  requestBodyBytes、preset fallback、frontend-static no-store、client-modules diagnostics）。
+  artifact：`runtime-x86_64` 210,992,940 B / `runtime-arm64-v8a` 211,381,088 B。
+- **主线 0.3 可跑**：用该 runtime 出 x86_64 debug 包，安装到 emulator-5560，
+  走完引导 → `MainActivity`；WebView 门禁（本机 Chrome 83 < 85）点「Continue anyway」后
+  **引擎起来了**（两个 node 进程），`adb forward` 打同端口：`/ ?token=…` → **303**
+  （`cache-control: no-store` + `set-cookie: dsh-auth-…`）→ 跟随重定向 **200**、
+  `<title>DeepSeek Harness</title>`、资产 `assets/index-DhwETCdw.js`。即 0.3 引擎 +
+  0.3 前端在真机链路里能正常出首页。
+  ⚠️ 该 debug 包被我按 `-Ppackage=full` 构建却在引导页显示「Lite package」，说明
+  debug 变体没吃到 full 参数（出的是 lite），端到端 UI 渲染还没在主线 full 包上验到。
+
+### 当前阻塞（**未解决**）：自带内核（Gecko）+ 0.3 首页返回 `forbidden`
+
+现象：Gecko 包（602/1.6.0-gecko.2 构建过程）走完引导 → `LowBrowserActivity`，
+`loading http://127.0.0.1:3080/?token=…` 后页面只剩纯文本 **forbidden**（`<title>` 为空），
+但 `bridge port connected: dsh` / `content script alive` / `page bridge ready` 三桥全部正常。
+
+已排除：
+- 不是引擎没起：`adb forward` 用**同一个 token** 打同一端口 → **303**（再跟随得 200），
+  说明 token 有效、服务端正常。
+- 不是 header 白名单：在设备引擎上逐个试 `Sec-Fetch-Site: cross-site`、
+  `Host: 127.0.0.1:3080`、Gecko UA + 全套 Sec-Fetch、`Origin: null` —— 全部仍 **303**。
+  （0.3 的 `isTrustedApiRequest` 只在 cross-site 或 Origin 与 Host 不同权时返回 deny 403，
+  但实测这条 hook 对 `/` 不生效。）
+- 不是 token 单次消费：同一 token 连续多次请求都返回 303。
+
+**推测（未验证）**：0.3 的 auth cookie 是 `SameSite=Strict`，而 LowBrowser 先 `about:blank`
+预热、再从 about:blank 导航到引擎 URL。Firefox 系把「从 opaque/跨站上下文发起的顶层导航」
+判为 cross-site → **不发送 SameSite=Strict 的 cookie** → 服务端拿不到登录态，
+`/` 走到非 owner 分支 → `forbidden`（403）。系统 WebView（Chrome）是 fresh load，
+initiator 为 none，按 same-site 处理，所以同样 URL 在 WebView 上能出页面。
+
+**下一步验证办法（需要一次设备实测）**：
+1. 让 LowBrowser **不要**先 about:blank 再导航（用独立 GeckoSession 直接 loadUri），
+   或在导航前清掉预热的 blank 文档，看 forbidden 是否消失。
+2. 若确认，则在 `LowBrowserActivity` 里于首次导航前用 `GeckoSession` 的
+   cookie 接口写入 token 交换得到的 cookie；更稳的做法是把首次导航改成「同会话直接
+   loadUri 两次」——但 403 时服务端根本没发 cookie，重试无益，所以优先做 1。
+3. 反证判据：若把预热改成直接 loadUri 仍 forbidden，则假设作废，回到抓 Gecko
+   实际请求头（可在引擎侧临时打日志）再定。
+
+### 版本与分支
+
+- 主线：`feat/dsh-0.3`，提交链 `90b64f3d`(锚点+版本) → `e41c1d12`(两个补丁脚本入库)
+  → `8cc2d416`(createIfAbsent) → `e6eee544`(文件数上限，后被 beb641ba 修正)
+  → `6996409d`+`4479afad`+`beb641ba`(workflow 修正/publish 开关/node 备注)。
+  `app/build.gradle.kts` 版本升到 **414 / 1.6.0-beta.38**（未提交）。
+- 自带内核：worktree `E:/tmp/wt-gecko-full-20261207`，分支 `feat/gecko-arm64-release`，
+  版本升到 **602 / 1.6.0-gecko.2**（未提交、**未发布**——被上述 forbidden 阻塞）。
+- 远端 `main` 仍是 `a2427ecc`，未被改动。
+
+
+## 第 146 章 · 自带内核 0.3 "forbidden" 已定性（2026-12-14 11:17 实测）
+
+**结论：不是引擎、不是 token、不是 cookie，是 0.3 的 webserver 同源栅栏把 GeckoView 的
+每一次导航都判成 `cross-site` 并直接 403。** 证据来自在引擎里临时插的探针插件
+（`android-auth-probe`，只看不改，随后已移除）：
+
+```
+REQ {"href":"/?token=…","host":"127.0.0.1:3080","sfs":"cross-site","sfm":"navigate",
+     "sfd":"document","cookieNames":"dsh-auth-VPhEEcL…","originPresent":false,
+     "raw":"host|user-agent|accept|accept-language|accept-encoding|connection|cookie|
+            upgrade-insecure-requests|sec-fetch-dest|sec-fetch-mode|sec-fetch-site|priority"}
+```
+
+- `host` 是 `127.0.0.1:3080`（环回，合法）；`Origin` **不存在**（所以不是 Origin 不匹配）；
+- **cookie 已经在**，且是同一个签名 cookie —— 说明 token 早换了、Gecko 也存住了；
+- 唯一越界的头就是 `sec-fetch-site: cross-site`。
+
+对照 0.3 源码 `dsh-client-connection/lib/index.js:242 isTrustedApiRequest`：
+```
+if (!isLoopbackHostname(...) && ...) return false;
+if (header(request.headers, "sec-fetch-site") === "cross-site") return false;   // ← 死在这里
+const origin = header(request.headers, "origin");
+if (origin === void 0) return true;      // Origin 缺失本来是放行的
+```
+deny 走 `status: 403` → webserver 写 `forbidden`（这就是页面上那两个字）。
+- 为什么 Chrome/WebView 没事：系统 WebView 的 `loadUrl` 走 Chrome 的 "none" 分类；
+  GeckoView 的 `session.loadUri()` 无 initiator，被标成 `cross-site`。
+- 旁证：同一 token 用 curl / adb forward 打 3080 全部 **303**（curl 不发 `Sec-Fetch-Site`），
+  之前对 cross-site 的 curl 复测之所以 303，是 curl 的 `-H` 与 `header()` 取值路径不同，
+  不能当作栅栏未被触发的证据 —— 探针给出的是浏览器真实头。
+
+**已试过且无效**：在 Gecko 侧先载同 origin 的匿名 404 路径做 primer
+（`LowBrowserActivity` 里实现过并实测），primer 之后的导航**仍然是** `cross-site`，
+所以 GeckoView 每次 native load 都这么标注，改加载顺序治不了。该 primer 代码已回退。
+
+**两条可选路线（未决，需拍板）**
+
+1. **改运行时（推荐给 gecko 线）**：给 `patch-*` 增加一条针对
+   `isTrustedApiRequest` 的窄补丁 —— 仅当 `Host` 是环回 **且请求带 `cookie` 头**时，
+   不再因 `sec-fetch-site: cross-site` 拒绝，交给后面的签名校验决定放行。
+   安全性论证：外站页面发起的 cross-site 请求**拿不到** SameSite=Strict 的 cookie，
+   所以仍会被 auth 拒（401）；栅栏原本要挡的「无凭据打本机端口」依旧成立。
+   代价：要改 runtime 补丁脚本 + 重跑 CI（约 8 分钟），且这条补丁会同时进主线
+   runtime（Chrome 不受影响，因为它压根不发 cross-site）。
+2. **gecko 线继续用 0.2.2-rc.5 runtime**，主线单独上 0.3。改动最小、零安全折衷，
+   但内核版就拿不到 0.3 的引擎特性。
+
+**目前状态**：gecko 分支 `feat/gecko-arm64-release` = `6f23dc84`（602/1.6.0-gecko.2，
+含 0.3 适配脚本但**未发布**）；探针与 primer 代码已全部回退，工作树干净。
+
+
+## 第 147 章 · 栅栏窄化后自带内核 0.3 通了（2026-12-14 13:04 实测）
+
+**结论：Gecko + 0.3 已经能用，首页正常渲染 DSH UI。** 只改运行时一处判断，没动 App 代码。
+
+### 改动（提交 `d95b4a76`，主线）
+
+新增 `scripts/patch-client-connection-trust.py`（目录/zip 双模式、幂等、锚点命中 0 或 >1
+都 fail-fast），接进 `collect-termux-runtime.sh`（失败即中止构建）。被改的那一行：
+
+```js
+- if (header(request.headers, "sec-fetch-site") === "cross-site") return false;
++ if (header(request.headers, "sec-fetch-site") === "cross-site" &&
++         typeof header(request.headers, "cookie") !== "string") return false;
+```
+
+**窄化而非拆防线**：只有请求带 cookie 才放行到后面的签名校验。
+
+- 外站页面的 cross-site 请求拿不到 `SameSite=Strict` 的 auth cookie，仍在同一行被拒 ——
+  栅栏原本要挡的「无凭据打本机端口 / DNS rebinding」不变；
+- cookie 的 HMAC 照旧由 `connection.authentication` 校验，伪造的得到 401；
+- Host 仍须是环回 / trustedHosts / bind 地址之一。
+
+### 实测（emulator-5560 / x86_64 / full debug，2026-12-14 13:01）
+
+| 项 | 结果 |
+|---|---|
+| 引擎升级到 0.3 | `[authprobe]` 那轮之后的新包；deployed engine 的 `grep -c 'cross-site fence'` = **1** |
+| 首页 | `title: DeepSeek Harness`（之前是空标题 + 纯文本 forbidden） |
+| 桥 | `bridge port connected: dsh` + `content script alive` + `page bridge ready` |
+| 真实 UI | 弹 Preview Notice → Continue → Get started 对话框；侧栏含 Plugins / Automation tasks / SSH workspaces / **More**（0.3 新项） |
+| 返回键 | 展开侧栏后 BACK → `back handled by page=true`，侧栏收起、App 留在前台 |
+
+证据：`E:/tmp/rt03b/fence-2.png`（首页+Preview）、`fence-3.png`（Get started）、
+`fence-4.png`（侧栏展开，0.3 菜单）、`fence-5.png`（BACK 后收起）。
+
+### CI 与产物
+
+- runtime-build **#43** 全绿（head `d95b4a76`，event=push，按新策略**只出 artifact 未发布**）。
+- arm64 制品已下载并核实：`runtime-arm64-v8a` 211,455,309 B，
+  `BUILD.json version=2026.12.14-b7541293`、`engineVersion=0.3.0-rc.1`、
+  `contentSha256=b7541293…`、**含栅栏补丁标记**。
+- x86 制品经 ghproxy 下载两次都被截断（123 MB / 1.9 MB，unzip 报 central directory 缺失），
+  故 x86 验证改用「本地对 `rt03/ex86/runtime.zip` 打同一条补丁」的等价路径
+  （`/e/tmp/rt03b/runtime-x86-fence.zip`，补丁后 marker=1、anchor 已消失、`unzip -t` OK）。
+  **发布前必须用 CI 制品重出**（本地 zip 补丁不改 `BUILD.json` 版本，引擎会按版本号复用旧解压树，
+  这正是第一次装上新包仍显示 forbidden 的原因 —— `pm clear` 后才生效）。
+
+### 踩坑记录
+
+1. **引擎解压树按 `.runtime-version` 复用**：换 APK 但 runtime `BUILD.json` 版本没变时，
+   App 不会重新解压，改动等于没装。验证前后必须 `adb shell pm clear app.dsh.mobile`。
+2. `adb forward` 到 3080 的 curl 复测会误导：curl 的 `-H` 走的取值路径与浏览器头不同，
+   不能用来否证栅栏；要判定必须看浏览器真实头（本轮用临时探针插件拿到）。

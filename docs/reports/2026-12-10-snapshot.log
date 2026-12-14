@@ -1,0 +1,16 @@
+# 2026-12-10 快照  device=emulator-5570  2026-12-10T19:50:12Z
+===== m2_matrix =====
+== M7 骨架
+MATRIX PASS=42 FAIL=0 TOTAL=42
+rc=0
+===== m3_matrix =====
+PASS run completed
+M3_MATRIX PASS=14 FAIL=0 TOTAL=14
+rc=0
+===== m7_matrix =====
+M7_MATRIX PASS=10 FAIL=0 TOTAL=10
+rc=0
+===== deliverable_gate =====
+D=PASS
+DELIVERABLE_GATE=PASS
+rc=0

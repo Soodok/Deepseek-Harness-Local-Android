@@ -232,6 +232,20 @@ class MainActivity : ThemedActivity() {
             finish()
             return
         }
+        // MainActivity owns shares, pending setup, and native activity results.
+        if (BuildConfig.HAS_GECKO &&
+            (intent?.action == Intent.ACTION_MAIN || intent?.action == null) &&
+            !OnboardingChoices.preferNativeUi(this) &&
+            OnboardingChoices.peekModelSetup(this) == null &&
+            nativeEntryResults.launchedCode == null &&
+            !RuntimeInstaller(this).needsRuntimeDownload()
+        ) {
+            val forward = Intent(this, LowBrowserActivity::class.java)
+            if (BuildConfig.DEBUG) intent?.extras?.let { forward.putExtras(it) }
+            startActivity(forward)
+            finish()
+            return
+        }
         launchRoutePending = savedInstanceState == null &&
             intent?.action != NativeChatActivity.ACTION_SHARED_DRAFT
         setContentView(R.layout.activity_main)

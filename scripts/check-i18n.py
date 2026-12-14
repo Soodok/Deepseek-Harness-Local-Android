@@ -111,6 +111,18 @@ ALLOWED_CJK_FILES = {
     # same rationale as AgentContextSeed. Translating them would make the agent's
     # own tool reference worse, not better.
     "EndpointCatalog.kt",
+    # v1.6.x（2026-12-04）：端点目录数据按主题拆到 engine/catalog/ 下的九个文件，
+    # 内容是同一批工具文档（GET /dev/help 的正文），仍是给模型读、不给用户看的中文，
+    # 与 EndpointCatalog.kt 同一个理由。拆分不改语义，所以按文件名逐一登记。
+    "PerceptionEntries.kt",
+    "RadioEntries.kt",
+    "ScreenInteractionEntries.kt",
+    "PrivilegedEntries.kt",
+    "ScreenActionEntries.kt",
+    "TaskHandoffEntries.kt",
+    "MemoryEntries.kt",
+    "SelfInspectionEntries.kt",
+    "UserDataEntries.kt",
     # v1.6.0-beta.3: PeerSync.kt 里没有任何 UI 文案 —— 界面文案全在
     # PeerSyncActivity.kt 且走 strings.xml（六语言）。这个文件里的中文只有两类：
     #   1) KDoc/行内注释（解释三方比较、zstd 多帧、密码加密的取舍）；

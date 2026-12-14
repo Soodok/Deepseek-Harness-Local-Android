@@ -1,0 +1,39 @@
+name: probe-assertions
+
+# 门禁断言的「质量守卫」。
+#
+# 背景：2026-12-10 清查发现 9 条断言是假绿——模式写成裸词（`grep -q 'gcc'`），
+# 连 `/usr/bin/gcc: not found` 这种错误信息都会命中，永远为真。
+# 这类问题不会自己冒出来：它安静地待在绿的那一栏，直到被测对象彻底坏掉才暴露。
+#
+# 这个 workflow 把「审计」变成会红的检查：
+#   scripts/probes/gate_assert_audit.sh   列出常驻门禁里的弱断言候选
+#   scripts/check-assertion-quality.sh    每条候选必须命中 ALLOW 清单，否则 exit 1
+#
+# ALLOW 清单里每条都写了理由（内核串 / errno 文案 / 程序自打印 token / readlink 目标），
+# 想加一条必须先回答「除被测对象外还有谁会产生这串」。
+#
+# 纯文本分析，不需要 Android SDK 与设备，几秒跑完。
+
+on:
+  pull_request:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: probe-assertions-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Assertion quality
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Audit gate assertions
+        run: bash scripts/check-assertion-quality.sh

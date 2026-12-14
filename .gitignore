@@ -77,6 +77,9 @@ scripts/probes/*.bin
 
 # 本地探针脚本（只保留已跟踪的正式测试）
 /scripts/probes/*
+!/scripts/probes/gate_assert_audit.sh
+!/scripts/probes/gate_assert_audit.awk
+!/scripts/probes/r233_two_acts.sh
 !/scripts/probes/_test_narrow_sidebar.mjs
 !/scripts/probes/_test_narrow_rightbar.mjs
 !/scripts/probes/_test_narrow_settings.mjs
@@ -451,6 +454,12 @@ docs/ui-preview/.preview-server.json
 !/scripts/probes/_test_settings_inline_panels.py
 
 # v1.8.x：ask 接管 + 插话补丁的守卫探针（各有负对照 / 真实校验器 / 设备下发字节三层）
+!/scripts/probes/minicontext.sh
+!/scripts/probes/manifestprobe.sh
+!/scripts/probes/resprobe_standalone.sh
+!/scripts/probes/resprobe.sh
+!/scripts/probes/app_process_loadprobe.sh
+!/scripts/probes/m4_demo.sh
 !/scripts/probes/_test_ask_overlay_autoraise.py
 !/scripts/probes/_test_ask_schema_real.mjs
 !/scripts/probes/_test_steer_patch.py
@@ -491,3 +500,94 @@ docs/ui-preview/.preview-server.json
 .kotlin/
 bugreport-*.zip
 flutter_ui/test_probe/
+
+# 2026-12-04：端点目录拆到 engine/catalog/ 后，15 个探针统一走这个只读拼接模块。
+# 它必须入库——否则别人 clone 下来直接跑探针会 ModuleNotFound。
+!/scripts/probes/_catalog_src.py
+
+# 2026-12-04：v1.4.76 debug 样本冻结守卫（离线部分）。发布渠道不再外发 debug 包，
+# 唯一保留的样本必须可被 CI 与本地同时验证，所以探针要入库。
+!/scripts/probes/_test_frozen_debug_release.py
+
+# 2026-12-04：发布页只发 arm64 的守卫。同一批决策（debug 与 x86_64 都不外发），
+# 判据分散在三个发布作业里，必须有离线探针防止「只改一处」。
+!/scripts/probes/_test_release_arm64_only.py
+
+# 2026-12-07：首页缓存指令守卫（反馈 80fd70d6a5c9 冷启白屏）。首页是每次请求现场
+# 渲染的 shell，里面的 bundle URL 带 rev；缓存住 shell 就缓存住一组会失效的 URL。
+# 补丁与探针都必须入库 —— 补丁漏打等于白屏没修，静默 WARN 跳过的成本太高。
+!/scripts/probes/_test_frontend_static_no_store.py
+!/scripts/probes/_frontend_static_no_store.mjs
+
+# 2026-12-07：引擎侧白屏诊断（同一反馈 80fd70d6a5c9 的另一层）。那句
+# 「HTML did not preload」把三种成因混成一句，补丁把 script 标签 / performance
+# 条目 / service worker 状态拼进消息。夹具是真实引擎产物切出的 bootInjections 全文，
+# 探针用 node 真跑；补丁与夹具都必须入库，否则 clone 下来无法复跑。
+!/scripts/probes/_test_client_modules_diagnostics.py
+!/scripts/probes/data/client-modules-boot-injections.js
+!/scripts/probes/data/client-modules-diag-harness-head.js
+!/scripts/probes/data/client-modules-diag-harness-tail.js
+!/scripts/probes/m2_demo.sh
+!/scripts/probes/m2_ns_run.sh
+!/scripts/probes/m7_demo.sh
+!/scripts/probes/full_chain.sh
+!/scripts/probes/m2_matrix.sh
+!/scripts/probes/m7_soak30.sh
+!/scripts/probes/m7_matrix.sh
+!/scripts/probes/rb_drill.sh
+!/scripts/probes/mnt_probe.sh
+!/scripts/probes/m2_stability.sh
+!/scripts/probes/m3_matrix.sh
+!/scripts/probes/r36_props.sh
+!/scripts/probes/r163_service_list.sh
+!/scripts/probes/r169_native_svc.sh
+!/scripts/probes/r170_call_chain.sh
+!/scripts/probes/r235_multi_proc.sh
+!/scripts/probes/r234_foreground_svc.sh
+!/scripts/probes/r236_tombstone.sh
+!/scripts/probes/r61_errno.sh
+!/scripts/probes/r37_dev_socket.sh
+!/scripts/probes/r110_zygote_props.sh
+!/scripts/probes/r47_uidio.sh
+!/scripts/probes/r227_custom_app.sh
+!/scripts/probes/r48_dev_missing.sh
+!/scripts/probes/r145_ss_entry.sh
+!/scripts/probes/r224_iface_desc.sh
+!/scripts/probes/r172_ss_perf.sh
+!/scripts/probes/r112_java_exec.sh
+!/scripts/probes/r175_ss_failpoint.sh
+!/scripts/probes/r176_svc_pollution.sh
+!/scripts/probes/r177_shim_scope.sh
+!/scripts/probes/r230_symlink.sh
+!/scripts/probes/r14_arm64.sh
+!/scripts/probes/r149_clns1_gate.sh
+!/scripts/probes/r8_tombstoned_gate.sh
+!/scripts/probes/r7_storaged_gate.sh
+!/scripts/probes/r167_cgroup_gate.sh
+!/scripts/probes/r168_data_gate.sh
+!/harness/bindprobe/
+!/scripts/probes/r180_svc_count.sh
+!/scripts/probes/r180_appdomain.sh
+!/scripts/probes/r181_m5_demo.sh
+!/scripts/probes/r170_appdomain_chain.sh
+!/scripts/probes/r163_appdomain_isolation.sh
+!/scripts/probes/r185_real_app.sh
+!/scripts/probes/r203_m6_matrix.sh
+!/scripts/probes/r171_m5_matrix.sh
+!/scripts/probes/deliverable_gate.sh
+!/scripts/probes/r112b_dex_gate.sh
+!/scripts/probes/r247_m7_nk.sh
+!/scripts/probes/r248_app_soak10.sh
+!/scripts/probes/ss_diag.sh
+!/scripts/probes/r8_fdpass_gate.sh
+!/scripts/probes/r8_tombstoned_gate.sh
+!/scripts/probes/r7_storaged_gate.sh
+!/harness/m7/execstub.c
+!/scripts/probes/r167_cgroup_gate.sh
+!/scripts/probes/r168_data_gate.sh
+!/scripts/probes/r153_sm_gate.sh
+!/scripts/probes/r154_r162_criteria.sh
+!/scripts/probes/r154_159_gate.sh
+!/scripts/probes/r164_ss_stability.sh
+!/scripts/probes/r166_selinux_label.sh
+!/scripts/probes/r196_input_synth.sh
