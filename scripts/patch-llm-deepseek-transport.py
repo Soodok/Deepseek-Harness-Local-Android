@@ -123,6 +123,27 @@ def patch_payload_bytes(text: str) -> tuple[str, list[str]]:
     """第二层：采集请求体字节并拼进 TRANSPORT 文案（幂等）。"""
     if TRANSPORT_TAIL_MARKER in text:
         return text, ["already-has-body-size"]
+    # 0.3 sends in request(), but wraps transport errors in generate().
+    # Keep one counter per async iterator, including its upload retries.
+    if "const response = await fetch(messagesURL, {" in text:
+        call = """const iterator = this.request(options, connection, watchdog.signal, () => {
+				watchdog.pulse();
+			});"""
+        edits = [
+            (call, "let requestBodyBytes;\n\t\t\t" + call[:-3] +
+             "}, (bytes) => { requestBodyBytes = bytes; });"),
+            ("async *request(options, connection, signal, activity) {",
+             "async *request(options, connection, signal, activity, reportSize) {"),
+            ("const response = await fetch(messagesURL, {",
+             "reportSize?.(Buffer.byteLength(extensions.payload));\n\t\t\t\tconst response = await fetch(messagesURL, {"),
+            (TRANSPORT_WITH_BYTES_OLD, TRANSPORT_WITH_BYTES_NEW),
+            (HELPER_ANCHOR, BODY_HELPER + HELPER_ANCHOR),
+        ]
+        for before, after in edits:
+            if text.count(before) != 1:
+                raise SystemExit(f"Unexpected Messages transport layout: {before[:70]}")
+            text = text.replace(before, after, 1)
+        return text, ["request-local UTF-8 body size (0.3)"]
     if text.count(PAYLOAD_ANCHOR) != 1:
         raise SystemExit(
             "错误：请求体字节采集锚点出现 %d 次（期望 1）—— 上游 fetch 调用形态变了？"

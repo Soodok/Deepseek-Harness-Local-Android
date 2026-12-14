@@ -34,7 +34,7 @@ on:
       dsh_version:
         description: "Upstream dsh version to embed"
         required: true
-        default: "0.2.2-rc.3"
+        default: "0.3.0-rc.1"
       force:
         description: "跳过资产/指纹检查，强制重建"
         type: boolean
@@ -67,7 +67,7 @@ concurrency:
 
 env:
   TZ: Asia/Shanghai
-  DEFAULT_DSH_VERSION: "0.2.2-rc.3"
+  DEFAULT_DSH_VERSION: "0.3.0-rc.1"
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -240,7 +240,7 @@ jobs:
       # Chrome 85~93 的设备「通过门禁 → 白屏」。
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24.24.0"
 
       - name: 安装 esbuild（降 WebView 语法门槛）
         run: npm i --no-save --no-audit --no-fund esbuild@0.28.2
