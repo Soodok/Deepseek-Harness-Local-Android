@@ -246,7 +246,9 @@ def patch_dir(root: str) -> None:
     )
     shared = os.path.join(root, SHARED)
     if os.path.isfile(shared):
-        if "@deepseek-ai/dsh-util-file-operations" not in open(target, encoding="utf-8").read():
+        with open(target, encoding="utf-8") as source:
+            delegates = "@deepseek-ai/dsh-util-file-operations" in source.read()
+        if not delegates:
             raise SystemExit("fs-local no longer delegates to shared file operations")
         target = shared
     if not os.path.isfile(target):
