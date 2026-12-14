@@ -123,8 +123,8 @@ flowchart TD
     T1 -->|无 release / 资产不全 / sha 不符 / 指纹不符| S{是不是 tag 构建<br/>--strict？}
     S -->|是| FAIL[硬失败：先重建运行时]
     S -->|否| T2{② releases/latest 正式发布<br/>带 runtime-abi.zip？}
-    T2 -->|有| M[用 BUILD.json 重建 meta<br/>校验通过] --> OK
-    T2 -->|无| T3[③ 本地兜底构建<br/>build-runtime.sh]
+    T2 -->|有且指纹匹配| M[用 BUILD.json 重建 meta<br/>校验通过] --> OK
+    T2 -->|无包或指纹缺失、不匹配| T3[③ 本地兜底构建<br/>build-runtime.sh]
     T3 --> OK
     OK --> V[运行时命令闭包校验<br/>bash/rg/SONAME/wrapper/无 hardssh]
     V --> BA[build-apk：full 内嵌 zip<br/>noruntime 不带]
@@ -152,17 +152,16 @@ sha256 只能证明「zip 与 meta 同源」，不能证明「这个包是按当
 `prepareRuntimeAssets` 才报 `runtime lacks the PTC patch` —— 文案指向补丁，
 实际问题在取货。所以：
 
-- **`--expect-sha <64hex>`**：比对包内 `runtime-inputs.json` 的 `scriptsSha256`
+- **`--expect-sha <64hex>`**：比对同一 release 中 `runtime-inputs.json` 的 `scriptsSha256`
   与当前仓库指纹（`runtime-inputs-sha.py`，由 workflow 算好传入）。不一致 → 降级并告警。
 - **`--strict`**：仅 tag 构建传。① 级拿不到「与本 tag 脚本一致」的产物时**直接失败**，
   禁止降级到 ②③ —— ② 会随 `releases/latest` 漂移、③ 现场编译结果不稳定，都会让
   同一个 tag 在不同时间构建出不同 runtime，正式发布就不可复现了。
   失败信息里直接写了处置动作：`runtime-build` → Run workflow（勾 force）→ 重跑。
 
-> ② 级（releases/latest）现在也复用同一套新鲜度判据：若指定了 `--expect-sha` 且该
-> stable 发布含 `runtime-inputs.json` 但与当前脚本不符，**非 strict 会降级到 tier3
-> 本地重建**（重建产物与当前脚本一致，比静默用旧包更正确），**strict 直接失败**。
-> 这是 v1.4.36 之后的补强 —— 此前 ② 级命中即采用、完全不验指纹，会静默打包一份旧 runtime。
+> 传入 `--expect-sha` 时，② 级（`releases/latest`）也必须提供匹配的脚本指纹。
+> 若 `runtime-inputs.json` 缺失、无法解析或指纹不匹配，则进入③本地重建，避免把旧引擎打进新 APK。
+> 未传入 `--expect-sha` 时仍可复用没有指纹的旧发布。严格模式只检查①。
 
 三级产物都要过同一段闭包校验，安全网没有因为“复用”而变薄：
 
