@@ -1477,9 +1477,9 @@
         <string name="failure_confirm_body">这个操作会改动或删除配置，继续吗？</string>
     <string name="failure_confirm_yes">继续</string>
 <string name="failure_no_action">没有适用的自动修复，请参考上面的情况</string>
-    <string name="cause_port_foreign">3080 端口被别的应用占着</string>
-    <string name="cause_port_orphan">3080 端口被本应用留下的旧进程占着</string>
-    <string name="cause_port_unknown_owner">3080 端口被占用（查不到是谁）</string>
+    <string name="cause_port_foreign">Web 端口被别的应用占着</string>
+    <string name="cause_port_orphan">Web 端口被本应用留下的旧进程占着</string>
+    <string name="cause_port_unknown_owner">Web 端口被占用（查不到是谁）</string>
     <string name="cause_plugin_inactive">有个必需插件没加载起来</string>
     <string name="cause_profile_corrupt">有配置文件读不出来</string>
     <string name="cause_runtime_missing">内置运行时文件不全</string>
@@ -1489,7 +1489,7 @@
     <string name="cause_system_killed">进程被系统停掉了</string>
     <string name="cause_auth_expired">登录态或 API Key 失效了</string>
     <string name="cause_unknown">没能确定具体原因</string>
-    <string name="fix_reclaim_port">释放端口并重试</string>
+    <string name="fix_reclaim_port">选择空闲端口并重试</string>
     <string name="fix_restart_engine">重启引擎</string>
     <string name="fix_run_self_check">跑一次全面体检</string>
     <string name="fix_quarantine_plugin">停用出问题的那个插件</string>

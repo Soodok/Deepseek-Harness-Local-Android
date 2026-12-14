@@ -1478,9 +1478,9 @@
         <string name="failure_confirm_body">This action changes or removes configuration. Continue?</string>
     <string name="failure_confirm_yes">Continue</string>
 <string name="failure_no_action">No automatic fix applies — see the evidence above</string>
-    <string name="cause_port_foreign">Port 3080 is held by another app</string>
-    <string name="cause_port_orphan">Port 3080 is held by an old process of this app</string>
-    <string name="cause_port_unknown_owner">Port 3080 is busy (owner could not be identified)</string>
+    <string name="cause_port_foreign">The Web UI port is held by another app</string>
+    <string name="cause_port_orphan">The Web UI port is held by an old process of this app</string>
+    <string name="cause_port_unknown_owner">The Web UI port is busy (owner could not be identified)</string>
     <string name="cause_plugin_inactive">A required plugin did not load</string>
     <string name="cause_profile_corrupt">A configuration file cannot be read</string>
     <string name="cause_runtime_missing">The bundled runtime is incomplete</string>
@@ -1490,7 +1490,7 @@
     <string name="cause_system_killed">The system stopped the process</string>
     <string name="cause_auth_expired">Login or API key has expired</string>
     <string name="cause_unknown">Cause not identified</string>
-    <string name="fix_reclaim_port">Free the port and retry</string>
+    <string name="fix_reclaim_port">Retry with an available port</string>
     <string name="fix_restart_engine">Restart the engine</string>
     <string name="fix_run_self_check">Run a full check</string>
     <string name="fix_quarantine_plugin">Disable the plugin that failed</string>

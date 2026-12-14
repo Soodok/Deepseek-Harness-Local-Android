@@ -542,7 +542,7 @@ async function serve() {
   } catch (e) {
     process.stderr.write(
       `mcp-device: cannot read the endpoint catalog (${e.message}).\n` +
-        "Start the DSH Android app (bridge on 127.0.0.1:3083) or set DSH_HELP_JSON.\n",
+        `Start the DSH Android app (bridge on 127.0.0.1:${BRIDGE_PORT}) or set DSH_HELP_JSON.\n`,
     );
     process.exit(1);
   }

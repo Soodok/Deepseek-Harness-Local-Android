@@ -119,7 +119,7 @@ class EngineSupervisor(private val ctx: Context) {
     }
 
     /** 从 engine.log 提取**本次启动**的 `dsh web:` 输出（带 token 完整 URL）。
-     *  0.2.0 起 WebUI 强制认证，裸 127.0.0.1:3080 会显示认证提示页。
+     *  0.2.0 起 WebUI 强制认证，直接访问未带令牌的 Web 地址会显示认证提示页。
      *  引擎 stdout 由 EngineProcess 泵入 engine.log（环形 2MB，最新在末尾）。
      *  只搜 [logOffsetAtSpawn] 之后的日志段：健康探测可能早于 stdout 送达，
      *  搜全文会拿到上一次启动的旧 token（已失效 → WebView 401 白页，实测）。
@@ -337,7 +337,7 @@ class EngineSupervisor(private val ctx: Context) {
      * @param graceMs 优雅退出等待上限。
      * @param explicit true = 用户在通知栏点了「退出」（会结束主界面并销毁 WebView
      *                 以释放内存）；false = 服务销毁等被动停止。
-     * @return v1.4.26：**是否确认已停干净**（进程已退出且 3080 已释放）。
+     * @return v1.4.26：**是否确认已停干净**（进程已退出且当前 Web 端口已释放）。
      *         换运行时前必须看这个返回值 —— 引擎还在跑就换 `engine/`，
      *         新进程会继续读旧 inode，等我们把 `engine.old` 删掉它就崩。
      *         其余调用方可以忽略（Kotlin 允许丢弃返回值）。
@@ -360,7 +360,7 @@ class EngineSupervisor(private val ctx: Context) {
         runCatching { cleanupOrphanEngine() }
         // ⚠️ v1.4.0 修复（用户反馈「通知栏退出后 root 模式持续空转」）：
         // cleanupOrphanEngine() 以 `portInUse()` 为前提 —— 端口没被占就整体跳过。
-        // 而 root 模式下存在问题：主引擎 node 已退出、3080 也随之释放，但它通过
+        // 而 root 模式下存在问题：主引擎 node 已退出、Web 端口也随之释放，但它通过
         // su 派生/被 init 收养的后代（AI 起的 bash、工具进程）仍在跑并空转吃 CPU。
         // 端口检查看不到它们，于是这条路径被整个跳过，进程永久残留。
         //
@@ -534,7 +534,7 @@ class EngineSupervisor(private val ctx: Context) {
             //
             // ⚠️ 2026-11-07 修。原来是 `if (overrideCause != null) d.copy(cause = overrideCause)`，
             //    无条件覆盖。实测踩到：调用方因为误匹配（日志时间戳含 "401"）传了
-            //    AUTH_EXPIRED，而归因器明明已经采到「端口 3080 正在监听」这条**实测**事实，
+            //    AUTH_EXPIRED，而归因器明明已经采到「当前 Web 端口正在监听」这条**实测**事实，
             //    结果被覆盖 —— 弹窗让用户去重新登录，而真实原因是端口被占。
             //
             // 现在的规则：端口类原因来自 `portInUse`（真去读 /proc/net/tcp 得到的事实），
@@ -622,7 +622,7 @@ class EngineSupervisor(private val ctx: Context) {
      * **本次启动**的日志尾部是否出现「端口被占」类失败。
      *
      * 只读 [logOffsetAtSpawn] 之后的内容 —— 引擎日志是**追加**的，整份读会把
-     * 上一次启动留下的 EADDRINUSE 当成本次失败（那样每次启动都会误触发清场）。
+     * 上一次启动留下的 EADDRINUSE 当成本次失败（那样每次启动都会误触发端口切换）。
      */
     private fun looksLikePortConflict(): Boolean = runCatching {
         val f = logFile()
@@ -734,12 +734,12 @@ class EngineSupervisor(private val ctx: Context) {
             fun mark(name: String) = BootTrace.mark(name)
             try {
                 // 孤儿进程回收必须先于任何监听桥 bind，也先于文件树修复：
-                // 避免旧 node/后代继续持有 3080/3083 socket 或并发写入 engine/dsh-home。
+                // 避免旧 node/后代继续持有 Web 和设备桥的监听 socket 或并发写入 engine/dsh-home。
                 // v1.6.1 启动提速：orphan-reap / home-owner-check / guardian-restore
                 // 三者互不依赖，改为并行。
                 //
                 // 为什么安全：唯一的顺序约束是「孤儿回收必须先于任何监听桥 bind」
-                //（避免旧 node 继续持有 3080/3083）。而 owner-check 只读判权、guardian
+                //（避免旧 node 继续持有监听 socket）。而 owner-check 只读判权、guardian
                 // 只动 engine 内置 overlay，两者都不 bind 端口，与孤儿回收无竞争。
                 // parallel-preflight 里的 bridge 仍在三者全部完成之后才启动，约束保持。
                 //
@@ -1119,15 +1119,8 @@ class EngineSupervisor(private val ctx: Context) {
                                     "exitCode=${(status shr 8) and 0xff})",
                             )
                         }
-                        // ── v1.4.24（宝宝要求）：异常退出后彻底清场再完整重启 ──────
-                        // 这条路径是「引擎健康运行过、然后被杀/OOM/崩溃」——正是用户
-                        // 说的「进程异常退出」。旧实现直接进入下一轮 spawn，残留的
-                        // 监听 socket、TIME_WAIT、或被 su 拉起的孙进程都可能让新引擎
-                        // EADDRINUSE，表现为「反复重启起不来」。
-                        //
-                        // 现在：先按端口把 3080 上的一切清干净，再完整重新启动一遍，
-                        // 效果等同「关掉应用重开」。
-                        // A new owner may already be listening. Select again on restart.
+                        // 异常退出后，旧端口可能已被其他应用占用。
+                        // 下一轮先回收本应用的孤儿进程，再重新选择可用端口。
                         // v1.4.16（审查 P1）：健康运行的引擎退出、即将自动重启时，
                         // 重置启动墙钟——新一轮「用户可见启动」从旧引擎死亡时起算。
                         // 旧实现只有 Healthy 分支一个重置点，健康跑超 5 分钟后崩溃，
@@ -1309,10 +1302,7 @@ class EngineSupervisor(private val ctx: Context) {
             Log.d(TAG, "spawn step $name: ${now - spT}ms")
             spT = now
         }
-        // 【v1.2.32】启动前孤儿清理：App 被强杀/force-stop 后，引擎 node 可能成孤儿
-        // 继续占着 3080（普通模式与 App 同 uid；Root 模式需 su）。此时新引擎必然
-        // EADDRINUSE 无限重启（用户实测 62 次）。pkill 只匹配我们的引擎路径，
-        // 不会误伤其他进程；正常重启（旧引擎已 stop）端口已释放，此处为 no-op。
+        // 记录本次启动选定的 Web 端口和设备桥已绑定的实际端口。
         val ports = "web=${LocalPorts.web} bridge=${AgentBridge.PORT}"
         Log.i(TAG, "local ports: $ports")
         runCatching { EngineLog.append(logFile(), "[ports] $ports") }
@@ -1471,16 +1461,9 @@ class EngineSupervisor(private val ctx: Context) {
     var lastLinuxFailure: String? = null
         private set
 
-    /** 引擎默认端口当前是否真被占用。
-     *
-     * ⚠️ 旧实现把探测失败（超时/异常）当作「端口空闲」（getOrDefault(false)）——
-     * 而 `listen backlog` 打满、引擎事件循环卡住时 connect 恰好会超时，于是
-     * **明明占着却被判为空闲，跳过整个清场**，新引擎照样 EADDRINUSE。
-     * 现在区分两种结果：连上 = 占用；连不上但内核报 RST/拒绝 = 空闲；
-     * 其它（超时/未知）**按占用处理** —— 宁可多清一次（清场对空闲端口是 no-op），
-     * 也不能漏掉真正的占用者。 */
     /**
-     * 端口探测超时。
+     * 探测当前 Web 端口。只有明确拒绝连接才判为空闲，超时或未知错误按占用处理。
+     * 启动时由 [LocalPorts.selectWeb] 通过实际绑定选择空闲端口。
      *
      * 默认从 700ms 降到 120ms。语义要注意：**端口空闲时 connect 会立刻被拒**
      * （ConnectException，几毫秒返回），耗时只在「有人监听但握手慢」或
@@ -1569,10 +1552,8 @@ class EngineSupervisor(private val ctx: Context) {
                 conn.readTimeout = 2_000
                 val code = conn.responseCode
                 conn.disconnect()
-                // ⚠️ v1.4.46（安全审查 H2）：光看「3080 有响应」不能证明对面是
-                // 我们的引擎——任何进程都能在 3080 返回 200。要求引擎自己把带
-                // token 的 WebUI 地址写进 engine.log（这是它独有的启动证据），
-                // 两者同时成立才算就绪。任一方独占 3080 都无法伪造这个组合。
+                // HTTP 响应无法证明端口属于本次引擎进程。还要核对本轮日志中
+                // 带令牌的 WebUI 地址与选定端口，避免加载其他进程的页面。
                 if (code in 200..499) {
                     // ⚠️ v1.6.20：这里只给 2 次短重试，**不能沿用默认的 6 次**。
                     // extractTokenUrl 内部每轮 sleep 100ms，6 次 = 最多阻塞 600ms；

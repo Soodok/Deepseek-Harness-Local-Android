@@ -14,7 +14,7 @@
     <string name="status_exiting">กำลังออก...</string>
     <string name="status_installing">กำลังติดตั้งรันไทม์...</string>
     <string name="status_starting">กำลังสตาร์ทเอนจิน…</string>
-    <string name="status_healthy">เอนจินพร้อม · http://127.0.0.1:3080</string>
+    <string name="status_healthy">เอนจินพร้อม</string>
     <string name="status_plugin_recovered">กู้คืนแล้ว: ปิดใช้งานปลั๊กอินที่เสียหาย %1$s · เอนจินพร้อมแล้ว</string>
     <string name="status_safe_mode">เซฟโหมด: การกำหนดค่าปลั๊กอินถูกกักกัน กลไกทำงานโดยมีการกำหนดค่าว่าง (พื้นที่ทำงานและเซสชันไม่ได้รับผลกระทบ)</string>
     <string name="status_backoff">กระบวนการออกโดยไม่คาดคิด เริ่มต้นใหม่ใน %1$d วินาที (ลอง %2$d)</string>
@@ -1428,9 +1428,9 @@
         <string name="failure_confirm_body">การกระทำนี้จะแก้ไขหรือลบการตั้งค่า ดำเนินการต่อหรือไม่</string>
     <string name="failure_confirm_yes">ดำเนินการต่อ</string>
 <string name="failure_no_action">ไม่มีวิธีซ่อมอัตโนมัติที่ใช้ได้ — ดูข้อมูลข้างบน</string>
-    <string name="cause_port_foreign">พอร์ต 3080 ถูกแอปอื่นใช้อยู่</string>
-    <string name="cause_port_orphan">พอร์ต 3080 ถูกโปรเซสเก่าของแอปนี้ใช้อยู่</string>
-    <string name="cause_port_unknown_owner">พอร์ต 3080 ไม่ว่าง (ระบุเจ้าของไม่ได้)</string>
+    <string name="cause_port_foreign">พอร์ตเว็บ ถูกแอปอื่นใช้อยู่</string>
+    <string name="cause_port_orphan">พอร์ตเว็บ ถูกโปรเซสเก่าของแอปนี้ใช้อยู่</string>
+    <string name="cause_port_unknown_owner">พอร์ตเว็บ ไม่ว่าง (ระบุเจ้าของไม่ได้)</string>
     <string name="cause_plugin_inactive">ปลั๊กอินที่จำเป็นตัวหนึ่งโหลดไม่ขึ้น</string>
     <string name="cause_profile_corrupt">อ่านไฟล์กำหนดค่าไม่ได้</string>
     <string name="cause_runtime_missing">รันไทม์ที่มาพร้อมแอปไม่ครบ</string>
@@ -1440,7 +1440,7 @@
     <string name="cause_system_killed">ระบบสั่งหยุดโปรเซส</string>
     <string name="cause_auth_expired">การเข้าสู่ระบบหรือ API key หมดอายุ</string>
     <string name="cause_unknown">ระบุสาเหตุไม่ได้</string>
-    <string name="fix_reclaim_port">คืนพอร์ตแล้วลองใหม่</string>
+    <string name="fix_reclaim_port">ลองอีกครั้งด้วยพอร์ตที่ว่าง</string>
     <string name="fix_restart_engine">เริ่มเอนจินใหม่</string>
     <string name="fix_run_self_check">ตรวจสอบแบบเต็มรูปแบบ</string>
     <string name="fix_quarantine_plugin">ปิดปลั๊กอินที่ทำให้เกิดปัญหา</string>

@@ -1484,9 +1484,9 @@
         <string name="failure_confirm_body">Diese Aktion ändert oder entfernt die Konfiguration. Fortfahren?</string>
     <string name="failure_confirm_yes">Fortfahren</string>
 <string name="failure_no_action">Keine automatische Reparatur anwendbar — siehe Befund oben</string>
-    <string name="cause_port_foreign">Port 3080 wird von einer anderen App belegt</string>
-    <string name="cause_port_orphan">Port 3080 wird von einem alten Prozess dieser App belegt</string>
-    <string name="cause_port_unknown_owner">Port 3080 ist belegt (Besitzer nicht ermittelbar)</string>
+    <string name="cause_port_foreign">Der Web-Port wird von einer anderen App belegt</string>
+    <string name="cause_port_orphan">Der Web-Port wird von einem alten Prozess dieser App belegt</string>
+    <string name="cause_port_unknown_owner">Der Web-Port ist belegt (Besitzer nicht ermittelbar)</string>
     <string name="cause_plugin_inactive">Ein erforderliches Plugin wurde nicht geladen</string>
     <string name="cause_profile_corrupt">Eine Konfigurationsdatei ist nicht lesbar</string>
     <string name="cause_runtime_missing">Die mitgelieferte Laufzeit ist unvollständig</string>
@@ -1496,7 +1496,7 @@
     <string name="cause_system_killed">Das System hat den Prozess beendet</string>
     <string name="cause_auth_expired">Anmeldung oder API-Schlüssel ist abgelaufen</string>
     <string name="cause_unknown">Ursache nicht ermittelt</string>
-    <string name="fix_reclaim_port">Port freigeben und erneut versuchen</string>
+    <string name="fix_reclaim_port">Mit freiem Port erneut versuchen</string>
     <string name="fix_restart_engine">Motor neu starten</string>
     <string name="fix_run_self_check">Vollständige Prüfung ausführen</string>
     <string name="fix_quarantine_plugin">Das fehlerhafte Plugin deaktivieren</string>

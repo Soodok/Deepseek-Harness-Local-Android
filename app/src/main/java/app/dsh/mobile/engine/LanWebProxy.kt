@@ -133,7 +133,7 @@ object LanWebProxy {
         }
         val upstream = LocalPorts.web
         if (isRunning() && upstreamPort == upstream) return
-        if (isRunning()) stop()
+        // 端口变化时由下方工作线程回收旧代理，避免主线程同步等待进程退出。
         upstreamPort = upstream
         password = pw
         running.set(true)
@@ -156,7 +156,7 @@ object LanWebProxy {
                 val workDir: java.io.File = EngineConfig.engineRoot(ctx)
                 // 复用引擎的环境构造（正确处理 Termux 硬编码 OpenSSL 路径 / LD_LIBRARY_PATH /
                 // PREFIX / TMPDIR 等；手写会漏，实测漏 OPENSSL_CONF 导致 node exit=13）
-                val engineEnv: Array<String> = EngineConfig.buildEnv(ctx, LocalPorts.web)
+                val engineEnv: Array<String> = EngineConfig.buildEnv(ctx, upstream)
                 // 清掉上一次可能残留的代理进程：否则新进程会撞 EADDRINUSE。
                 // 自己拉起的子进程优先用 destroy（不需要提权），su 兜底覆盖"换进程后残留"。
                 killStaleProxy(ctx)

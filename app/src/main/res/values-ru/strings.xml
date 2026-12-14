@@ -1478,9 +1478,9 @@
         <string name="failure_confirm_body">Это действие изменит или удалит конфигурацию. Продолжить?</string>
     <string name="failure_confirm_yes">Продолжить</string>
 <string name="failure_no_action">Автоматическое исправление не подходит — см. данные выше</string>
-    <string name="cause_port_foreign">Порт 3080 занят другим приложением</string>
-    <string name="cause_port_orphan">Порт 3080 занят старым процессом этого приложения</string>
-    <string name="cause_port_unknown_owner">Порт 3080 занят (владельца определить не удалось)</string>
+    <string name="cause_port_foreign">Порт веб-интерфейса занят другим приложением</string>
+    <string name="cause_port_orphan">Порт веб-интерфейса занят старым процессом этого приложения</string>
+    <string name="cause_port_unknown_owner">Порт веб-интерфейса занят (владельца определить не удалось)</string>
     <string name="cause_plugin_inactive">Нужный плагин не загрузился</string>
     <string name="cause_profile_corrupt">Файл конфигурации не читается</string>
     <string name="cause_runtime_missing">Встроенная среда выполнения неполна</string>
@@ -1490,7 +1490,7 @@
     <string name="cause_system_killed">Система остановила процесс</string>
     <string name="cause_auth_expired">Сеанс входа или API-ключ истёк</string>
     <string name="cause_unknown">Причина не определена</string>
-    <string name="fix_reclaim_port">Освободить порт и повторить</string>
+    <string name="fix_reclaim_port">Повторить со свободным портом</string>
     <string name="fix_restart_engine">Перезапустить движок</string>
     <string name="fix_run_self_check">Выполнить полную проверку</string>
     <string name="fix_quarantine_plugin">Отключить сломавшийся плагин</string>
