@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../bridge/host_bridge.dart';
 import '../../model/tool_content.dart';
 import '../../theme/dsh_theme.dart';
+import '../../theme/dsh_tokens.dart';
 import 'personal_workflow_pages.dart';
 import 'settings_detail_pages.dart';
 import 'update_settings_page.dart';
@@ -195,7 +196,7 @@ class _DiagnosticsSettingsPageState extends State<DiagnosticsSettingsPage> {
             style: TextStyle(
               fontFamily: 'monospace',
               color: colors.ink,
-              fontSize: 12,
+              fontSize: DshTokens.of(context).text.meta,
             ),
           ),
         ],
@@ -265,7 +266,7 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
   }
 
   Future<void> _pick(String action) => _operate(() async {
-    final timer = Timer.periodic(const Duration(milliseconds: 450), (_) async {
+    final timer = Timer.periodic(DshWaits.hostPoll, (_) async {
       try {
         final progress = await _read('backupProgress');
         final total = _count(progress['total']);
@@ -288,7 +289,9 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
           '${_count(info['sessions'])} 个会话文件、${_count(info['workspaces'])} 个工作区文件';
       final preferences = _count(info['preferences']);
       if (action == 'import') {
-        final settings = preferences > 0 ? '。已恢复 $preferences 项应用偏好，重新打开应用后生效' : '';
+        final settings = preferences > 0
+            ? '。已恢复 $preferences 项应用偏好，重新打开应用后生效'
+            : '';
         return '已导入 $counts，保留 ${_count(info['kept'])} 个现有文件$settings';
       }
       final settings = preferences > 0 ? '、$preferences 项应用偏好' : '';
@@ -385,7 +388,7 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
                     : null,
               ),
             SwitchListTile(
-              title: const Text('官方 Chat 导出包导入'),
+              title: const Text('官方 DSH 导出包导入'),
               subtitle: Text(
                 info?['chatImportAvailable'] == true
                     ? '重启引擎后生效'
@@ -564,7 +567,10 @@ class _BackupConfigPageState extends State<_BackupConfigPage> {
             minLines: 12,
             maxLines: 24,
             textAlignVertical: TextAlignVertical.top,
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontSize: DshTokens.of(context).text.mono,
+            ),
             decoration: const InputDecoration(
               labelText: 'JSON 配置',
               border: OutlineInputBorder(),

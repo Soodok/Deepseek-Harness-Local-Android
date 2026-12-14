@@ -190,6 +190,13 @@ abstract final class DshWaits {
 
   /// A long title rests this long before it starts to pan.
   static const marqueePause = Duration(milliseconds: 1500);
+
+  /// Re-reading a host status that is still changing, such as a service
+  /// starting or a backup in progress.
+  static const hostPoll = Duration(milliseconds: 500);
+
+  /// Typing pauses this long before a search goes out.
+  static const searchDebounce = Duration(milliseconds: 300);
 }
 
 /// The design tokens of the native conversation UI, registered on the theme

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../model/settings_model.dart';
 import '../../theme/display_scale.dart';
 import '../../theme/dsh_theme.dart';
+import '../../theme/dsh_tokens.dart';
 import '../glass_panel.dart';
 import 'settings_background.dart';
 
@@ -35,7 +36,10 @@ class SettingsDialogSurface extends StatelessWidget {
           children: [
             Text(
               title,
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+              style: TextStyle(
+                fontSize: DshTokens.of(context).text.panelTitle,
+                fontWeight: FontWeight.w600,
+              ),
             ),
             const SizedBox(height: 10),
             child,
@@ -83,7 +87,10 @@ class SettingsConfirmDialog extends StatelessWidget {
         child: Text(confirmLabel),
       ),
     ],
-    child: Text(message, style: const TextStyle(fontSize: 14, height: 1.45)),
+    child: Text(
+      message,
+      style: TextStyle(fontSize: DshTokens.of(context).text.body, height: 1.45),
+    ),
   );
 }
 
@@ -216,7 +223,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               '设置',
                               style: TextStyle(
                                 color: colors.ink,
-                                fontSize: 28,
+                                fontSize: DshTokens.of(context).text.display,
                                 height: 1.15,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -265,7 +272,10 @@ class _SettingsPageState extends State<SettingsPage> {
     controller: _search,
     onChanged: (value) => setState(() => _query = value),
     textInputAction: TextInputAction.search,
-    style: TextStyle(color: colors.ink, fontSize: 15),
+    style: TextStyle(
+      color: colors.ink,
+      fontSize: DshTokens.of(context).text.body,
+    ),
     decoration: InputDecoration(
       hintText: '搜索设置',
       hintStyle: TextStyle(color: colors.inkSoft),
@@ -285,15 +295,15 @@ class _SettingsPageState extends State<SettingsPage> {
       fillColor: colors.surfaceRaised,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
         borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
         borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
         borderSide: BorderSide(color: colors.ice, width: 2),
       ),
     ),
@@ -333,7 +343,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       const SizedBox(width: 3),
                       Text(
                         '退出',
-                        style: TextStyle(color: colors.inkSoft, fontSize: 11),
+                        style: TextStyle(
+                          color: colors.inkSoft,
+                          fontSize: DshTokens.of(context).text.meta,
+                        ),
                       ),
                     ],
                   ),
@@ -356,7 +369,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.ink,
-                        fontSize: 15,
+                        fontSize: DshTokens.of(context).text.body,
                         height: 1.25,
                         fontWeight: FontWeight.w600,
                       ),
@@ -368,7 +381,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.inkSoft,
-                        fontSize: 12,
+                        fontSize: DshTokens.of(context).text.meta,
                         height: 1.3,
                       ),
                     ),
@@ -506,7 +519,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     'Token 记录',
                     style: TextStyle(
                       color: colors.ink,
-                      fontSize: 15,
+                      fontSize: DshTokens.of(context).text.body,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -531,7 +544,10 @@ class _SettingsPageState extends State<SettingsPage> {
                         const SizedBox(width: 6),
                         Text(
                           _refreshing || widget.loading ? '刷新中' : '刷新',
-                          style: TextStyle(color: colors.inkSoft, fontSize: 13),
+                          style: TextStyle(
+                            color: colors.inkSoft,
+                            fontSize: DshTokens.of(context).text.label,
+                          ),
                         ),
                       ],
                     ),
@@ -560,11 +576,16 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   decoration: BoxDecoration(
                     color: colors.userWash,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(
+                      DshTokens.of(context).radius.xs,
+                    ),
                   ),
                   child: Text(
                     '演示数据',
-                    style: TextStyle(color: colors.inkSoft, fontSize: 11),
+                    style: TextStyle(
+                      color: colors.inkSoft,
+                      fontSize: DshTokens.of(context).text.meta,
+                    ),
                   ),
                 ),
               ),
@@ -574,7 +595,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   : '暂无 Token 记录',
               style: TextStyle(
                 color: colors.inkSoft,
-                fontSize: 13,
+                fontSize: DshTokens.of(context).text.label,
                 height: 1.5,
               ),
             ),
@@ -584,19 +605,25 @@ class _SettingsPageState extends State<SettingsPage> {
                 _number(total),
                 style: TextStyle(
                   color: colors.ink,
-                  fontSize: 20,
+                  fontSize: DshTokens.of(context).text.panelTitle,
                   height: 1.15,
                   fontWeight: FontWeight.w600,
                 ),
               ),
               Text(
                 '已记录日的输入 + 输出',
-                style: TextStyle(color: colors.inkSoft, fontSize: 11),
+                style: TextStyle(
+                  color: colors.inkSoft,
+                  fontSize: DshTokens.of(context).text.meta,
+                ),
               ),
             ] else if (available)
               Text(
                 '所选时段暂无记录',
-                style: TextStyle(color: colors.inkSoft, fontSize: 14),
+                style: TextStyle(
+                  color: colors.inkSoft,
+                  fontSize: DshTokens.of(context).text.body,
+                ),
               ),
             if (error != null && error.trim().isNotEmpty)
               Padding(
@@ -607,7 +634,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     error,
                     style: TextStyle(
                       color: colors.bad,
-                      fontSize: 12,
+                      fontSize: DshTokens.of(context).text.meta,
                       height: 1.35,
                     ),
                   ),
@@ -640,7 +667,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 '连接账户或刷新后查看可用记录。未记录的日期不会计为零。',
                 style: TextStyle(
                   color: colors.inkSoft,
-                  fontSize: 13,
+                  fontSize: DshTokens.of(context).text.label,
                   height: 1.5,
                 ),
               ),
@@ -746,7 +773,9 @@ class _SettingsPageState extends State<SettingsPage> {
           height: 15,
           child: InkWell(
             onTap: select,
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(
+              DshTokens.of(context).radius.xs / 2,
+            ),
             splashFactory: MediaQuery.disableAnimationsOf(context)
                 ? NoSplash.splashFactory
                 : null,
@@ -756,7 +785,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 height: 10,
                 decoration: BoxDecoration(
                   color: color,
-                  borderRadius: BorderRadius.circular(3),
+                  borderRadius: BorderRadius.circular(
+                    DshTokens.of(context).radius.xs / 2,
+                  ),
                   border: Border.all(
                     color: selected ? colors.ink : colors.line,
                     width: selected ? 2 : 1,
@@ -789,7 +820,7 @@ class _SettingsPageState extends State<SettingsPage> {
           _iso(selected),
           style: TextStyle(
             color: colors.ink,
-            fontSize: 13,
+            fontSize: DshTokens.of(context).text.label,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -798,24 +829,33 @@ class _SettingsPageState extends State<SettingsPage> {
           child: record == null
               ? Text(
                   '该日暂无记录',
-                  style: TextStyle(color: colors.inkSoft, fontSize: 12),
+                  style: TextStyle(
+                    color: colors.inkSoft,
+                    fontSize: DshTokens.of(context).text.meta,
+                  ),
                 )
               : Wrap(
                   spacing: 12,
                   children: [
                     Text(
                       '输入 ${_number(record.inputTokens)}',
-                      style: TextStyle(color: colors.inkSoft, fontSize: 12),
+                      style: TextStyle(
+                        color: colors.inkSoft,
+                        fontSize: DshTokens.of(context).text.meta,
+                      ),
                     ),
                     Text(
                       '输出 ${_number(record.outputTokens)}',
-                      style: TextStyle(color: colors.inkSoft, fontSize: 12),
+                      style: TextStyle(
+                        color: colors.inkSoft,
+                        fontSize: DshTokens.of(context).text.meta,
+                      ),
                     ),
                     Text(
                       '总量 ${_number(record.totalTokens)}',
                       style: TextStyle(
                         color: colors.ink,
-                        fontSize: 12,
+                        fontSize: DshTokens.of(context).text.meta,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -840,13 +880,21 @@ class _SettingsPageState extends State<SettingsPage> {
           height: 10,
           decoration: BoxDecoration(
             color: color,
-            borderRadius: BorderRadius.circular(3),
+            borderRadius: BorderRadius.circular(
+              DshTokens.of(context).radius.xs / 2,
+            ),
             border: outlined ? Border.all(color: colors.line) : null,
           ),
         ),
       ),
       const SizedBox(width: 5),
-      Text(label, style: TextStyle(color: colors.inkSoft, fontSize: 11)),
+      Text(
+        label,
+        style: TextStyle(
+          color: colors.inkSoft,
+          fontSize: DshTokens.of(context).text.meta,
+        ),
+      ),
     ],
   );
 
@@ -864,7 +912,7 @@ class _SettingsPageState extends State<SettingsPage> {
       group.title,
       style: TextStyle(
         color: colors.inkSoft,
-        fontSize: 12,
+        fontSize: DshTokens.of(context).text.meta,
         fontWeight: FontWeight.w600,
       ),
     );
@@ -950,7 +998,9 @@ class _SettingsPageState extends State<SettingsPage> {
               color: colors.surface,
               clipBehavior: Clip.antiAlias,
               shape: RoundedSuperellipseBorder(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(
+                  DshTokens.of(context).radius.sm,
+                ),
                 side: BorderSide(color: colors.line.withValues(alpha: .34)),
               ),
               child: _destination(rows[index], colors, compact: true),
@@ -1021,7 +1071,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 height: 30,
                 decoration: BoxDecoration(
                   color: tint.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(
+                    DshTokens.of(context).radius.sm,
+                  ),
                 ),
                 child: Icon(icon, size: 18, color: tint),
               ),
@@ -1034,7 +1086,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       destination.title,
                       style: TextStyle(
                         color: colors.ink,
-                        fontSize: 15,
+                        fontSize: DshTokens.of(context).text.body,
                         height: 1.3,
                         fontWeight: FontWeight.w500,
                       ),
@@ -1045,7 +1097,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         destination.subtitle,
                         style: TextStyle(
                           color: colors.inkSoft,
-                          fontSize: 12,
+                          fontSize: DshTokens.of(context).text.meta,
                           height: 1.4,
                         ),
                       ),
@@ -1085,7 +1137,7 @@ class _SettingsPageState extends State<SettingsPage> {
         color: Colors.transparent,
         child: InkWell(
           onTap: enabled ? onTap : null,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
           splashFactory: MediaQuery.disableAnimationsOf(context)
               ? NoSplash.splashFactory
               : null,

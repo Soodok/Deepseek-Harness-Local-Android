@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/dsh_theme.dart';
+import '../../theme/dsh_tokens.dart';
 import 'settings_background.dart';
 import 'settings_detail_pages.dart';
 import 'store_settings_pages.dart';
@@ -429,7 +430,7 @@ class _PetSettingsPageState extends State<PetSettingsPage>
     if (anchor != null) {
       await Scrollable.ensureVisible(
         anchor,
-        duration: const Duration(milliseconds: 200),
+        duration: DshTokens.of(context).motion.base,
       );
     }
   }
@@ -1208,7 +1209,7 @@ class _PetReadinessPanel extends StatelessWidget {
     final accent = ready ? colors.good : colors.warn;
     return Material(
       color: colors.surfaceRaised,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -1231,7 +1232,7 @@ class _PetReadinessPanel extends StatelessWidget {
                         title,
                         style: TextStyle(
                           color: colors.ink,
-                          fontSize: 16,
+                          fontSize: DshTokens.of(context).text.cardTitle,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -1240,7 +1241,7 @@ class _PetReadinessPanel extends StatelessWidget {
                         detail,
                         style: TextStyle(
                           color: colors.inkSoft,
-                          fontSize: 13,
+                          fontSize: DshTokens.of(context).text.label,
                           height: 1.45,
                         ),
                       ),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../model/settings_model.dart';
 import '../../theme/dsh_theme.dart';
+import '../../theme/dsh_tokens.dart';
 import 'settings_scope.dart';
 import 'settings_home.dart';
 
@@ -18,7 +19,7 @@ class AccountFooter extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       child: Material(
         color: colors.surface,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
         child: PopupMenuButton<String>(
           key: const ValueKey('account-menu'),
           tooltip: profile == null ? '账号与设置' : '账号菜单',
@@ -74,7 +75,7 @@ class AccountFooter extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: colors.ink,
-                          fontSize: 15,
+                          fontSize: DshTokens.of(context).text.body,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -85,7 +86,10 @@ class AccountFooter extends StatelessWidget {
                             : profile == null
                             ? (controller.isDemo ? '未登录 · 本地预览' : '登录与设置')
                             : (controller.isDemo ? '演示资料' : '个人账号'),
-                        style: TextStyle(color: colors.inkSoft, fontSize: 12),
+                        style: TextStyle(
+                          color: colors.inkSoft,
+                          fontSize: DshTokens.of(context).text.meta,
+                        ),
                       ),
                     ],
                   ),

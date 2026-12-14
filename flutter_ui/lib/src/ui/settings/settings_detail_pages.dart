@@ -67,7 +67,11 @@ class PersonalizationPage extends StatelessWidget {
             onSizeChanged == null
                 ? '当前环境不支持调整显示大小。'
                 : '调整文字和控件大小，不影响系统设置；仍遵循系统字体大小。',
-            style: TextStyle(color: colors.inkSoft, fontSize: 12, height: 1.5),
+            style: TextStyle(
+              color: colors.inkSoft,
+              fontSize: DshTokens.of(context).text.meta,
+              height: 1.5,
+            ),
           ),
         ),
         const SizedBox(height: 24),
@@ -109,10 +113,14 @@ class PersonalizationPage extends StatelessWidget {
                   width: (constraints.maxWidth - 12) / 2,
                   child: Material(
                     color: colors.surfaceRaised,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(
+                      DshTokens.of(context).radius.md,
+                    ),
                     child: InkWell(
                       key: ValueKey('settings-mood-' + mood.name),
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(
+                        DshTokens.of(context).radius.md,
+                      ),
                       onTap: appearance == null
                           ? null
                           : () => appearance.onMoodChanged?.call(mood),
@@ -158,7 +166,9 @@ class PersonalizationPage extends StatelessWidget {
                                   mood.label,
                                   style: TextStyle(
                                     color: colors.ink,
-                                    fontSize: 16,
+                                    fontSize: DshTokens.of(context)
+                                        .text
+                                        .cardTitle,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -182,7 +192,11 @@ class PersonalizationPage extends StatelessWidget {
         const SizedBox(height: 20),
         Text(
           '配色会同时应用到对话、子代理和设置。界面会遵循系统的减少动效与高对比度设置。',
-          style: TextStyle(color: colors.inkSoft, fontSize: 13, height: 1.6),
+          style: TextStyle(
+            color: colors.inkSoft,
+            fontSize: DshTokens.of(context).text.label,
+            height: 1.6,
+          ),
         ),
         const SizedBox(height: 24),
         if (settings?.onIndexLayoutChanged != null) ...[
@@ -317,7 +331,9 @@ class _SettingsBackgroundPageState extends State<_SettingsBackgroundPage> {
             AspectRatio(
               aspectRatio: 2.2,
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(
+                  DshTokens.of(context).radius.sm,
+                ),
                 child: ColoredBox(
                   color: colors.paperDeep,
                   child: hasPhoto
@@ -832,8 +848,8 @@ class _ProviderFormState extends State<_ProviderForm> {
                       Expanded(
                         child: Text(
                           editing ? '编辑服务提供商' : '添加服务提供商',
-                          style: const TextStyle(
-                            fontSize: 20,
+                          style: TextStyle(
+                            fontSize: DshTokens.of(context).text.panelTitle,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -1022,7 +1038,7 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage> {
                     '上次修改未生效：' + error,
                     style: TextStyle(
                       color: DshPalette.of(context).bad,
-                      fontSize: 13,
+                      fontSize: DshTokens.of(context).text.label,
                       height: 1.55,
                     ),
                   ),
@@ -1053,7 +1069,7 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage> {
               '会话工具范围与手机系统权限分别生效。',
               style: TextStyle(
                 color: DshPalette.of(context).inkSoft,
-                fontSize: 13,
+                fontSize: DshTokens.of(context).text.label,
                 height: 1.6,
               ),
             ),
@@ -1161,7 +1177,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
               _engineLine,
               style: TextStyle(
                 color: colors.inkSoft,
-                fontSize: 13,
+                fontSize: DshTokens.of(context).text.label,
                 height: 1.55,
               ),
             ),
@@ -1216,7 +1232,11 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
           padding: const EdgeInsets.fromLTRB(6, 10, 6, 0),
           child: Text(
             '未连接任何 SSH 主机',
-            style: TextStyle(color: colors.inkSoft, fontSize: 13, height: 1.6),
+            style: TextStyle(
+              color: colors.inkSoft,
+              fontSize: DshTokens.of(context).text.label,
+              height: 1.6,
+            ),
           ),
         ),
       ],
@@ -1647,7 +1667,7 @@ class _LinuxEnvironmentTile extends StatelessWidget {
         color: selected ? colors.userWash : colors.surface,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
           side: BorderSide(color: selected ? colors.ice : colors.line),
         ),
         child: InkWell(
@@ -1669,8 +1689,8 @@ class _LinuxEnvironmentTile extends StatelessWidget {
                     children: [
                       Text(
                         option.name,
-                        style: const TextStyle(
-                          fontSize: 16,
+                        style: TextStyle(
+                          fontSize: DshTokens.of(context).text.cardTitle,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -1678,11 +1698,17 @@ class _LinuxEnvironmentTile extends StatelessWidget {
                       if (option.version.isNotEmpty)
                         Text(
                           option.version,
-                          style: TextStyle(fontSize: 13, color: colors.inkSoft),
+                          style: TextStyle(
+                            fontSize: DshTokens.of(context).text.label,
+                            color: colors.inkSoft,
+                          ),
                         ),
                       Text(
                         status,
-                        style: TextStyle(fontSize: 13, color: colors.inkSoft),
+                        style: TextStyle(
+                          fontSize: DshTokens.of(context).text.label,
+                          color: colors.inkSoft,
+                        ),
                       ),
                     ],
                   ),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/dsh_tokens.dart';
 import '../chat_strings.dart';
 import 'settings_background.dart';
 
@@ -109,7 +110,7 @@ class _AccessibilityControlsState extends State<AccessibilityControls> {
         (data['serviceEnabled'] == true) != (data['service'] == 'connected');
     if (_foreground && !_busy && transitioning && _polls > 0) {
       _polls--;
-      _timer = Timer(const Duration(milliseconds: 500), _refresh);
+      _timer = Timer(DshWaits.hostPoll, _refresh);
     }
   }
 

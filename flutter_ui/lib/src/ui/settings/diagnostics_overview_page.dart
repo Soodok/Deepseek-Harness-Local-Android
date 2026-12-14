@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/dsh_tokens.dart';
 import 'advanced_maintenance_page.dart';
 import 'maintenance_settings_pages.dart';
 import 'settings_detail_pages.dart';
@@ -140,7 +141,9 @@ class _DiagnosticsReadPageState extends State<_DiagnosticsReadPage> {
             trailing: TextButton(onPressed: _load, child: const Text('重试')),
           ),
         if (report != null)
-          ...(widget.health ? _healthReport(report) : _startupReport(report)),
+          ...(widget.health
+              ? _healthReport(report)
+              : _startupReport(context, report)),
       ],
     );
   }
@@ -163,7 +166,7 @@ List<Widget> _healthReport(_Report report) {
   ];
 }
 
-List<Widget> _startupReport(_Report report) {
+List<Widget> _startupReport(BuildContext context, _Report report) {
   final hasTrace = _count(report['startedAt']) > 0;
   final stage = _text(report['stage']);
   final failure = _text(report['failure']);
@@ -227,7 +230,10 @@ List<Widget> _startupReport(_Report report) {
         children: [
           SelectableText(
             log,
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontSize: DshTokens.of(context).text.mono,
+            ),
           ),
         ],
       ),

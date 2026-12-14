@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/dsh_theme.dart';
+import '../../theme/dsh_tokens.dart';
 import '../chat_strings.dart';
 import 'settings_background.dart';
 import 'settings_page.dart';
@@ -433,7 +434,7 @@ class _StorePageState extends State<_StorePage> {
       _error = null;
       _loading = true;
     });
-    _debounce = Timer(const Duration(milliseconds: 300), _load);
+    _debounce = Timer(DshWaits.searchDebounce, _load);
   }
 
   void _changeFilter({String? category, _PluginSort? sort}) {
@@ -705,7 +706,8 @@ class _StorePageState extends State<_StorePage> {
               constraints: const BoxConstraints(maxWidth: 760),
               child: ListView.builder(
                 controller: _scroll,
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                 itemCount: items.length + 1,
                 itemBuilder: (context, index) => index == 0
@@ -750,7 +752,9 @@ class _StorePageState extends State<_StorePage> {
             filled: true,
             fillColor: colors.surface,
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(
+                DshTokens.of(context).radius.sm,
+              ),
               borderSide: BorderSide(color: colors.line),
             ),
           ),
@@ -902,7 +906,7 @@ class _StorePageState extends State<_StorePage> {
       child: Material(
         color: colors.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
           side: BorderSide(color: colors.line.withValues(alpha: .42)),
         ),
         child: Padding(

@@ -15,8 +15,8 @@ int countLiterals(String source) => _literal.allMatches(source).length;
 
 const _root = 'lib/src/ui/';
 
-/// Literal counts per file under lib/src/ui, settings pages excluded (they
-/// are outside the design-system round). Files with none are left out.
+/// Literal counts per file under lib/src/ui, settings pages included. Files
+/// with none are left out.
 Map<String, int> scanLiterals() {
   final counts = <String, int>{};
   for (final entity in Directory(_root).listSync(recursive: true)) {
@@ -24,7 +24,6 @@ Map<String, int> scanLiterals() {
     final path = entity.path.replaceAll('\\', '/');
     if (!path.endsWith('.dart')) continue;
     final relative = path.substring(path.indexOf(_root) + _root.length);
-    if (relative.startsWith('settings/')) continue;
     final n = countLiterals(entity.readAsStringSync());
     if (n > 0) counts[relative] = n;
   }

@@ -23,9 +23,7 @@ Future<void> showSettingsHome(
 ]) async {
   if (SettingsScope.maybeOf(context) == null) {
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => _StandaloneSettingsHome(chat: chat),
-      ),
+      MaterialPageRoute(builder: (_) => _StandaloneSettingsHome(chat: chat)),
     );
     return;
   }
@@ -99,8 +97,9 @@ class _StandaloneSettingsHome extends StatefulWidget {
 }
 
 class _StandaloneSettingsHomeState extends State<_StandaloneSettingsHome> {
-  late final SettingsController _controller =
-      SettingsController(EngineUnavailableSettingsService())..refresh();
+  late final SettingsController _controller = SettingsController(
+    EngineUnavailableSettingsService(),
+  )..refresh();
 
   @override
   void dispose() {
@@ -110,9 +109,9 @@ class _StandaloneSettingsHomeState extends State<_StandaloneSettingsHome> {
 
   @override
   Widget build(BuildContext context) => SettingsScope(
-        controller: _controller,
-        child: _SettingsHome(chat: widget.chat),
-      );
+    controller: _controller,
+    child: _SettingsHome(chat: widget.chat),
+  );
 }
 
 Future<void> showModelConfiguration(
