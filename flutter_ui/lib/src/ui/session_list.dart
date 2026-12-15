@@ -8,6 +8,19 @@ import 'row_entrance.dart';
 import 'session_time.dart';
 import '../theme/dsh_tokens.dart';
 
+/// How tall the drawer's small buttons are (a row's …, a group's +). Rows
+/// and group headings are as tall as their buttons, so this sets the list's
+/// rhythm.
+///
+/// A deliberate exception to the 48dp floor (DshDisplayScope.minTargetOf): at
+/// 48 every row stood 50 apart and the list read sparse next to other chat
+/// clients. The row itself is the main target and spans the full width; its
+/// menu also opens on a long press, so the … can be 40 like the row.
+const double drawerTarget = 40;
+
+/// The buttons' width: narrower than tall, so titles keep the room.
+const double _drawerButtonWidth = 40;
+
 /// One line of the session list.
 @immutable
 sealed class SessionListEntry {
@@ -156,7 +169,7 @@ class SessionSectionHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = DshPalette.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
       child: Text(
         label,
         style: TextStyle(
@@ -195,7 +208,7 @@ class SessionWorkspaceHeading extends StatelessWidget {
     final id = entry.id;
     final calm = MediaQuery.disableAnimationsOf(context);
     return Padding(
-      padding: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.only(top: 4),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -252,6 +265,12 @@ class SessionWorkspaceHeading extends StatelessWidget {
                   icon: const Icon(Icons.add_rounded, size: 18),
                   color: palette.inkFaint,
                   onPressed: onCreate,
+                  padding: EdgeInsets.zero,
+                  style: IconButton.styleFrom(
+                    fixedSize: Size(_drawerButtonWidth, drawerTarget),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                 ),
                 if (onToggle != null)
                   Padding(
@@ -345,7 +364,7 @@ class _SessionRowState extends State<SessionRow> {
     final hasMenu = widget.actions.isNotEmpty;
     final menu = hasMenu ? widget.onAction : null;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
+      padding: EdgeInsets.zero,
       child: AnimatedContainer(
         duration: calm ? Duration.zero : DshTokens.of(context).motion.base,
         curve: DshTokens.of(context).motion.enter,
@@ -467,6 +486,12 @@ class _SessionRowState extends State<SessionRow> {
                   key: _menu,
                   tooltip: '会话操作',
                   enabled: menu != null,
+                  padding: EdgeInsets.zero,
+                  style: IconButton.styleFrom(
+                    fixedSize: Size(_drawerButtonWidth, drawerTarget),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                   icon: Icon(
                     Icons.more_horiz_rounded,
                     key: ValueKey('session-archive-menu-${row.id}'),

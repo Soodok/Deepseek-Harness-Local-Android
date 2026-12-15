@@ -354,9 +354,8 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
     );
     final context = _navigatorKey.currentContext;
     if (context != null && context.mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('顶栏显示方式未能保存，已恢复原设置。')),
-      );
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(const SnackBar(content: Text('顶栏显示方式未能保存，已恢复原设置。')));
     }
   }
 
@@ -372,14 +371,25 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
     if (!mounted || epoch != _headerLayoutWriteEpoch) return;
     final kept = persisted?['headerCards'];
     setState(
-      () => _headerLayout = kept is String ? HeaderLayout.parse(kept) : previous,
+      () =>
+          _headerLayout = kept is String ? HeaderLayout.parse(kept) : previous,
     );
     final context = _navigatorKey.currentContext;
     if (context != null && context.mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('卡片设置未能保存，已恢复原设置。')),
-      );
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(const SnackBar(content: Text('卡片设置未能保存，已恢复原设置。')));
     }
+  }
+
+  /// Remembers the front card. Unlike an edit, a failed write is not rolled
+  /// back or announced: the deck simply opens on its first card next time.
+  void _setHeaderFront(String id) {
+    if (_headerLayout.front == id) return;
+    final layout = _headerLayout.copyWith(front: id);
+    ++_headerLayoutWriteEpoch;
+    _headerLayoutChanged = true;
+    setState(() => _headerLayout = layout);
+    unawaited(HostBridge.writeHeaderCards(layout.encode()));
   }
 
   Future<void> _saveAppearance() async {
@@ -461,7 +471,8 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
           _hostInfo = next;
         });
       }
-      if (changed || refreshSettings) unawaited(_settings.refresh());
+      if (changed || refreshSettings)
+        unawaited(_settings.refresh());
       else if (refreshAccountOnResume &&
           _settings.profile == null &&
           !_settings.busy &&
@@ -484,10 +495,7 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && !widget.preview) {
       _readLocale();
-      _refreshHostInfo(
-        refreshSettings: false,
-        refreshAccountOnResume: true,
-      );
+      _refreshHostInfo(refreshSettings: false, refreshAccountOnResume: true);
       if (_hostInfo != null) _startHostPolling();
     } else {
       _hostPoll?.cancel();
@@ -565,6 +573,7 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
                       layout: _headerLayout,
                       onLayoutChanged: (layout) =>
                           unawaited(_setHeaderLayout(layout)),
+                      onFrontChanged: _setHeaderFront,
                       child: SessionSidebarScope(
                         open: _sessionSidebarOpen,
                         onChanged: (open) =>

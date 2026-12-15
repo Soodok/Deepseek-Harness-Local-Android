@@ -90,7 +90,9 @@ Future<List<String>> _pump(
 
 final _deck = find.byKey(const ValueKey('header-deck'));
 Finder _symbol(String id) => find.byKey(ValueKey('header-symbol-$id'));
-final _dot = find.byKey(const ValueKey('header-symbol-dot'));
+
+/// Centre x of a symbol on the wheel.
+double _x(WidgetTester tester, String id) => tester.getCenter(_symbol(id)).dx;
 
 /// The scale of the nearest [Transform] above [finder]'s widget.
 double _scaleOf(WidgetTester tester, Finder finder) {
@@ -171,10 +173,18 @@ void main() {
     ]);
     await tester.longPress(_deck);
     await tester.pumpAndSettle();
-    for (final id in ['search', 'runtime', 'new']) {
-      expect(_symbol(id), findsOneWidget);
+    // A wheel: the front card in the middle, the next one to its right and
+    // the last one (the wheel loops) to its left. The rest is out of sight.
+    for (final id in ['settings', 'search', 'runtime']) {
+      expect(_symbol(id), findsOneWidget, reason: id);
     }
-    expect(_symbol('settings'), findsNothing);
+    expect(_symbol('new'), findsNothing);
+    expect(_x(tester, 'settings'), lessThan(_x(tester, 'search')));
+    expect(_x(tester, 'search'), lessThan(_x(tester, 'runtime')));
+    expect(_x(tester, 'search'), closeTo(tester.getCenter(_deck).dx, .5));
+    // The front symbol faces the reader; its neighbours turn away.
+    expect(_scaleOf(tester, _symbol('search')), closeTo(1, .001));
+    expect(_scaleOf(tester, _symbol('runtime')), lessThan(1));
     await tester.tap(_symbol('runtime'));
     expect(activated, ['runtime']);
   });
@@ -194,17 +204,21 @@ void main() {
   ) async {
     final cards = const [_search, _runtime, _new, _settings];
     await _pump(tester, cards, symbols: true);
+    final middle = tester.getCenter(_deck).dx;
     await tester.drag(_deck, const Offset(-40, 0));
-    await tester.pumpAndSettle();
-    for (final id in ['runtime', 'new', 'settings']) {
-      expect(_symbol(id), findsOneWidget, reason: id);
-    }
-    expect(_symbol('search'), findsNothing);
-    await tester.drag(_deck, const Offset(40, 0));
     await tester.pumpAndSettle();
     for (final id in ['search', 'runtime', 'new']) {
       expect(_symbol(id), findsOneWidget, reason: id);
     }
+    expect(_symbol('settings'), findsNothing);
+    expect(_x(tester, 'runtime'), closeTo(middle, .5));
+    await tester.drag(_deck, const Offset(40, 0));
+    await tester.pumpAndSettle();
+    for (final id in ['settings', 'search', 'runtime']) {
+      expect(_symbol(id), findsOneWidget, reason: id);
+    }
+    expect(_symbol('new'), findsNothing);
+    expect(_x(tester, 'search'), closeTo(middle, .5));
     // A sideways swipe on the cards does nothing.
     await tester.longPress(_symbol('search'));
     await tester.pumpAndSettle();
@@ -216,27 +230,63 @@ void main() {
     expect(activated, ['search']);
   });
 
-  testWidgets('a changing symbol shrinks to a dot, dissolves, and the new one '
-      'grows out of a dot', (tester) async {
-    await _pump(tester, const [_search, _runtime, _new], symbols: true);
-    await tester.drag(_deck, const Offset(-40, 0));
+  testWidgets('the wheel turns with the finger and settles on a card', (
+    tester,
+  ) async {
+    await _pump(tester, const [
+      _search,
+      _runtime,
+      _new,
+      _settings,
+    ], symbols: true);
+    final middle = tester.getCenter(_deck).dx;
+    final runtimeAtRest = _x(tester, 'runtime');
+    final sideScale = _scaleOf(tester, _symbol('runtime'));
+    final gesture = await tester.startGesture(tester.getCenter(_deck));
+    // Half a card (the drag counts from touch-down): the symbols are caught
+    // between places, not swapped.
+    await gesture.moveBy(const Offset(-10, 0));
     await tester.pump();
-    // The morph clock starts on this frame and counts from the next one.
+    await gesture.moveBy(const Offset(-10, 0));
     await tester.pump();
-    // 0-200ms: the old symbol shrinks; its icon fades.
-    await tester.pump(const Duration(milliseconds: 120));
-    expect(_scaleOf(tester, _symbol('search')), lessThan(.8));
-    expect(_dot, findsWidgets);
-    // 280-340ms: only the dot of the new symbol is there for the first slot.
-    await tester.pump(const Duration(milliseconds: 190));
-    expect(_symbol('search'), findsNothing);
-    // Settled: every slot shows its full new symbol and no dot remains.
+    final caught = _x(tester, 'runtime');
+    expect(caught, lessThan(runtimeAtRest));
+    expect(caught, greaterThan(middle));
+    final scale = _scaleOf(tester, _symbol('runtime'));
+    expect(scale, greaterThan(sideScale));
+    expect(scale, lessThan(1));
+    await gesture.up();
+    // Settling is a short glide, not a jump.
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(_x(tester, 'runtime'), isNot(closeTo(middle, .5)));
     await tester.pumpAndSettle();
-    expect(_dot, findsNothing);
-    for (final id in ['runtime', 'new', 'search']) {
-      final scale = _scaleOf(tester, _symbol(id));
-      expect(scale, closeTo(1, .001), reason: id);
-    }
+    expect(_x(tester, 'runtime'), closeTo(middle, .5));
+    expect(_scaleOf(tester, _symbol('runtime')), closeTo(1, .001));
+  });
+
+  testWidgets('a card turns into a drop that buds into the wheel, and back', (
+    tester,
+  ) async {
+    await _pump(tester, const [_search, _runtime, _new]);
+    await tester.longPress(_deck);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 180));
+    // Mid-morph: neither the cards nor the symbols, and nothing to tap.
+    expect(find.byKey(const ValueKey('header-card-search')), findsNothing);
+    expect(_symbol('search'), findsNothing);
+    expect(
+      find.descendant(of: _deck, matching: find.byType(ImageFiltered)),
+      findsOneWidget,
+    );
+    await tester.pumpAndSettle();
+    expect(_symbol('search'), findsOneWidget);
+    await tester.longPress(_symbol('search'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 180));
+    expect(_symbol('search'), findsNothing);
+    expect(find.byKey(const ValueKey('header-card-search')), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('header-card-search')), findsOneWidget);
   });
 
   testWidgets('reduced motion swaps symbols at once', (tester) async {
@@ -246,11 +296,20 @@ void main() {
       calm: true,
       symbols: true,
     );
+    final middle = tester.getCenter(_deck).dx;
     await tester.drag(_deck, const Offset(-40, 0));
     await tester.pump();
-    expect(_dot, findsNothing);
-    expect(_symbol('settings'), findsOneWidget);
-    expect(_symbol('search'), findsNothing);
+    expect(find.byType(ImageFiltered), findsNothing);
+    expect(_x(tester, 'runtime'), closeTo(middle, .5));
+    expect(_symbol('new'), findsOneWidget);
+    expect(_symbol('settings'), findsNothing);
+  });
+
+  testWidgets('reduced motion folds into symbols at once', (tester) async {
+    await _pump(tester, const [_search, _runtime], calm: true);
+    await tester.longPress(_deck);
+    await tester.pump();
+    expect(_symbol('search'), findsOneWidget);
   });
 
   testWidgets('a newly observed subagent card comes to the front', (

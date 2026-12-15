@@ -198,6 +198,74 @@ void main() {
     expect(time.color!.withValues(alpha: 1), colors.inkFaint);
   });
 
+  group('drawer rhythm', () {
+    Future<void> pumpList(WidgetTester tester) async {
+      final catalog = EngineWorkspaceCatalog()
+        ..accept({
+          'type': 'baseline',
+          'value': {
+            'items': [
+              {
+                'workspaceId': 'w',
+                'title': 'toolcard',
+                'path': '/w',
+                'sessionIds': ['g1', 'g2'],
+              },
+            ],
+            'archivedSessionIds': <String>[],
+            'pinnedSessionIds': <String>[],
+          },
+        });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DshTheme.light(),
+          home: Scaffold(
+            body: SizedBox(
+              width: 320,
+              child: SessionList(
+                sessions: _sessions,
+                currentSessionId: 'g1',
+                currentTitle: '',
+                loading: false,
+                error: null,
+                onOpen: (_) {},
+                onRetry: null,
+                catalog: catalog,
+                online: true,
+                onCreate: (_) {},
+                onSetArchived: (_, _) async {},
+                onSetPinned: (_, _) async {},
+                actionPending: false,
+                onNavigate: () {},
+                showArchived: false,
+                query: '',
+                now: () => _now,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('rows with a … menu stand 40 apart, not 50', (tester) async {
+      await pumpList(tester);
+      expect(_key('session-archive-menu-g1'), findsOneWidget);
+      final first = tester.getRect(_key('session-row-g1'));
+      final second = tester.getRect(_key('session-row-g2'));
+      expect(second.top - first.top, closeTo(drawerTarget, .5));
+      final heading = tester.getRect(_key('session-workspace-w'));
+      expect(heading.height, lessThanOrEqualTo(drawerTarget + 4 + .5));
+    });
+
+    testWidgets('the smaller … still opens the row menu', (tester) async {
+      await pumpList(tester);
+      await tester.tap(_key('session-archive-menu-g2'));
+      await tester.pumpAndSettle();
+      expect(_key('session-action-pin'), findsOneWidget);
+    });
+  });
+
   group('theme', () {
     for (final theme in [DshTheme.light(), DshTheme.dark()]) {
       final name = theme.brightness.name;

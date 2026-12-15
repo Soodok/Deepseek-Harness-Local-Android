@@ -74,10 +74,15 @@ class HeaderPrompt {
 }
 
 /// Which cards the person placed in the deck, in their order, plus the prompt
-/// cards they wrote. Stored by the Android host as one JSON string.
+/// cards they wrote and the card they last swiped to the front. Stored by the
+/// Android host as one JSON string.
 @immutable
 class HeaderLayout {
-  const HeaderLayout({this.ids = defaultIds, this.prompts = const []});
+  const HeaderLayout({
+    this.ids = defaultIds,
+    this.prompts = const [],
+    this.front,
+  });
 
   static const defaultIds = ['search', 'runtime', 'new'];
   static const defaults = HeaderLayout();
@@ -86,6 +91,9 @@ class HeaderLayout {
 
   final List<String> ids;
   final List<HeaderPrompt> prompts;
+
+  /// The placed card shown in front when the deck opens; null for the first.
+  final String? front;
 
   /// Reads a stored layout, keeping only what is valid; with no usable card
   /// left it is the default layout.
@@ -118,8 +126,13 @@ class HeaderLayout {
         ids.add(id);
       }
     }
-    if (ids.isEmpty) return HeaderLayout(prompts: prompts);
-    return HeaderLayout(ids: ids, prompts: prompts);
+    final placed = ids.isEmpty ? defaultIds : ids;
+    final rawFront = root['front'];
+    final front = rawFront is String && placed.contains(rawFront)
+        ? rawFront
+        : null;
+    if (ids.isEmpty) return HeaderLayout(prompts: prompts, front: front);
+    return HeaderLayout(ids: ids, prompts: prompts, front: front);
   }
 
   static bool _known(String id, List<HeaderPrompt> prompts) {
@@ -135,21 +148,31 @@ class HeaderLayout {
   String encode() => jsonEncode({
     'ids': ids,
     'prompts': [for (final p in prompts) p.toJson()],
+    'front': ?front,
   });
 
   bool get fitsStorage => encode().length <= maxStorageLength;
 
-  HeaderLayout copyWith({List<String>? ids, List<HeaderPrompt>? prompts}) =>
-      HeaderLayout(ids: ids ?? this.ids, prompts: prompts ?? this.prompts);
+  HeaderLayout copyWith({
+    List<String>? ids,
+    List<HeaderPrompt>? prompts,
+    String? front,
+  }) => HeaderLayout(
+    ids: ids ?? this.ids,
+    prompts: prompts ?? this.prompts,
+    front: front ?? this.front,
+  );
 
   @override
   bool operator ==(Object other) =>
       other is HeaderLayout &&
       listEquals(other.ids, ids) &&
-      listEquals(other.prompts, prompts);
+      listEquals(other.prompts, prompts) &&
+      other.front == front;
 
   @override
-  int get hashCode => Object.hash(Object.hashAll(ids), Object.hashAll(prompts));
+  int get hashCode =>
+      Object.hash(Object.hashAll(ids), Object.hashAll(prompts), front);
 }
 
 const _fixedKinds = {
@@ -420,6 +443,7 @@ class HeaderCardsScope extends InheritedWidget {
     required this.onChanged,
     required this.layout,
     required this.onLayoutChanged,
+    this.onFrontChanged,
     required super.child,
   });
 
@@ -427,6 +451,10 @@ class HeaderCardsScope extends InheritedWidget {
   final ValueChanged<bool> onChanged;
   final HeaderLayout layout;
   final ValueChanged<HeaderLayout> onLayoutChanged;
+
+  /// The person swiped another placed card to the front. Saved quietly: a
+  /// lost write only means the deck opens on its first card next time.
+  final ValueChanged<String>? onFrontChanged;
 
   static HeaderCardsScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<HeaderCardsScope>();
@@ -436,5 +464,6 @@ class HeaderCardsScope extends InheritedWidget {
       symbols != oldWidget.symbols ||
       onChanged != oldWidget.onChanged ||
       layout != oldWidget.layout ||
-      onLayoutChanged != oldWidget.onLayoutChanged;
+      onLayoutChanged != oldWidget.onLayoutChanged ||
+      onFrontChanged != oldWidget.onFrontChanged;
 }

@@ -1016,6 +1016,17 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
     brightness: Theme.of(context).brightness,
   );
 
+  void _setHeaderFront(String id) {
+    final scope = HeaderCardsScope.maybeOf(context);
+    if (scope != null) {
+      scope.onFrontChanged?.call(id);
+    } else {
+      setState(
+        () => _localHeaderLayout = _localHeaderLayout.copyWith(front: id),
+      );
+    }
+  }
+
   void _editHeaderCards() => unawaited(
     showHeaderCardEditor(
       context,
@@ -1250,6 +1261,8 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
                         onSymbolsChanged: _setHeaderSymbols,
                         onCard: _activateHeaderCard,
                         onEditCards: _editHeaderCards,
+                        front: _headerLayout.front,
+                        onFrontChanged: _setHeaderFront,
                       ),
                       if (state.status == ChatStatus.reconnecting ||
                           state.status == ChatStatus.error ||
@@ -1419,6 +1432,8 @@ class _TopBar extends StatelessWidget {
     required this.onSymbolsChanged,
     required this.onCard,
     required this.onEditCards,
+    this.front,
+    this.onFrontChanged,
   });
   final ChatController controller;
 
@@ -1437,6 +1452,8 @@ class _TopBar extends StatelessWidget {
   /// [anchor] is the bar's glass, for panels that drop down beneath it.
   final void Function(HeaderCard card, Rect anchor) onCard;
   final VoidCallback onEditCards;
+  final String? front;
+  final ValueChanged<String>? onFrontChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -1450,6 +1467,7 @@ class _TopBar extends StatelessWidget {
       if (onToggleSidebar case final toggle?) return toggle();
       Scaffold.of(context).openDrawer();
     }
+
     // The bar is menu, title, deck and "more" only. Link trouble has its own
     // strip under the bar; nothing transient (running tools) is shown here.
     return Padding(
@@ -1521,6 +1539,8 @@ class _TopBar extends StatelessWidget {
                         cards: cards,
                         symbols: symbols,
                         onSymbolsChanged: onSymbolsChanged,
+                        front: front,
+                        onFrontChanged: onFrontChanged,
                         onActivate: (card) => activate(card, anchor()),
                       ),
                       IconButton(
