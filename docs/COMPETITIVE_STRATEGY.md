@@ -27,7 +27,7 @@
 |---|---|---|---|
 | Star / Fork | 520 / 43 | 3,303 / 193 | **20,001** / 895 |
 | 建库 | 2026-08-26 | 2026-08-14 | 2026-10-25（18 天） |
-| 许可 | MIT + 专有 runtime | MIT | **AGPL-3.0** |
+| 许可 | MIT | MIT | **AGPL-3.0** |
 | 技术栈 | Kotlin 9.8 万行 | Java 13.7MB | **Flutter/Dart 25.7MB** |
 | 运行时 | **bionic 直跑 + 自研容器** | proot / proroot | PRoot |
 | APK | 170.9MB / 43.9MB(noruntime) | 302MB | 201MB |

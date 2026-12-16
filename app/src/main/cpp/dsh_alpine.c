@@ -1,60 +1,44 @@
 // dsh-alpine —— Android 免 root 跑完整 Linux 用户态的 seccomp 加载器
 //
 // ============================================================================
-// 版权与许可（专有）
+// 版权与许可（MIT）
 // ============================================================================
 //
-// Copyright (c) 2026 Soodok. All rights reserved.
-// SPDX-License-Identifier: LicenseRef-Proprietary
+// Copyright (c) 2026 Soodok
+// SPDX-License-Identifier: MIT
 //
-// 本文件是**专有实现**，不适用 DSH Mobile 仓库根的 MIT 许可 —— MIT 只覆盖
-// 该仓库的其余部分。许可的法律正本与完整条款见：
+// 本文件按 MIT License 发布，与 DSH Mobile 仓库根的 LICENSE 一致：
 //
-//   https://github.com/Soodok/dsh-linux-runtime/blob/main/LICENSE
+//   Permission is hereby granted, free of charge, to any person obtaining a copy
+//   of this software and associated documentation files (the "Software"), to deal
+//   in the Software without restriction, including without limitation the rights
+//   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+//   copies of the Software, and to permit persons to whom the Software is
+//   furnished to do so, subject to the following conditions:
 //
-// 简述（以 LICENSE 全文为准；本段仅为阅读便利，不构成额外授权）：
+//   The above copyright notice and this permission notice shall be included in
+//   all copies or substantial portions of the Software.
 //
-//   允许，无需付费或签约：
-//     · 阅读、研究本文件；
-//     · 在 issue / PR / 文章 / 论文中引用**有限片段**讨论，须注明来源；
-//     · 用未修改副本自行编译，用于个人非商业用途或采购前评估；
-//     · 复现并发布基准数据，须注明来源，不得归因于其他实现。
+//   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+//   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+//   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+//   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+//   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+//   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+//   THE SOFTWARE.
 //
-//   禁止（除 LICENSE 第 2 条封闭清单外的一切使用）：
-//     · 复制 / 镜像 / 存储实质部分；
-//     · 修改、改编、翻译（仅为你自用而做的本地改动除外）；
-//     · 分发、再分发、上架任何包仓库或应用商店；
-//     · 并入其他产品、服务、SDK、操作系统或容器运行时；
-//     · 以服务形式向第三方提供其功能；
-//     · 用作任何 AI 系统的训练 / 微调 / 评测数据；
-//     · 开发竞争产品，或提取其设计决策用于独立重新实现；
-//     · 移除或更改本段声明；
-//     · 转让、再许可你的权利。
-//
-//   商业使用（含企业内部生产性使用）须另行取得书面许可。
+// 完整许可文本见仓库根目录 LICENSE。第三方组件许可证见 NOTICE。
 //
 // 本软件**不是安全沙箱**：单进程设计，目标是性能与兼容性，而非隔离不可信代码。
 //
 // ----------------------------------------------------------------------------
-// 为什么单独立许可
-// ----------------------------------------------------------------------------
-//
-// 这一份是整条「免 root 容器」链路里唯一有技术密度的实现（seccomp 双向端口
-// 改写、手写 ELF loader + self-reexec、bionic 侧进程级桥、宿主路径透传）。
-// 其余部分（Kotlin 界面、rootfs 准备、探针脚本）保持 MIT 以便协作。
-//
-// ----------------------------------------------------------------------------
-// GPL 红线（改本文件前必读）
+// 来源说明
 // ----------------------------------------------------------------------------
 //
 // 本文件为从零手写的独立实现，**不含** TAWC / tawcroot / PRoot / QEMU / LXC /
-// Termux 补丁的任何代码。
-//
-// 仅阅读了 TAWC 的公开文档以理解设计约束（例如「静态链接 + 固定基址让 IP 白名单
-// 跨 re-exec 生效」这类前提）。TAWC 整体是 GPL-3.0 —— 一旦从中复制任何代码，
-// 本文件会被 GPL-3.0 覆盖，与这份专有许可直接冲突，且不可逆。
-//
-// 同理不得引入任何 GPL-2.0 / GPL-3.0 / AGPL / LGPL / MPL / EPL / CDDL 代码。
+// Termux 补丁的任何代码。仅阅读公开文档和 ABI 规范理解设计约束（例如
+// 「静态链接 + 固定基址让 IP 白名单跨 re-exec 生效」这类前提）。
+// 后续改动请保留来源说明，不引入与本文件许可不兼容的第三方代码。
 //
 // ============================================================================
 //
@@ -71,8 +55,7 @@
 //
 // 本文件为从零手写的独立实现，**不含** TAWC/tawcroot/proot 等任何第三方代码。
 // 仅阅读 TAWC 的公开文档以理解设计约束（如「静态链接 + 固定基址让 IP 白名单
-// 跨 re-exec 生效」这类前提），未复制其源码 —— TAWC 整体为 GPL-3.0，任何复制
-// 都会把本文件拖入 GPL，与本文件的专有许可冲突。改动本文件时务必守住这条。
+// 跨 re-exec 生效」这类前提），未复制其源码。改动本文件时请保留这条说明。
 //
 // 最初版本（v7）说明：fork 出的子进程全程只用 raw syscall（不碰 bionic libc）
 //

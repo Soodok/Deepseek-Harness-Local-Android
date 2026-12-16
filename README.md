@@ -676,6 +676,4 @@ dev api GET /dev/routes
 
 除特别声明外，仓库内容（Kotlin、Java、XML、脚本、探针）均使用 [MIT License](LICENSE)。
 
-`app/src/main/cpp/dsh_alpine.c` 及其运行时实现使用**专有许可证**，条款见 [dsh-linux-runtime LICENSE](https://github.com/Soodok/dsh-linux-runtime/blob/main/LICENSE)。**专有许可不等同于仓库根的 MIT。** 第三方组件原始许可证见 [NOTICE](NOTICE)。
-
-修改 `dsh_alpine` 时必须遵守其专有许可证，且不得引入 GPL / AGPL 或与本项目许可冲突的代码。
+`app/src/main/cpp/dsh_alpine.c` 及其运行时实现同样按 [MIT License](LICENSE) 发布，与仓库根许可一致。第三方组件原始许可证见 [NOTICE](NOTICE)。
