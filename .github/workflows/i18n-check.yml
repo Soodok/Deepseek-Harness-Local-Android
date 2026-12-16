@@ -35,6 +35,10 @@ jobs:
         with:
           python-version: "3.12"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.24.0"
+
       - name: Run i18n checks
         run: python3 scripts/check-i18n.py
 
@@ -72,6 +76,24 @@ jobs:
               *runtime_chain*) echo "SKIP  $f (needs _runtime_bak/rt-*.zip, run locally)"; continue;;
             esac
             if out=$(python3 "$f" 2>&1); then
+              echo "PASS  $f"
+            else
+              echo "FAIL  $f"
+              echo "$out" | tail -25
+              fail=1
+            fi
+          done
+          # .mjs 行为探针（审查 2026-12-15：12 个 .mjs 探针 0 个进 CI，polyfill/syntax/ask 全靠人工跑）。
+          # 需要外部 jsdom / .scratch 运行时 / 真实构建产物的探针按名称显式跳过并注明；其余必须跑。
+          for f in scripts/probes/_test_*.mjs; do
+            [ -f "$f" ] || continue
+            case "$f" in
+              *jsdom*|*_test_chat_perf*|*_test_narrow_perf*|*_test_ask_schema_real*|*_test_webview_syntax_floor*)
+                echo "SKIP  $f (needs optional jsdom / .scratch runtime / runtime zip)"; continue;;
+              *apk_installer*|*narrow_sidebar*)
+                echo "SKIP  $f (stale: references removed ExtensionApkInstallActivity / narrow-sidebar asset)"; continue;;
+            esac
+            if out=$(node "$f" 2>&1); then
               echo "PASS  $f"
             else
               echo "FAIL  $f"

@@ -160,6 +160,8 @@ object RemoteAccess {
      */
     fun openPairWindow(ctx: Context): String? {
         if (!isEnabled(ctx)) return null
+        // 新窗口重置限速计数，避免上一窗口的失败次数把新窗口直接锁死（审查 2026-12-15）
+        runCatching { RemoteAccessServer.resetPairAttempts() }
         val code = "%06d".format(SecureRandom().nextInt(1_000_000))
         prefs(ctx).edit()
             .putString(KEY_PAIR_CODE, code)
@@ -194,6 +196,7 @@ object RemoteAccess {
      * @param name 该设备的标签，空则自动生成
      * @return 新密钥；失败返回 null
      */
+    @Synchronized
     fun redeemPairCode(ctx: Context, code: String, name: String): Pair? {
         if (!pairWindowOpen(ctx)) return null
         val expect = prefs(ctx).getString(KEY_PAIR_CODE, null) ?: return null

@@ -33,7 +33,7 @@ cross-site），所以只能在栅栏这一侧窄化。
   校验，伪造的 cookie 得到 401 而不是放行。
 - Host 仍须是环回 / trustedHosts / bind 地址之一，前置条件没动。
 
-锚点只出现一次（0.2.x 与 0.3 的这行逐字相同），命中 0 或 >1 都 fail-fast。
+锚点按 0.3 形态匹配（0.2.x 的 header$1 形态不同，不适用）；命中 0 或 >1 都 fail-fast。
 """
 
 from __future__ import annotations
@@ -50,17 +50,25 @@ ANCHOR = '\tif (header(request.headers, "sec-fetch-site") === "cross-site") retu
 
 PATCHED = (
     '\t// ' + MARKER + ' 浏览器无法把 native load 标成 same-origin 时（GeckoView 恒标\n'
-    '\t// cross-site），只要请求带着 cookie 就继续走后面的签名校验；外站页面的 cross-site\n'
-    '\t// 请求拿不到 SameSite=Strict 的 auth cookie，仍在下一行被拒。\n'
+    '\t// cross-site），只有【导航（sec-fetch-mode=navigate）+ 无 Origin + 带 cookie 头】\n'
+    '\t// 才继续走后面的 Host/签名校验；外站发起的子资源/fetch/表单/带 Origin 的跨站请求\n'
+    '\t// 仍在此被拒（审查 2026-12-15：原条件对任意带 cookie 的 cross-site 放行偏宽）。\n'
     '\tif (header(request.headers, "sec-fetch-site") === "cross-site" &&\n'
-    '\t\t\ttypeof header(request.headers, "cookie") !== "string") return false;'
+    '\t\t\t(header(request.headers, "sec-fetch-mode") !== "navigate" ||\n'
+    '\t\t\t header(request.headers, "origin") !== void 0 ||\n'
+    '\t\t\t typeof header(request.headers, "cookie") !== "string")) return false;'
 )
 
 
 def patch_text(text: str) -> tuple[str, list[str]]:
     """应用替换，返回 (新文本, 已应用标记)。已打过的跳过。"""
     if MARKER in text:
-        return text, ["already patched"]
+        # 幂等断言：标记在但补丁体不完整（被部分覆盖/上游改回）必须重打或报错。
+        if PATCHED in text:
+            return text, ["already patched"]
+        raise SystemExit(
+            "错误：发现 " + MARKER + " 标记但补丁体不完整 —— 上游已改或文件被部分覆盖，需人工核对"
+        )
     count = text.count(ANCHOR)
     if count != 1:
         raise SystemExit(

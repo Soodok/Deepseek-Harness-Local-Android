@@ -28,6 +28,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 
 // ---------- 参数 ----------
 const argv = process.argv.slice(2);
@@ -103,6 +104,16 @@ function patchJs(js) {
 
 // ---------- 鉴权 ----------
 const COOKIE = 'dsh_lan_pw';
+// 会话票据：随机 token -> 过期时间戳。Cookie 值不再等于明文口令（审查 2026-12-15）。
+const sessions = new Map();
+function validSession(req) {
+  const sid = parseCookies(req)[COOKIE];
+  if (!sid) return false;
+  const exp = sessions.get(sid);
+  if (!exp) return false;
+  if (Date.now() > exp) { sessions.delete(sid); return false; }
+  return true;
+}
 const LOGIN_PAGE = `<!DOCTYPE html><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DSH Mobile</title>
 <style>body{font-family:system-ui;background:#161c24;color:#e8eaed;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
@@ -203,8 +214,11 @@ const server = http.createServer((req, res) => {
     if (q.get('pw') === PW) {
       noteSuccess(req);
       const next = safeNext(q.get('next'));
+      // 会话票据：随机 32 字节 base64url，与口令解耦（审查 2026-12-15：cookie 值=明文口令可长期重放）
+      const sid = randomBytes(32).toString('base64url');
+      sessions.set(sid, Date.now() + 12 * 60 * 60 * 1000);
       res.writeHead(302, {
-        'Set-Cookie': `${COOKIE}=${PW}; Path=/; HttpOnly; SameSite=Lax`,
+        'Set-Cookie': `${COOKIE}=${sid}; Path=/; HttpOnly; SameSite=Lax`,
         Location: next,
       });
       res.end();

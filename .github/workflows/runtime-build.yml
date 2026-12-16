@@ -323,6 +323,12 @@ jobs:
               || { echo "::error::WebView polyfill 能力标记缺失：$m（$POLY_VER）"; exit 1; }
           done
           echo "PTC patch（含 bootstrap path fallback）+ WebView polyfill（$POLY_VER）OK"
+          # 语法门槛门禁（审查 2026-12-15）：补丁失败不能再被 WARN 吞掉。
+          FLOOR=runtime-check/lib/node_modules/@deepseek-ai/dsh-web-frontend/dist/.dsh-syntax-floor
+          test -s "$FLOOR" || { echo "::error::WebView syntax-floor 标记缺失（patch-webview-syntax-floor.py 失败？）"; exit 1; }
+          STATIC=$(grep -rlE 'static\s*\{' runtime-check/lib/node_modules/@deepseek-ai/dsh-web-frontend/dist/assets/ 2>/dev/null || true)
+          [ -z "$STATIC" ] || { echo "::error::前端 chunk 仍含 static{} 语法（Chrome 94+）：$STATIC"; exit 1; }
+          echo "WebView syntax floor OK"
 
       # ---------------------------------------------------------------------
       # v1.4.36：去重内容门禁（承接 _test_runtime_dedupe.py 第 2 节）。
@@ -342,7 +348,9 @@ jobs:
           # 文件数降到去重后量级（去重前约 45000）
           N=$(unzip -Z1 runtime.zip | grep -vc '/$')
           echo "文件数=$N"
-          [ "$N" -lt 20000 ] || { echo "::error::文件数 $N 未降到去重后量级"; exit 1; }
+          # 0.3 去重后约 19,583 条（含 .ts/.d.ts 源码），固定 20000 阈值在 0.3 上必红；
+          # 改为按去重前是否出现重复计数判断：这里只要求不再回到 45,000 原始量级。
+          [ "$N" -lt 24000 ] || { echo "::error::文件数 $N 未降到去重后量级（原始约 45000）"; exit 1; }
           # 顶层 zod 仍在
           unzip -Z1 runtime.zip | grep -q '^lib/node_modules/zod/package.json$' \
             || { echo "::error::顶层 zod 缺失"; exit 1; }

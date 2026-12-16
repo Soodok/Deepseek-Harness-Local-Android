@@ -493,13 +493,14 @@ android {
         // 产物：arm64-v8a 43,016 B / md5 2348ea8cbdf25d74a76688f1f3f313e6（未变）；
         // x86_64 60,696 → 61,096 B / md5 2445a467279a7bb493791ab359edab79 →
         // 22fd47d66c99d23c4fadfd37780d9502。
-        versionCode = 603
+        // gecko 变体独立版本线（6xx），审查修复已随 fix/review-1216 合入。
+        versionCode = 604
         // v1.5.0 起进入 1.5 系列：设备能力（蓝牙报文/WiFi 底层/定时提醒）+ AI 开关 UI。
         // versionName 允许带后缀（Android 不校验格式）。v1.5.0 起 CI 支持两种 tag 形态
         // （见 android-build.yml:68-86）：v1.5.0（正式版，prerelease: false）与
         // v1.5.0-beta.2（试发行，prerelease: true），但 tag 必须与 versionName 完全拼得上
         // （publish-release 的 `test "$GITHUB_REF_NAME" = "v$V"`），所以打 tag 前先确认这里。
-        versionName = "1.6.0-gecko.3"
+        versionName = "1.6.0-gecko.4"
 
         ndk {
             abiFilters += listOf(targetAbi)
@@ -791,6 +792,25 @@ val prepareRuntimeAssets by tasks.registering {
                 )
             }
             logger.lifecycle("runtime: webview polyfill $polyVer")
+            // 语法门槛门禁：低版本 WebView（Chrome 85~93）遇 static{} 解析期必白屏，
+            // 补丁未生效的 runtime 不能进 APK（审查 2026-12-15）。
+            val floorStamp = zipText(src, "lib/node_modules/@deepseek-ai/dsh-web-frontend/dist/.dsh-syntax-floor")
+            val frontendChunks = zfEntries(src).filter {
+                it.startsWith("lib/node_modules/@deepseek-ai/dsh-web-frontend/dist/assets/") &&
+                    (it.endsWith(".js") || it.endsWith(".mjs"))
+            }
+            val staticChunk = frontendChunks.firstOrNull { e ->
+                val body = zipText(src, e)
+                body.contains("static{") || body.contains("static {")
+            }
+            if (floorStamp.isBlank() || staticChunk != null) {
+                throw GradleException(
+                    "runtime: ${src.name} lacks a valid webview syntax floor" +
+                        (if (staticChunk != null) " (static{} still in $staticChunk)" else " (missing .dsh-syntax-floor)") +
+                        ". Build it with scripts/build-runtime.sh.",
+                )
+            }
+            logger.lifecycle("runtime: webview syntax floor verified")
 
             // [sharp] On Android the ONLY loadable sharp variant is the wasm fallback
             // (@img/sharp-wasm32), reached via the android-arm64 case that

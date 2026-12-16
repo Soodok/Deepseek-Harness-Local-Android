@@ -116,6 +116,34 @@ if m is None or any(n not in poly for n in need):
         + (f" (found {m.group(0)!r} but missing capability markers)" if m else " (no polyfill marker at all)")
     )
 print(f"verify: webview polyfill v{m.group(1)}")
+# 语法门槛门禁：低版本 WebView 解析 static {} 必白屏，补丁失败不得继续。
+floor = text("lib/node_modules/@deepseek-ai/dsh-web-frontend/dist/.dsh-syntax-floor")
+if not floor.strip():
+    raise SystemExit("runtime lacks webview syntax-floor stamp (.dsh-syntax-floor); patch-webview-syntax-floor failed")
+# 检查入口与所有 chunk 是否还残留 static 块（压缩形态 static{ 或未压缩形态 static {）
+bad = []
+for n in z.namelist():
+    if n.startswith("lib/node_modules/@deepseek-ai/dsh-web-frontend/dist/assets/") and n.endswith(".js"):
+        body = text(n)
+        if "static{" in body or "static {" in body:
+            bad.append(n)
+if bad:
+    raise SystemExit("runtime still has static{} syntax (Chrome 94+) in: " + ", ".join(bad[:5]))
+print("verify: webview syntax floor present")
+PY
+
+  # ESM 入口也要没有 static{}（上面 Python 只扫 .js；.mjs 由 esbuild 转译后同样必须干净）
+  python3 - "$zip" <<'PY'
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+bad = []
+for n in z.namelist():
+    if n.startswith("lib/node_modules/@deepseek-ai/dsh-web-frontend/dist/assets/") and n.endswith(".mjs"):
+        b = z.read(n).decode("utf-8", "replace")
+        if "static{" in b or "static {" in b:
+            bad.append(n)
+if bad:
+    raise SystemExit("runtime still has static{} syntax in .mjs chunks: " + ", ".join(bad[:5]))
 PY
 
   # [sharp] android-* 分支 break 之后走的是 require("@img/sharp-wasm32/sharp.node")。

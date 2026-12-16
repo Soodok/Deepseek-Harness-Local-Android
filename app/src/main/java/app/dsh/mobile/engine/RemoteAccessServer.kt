@@ -75,6 +75,11 @@ object RemoteAccessServer {
     /** 每 IP 的配对尝试计数（窗口期内有效；窗口关闭时清空）。 */
     private val pairAttempts = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
+    /** 重新打开配对窗口时清空失败计数（审查 2026-12-15：避免跨窗口累计误锁）。 */
+    fun resetPairAttempts() {
+        pairAttempts.clear()
+    }
+
     /** 请求处理池：有界，防刷连接。与桥同款理由。 */
     private val exec = java.util.concurrent.ThreadPoolExecutor(
         2, 4, 30L, java.util.concurrent.TimeUnit.SECONDS,
@@ -258,13 +263,13 @@ object RemoteAccessServer {
             Log.w(TAG, "pair from $ip rejected: window closed")
             return jsonErr("pairing window closed; open it in the app")
         }
-        // 每 IP 尝试次数限制（窗口期内）
+        if (!RemoteAccess.isEnabled(ctx)) return jsonErr("remote access disabled")
+        // 每 IP 尝试次数限制（窗口期内）；先判开关再计数，关闭时不消耗/污染计数。
         val tried = pairAttempts.merge(ip, 1) { a, b -> a + b } ?: 1
         if (tried > MAX_PAIR_ATTEMPTS) {
             Log.w(TAG, "pair from $ip rejected: too many attempts ($tried)")
             return jsonErr("too many attempts; reopen the pairing window in the app")
         }
-        if (!RemoteAccess.isEnabled(ctx)) return jsonErr("remote access disabled")
         // 名额已满时给出**明确原因**，而不是让它落到「配对失败」——
         // 用户看到「码错了」会反复试，实际是自己满了 8 台得先撤销一个。
         if (RemoteAccess.pairs(ctx).size >= RemoteAccess.MAX_PAIRS) {

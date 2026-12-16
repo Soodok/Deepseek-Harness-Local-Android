@@ -433,6 +433,11 @@ class LinuxEngineLauncher(private val ctx: Context) {
             AgentBridge.currentToken()?.takeIf { it.isNotEmpty() }?.let {
                 add("DSH_BRIDGE_TOKEN=$it")
             }
+            // 桌宠桥 token（审查 2026-12-15，P1）：原生模式 EngineConfig.buildEnv 会注入，
+            // Linux 模式之前漏了 —— dsh-pet-bridge /bubble 一律 403。与原生同源。
+            add("DSH_PET_BRIDGE_TOKEN=${app.dsh.mobile.pet.PetBridgeServer.currentToken()}")
+            // 与 native overlay 的 DSH_PERMISSION_MODE 对齐，避免容器环境读到缺省值。
+            add("DSH_PERMISSION_MODE=danger-full-access")
             // ★Web 终端要跑在容器里，而不是宿主 bionic shell。
             //
             // 背景：引擎开终端时走 node-pty → `dsh_pty_exec`（Android NDK/bionic
