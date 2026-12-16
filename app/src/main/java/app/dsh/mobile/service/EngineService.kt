@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import app.dsh.mobile.AppGate
+import app.dsh.mobile.BuildConfig
 import app.dsh.mobile.DshApp
 import app.dsh.mobile.MainActivity
 import app.dsh.mobile.R
@@ -336,8 +337,8 @@ class EngineService : Service() {
                 android.util.Log.i("EngineService", "skip auto-start: user explicitly exited")
                 return
             }
-            // WebView 版本门禁（见上）
-            if (!AppGate.webViewAllowed(context)) {
+            // WebView 版本门禁（见上）。自带内核构建不依赖系统 WebView（审查 2026-12-15）。
+            if (!BuildConfig.HAS_GECKO && !AppGate.webViewAllowed(context)) {
                 android.util.Log.i("EngineService", "skip auto-start: webview below minimum (gate not overridden)")
                 return
             }

@@ -10,6 +10,8 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import app.dsh.mobile.engine.LocalPorts
+import app.dsh.mobile.service.EngineService
 import kotlinx.coroutines.launch
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
@@ -64,6 +66,12 @@ class LowBrowserActivity : Activity() {
      * 这里用 Gecko 自己的历史状态，不猜页面语义。
      */
     private var canGoBack = false
+
+    /** 监督器状态收集协程；onDestroy 必须取消（审查 2026-12-15：不取消会泄漏旧 Activity）。 */
+    private var stateJob: kotlinx.coroutines.Job? = null
+
+    /** 首次加载完成后把 Inbox 待交付文件注入输入框（Gecko 路径无 MainActivity.onPageFinished）。 */
+    private var sharedInboxDelivered = false
 
     /**
      * 页面侧端口。返回键要向页面「问一句」：先让它关掉自己打开的浮层，
@@ -174,7 +182,12 @@ class LowBrowserActivity : Activity() {
                         if (!handled) historyBack()
                     }
                 }
-                "pageReady" -> Log.i(TAG, "page bridge ready: " + json)
+                "pageReady" -> {
+                    Log.i(TAG, "page bridge ready: " + json)
+                    // 首次就绪后把 Inbox 待交付文件经桥发给页面世界（Gecko 无 evaluateJs，
+                    // 与 MainActivity.deliverInboxFiles 同一注入协议；审查 2026-12-15）。
+                    if (!sharedInboxDelivered) deliverInboxWhenReady()
+                }
                 // 内容脚本活着。页面世界那一层是否可用看 pageReady，不看这里：
                 // 内容脚本在隔离作用域，读 window.DshAndroid* 永远是 undefined。
                 "hello" -> Log.i(TAG, "content script alive: " + json.optString("url"))
@@ -355,7 +368,10 @@ class LowBrowserActivity : Activity() {
         // 验收用：允许用 Intent 直接指一个页面（只在自家进程内启动，exported=false）。
         // 存在的意义是把「桥是否通」与「DSH 宿主是否起来」解耦 —— 宿主挂了也能单独验桥。
         // 仅 debug 构建接受这个入口：正式包只走监督器给的地址。
-        val testUrl = intent?.getStringExtra(EXTRA_TEST_URL)?.takeIf { BuildConfig.DEBUG }
+        // 仅 debug 构建接受测试入口；且只允许本机 loopback（审查 2026-12-15：
+        // 原实现任意本地 App 可经 exported 的 MainActivity 转发 dsh_test_url 加载任意页面）。
+        val testUrl = intent?.getStringExtra(EXTRA_TEST_URL)
+            ?.takeIf { BuildConfig.DEBUG && isLocal(it) }
         if (!testUrl.isNullOrEmpty()) {
             Log.i(TAG, "test url: " + testUrl)
             loadedUrl = testUrl
@@ -367,11 +383,11 @@ class LowBrowserActivity : Activity() {
         val app = application as DshApp
         // 与标准包同一条启动链：监督器起引擎，健康后才有带 token 的地址。
         app.supervisor.start(app.appScope)
-        // 用 Application 的协程域而不是 lifecycleScope：本 Activity 没有引入
-        // lifecycle-runtime-ktx，而且引擎监督器本来就比任何 Activity 活得久 ——
-        // 旋转/重建时收集不该断掉，断掉就永远等不到 Healthy。
-        // 所有 UI 与 GeckoSession 操作都切回主线程，GeckoSession 不是线程安全的。
-        app.appScope.launch {
+        // 前台服务（审查 2026-12-15）：MainActivity 的 HAS_GECKO 分支直接转交本宿主，
+        // 绕过了 EngineService.start，导致后台无前台服务保活/通知。这里补上。
+        runCatching { EngineService.start(applicationContext) }
+        // 用 Application 的协程域收集，但把 Job 记下来在 onDestroy 取消（否则旧 Activity 泄漏）。
+        stateJob = app.appScope.launch {
             app.supervisor.state.collect { state ->
                 val url = app.supervisor.webUrl()
                 runOnUiThread {
@@ -387,6 +403,7 @@ class LowBrowserActivity : Activity() {
                 }
             }
         }
+        // 分享到 DSH 的文件：在 pageReady（桥就绪）后经端口投递，见 handleBridgeMessage。
     }
 
     /** 把监督器状态翻成人话；不暴露内部类名给用户。 */
@@ -417,10 +434,33 @@ class LowBrowserActivity : Activity() {
         }
     }
 
-    /** 只放行 DSH 自己的地址；其余都按外站链接处理。 */
+    /** 把 Inbox 待交付的文件路径发给页面世界（Gecko 无 evaluateJavascript，
+     *  经 WebExtension 端口投递，由 content/page-bridge 注入输入框；审查 2026-12-15）。 */
+    private fun deliverInboxWhenReady() {
+        window.decorView.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            val port = pagePort ?: return@postDelayed
+            val files = Inbox.drain(applicationContext)
+            if (files.isEmpty()) return@postDelayed
+            val text = files.joinToString("\n") { "[received] $it" }
+            val payload = org.json.JSONObject()
+                .put("type", "inbox")
+                .put("text", text)
+            val sent = runCatching { port.postMessage(payload) }.isSuccess
+            if (sent) sharedInboxDelivered = true
+            Log.i(TAG, "inbox delivery -> sent=$sent (" + files.size + " file(s))")
+        }, 1500L)
+    }
+
+    /** 只放行 DSH 自己的地址（同 host 且同引擎端口）；其余都按外站链接处理。
+     *  审查 2026-12-15：原实现不限端口，任意本机端口页面都会拿到原生桥扩展。 */
     private fun isLocal(uri: String): Boolean {
-        val host = runCatching { Uri.parse(uri).host }.getOrNull() ?: return false
-        return host == "127.0.0.1" || host == "localhost" || host == "::1"
+        val parsed = runCatching { Uri.parse(uri) }.getOrNull() ?: return false
+        val host = parsed.host ?: return false
+        val port = parsed.port
+        val allowedHost = host == "127.0.0.1" || host == "localhost" || host == "::1"
+        return allowedHost && port > 0 &&
+            port == LocalPorts.web
     }
 
     /** 放弃挂起的文件请求：必须 complete，否则页面会一直等这个 Promise。 */
@@ -537,7 +577,12 @@ class LowBrowserActivity : Activity() {
     }
 
     override fun onDestroy() {
+        stateJob?.cancel()
+        stateJob = null
         cancelFilePrompt()
+        // 释放原生端口并断开内容脚本，避免旧页面继续持有桥（审查 2026-12-15）。
+        runCatching { pagePort?.disconnect() }
+        pagePort = null
         runCatching { session.close() }
         super.onDestroy()
     }

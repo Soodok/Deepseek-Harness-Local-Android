@@ -569,6 +569,7 @@ jobs:
             -PruntimeSha256="$RSHA"
             -PruntimeSize="$RSIZE"
             -PruntimeUnpacked="$RUNPACKED"
+            -PwithGecko=true
           )
           if [ "${{ matrix.package }}" = "full" ]; then
             ARGS+=(-PruntimeZip="${{ github.workspace }}/runtime-dist/runtime.zip")
@@ -1139,9 +1140,14 @@ jobs:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
         run: |
-          # channel 恒为 stable：试发行是「同一条升级线上的早期版本」，不是独立渠道。
-          # App 侧非 debuggable 包只接受 stable 索引（AppUpdateChecker.allowedChannels），
-          # 换成别的值会让试发行用户收不到后续正式版更新。
+          # gecko 构建是独立内核变体，版本号为 6xx/1.6.0-gecko.*；不能写进 stable 索引，
+          # 否则标准包用户被误推 gecko 版本（审查 2026-12-15）。
+          V=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
+          case "$V" in
+            *gecko*)
+              echo "gecko build ($V): skip stable update-index; no auto-update entry"
+              exit 0 ;;
+          esac
           bash scripts/publish-update-index.sh --channel stable --tag "$GITHUB_REF_NAME" \
             --apk-dir apk --out-dir release \
             --notes-url "${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}"

@@ -19,7 +19,8 @@
     nativePort = browser.runtime.connectNative("dsh");
     // 原生 → 页面：目前只有一种消息（返回键先问页面要不要自己吃掉）。
     nativePort.onMessage.addListener(message => {
-      if (!message || message.type !== "back") return;
+      if (!message) return;
+      if (message.type !== "back" && message.type !== "inbox") return;
       window.postMessage({ __dshBridge: "dsh-bridge-page", fromNative: message }, "*");
     });
   } catch (e) {

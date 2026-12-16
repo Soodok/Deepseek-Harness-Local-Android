@@ -138,6 +138,26 @@
     const data = event.data;
     if (!data || data.__dshBridge !== "dsh-bridge-page" || !data.fromNative) return;
     const message = data.fromNative;
+    if (message.type === "inbox") {
+      // 分享到 DSH 的文件（Gecko 路径无 MainActivity.deliverInboxFiles，经桥投递）
+      try {
+        const t = message.text || "";
+        const el = document.querySelector('textarea, [contenteditable="true"], input[type="text"]');
+        if (el) {
+          el.focus();
+          if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+            const start = el.selectionStart ?? el.value.length;
+            const end = el.selectionEnd ?? el.value.length;
+            const ins = (el.value && start > 0 ? "\n" : "") + t;
+            el.setRangeText(ins, start, end, 'end');
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+          } else {
+            document.execCommand('insertText', false, t);
+          }
+        }
+      } catch (e) {}
+      return;
+    }
     if (message.type !== "back") return;
     const reply = handled => post({ type: "back", id: message.id, handled: handled });
 
