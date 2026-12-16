@@ -120,7 +120,12 @@ class EngineService : Service() {
         stateJob?.cancel()
         stateJob = null
         stateScope.cancel()
-        (application as DshApp).supervisor.stop()
+        // 审查 2026-12-15：supervisor.stop() 会阻塞等引擎退出（默认 grace 10s），
+        // 在 onDestroy（主线程）直接调用会造成 ANR。改为后台线程执行并限时等待。
+        val app = application as DshApp
+        Thread({
+            runCatching { app.supervisor.stop(graceMs = 3_000) }
+        }, "engine-onDestroy-stop").apply { isDaemon = true }.start()
         super.onDestroy()
     }
 

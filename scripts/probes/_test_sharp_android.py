@@ -107,7 +107,7 @@ def main():
     check("A2 android-arm64 case added", '\'      case "android-arm64":' in body)
     check("A3 android-arm case added", '\'      case "android-arm":' in body)
     check("A4 case breaks to wasm fallback", re.search(
-        r'case "android-arm64":\\n\'\s*\n\s*\'      case "android-arm":\\n\'\s*\n\s*\'        break;', body) is not None)
+        r'case "android-arm64":\\n\'\s*\n\s*\'      case "android-arm":\\n\'\s*\n\s*\'      case "android-x64":\\n\'\s*\n\s*\'        break;', body) is not None)
     android_block = src.split("ANDROID_CASE = (")[1].split(")\n")[0]
     # 真正的判据是「这个 case 块里有没有 require 到 glibc 变体」——注释里提到
     # @img/sharp-linux-arm64 是为了解释为什么不能用它，那不算违规。

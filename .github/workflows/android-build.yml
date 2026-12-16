@@ -905,6 +905,7 @@ jobs:
     needs: [build-apk]
     if: >-
       github.event_name == 'pull_request' ||
+      github.ref_type == 'tag' ||
       (github.event_name == 'push' && github.event.repository.fork &&
        github.ref_type == 'branch' && github.ref_name != github.event.repository.default_branch)
     runs-on: ubuntu-24.04
@@ -993,7 +994,8 @@ jobs:
        vars.ENABLE_CI_IN_FORK == 'true')
       && startsWith(github.ref, 'refs/tags/v')
       && needs.build-apk.result == 'success'
-    needs: [build-apk]
+      && needs.jvm-behaviour.result == 'success'
+    needs: [build-apk, jvm-behaviour]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -1012,6 +1014,22 @@ jobs:
             echo "::error::tag $GITHUB_REF_NAME does not match v$V — bump versionName/versionCode first"
             exit 1
           }
+          # versionCode must be strictly greater than every previously tagged release,
+          # otherwise AppUpdateChecker (versionCode <= current => UpToDate) never offers it.
+          C=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts | head -1)
+          MAX_TAG_C=0
+          for t in $(git tag -l 'v*'); do
+            [ "$t" = "$GITHUB_REF_NAME" ] && continue
+            if git cat-file -e "${t}:app/build.gradle.kts" 2>/dev/null; then
+              tc=$(git show "${t}:app/build.gradle.kts" | grep -oP 'versionCode\s*=\s*\K[0-9]+' | head -1)
+              tc=${tc:-0}
+              if [ "$tc" -gt "$MAX_TAG_C" ]; then MAX_TAG_C=$tc; fi
+            fi
+          done
+          if [ "$C" -le "$MAX_TAG_C" ]; then
+            echo "::error::versionCode $C is not greater than the largest previously-tagged versionCode $MAX_TAG_C — bump versionCode first"
+            exit 1
+          fi
           # tag 里带 -<预发布标识> 即试发行：Release 标 prerelease，且不进 stable 的
           # releases/latest（GitHub 的 latest 只给非 prerelease），位置与正式版天然隔离。
           # update-index 的 channel 仍写 stable —— 它是「同一条升级线」，App 侧 release
@@ -1206,7 +1224,8 @@ jobs:
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
       && github.ref == 'refs/heads/main'
       && needs.build-apk.result == 'success'
-    needs: [build-apk]
+      && needs.jvm-behaviour.result == 'success'
+    needs: [build-apk, jvm-behaviour]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -1297,7 +1316,7 @@ jobs:
   # ---------------------------------------------------------------------------
   build-monitor:
     name: Build monitor (Zusammenfassung)
-    needs: [build-hardssh, fetch-runtime, build-apk, publish-preview, publish-edge, publish-release]
+    needs: [build-hardssh, fetch-runtime, build-apk, jvm-behaviour, publish-preview, publish-edge, publish-release]
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -1310,6 +1329,7 @@ jobs:
             echo "| build-hardssh (npm ${{ env.HARDSSH_VERSION }}) | ${{ needs.build-hardssh.result }} |"
             echo "| fetch-runtime (aarch64 + x86_64) | ${{ needs.fetch-runtime.result }} |"
             echo "| build-apk (arm64-v8a + x86_64) | ${{ needs.build-apk.result }} |"
+            echo "| jvm-behaviour | ${{ needs.jvm-behaviour.result }} |"
             echo "| publish-preview (每日定时) | ${{ needs.publish-preview.result }} |"
             echo "| publish-release (tag v*) | ${{ needs.publish-release.result }} |"
             echo "| publish-edge (push main) | ${{ needs.publish-edge.result }} |"

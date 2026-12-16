@@ -24,6 +24,7 @@
 
 import io
 import os
+import re
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -105,9 +106,20 @@ check("askBackGuard invokes page back()", "__dshBackGuard" in fn)
 check("askBackGuard evaluates JS asynchronously", "evaluateJavascript" in fn)
 
 # ── 4. 整页面板不能硬改 display ────────────────────────────────────
+# 审查 2026-12-15：原断言 "不硬改" in guard_src 命中的是 back-guard.js 的中文注释，
+# 对 closeGlobalPanel() 的真实行为零约束。改为检查源码里不出现对 global panel 的
+# style.display 赋值（去掉注释后再判断）。
+i_gp = guard_src.find("function closeGlobalPanel")
+gp = guard_src[i_gp:i_gp + 900] if i_gp >= 0 else ""
+gp_code = re.sub(r"/\*.*?\*/", "", gp, flags=re.S)
+gp_code = re.sub(r"(?m)^\s*//.*$", "", gp_code)
 check(
-    "guard does not hard-hide global panel without a control",
-    "不硬改" in guard_src,
+    "guard has closeGlobalPanel",
+    i_gp >= 0 and "clickAnythingClose" in gp_code and "return false" in gp_code,
+)
+check(
+    "closeGlobalPanel does not hard-hide via style.display",
+    bool(gp_code) and "style.display" not in gp_code,
 )
 
 # ── 输出 ────────────────────────────────────────────────────────────

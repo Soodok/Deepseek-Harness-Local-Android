@@ -281,21 +281,16 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      # v1.6.16（审查 2026-12-15）：assets/runtime* 早已迁到 build/generated/runtimeAssets，
+      # 旧路径写入必失败；改为把 artifact 落到工作区外，直接 -PruntimeZip 传给 Gradle，
+      # MANIFEST 由 write-runtime-manifest.py 生成，不再手改。
       - uses: actions/download-artifact@v4
         with:
           name: upstream-runtime-${{ matrix.abi }}
-          path: app/src/main/assets
-      - name: Pin staged runtime ABI
-        run: printf '%s\n' '${{ matrix.abi }}' > app/src/main/assets/runtime/.abi
-      - name: Update staged manifest
-        run: |
-          SHA=$(sha256sum app/src/main/assets/runtime.zip | cut -d' ' -f1)
-          jq --arg sha "$SHA" --arg ver "upstream-${{ inputs.dsh_version }}-${{ matrix.abi }}" \
-            '.version=$ver | .sha256=$sha' app/src/main/assets/runtime/MANIFEST.json > /tmp/m.json
-          mv /tmp/m.json app/src/main/assets/runtime/MANIFEST.json
+          path: staged-runtime
       - name: Record staged runtime checksum
         id: staged
-        run: echo "sha256=$(sha256sum app/src/main/assets/runtime.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        run: echo "sha256=$(sha256sum staged-runtime/runtime.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -306,7 +301,13 @@ jobs:
       - name: Build staged debug APK
         run: |
           set -o pipefail
-          gradle -p . assembleDebug -Pabi=${{ matrix.abi }} --stacktrace 2>&1 | tee staged-${{ matrix.abi }}.log
+          RSHA=$(sha256sum staged-runtime/runtime.zip | cut -d' ' -f1)
+          RSIZE=$(stat -c%s staged-runtime/runtime.zip)
+          RVER=upstream-${{ inputs.dsh_version }}-${{ matrix.abi }}
+          gradle -p . assembleDebug -Pabi=${{ matrix.abi }} \
+            -PruntimeZip="${PWD}/staged-runtime/runtime.zip" \
+            -PruntimeVersion="$RVER" -PruntimeSha256="$RSHA" -PruntimeSize="$RSIZE" \
+            --stacktrace 2>&1 | tee staged-${{ matrix.abi }}.log
       - name: Verify staged APK ABI
         run: python3 scripts/verify-runtime-abi.py app/build/outputs/apk/debug/app-debug.apk "${{ matrix.abi }}"
       - name: Verify staged APK embeds the staged runtime

@@ -173,10 +173,12 @@ object LanWebProxy {
                 }
                 val logPath = java.io.File(dshHomeDir(ctx), "lan-proxy.log").absolutePath
                 val scriptPath = script.absolutePath
+                // pw 统一做 shell 转义（审查 2026-12-15：原样拼进 sh -c，字符集放宽后可注入）
+                val pwSh = "'" + pw.replace("'", "'\\''") + "'"
                 val sh = "cd " + workDir.absolutePath + " && " + envPrefix +
-                    " DSH_LAN_PW='" + pw + "'" +
+                    " DSH_LAN_PW=" + pwSh +
                     " nohup " + node.absolutePath + " " + scriptPath +
-                    " --port " + PORT + " --pw '" + pw + "'" +
+                    " --port " + PORT + " --pw " + pwSh +
                     " --upstream 127.0.0.1:$upstream" +
                     " > " + logPath + " 2>&1 &"
                 val proc = ProcessBuilder("sh", "-c", sh).start()

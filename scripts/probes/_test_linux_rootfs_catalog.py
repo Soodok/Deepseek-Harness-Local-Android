@@ -499,16 +499,15 @@ def main():
            ".tar.xz" in body, "28.6MB xz vs 53.5MB gz")
         ok("node install dir is /opt/node", 'installDir = "/opt/node"' in body, "")
 
-        # 引擎 package.json 声明 engines.node >= 24.9.0。真机实测 22.14.0 会让
-        # `node bin.js` 静默退出（exit=0 但零输出），App 只看到 "engine exited"，
-        # 极难定位。这条断言锁住版本下界，防止有人为了"体积小一点"降回去。
+        # DSH 0.3 的 engines.node = ^24.22.3 || >=26.13.1（2026-12-15 审查）。
+        # 24.9.0 / 22.x 不再满足声明范围；锁住 24.22.3 下界，防止降级。
         m_ver = re.search(r'version = "(\d+)\.(\d+)\.(\d+)"', body)
         if m_ver:
-            major, minor = int(m_ver.group(1)), int(m_ver.group(2))
-            at_least = (major, minor) >= (24, 9)
-            ok("node version >= 24.9.0 (engine engines.node hard floor)",
+            ver = tuple(int(x) for x in m_ver.groups())
+            at_least = ver >= (24, 22, 3)
+            ok("node version >= 24.22.3 (DSH 0.3 engines.node floor)",
                at_least,
-               "22.14.0 makes 'node bin.js' exit silently with no output; got %s" % m_ver.group(0))
+               "0.3 engines.node ^24.22.3 || >=26.13.1; got %s" % (m_ver.group(0),))
 
     return finish()
 

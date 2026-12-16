@@ -140,34 +140,46 @@ class TerminalActivity : Activity(), TerminalViewClient, TerminalPtySession.List
 
     /** 已有会话就接回去（切页面回来不丢历史），没有就起一个。 */
     private fun startTerminal() {
-        try {
-            // 环境变量与引擎内 AI 的 bash 工具保持一致；引擎未就绪时用默认端口，
-            // 此时仅影响 notify/scr 等闸门脚本里的端口，bash 本身照常工作。
-            val port = (application as DshApp).supervisor.healthyPort
-                .takeIf { it > 0 } ?: app.dsh.mobile.engine.LocalPorts.web
-            // 初始 80x24 只是占位：attachSession 之后 TerminalView 会按控件实测的
-            // 字宽重新算行列并通知 PTY（否则 TUI 的边框会错位）。
-            //
-            // inLinux=true 时改为在 Alpine 容器内开 shell（见 TerminalPtySession.startLinux）。
-            // 容器环境未就绪时 startLinux 返回 null —— 这时不能静默回退到宿主 bash，
-            // 否则用户以为自己在 Linux 里，`apk add` 却报 command not found。
-            val ns = if (inLinux) {
-                TerminalPtySession.startLinux(this, 80, 24, null) ?: run {
-                    titleView?.text = getString(R.string.terminal_linux_not_ready)
-                    return
+        val port = (application as DshApp).supervisor.healthyPort
+            .takeIf { it > 0 } ?: app.dsh.mobile.engine.LocalPorts.web
+        val linux = inLinux
+        // 审查 2026-12-15：buildEnv（写 gate 文件/work 目录）+ fork PTY 在主线程做会 ANR，
+        // 放到后台线程，完成回主线程挂标签。
+        Thread({
+            try {
+                val ns = if (linux) {
+                    TerminalPtySession.startLinux(this, 80, 24, null)
+                } else {
+                    TerminalPtySession.start(this, port, 80, 24, null)
                 }
-            } else {
-                TerminalPtySession.start(this, port, 80, 24, null)
+                if (ns == null) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            titleView?.text = getString(R.string.terminal_linux_not_ready)
+                        }
+                    }
+                    return@Thread
+                }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) {
+                        runCatching { ns.finish() }
+                        return@runOnUiThread
+                    }
+                    val tab = Tab(nextId++, nextTabNumber(), ns)
+                    tabs.add(tab)
+                    selectedId = tab.id
+                    attachSelected()
+                }
+            } catch (t: Throwable) {
+                val safe = t.message ?: t.javaClass.simpleName
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        titleView?.text = getString(R.string.terminal_start_failed, safe)
+                    }
+                }
+                Log.w(TAG, "terminal start failed: $safe", t)
             }
-            val tab = Tab(nextId++, nextTabNumber(), ns)
-            tabs.add(tab)
-            selectedId = tab.id
-            attachSelected()
-        } catch (t: Throwable) {
-            val safe = t.message ?: t.javaClass.simpleName
-            titleView?.text = getString(R.string.terminal_start_failed, safe)
-            Log.w(TAG, "terminal start failed: $safe", t)
-        }
+        }, "terminal-start").start()
     }
 
     private fun currentTab(): Tab? = tabs.firstOrNull { it.id == selectedId }

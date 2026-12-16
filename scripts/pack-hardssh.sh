@@ -101,8 +101,8 @@ rm -f "$PKG_DIR/README.md" "$PKG_DIR/SKILLS.md"
 # 大小写不敏感；③ 命令层对 Windows 根明示不支持（而非让 cmd.exe 报语法错）。
 # 锚点失配会 exit 1 —— 上游改版必须重新 review 锚点，不能静默跳过。
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-python "$HERE/patch-hardssh-windows-paths.py" --root "$PKG_DIR"
-python "$HERE/patch-hardssh-windows-paths.py" --root "$PKG_DIR" --check
+python3 "$HERE/patch-hardssh-windows-paths.py" --root "$PKG_DIR"
+python3 "$HERE/patch-hardssh-windows-paths.py" --root "$PKG_DIR" --check
 
 # DSH 0.3 moved the app root from ctx.root to ctx[Context.root].
 python3 "$HERE/patch-hardssh-cordis.py" --root "$PKG_DIR"

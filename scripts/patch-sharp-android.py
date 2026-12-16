@@ -64,6 +64,7 @@ ANDROID_CASE = (
     '      // 绝不能指向 @img/sharp-linux-arm64（glibc ELF，Android 上 dlopen 必失败）。\n'
     '      case "android-arm64":\n'
     '      case "android-arm":\n'
+    '      case "android-x64":\n'
     '        break;\n'
 )
 
@@ -81,6 +82,9 @@ HELP_REPLACEMENT = (
     "  // 离线包两者都做不到，用户照做只会继续失败，还会把注意力引到网络与 API key。\n"
     "  // wasm32 回退在真机上是可用的（实测 metadata/jpeg/webp/raw 全通），所以这里\n"
     "  // 只报「打包产物缺件」并给出能真正解决的动作。\n"
+    "  // 注意：后续 isLinux/isMacOs/isWindows 分支仍引用 messages，必须重新定义它\n"
+    "  // （审查 2026-12-15：原替换删掉了定义导致 ReferenceError 掩盖真正错误）。\n"
+    "  const messages = errors.map((err) => err.message).join(\" \");\n"
     "  help.push(\"The bundled WebAssembly image codec failed to load. This is a \"\n"
     "    + \"packaging problem, not a network or API-key problem.\");\n"
     "  help.push(\"Update the runtime (Settings > Runtime > Update) and retry; \"\n"

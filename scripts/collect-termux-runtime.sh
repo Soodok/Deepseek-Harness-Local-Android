@@ -210,15 +210,19 @@ if command -v python3 >/dev/null 2>&1; then
   # 该 bug 自 CI 接入起存在，导致 polyfill 从未在 CI 产物中生效
   # （Android 11 旧 WebView 白屏），v1.2.28 修复。
   export DSH_PATCH_TARGET="$ROOT"
-  python3 "$SCRIPTS_DIR/patch-apiproxy.py" || echo "WARN: apiproxy patch failed; openPath falls back to native opener"
+  # 0.3 已无 dsh-host-apiproxy（openPath 迁到 dsh-native-command / dsh-api-workspace-files）；
+  # 该脚本仅兼容旧版：找不到目标时打印明确提示但不阻塞 0.3（审查 2026-12-15）。
+  python3 "$SCRIPTS_DIR/patch-apiproxy.py" || echo "WARN: apiproxy patch failed (0.3 uses native-command; expected on >=0.3)"
   # ⚠️ 顺序不能反：先降语法门槛，再注入 polyfill。
   #   patch-webview-syntax-floor.py 用 esbuild --minify 重写入口 chunk，
   #   若先注入 polyfill（改写的是 dist/index.html，不是 chunk），顺序其实无关；
   #   但语法转译会重写 assets/*.js，polyfill 只动 index.html，两者互不覆盖。
   #   放在 polyfill 之后是为了让「polyfill 成功」的日志先出现，便于排查。
-  python3 "$SCRIPTS_DIR/patch-webview-syntax-floor.py" "$ROOT" \
-    || echo "WARN: webview syntax floor patch failed (低版本 WebView 会白屏，需人工确认)"
-  python3 "$SCRIPTS_DIR/patch-webview-polyfill.py" || echo "WARN: webview polyfill patch failed"
+  # fail-fast: 低版本 WebView（Chrome 85~93）遇到 static{} 解析期 SyntaxError → 白屏，
+  # 不能再用 WARN 吞掉（审查 2026-12-15：fail-open 导致坏包照发）。
+  python3 "$SCRIPTS_DIR/patch-webview-syntax-floor.py" "$ROOT"
+  # fail-fast: polyfill 失败会让旧 WebView 直接白屏，不能再用 WARN 吞掉。
+  python3 "$SCRIPTS_DIR/patch-webview-polyfill.py"
 fi
 
 # [koffi] FFI 库：仅 glibc/x64 预编译。真实消费方只有 dsh-subprocess-local 的
@@ -529,7 +533,9 @@ SL="$NM/@deepseek-ai/dsh-sandbox-local/lib/index.js"
 # imports would drop registerAclDiagnosisSkill and isTempRootInsideWorkspace.
 if grep -qF '@deepseek-ai/node-addon-system/landlock-run' "$SL"; then
   grep -qF 'registerAclDiagnosisSkill' "$SL"
-  echo "sandbox-local: retaining lazy, platform-specific providers"
+  # 0.3 里这两个 provider 是静态 import（不是 lazy）；当前是纯 JS 可在 android import 成功，
+  # 这里如实标注，避免误导排查（审查 2026-12-15）。
+  echo "sandbox-local: retaining platform-specific providers (static import in 0.3; pure-JS, verified importable on android)"
 else
 node -e '
 const fs = require("fs");
