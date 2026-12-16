@@ -95,13 +95,22 @@ class TerminalPtySession private constructor() : TerminalSessionClient {
          *
          * @param port 引擎当前端口（用于 [EngineConfig.buildEnv]；未就绪时用默认 3080）
          * @param cols 列数，@param rows 行数 —— 必须是按控件实测字宽算出来的。
+         * @param startDir 起始目录（新标签沿用当前标签的工作目录）；为空或不是目录时用 DSH 主目录。
          */
-        fun start(ctx: Context, port: Int, cols: Int, rows: Int, listener: Listener?): TerminalPtySession {
+        fun start(
+            ctx: Context,
+            port: Int,
+            cols: Int,
+            rows: Int,
+            listener: Listener?,
+            startDir: String? = null,
+        ): TerminalPtySession {
             val ps = TerminalPtySession()
             ps.listener = listener
             val root = EngineConfig.engineRoot(ctx)
             val shell = EngineConfig.shellPathFor(root)
-            val cwd = EngineConfig.dshHome(ctx).absolutePath
+            val cwd = startDir?.takeIf { File(it).isDirectory }
+                ?: EngineConfig.dshHome(ctx).absolutePath
             // args 含 argv[0]（与 ProcessBuilder 行为一致，execvp 原样使用）。
             //
             // ⚠️ v1.5.0-beta.7：**先 stty sane 再 exec 登录 shell**（对齐 DSHA
@@ -149,6 +158,25 @@ class TerminalPtySession private constructor() : TerminalSessionClient {
         val t = session ?: return
         if (text.isNotEmpty()) t.write(text)
     }
+
+    /**
+     * 粘贴：交给模拟器处理，而不是直接 [write]。
+     *
+     * 区别在 bracketed paste：shell / vim 打开了该模式时，模拟器会用 ESC[200~ … ESC[201~
+     * 包起来，多行文本不会被逐行当命令执行；它还会把 `\r\n` 规整成 `\r`。
+     */
+    fun paste(text: String) {
+        if (text.isEmpty()) return
+        session?.emulator?.paste(text)
+    }
+
+    /** 应用光标模式（vim / less / htop 打开）：方向键要发 ESC O x 而不是 ESC [ x。 */
+    fun cursorKeysApplicationMode(): Boolean = session?.emulator?.isCursorKeysApplicationMode == true
+
+    fun keypadApplicationMode(): Boolean = session?.emulator?.isKeypadApplicationMode == true
+
+    /** shell 当前工作目录（读 /proc/<pid>/cwd）；进程已退出或读不到时为 null。 */
+    fun cwd(): String? = runCatching { session?.cwd }.getOrNull()?.takeIf { it.isNotBlank() }
 
     fun resize(cols: Int, rows: Int) {
         session?.updateSize(maxOf(4, cols), maxOf(2, rows))

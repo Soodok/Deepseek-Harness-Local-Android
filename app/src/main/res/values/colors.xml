@@ -164,4 +164,14 @@
     <color name="ext_chip_stroke">#FFE2E8F0</color>
     <color name="ext_chip_sel_bg">#FFE0F2FE</color>
     <color name="ext_chip_sel_stroke">#FFBAE0FB</color>
+    <!-- 终端页（始终深色，不随应用主题切换：终端程序的配色假设黑底） -->
+    <color name="term_bg">#FF0D1117</color>
+    <color name="term_bar">#FF101418</color>
+    <color name="term_divider">#FF222B36</color>
+    <color name="term_fg">#FFC9D1D9</color>
+    <color name="term_fg_dim">#FF9AA5B4</color>
+    <color name="term_fg_muted">#FF6B7684</color>
+    <color name="term_key_bg">#FF1B222C</color>
+    <color name="term_key_pressed">#FF2F3A48</color>
+    <color name="term_key_locked">#FF263241</color>
 </resources>

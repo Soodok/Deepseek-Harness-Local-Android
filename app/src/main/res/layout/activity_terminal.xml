@@ -1,147 +1,118 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 真 PTY 终端页（对齐 DSHA 的 PtyTerminalFragment 布局）：
-     顶部：返回 + 标题 + 字号调节；其下标签行 + 新建；
-     中间 Termux TerminalView；底部横向扩展键。 -->
+<!-- 真 PTY 终端页。
+     设计目标：把屏幕尽量让给终端本身。
+       · 顶栏只有一行（44dp）：返回 + 会话标签 + 新建 + 更多。旧版是「标题/字号」
+         与「标签/新建」两行，再加外圈留白和圆角边框，弹出软键盘后终端只剩几行。
+       · 终端视口贴边，无圆角卡片；会话标题直接显示在标签上。
+       · 底部两行扩展键等宽铺满，不用横向滑动找键（由代码按 TerminalKeys.ROWS 生成）。
+     页面始终深色：终端程序的配色假设黑底，图标用固定色而不是主题色。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="#FF101418"
-    android:paddingHorizontal="12dp"
-    android:paddingTop="6dp"
-    android:paddingBottom="8dp">
+    android:background="@color/term_bg"
+    android:orientation="vertical">
 
     <LinearLayout
+        android:id="@+id/pty_top_bar"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="44dp"
+        android:background="@color/term_bar"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:gravity="center_vertical">
+        android:paddingHorizontal="2dp">
 
         <ImageView
             android:id="@+id/btnBack"
             android:layout_width="44dp"
             android:layout_height="44dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/settings_back"
             android:padding="11dp"
             android:src="@drawable/ic_back"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/settings_back" />
-
-        <TextView
-            android:id="@+id/pty_title"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@drawable/bg_chip"
-            android:ellipsize="end"
-            android:fontFamily="monospace"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="7dp"
-            android:text="@string/terminal_title"
-            android:textColor="#FF9AA5B4"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/pty_font_dec"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:layout_marginStart="6dp"
-            android:gravity="center"
-            android:paddingHorizontal="12dp"
-            android:text="@string/terminal_font_smaller"
-            android:textColor="#FF8A94A3"
-            android:textSize="13sp"
-            android:background="?android:attr/selectableItemBackground" />
-
-        <TextView
-            android:id="@+id/pty_font_inc"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:paddingHorizontal="12dp"
-            android:text="@string/terminal_font_larger"
-            android:textColor="#FF8A94A3"
-            android:textSize="13sp"
-            android:background="?android:attr/selectableItemBackground" />
-    </LinearLayout>
-
-    <!-- 标签行：可横向滚动的会话胶囊 + 新建按钮 -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingBottom="6dp">
+            android:tint="@color/term_fg_dim" />
 
         <HorizontalScrollView
             android:id="@+id/terminal_tabs_scroll"
             android:layout_width="0dp"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:layout_height="wrap_content"
+            android:fillViewport="false"
             android:scrollbars="none">
 
             <LinearLayout
                 android:id="@+id/terminal_tabs"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
                 android:orientation="horizontal" />
         </HorizontalScrollView>
 
         <TextView
             android:id="@+id/terminal_new"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="64dp"
-            android:minHeight="48dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/terminal_new_desc"
             android:gravity="center"
-            android:paddingHorizontal="12dp"
-            android:text="@string/terminal_new"
-            android:textColor="#FF7DD3FC"
-            android:textSize="13sp"
-            android:background="?android:attr/selectableItemBackground" />
+            android:includeFontPadding="false"
+            android:text="+"
+            android:textColor="@color/term_fg"
+            android:textSize="22sp" />
+
+        <ImageView
+            android:id="@+id/pty_menu"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/terminal_more"
+            android:padding="11dp"
+            android:src="@drawable/ic_more_vert"
+            android:tint="@color/term_fg_dim" />
     </LinearLayout>
 
     <!-- 终端视口 -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:background="@drawable/bg_terminal"
-        android:padding="6dp">
+        android:layout_weight="1">
 
         <com.termux.view.TerminalView
             android:id="@+id/pty_view"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#FF0D1117"
+            android:background="@color/term_bg"
             android:focusable="true"
-            android:focusableInTouchMode="true" />
+            android:focusableInTouchMode="true"
+            android:paddingHorizontal="4dp"
+            android:paddingTop="2dp" />
 
         <TextView
             android:id="@+id/pty_empty"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="@color/term_bg"
             android:gravity="center"
+            android:lineSpacingExtra="4dp"
             android:padding="24dp"
             android:text="@string/terminal_empty"
-            android:textColor="#FF6B7684"
-            android:textSize="13sp"
+            android:textColor="@color/term_fg_muted"
+            android:textSize="14sp"
             android:visibility="gone" />
     </FrameLayout>
 
-    <!-- 扩展键：软键盘没有 Esc/Ctrl/方向键，缺了这排 TUI 基本没法用 -->
-    <HorizontalScrollView
+    <View
+        android:id="@+id/pty_keys_divider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/term_divider" />
+
+    <!-- 扩展键：两行等宽，见 TerminalKeys.ROWS -->
+    <LinearLayout
+        android:id="@+id/pty_keys"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:scrollbars="none">
-
-        <LinearLayout
-            android:id="@+id/pty_keys"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
+        android:background="@color/term_bar"
+        android:orientation="vertical"
+        android:paddingHorizontal="3dp"
+        android:paddingVertical="3dp" />
 </LinearLayout>
