@@ -218,6 +218,7 @@ if command -v python3 >/dev/null 2>&1; then
   #   放在 polyfill 之后是为了让「polyfill 成功」的日志先出现，便于排查。
   python3 "$SCRIPTS_DIR/patch-webview-syntax-floor.py" "$ROOT" \
     || echo "WARN: webview syntax floor patch failed (低版本 WebView 会白屏，需人工确认)"
+  python3 "$SCRIPTS_DIR/patch-webview-polyfill.py" || echo "WARN: webview polyfill patch failed"
   # 首页响应必须 no-store（反馈 80fd70d6a5c9 冷启白屏）。
   python3 "$SCRIPTS_DIR/patch-frontend-static-no-store.py" \
     || { echo "错误：首页 no-store 补丁失败（冷启白屏未修）" >&2; exit 1; }
