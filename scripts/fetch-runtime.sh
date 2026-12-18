@@ -18,7 +18,7 @@
 # 是按当前脚本构建的」。若改了 patch-*.py 而 prerelease 还是旧产物，① 会静默命中，
 # 直到 APK 打包阶段才被 app/build.gradle.kts 的 PTC 门禁拦下，报错文案还是
 # "lacks the PTC patch"（看着像补丁丢了，其实是取到了旧包）。故：
-#   --expect-sha <64hex>  比对包内 runtime-inputs.json 的 scriptsSha256
+#   --expect-sha <64hex>  比对同一 release 的 runtime-inputs.json 中的 scriptsSha256
 #   --strict              不匹配/缺失即硬失败，禁止降级到 ②③（tag 正式构建用）
 # 严格档的意义：同一个 tag 在任何时间构建都必须内嵌同一个 runtime，否则正式发布
 # 不可复现 —— 那正是本次改造要消除的问题，不能在滚动通道里复发。
@@ -110,14 +110,15 @@ api_asset() {
   return 0
 }
 
-# ① 级产物的新鲜度：scriptsSha256 是否等于当前仓库的脚本指纹。
+# ①② 级产物的新鲜度：scriptsSha256 是否等于当前仓库的脚本指纹。
 # 未指定 --expect-sha 时不做判断（兼容旧调用方与本地手测）。
-tier1_fresh() {
+runtime_fresh() {
+  local tier="$1"
   if [ -z "$EXPECT_SHA" ]; then
     return 0
   fi
   if [ ! -f "$WORK/runtime-inputs.json" ]; then
-    echo "warn: tier 1 无 runtime-inputs.json（v1.4.27 之前的旧 release），无法判断指纹" >&2
+    echo "warn: tier $tier 无 runtime-inputs.json，无法判断指纹" >&2
     return 1
   fi
   local got
@@ -128,7 +129,7 @@ tier1_fresh() {
     echo "scripts fingerprint: ${got:0:12}… (match)"
     return 0
   fi
-  echo "warn: tier 1 指纹不一致 — 现役 ${got:-none} vs 本地 ${EXPECT_SHA:0:12}…" >&2
+  echo "warn: tier $tier 指纹不一致 — 下载 ${got:-none} vs 本地 ${EXPECT_SHA:0:12}…" >&2
   return 1
 }
 
@@ -149,7 +150,7 @@ if api_asset "tags/runtime" "runtime-${ABI}.zip" "$WORK/runtime-${ABI}.zip" \
     mv "$WORK/runtime-${ABI}.zip" "$OUT"
     mv "$WORK/runtime-meta-${ABI}.json" "$META"
     if verify_pair "$OUT" "$META"; then
-      if tier1_fresh; then
+      if runtime_fresh 1; then
         source_note "runtime prerelease（tag runtime，sha256${EXPECT_SHA:+ + 指纹} 已校验）"
         echo "done (tier 1)"
         exit 0
@@ -170,10 +171,7 @@ if api_asset "tags/runtime" "runtime-${ABI}.zip" "$WORK/runtime-${ABI}.zip" \
 else
   echo "warn: tier 1 不可用（无 runtime release 或下载失败），降级到 tier 2" >&2
 fi
-# runtime-inputs.json 必须一起清掉：tier 2 会复用同一个路径下载自己的指纹文件，
-# 而正式发布（如 v1.5.0）往往没有这个资产，api_asset 失败后 [ -f ] 就会命中
-# tier 1 留下的残留，把上一级的指纹当成 latest 的指纹，误判「tier 2 指纹不一致」
-# 从而永久降级到 tier 3 现场编译。
+# 两级复用下载路径，不能让 ① 的指纹文件参与 ② 的校验。
 rm -f "$OUT" "$META" "$WORK/runtime-inputs.json"
 
 # 严格档到这里说明 ① 级没给出可用的定版产物，②③ 都是「浮动/现场编译」，
@@ -190,31 +188,15 @@ if api_asset "latest" "runtime-${ABI}.zip" "$WORK/runtime-${ABI}.zip" \
   mv "$WORK/runtime-${ABI}.zip" "$OUT"
   python3 "$SCRIPT_DIR/make-runtime-meta.py" "$OUT" "$META"
   if verify_pair "$OUT" "$META"; then
-    # 新鲜度（仅指定 --expect-sha 时生效）：stable 发布若含 runtime-inputs.json 且与
-    # 当前脚本不符，不允许静默用旧包 —— strict 档硬失败，非 strict 降级到 tier3 本地
-    # 重建（重建产物与当前脚本一致，比用旧包更正确）。
     if [ -n "$EXPECT_SHA" ]; then
       api_asset "latest" "runtime-inputs.json" "$WORK/runtime-inputs.json" || true
-      if [ -f "$WORK/runtime-inputs.json" ]; then
-        got="$(python3 -c \
-          'import json,sys;print(json.load(open(sys.argv[1])).get("scriptsSha256",""))' \
-          "$WORK/runtime-inputs.json" 2>/dev/null || true)"
-        if [ -n "$got" ] && [ "$got" != "$EXPECT_SHA" ]; then
-          if [ "$STRICT" = "1" ]; then
-            rm -f "$OUT" "$META"
-            strict_fail "tag/正式构建要求 runtime 与当前脚本指纹一致，但 releases/latest 是别的版本。
-下一步：Actions → runtime-build → Run workflow（勾 force）发布新运行时，成功后再重跑本构建。"
-          fi
-          echo "warn: tier 2 指纹不一致（${got:-none} vs ${EXPECT_SHA:0:12}…），降级到 tier 3 本地重建" >&2
-          rm -f "$OUT" "$META"
-        fi
-      fi
     fi
-    if [ -f "$OUT" ]; then
+    if runtime_fresh 2; then
       source_note "releases/latest（meta 由 zip 内 BUILD.json 重建${EXPECT_SHA:+，指纹已校验}）"
       echo "done (tier 2)"
       exit 0
     fi
+    echo "warn: tier 2 无法确认脚本指纹，降级到 tier 3 本地重建" >&2
   else
     echo "warn: tier 2 重建 meta 校验失败，降级到 tier 3" >&2
   fi
@@ -229,5 +211,5 @@ chmod +x "$SCRIPT_DIR/build-runtime.sh" "$SCRIPT_DIR/collect-termux-runtime.sh"
 "$SCRIPT_DIR/build-runtime.sh" --abi "$ABI" --out "$OUT"
 mv "${OUT%.zip}.json" "$META"
 verify_pair "$OUT" "$META" || { echo "error: 兜底构建产物与 meta 不一致" >&2; exit 1; }
-source_note "本地兜底构建（前两级来源均缺失，如新 fork bootstrap）"
+source_note "本地兜底构建（前两级缺失或校验未通过）"
 echo "done (tier 3)"

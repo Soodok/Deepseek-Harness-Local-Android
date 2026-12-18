@@ -19,7 +19,7 @@ CHECK=""
 # 0.3.0-rc.1 起 engines 要求 node ^24.22.3 || >=26.13.1（0.2.x 只要 >=24.9.0）。
 # Termux 现役 nodejs-lts 24.23.0 满足；换更旧的 Termux 镜像前先核这一条，
 # 否则 npm install 会在 engines 处报错、或运行时行为不一致。
-DSH_VERSION="${DSH_VERSION:-0.3.0-rc.1}"
+DSH_VERSION="${DSH_VERSION:-0.3.0-rc.2}"
 
 usage() {
   echo "usage: $0 --abi arm64-v8a|x86_64 --out <zip> | --check <zip> --abi ..." >&2

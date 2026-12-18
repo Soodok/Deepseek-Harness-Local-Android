@@ -19,7 +19,7 @@ import org.junit.Test
  */
 class PortReclaimTest {
 
-    private val script = PortReclaim.script(3080)
+    private val script = PortReclaim.script(3080, 10123)
 
     /** 渲染结果里不得出现任何「反斜杠 + 美元符」：那会让 awk / sh 看到转义字符。 */
     @Test
@@ -50,6 +50,7 @@ class PortReclaimTest {
     fun matchesListenersViaProcAndInode() {
         assertTrue(script.contains("/proc/net/tcp"));
         assertTrue(script.contains("/proc/net/tcp6"));
+        assertTrue("socket owner must be the current app", script.contains("$8 == 10123"))
         assertTrue("must resolve socket inodes from /proc/<pid>/fd", script.contains("socket:"));
         assertTrue("must kill the holder", script.contains("kill -9 "));
         assertFalse("must not match by cmdline", script.contains("engine/bin/node"));

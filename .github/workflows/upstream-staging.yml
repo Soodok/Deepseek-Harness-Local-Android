@@ -6,7 +6,7 @@ on:
       dsh_version:
         description: "Upstream dsh version to stage"
         required: true
-        default: "0.3.0-rc.1"
+        default: "0.3.0-rc.2"
 
 permissions:
   contents: read
@@ -42,6 +42,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.24.0"
       - name: Collect upstream runtime (${{ matrix.termux_arch }})
         env:
           DSH_VERSION: ${{ inputs.dsh_version }}

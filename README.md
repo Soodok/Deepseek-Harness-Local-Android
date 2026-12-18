@@ -28,7 +28,7 @@
 
 [![CI](https://github.com/Soodok/Deepseek-Harness-Local-Android/actions/workflows/android-build.yml/badge.svg)](https://github.com/Soodok/Deepseek-Harness-Local-Android/actions/workflows/android-build.yml)
 ![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20~%2016-3ddc84?logo=android&logoColor=white)
-![Engine](https://img.shields.io/badge/engine-dsh%200.2.2--rc.1-4b5563)
+![Engine](https://img.shields.io/badge/engine-dsh%200.3.0--rc.1-4b5563)
 ![Runtime](https://img.shields.io/badge/runtime-bionic%20Node.js-5fa04e?logo=nodedotjs&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT%20%2B%20runtime%20license-brightgreen)
 [![Last commit](https://img.shields.io/github/last-commit/Soodok/Deepseek-Harness-Local-Android?color=64748b)](https://github.com/Soodok/Deepseek-Harness-Local-Android/commits/main)
@@ -677,6 +677,4 @@ dev api GET /dev/routes
 
 除特别声明外，仓库内容（Kotlin、Java、XML、脚本、探针）均使用 [MIT License](LICENSE)。
 
-`app/src/main/cpp/dsh_alpine.c` 及其运行时实现使用**专有许可证**，条款见 [dsh-linux-runtime LICENSE](https://github.com/Soodok/dsh-linux-runtime/blob/main/LICENSE)。**专有许可不等同于仓库根的 MIT。** 第三方组件原始许可证见 [NOTICE](NOTICE)。
-
-修改 `dsh_alpine` 时必须遵守其专有许可证，且不得引入 GPL / AGPL 或与本项目许可冲突的代码。
+`app/src/main/cpp/dsh_alpine.c` 及其运行时实现同样按 [MIT License](LICENSE) 发布，与仓库根许可一致。第三方组件原始许可证见 [NOTICE](NOTICE)。

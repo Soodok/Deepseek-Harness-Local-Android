@@ -274,6 +274,7 @@ class EngineProcess private constructor(
                 add("--profile"); add("web")
                 patchPaths.forEach { add("--patch"); add(it) }
                 add("--no-open")
+                add("--port"); add(LocalPorts.web.toString())
             }.toTypedArray()
             if (suPath != null) {
                 // Root 整体提权启动。
@@ -335,6 +336,7 @@ class EngineProcess private constructor(
                         if (!dshHomeVar.isNullOrEmpty()) append(" && export DSH_HOME=").append(shellQuote(dshHomeVar))
                         if (!libPathVar.isNullOrEmpty()) append(" && export LD_LIBRARY_PATH=").append(shellQuote(libPathVar))
                         if (!bridgeTokenVar.isNullOrEmpty()) append(" && export DSH_BRIDGE_TOKEN=").append(shellQuote(bridgeTokenVar))
+                        append(" && export DSH_BRIDGE_PORT=${AgentBridge.PORT} DSH_WEB_PORT=${LocalPorts.web} PORT=${LocalPorts.web}")
                          if (!petTokenVar.isNullOrEmpty()) append(" && export DSH_PET_BRIDGE_TOKEN=").append(shellQuote(petTokenVar))
                          if (!bootIdVar.isNullOrEmpty()) append(" && export DSH_ANDROID_BOOT_ID=").append(shellQuote(bootIdVar))
                         append(" && ")

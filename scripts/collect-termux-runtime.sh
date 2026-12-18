@@ -138,17 +138,8 @@ rm -rf "$ROOT/data"
 # dsh-deepseek-account-platform / dsh-office-to-pdf 与四个 experimental-agent-team。
 # 新增包均无原生依赖（唯一 .wasm 是 libreoffice-kit-wasm 的 soffice.wasm，
 # 由 make-lite-runtime.py 在 lite 包里剥掉），node-pty/koffi 打桩路径不变。
-# v1.7.x 升级到 0.2.2-rc.5（2026-12-07）：rc.3 → rc.5 依赖清单不变（91 项、
-# @deepseek-ai 下 338 包），只有 14 个包内容变了。补丁锚点文件里仅两份字节变化：
-#   · session-persistence worker.cjs  错误码表多一项 CONTENT_REFUSED，
-#                                     `link: node_fs_promises.link,` 属性仍命中
-#   · llm-deepseek lib/index.js       新增 refusal 停止原因分支，transport 补丁五项
-#                                     在未打补丁的副本上实打全部命中
-# 其余锚点文件（ptc-runtime-node / fs-local / attachment-local / web-frontend /
-# session-persistence index.js / subprocess-local / agent-preset-registry /
-# sandbox-local / plugin-manager / api-session-controller /
-# client-ui-conversation）与 rc.3 字节相同。
-DSH_VERSION="${DSH_VERSION:-0.3.0-rc.1}"
+# 0.3.0 moved guarded creates to dsh-util-file-operations and changed the Messages request iterator.
+DSH_VERSION="${DSH_VERSION:-0.3.0-rc.2}"
 mkdir -p "$WORK/bundle" && cd "$WORK/bundle"
 printf '{"name":"dsh-runtime","private":true,"dependencies":{"@deepseek-ai/dsh":"%s"}}' \
   "$DSH_VERSION" > package.json
@@ -166,7 +157,10 @@ cp -a "$WORK/bundle/node_modules/." "$ROOT/lib/node_modules/"
 #   · 真机上既没有 linux-x64（已删）也没有 wasm32 → require("sharp") 必失败。
 # 这就是用户反复报 "Could not load the sharp module using the android-arm64 runtime"。
 # 于是这里**不问 npm 是否顺手带了**，直接独立装固定版本，缺失即中止构建。
-if [ ! -f "$ROOT/lib/node_modules/@img/sharp-wasm32/lib/"*.node.wasm ] 2>/dev/null; then
+# nullglob is enabled above for .deb collection. Test the array length so
+# a missing binary cannot collapse to the always-false [ ! -f ].
+SHARP_BINARIES=("$ROOT/lib/node_modules/@img/sharp-wasm32/lib/"*.node.wasm)
+if [ "${#SHARP_BINARIES[@]}" -eq 0 ]; then
   SHARP_VER="$(python3 - "$ROOT/lib/node_modules/sharp/package.json" <<'PY'
 import json, sys
 print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])
@@ -184,6 +178,9 @@ PY
   if [ -d "$WORK/sharp-wasm/node_modules/@emnapi" ]; then
     mkdir -p "$ROOT/lib/node_modules/@emnapi"
     cp -a "$WORK/sharp-wasm/node_modules/@emnapi/." "$ROOT/lib/node_modules/@emnapi/"
+  fi
+  if [ ! -e "$ROOT/lib/node_modules/tslib" ]; then
+    cp -a "$WORK/sharp-wasm/node_modules/tslib" "$ROOT/lib/node_modules/"
   fi
   cd "$ROOT"
 fi
@@ -473,6 +470,17 @@ python3 "$SCRIPTS_DIR/patch-agent-preset-fallback.py" "$ROOT" || {
   exit 1
 }
 
+# [dsh-client-connection] 同源栅栏的 GeckoView 窄化（2026-12-15）。
+# 0.3 的 isTrustedApiRequest() 见到 sec-fetch-site: cross-site 直接 403。
+# 系统 WebView 的 loadUrl 标 none，自带内核（GeckoView）的 session.loadUri()
+# 没有 initiator、恒标 cross-site，首页因此只剩纯文本 forbidden。补丁仅在请求带
+# cookie 时放行到签名校验；外站 cross-site 请求拿不到 SameSite=Strict 的 cookie，
+# 仍在同一行被拒。锚点在 0.3.0-rc.1 / rc.2 逐字相同。
+python3 "$SCRIPTS_DIR/patch-client-connection-trust.py" "$ROOT" || {
+  echo "错误：client-connection 同源栅栏补丁失败（上游形态已变？），中止构建" >&2
+  exit 1
+}
+
 # [node-pty / subprocess-local] Android 终端支持（issue #18）：
 #   · node-pty 无 Android 预编译产物 → 换成本仓库实现（转发原生助手 dsh_pty_exec）
 #   · subprocess-local 的进程探测器只认 linux/darwin/win32，Termux node 报告的是
@@ -541,6 +549,12 @@ fi
 # bwrap/landlock 在 Android 内核上本就不存在，受限模式会经原版 fail-closed
 # 路径抛 SANDBOX_UNAVAILABLE（诚实失败）；danger-full-access 显式放行。
 SL="$NM/@deepseek-ai/dsh-sandbox-local/lib/index.js"
+# In 0.3 the Windows FFI and the Linux launcher are lazy. Replacing the
+# imports would drop registerAclDiagnosisSkill and isTempRootInsideWorkspace.
+if grep -qF '@deepseek-ai/node-addon-system/landlock-run' "$SL"; then
+  grep -qF 'registerAclDiagnosisSkill' "$SL"
+  echo "sandbox-local: retaining lazy, platform-specific providers"
+else
 node -e '
 const fs = require("fs");
 const p = process.argv[1];
@@ -570,6 +584,7 @@ if (/^import\s*\{[^}]*\}\s*from\s*"[^"]*(node-addon-landlock-run|dsh-sandbox-win
 }
 console.log("sandbox-local patched ok");
 ' "$SL"
+fi
 
 # [dsh-session-persistence-jsonl] Android 禁止普通 App 创建硬链接（EACCES）。
 # 首次会话落盘原本使用 fs.promises.link(tmp, finalPath) 做原子发布；临时文件
@@ -678,6 +693,11 @@ echo "ripgrep 平台包注入 ok: @vscode/ripgrep-android-$NODE_ARCH/bin/rg"
 # Android 分支改为 lstat 预检 + rename 原子发布，保留原 FS_NOT_OBSERVED /
 # FS_NOT_REGULAR_FILE 语义（同 build_runtime.py 真机验证过的实现）。
 FSL="$NM/@deepseek-ai/dsh-fs-local/lib/index.js"
+SHARED_FS="$NM/@deepseek-ai/dsh-util-file-operations/lib/index.js"
+if [ -f "$SHARED_FS" ]; then
+  grep -qF '[dsh-android] shared file operations' "$SHARED_FS"
+  grep -qF 'fs.constants.COPYFILE_EXCL' "$SHARED_FS"
+else
 node -e '
 const fs = require("fs");
 const pathMod = require("path");
@@ -729,6 +749,7 @@ if (didV03) {
 }
 console.log("dsh-fs-local patched ok: createIfAbsent -> lstat+rename (v0.3=" + didV03 + ", legacy=" + didLegacy + ")");
 ' "$NM"
+fi
 
 # ---- 3.7 SONAME 别名副本（真机 m1.5 事故：bash 报 CANNOT LINK libreadline.so.8）----
 # Android linker 按 NEEDED 里记录的 SONAME 精确文件名查找；deb 只带完整版本号
@@ -900,7 +921,7 @@ if find "$ROOT" -type f -path '*@vscode/ripgrep-linux-*/*/rg' -print -quit | gre
   exit 1
 fi
 
-echo "Android 补丁完成：koffi/inert, node-pty/shim, sandbox-local/source-patch, session-persistence/rename, dsh-fs-local/rename, ripgrep/平台包注入, soname-aliases, pnpm+curl wrapper"
+echo "Android 补丁完成：koffi/inert, node-pty/shim, sandbox-local, session-persistence, guarded-file-create, ripgrep/平台包注入, soname-aliases, pnpm+curl wrapper"
 echo "dsh 引擎已集成：$(du -sh "$ROOT/lib/node_modules" | cut -f1)，样例 $(ls "$ROOT/lib/node_modules/@deepseek-ai" 2>/dev/null | head -n4 | tr '\n' ' ')"
 
 # ---- 4. 精简：剔除文档/头文件/npm 冗余，控制体积 ----
@@ -916,7 +937,15 @@ find "$ROOT" \( -name "*.a" -o -name "*.map" \) -delete 2>/dev/null || true
 # 这些是 ELF x86-64，Android arm64 上根本无法 dlopen，属纯浪费（~50MB）。
 # sharp 在 Android 走同 scope 下的 sharp-wasm32 回退（已保留），故删除安全；
 # sherpa-onnx 属实验性语音输入，移动端本就不加载。
-rm -rf "$ROOT/lib/node_modules/sherpa-onnx-linux-x64" \
+# 0.3 ships native LibreOfficeKit for the npm host. It is a glibc-only
+# optional dependency, not a usable Android engine. Keep its JS interface.
+# Keep the Computer Use JS plugin, but omit its Windows desktop helper.
+rm -rf "$NM/@deepseek-ai/dsh-cua-windows/native/bin/win-x64"
+rm -rf "$NM/@deepseek-ai/libreoffice-kit-linux-x64-glibc" \
+       "$NM/@deepseek-ai/libreoffice-kit/frame-forwarding/prebuilds" \
+       "$NM/@deepseek-ai/node-addon-system-linux-x64" \
+       "$NM/@koromix/koffi-linux-x64" \
+       "$ROOT/lib/node_modules/sherpa-onnx-linux-x64" \
        "$ROOT/lib/node_modules/@img/sharp-linux-x64" \
        "$ROOT/lib/node_modules/@img/sharp-libvips-linux-x64" \
        "$ROOT/lib/node_modules/node-addon-require-builtin-linux-x64-gnu" 2>/dev/null || true

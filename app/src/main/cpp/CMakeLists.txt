@@ -142,13 +142,13 @@ target_link_options(dsh_setuid_shim PRIVATE
 # 历史：
 #   v1.6.12 及之前  现场编译 dsh_alpine.c
 #   v1.6.12 后期     源码移出仓库（.gitignore），只留预编译 .so
-#   v1.6.13 起       源码重新入库（专有许可，见文件头声明），.so 仍入库
+#   v1.6.13 起       源码重新入库（MIT 许可，见文件头声明），.so 仍入库
 #
 # 为什么两样都留：
 #   · 源码入库 → 可审查、可 diff；多会话/多机器协作时不会出现「源码只存在于
 #     某次 /tmp 里」的漂移（真实发生过：DNS 双向改写的源码一度只在 /tmp/work3.c）
 #   · .so 入库 → CI 与本地构建都不需要 NDK 就能出包，且产物字节稳定
-#   · 专有许可让我们不必为了「不公开」而藏源码；公开反而便于他人 review
+#   · MIT 许可下源码与产物一起公开，便于他人 review 与协作
 #
 # ⚠️ 两者必须同步：改 dsh_alpine.c 后必须重编 .so，否则源码与产物不一致。
 #   scripts/probes/_test_dsh_alpine_source_sync.py 会校验这一点（比对源码里的

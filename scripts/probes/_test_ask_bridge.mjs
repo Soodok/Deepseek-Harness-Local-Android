@@ -5,7 +5,7 @@
  * 把问题 POST 到桥的 /ask（悬浮窗面板）→ 轮询到用户答完 → 把答案当工具结果返回。
  * 静态探针证明不了这件事，因为它依赖**不调 next()** 这个动作。
  *
- * 用一个假桥（真 HTTP，监听 127.0.0.1:3083）驱动：
+ * 用一个假桥（真 HTTP，默认 127.0.0.1:3083，也测试 DSH_BRIDGE_PORT）驱动：
  *   A. 允许操作 + 用户答了      → 接管，next() 一次都不调
  *   B. 允许操作关着             → 让路，next() 被调
  *   C. 桥不可达                 → 让路（接管失败绝不能变成「问不了」）
@@ -19,7 +19,7 @@ import http from "node:http";
 import { pathToFileURL } from "node:url";
 
 const PLUGIN = process.argv[2] || "app/src/main/assets/android-plugins/ask-bridge.mjs";
-const PORT = 3083;
+const PORT = Number(process.env.DSH_BRIDGE_PORT || 3083);
 
 let pass = 0;
 let fail = 0;

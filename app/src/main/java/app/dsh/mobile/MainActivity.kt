@@ -1322,6 +1322,11 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                 // dropPreheatHistory 的注释，早调清不掉。
                 dropPreheatHistory()
                 if (view === webView) sessionHandoff.documentChanged()
+                // 环境自检：把 WebView 版本与关键 API 存在性写进日志，用户报障时一眼定位
+                val activePort = (application as DshApp).supervisor.healthyPort
+                if (url?.startsWith("http://127.0.0.1:$activePort/") == true) {
+                    logWebView("WebUI finished on :$activePort")
+                }
                 view.evaluateJavascript(WEBVIEW_SELFCHECK_JS, null)
                 // v1.4.17（issue #37）：注入 blob 下载桥。每次页面加载后都要重新注入
                 //（导航/刷新会重置页面 JS 环境）。桥只拦 a[download] 且 href 为 blob:
@@ -2645,14 +2650,19 @@ runCatching { (application as DshApp).supervisor.webUrl() }
      * 每个降级组合只提示一次（[lastDegradedKey]），避免状态回流时反复打扰。
      */
     private fun showDegradedNotice(degraded: EngineSupervisor.State.Degraded) {
-        val key = degraded.missingServices.joinToString(",")
+        val key = degraded.missingServices.joinToString(",") + "|" + degraded.failedEntries.joinToString(",")
         if (key == lastDegradedKey) return
         lastDegradedKey = key
-        val detail = degraded.missingServices.joinToString("\n") { "\u00b7 $it" }
+        val detail = degraded.affected.joinToString("\n") { "\u00b7 $it" }
         app.dsh.mobile.ui.DshDialog(this)
             .icon(R.drawable.ic_info)
             .title(getString(R.string.degraded_title))
-            .message(getString(R.string.degraded_body, degraded.missingServices.size, detail))
+            .message(
+                getString(
+                    if (degraded.missingServices.isEmpty()) R.string.degraded_plugins_body else R.string.degraded_body,
+                    degraded.affected.size, detail,
+                ),
+            )
             .negative(android.R.string.ok)
             .positive(R.string.degraded_open_maintenance) {
                 startActivity(NativeChatActivity.settingsIntent(this, "diagnostics"))
@@ -3479,7 +3489,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                 }
                 state.recoveredPlugin?.let { getString(R.string.status_plugin_recovered, it) }
                     ?: state.degraded?.let {
-                        getString(R.string.status_degraded, it.missingServices.size)
+                        getString(R.string.status_degraded, it.affected.size)
                     }
                     ?: getString(R.string.status_healthy)
             }
@@ -3496,7 +3506,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                 }
                 state.recoveredPlugin?.let { getString(R.string.status_plugin_recovered, it) }
                     ?: state.degraded?.let {
-                        getString(R.string.status_degraded, it.missingServices.size)
+                        getString(R.string.status_degraded, it.affected.size)
                     }
                     ?: getString(R.string.status_safe_mode)
             }

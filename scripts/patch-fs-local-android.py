@@ -163,6 +163,7 @@ LIST_NEW_RC2 = """		} catch (error) {
 #    语义不变：probe() 只把 ENOENT/ENOTDIR 当不存在；list 对每个子项都
 #    resolveTarget()+probe() 且没有 try/catch —— Android 共享存储里一个不可读
 #    子项仍会让整个目录列举抛错。这两处必须跟着搬过来。
+#    rc.2 起上游自己补了 shared file operations 的两处修补；两种形态按内容分派。
 PROBE_V03 = """	const probe = async (path, follow = true) => {
 		try {
 			return await (follow ? fs.stat(path, { bigint: true }) : fs.lstat(path, { bigint: true }));
@@ -207,8 +208,42 @@ LIST_V03_NEW = """				let real;
 					child = null;
 				}"""
 
+SHARED = "lib/node_modules/@deepseek-ai/dsh-util-file-operations/lib/index.js"
+SHARED_MARK = "[dsh-android] shared file operations"
+
+
+def patch_shared(text: str) -> tuple[str, list[str]]:
+    # fileOperation is also serialized to other hosts. Only use its own
+    # parameters / locals, and only change Android behavior.
+    listing = """const { real } = await resolveTarget(path, name);
+				const child = await probe(real);"""
+    safe_listing = """// [dsh-android] shared file operations: unreadable siblings
+				let real = P.join(path, name);
+				let child = null;
+				try {
+					({ real } = await resolveTarget(path, name));
+					child = await probe(real);
+				} catch (error) {
+					if (env.platform !== "android" || !(permission(error) || codeOf(error) === "FS_PERMISSION_DENIED")) throw error;
+				}"""
+    link = "await (hooks.linkFile ?? fs.link)(tempPath, path);"
+    safe_link = """// [dsh-android] shared file operations: Android FUSE can deny link().
+				try {
+					await (hooks.linkFile ?? fs.link)(tempPath, path);
+				} catch (linkError) {
+					if (platform !== "android" || !["EPERM", "EACCES", "EXDEV", "ENOTSUP", "ENOSYS", "EMLINK"].includes(codeOf(linkError))) throw linkError;
+					await fs.copyFile(tempPath, path, fs.constants.COPYFILE_EXCL);
+				}"""
+    if safe_listing in text and safe_link in text:
+        return text, ["shared operations already patched"]
+    if SHARED_MARK in text or text.count(listing) != 1 or text.count(link) != 1:
+        raise SystemExit("Unexpected shared file-operation implementation")
+    return text.replace(listing, safe_listing).replace(link, safe_link), [
+        "Android directory listing", "exclusive create fallback"]
 def patch_text(text: str) -> tuple[str, list[str]]:
     """应用两处替换，返回 (新文本, 已应用的标记列表)。已打过的跳过。"""
+    if "async function fileOperation(request, env)" in text:
+        return patch_shared(text)
     applied: list[str] = []
 
     # 先认「已打过」的两种形态，再按 新版(rc.2) → 旧版(≤rc.1) 顺序找锚点。
@@ -304,30 +339,53 @@ def patch_dir(root: str) -> None:
     legacy = os.path.join(
         root, "lib", "node_modules", "@deepseek-ai", "dsh-fs-local", "lib", "index.js"
     )
-    if os.path.isfile(v03) and patch_file_v03(v03):
+    shared = os.path.join(root, SHARED)
+    if os.path.isfile(shared):
+        with open(legacy, encoding="utf-8") as source:
+            delegates = "@deepseek-ai/dsh-util-file-operations" in source.read()
+        if not delegates:
+            raise SystemExit("fs-local no longer delegates to shared file operations")
+        with open(shared, "r", encoding="utf-8", newline="") as f:
+            original = f.read()
+        if "async function fileOperation(request, env)" in original:
+            updated, applied = patch_shared(original)
+        elif PROBE_V03 in original or PROBE_V03_NEW in original:
+            updated, applied = patch_text_v03(original)
+        else:
+            updated, applied = patch_text(original)
+        if updated == original:
+            print(f"  fs-local: 已是补丁形态（{', '.join(applied)}）")
+            return
+        with open(shared, "w", encoding="utf-8", newline="") as f:
+            f.write(updated)
+        print(f"  fs-local: 已打补丁 -> {', '.join(applied)}")
         return
     if os.path.isfile(legacy):
+        if patch_file_v03(legacy):
+            return
         patch_file(legacy)
         return
-    raise SystemExit(f"错误：找不到 {v03} 或 {legacy}")
+    raise SystemExit(f"错误：找不到 {legacy}")
 
 def patch_zip(zip_path: str, backup_dir: str | None) -> None:
     member_v03 = "lib/node_modules/@deepseek-ai/dsh-util-file-operations/lib/index.js"
     member = "lib/node_modules/@deepseek-ai/dsh-fs-local/lib/index.js"
     with zipfile.ZipFile(zip_path, "r") as z:
         names = set(z.namelist())
-        updated, applied, source = "", [], ""
         if member_v03 in names:
             source = z.read(member_v03).decode("utf-8")
-            updated, applied = patch_text_v03(source)
-            if applied:
-                member = member_v03
-        if not applied:
+            member = member_v03
+        else:
             try:
                 source = z.read(member).decode("utf-8")
             except KeyError:
                 raise SystemExit(f"错误：zip 内找不到 {member}")
-            updated, applied = patch_text(source)
+        if "async function fileOperation(request, env)" in source:
+            updated, applied = patch_shared(source)
+        else:
+            updated, applied = patch_text_v03(source)
+            if not applied:
+                updated, applied = patch_text(source)
         if updated == source:
             print(f"  fs-local: 已是补丁形态（{len(applied)} 项）")
             return

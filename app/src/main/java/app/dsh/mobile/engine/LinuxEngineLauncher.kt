@@ -361,6 +361,7 @@ class LinuxEngineLauncher(private val ctx: Context) {
                 }
             }
             add("--no-open")
+            add("--port"); add(port.toString())
         }
 
         val envVars = buildList {
@@ -378,6 +379,8 @@ class LinuxEngineLauncher(private val ctx: Context) {
             add("DSH_PROFILE=${runCatching { "web" }.getOrDefault("web")}")
             add("DSH_PROFILE_DIR=/dsh/profiles/web")
             add("PORT=$port")
+            add("DSH_WEB_PORT=$port")
+            add("DSH_BRIDGE_PORT=${AgentBridge.PORT}")
             add("NODE_ENV=production")
             // v1.6.2：Node 模块编译缓存。实测（真机交替 4 轮）有缓存 1449/1442ms
             // vs 无缓存 1617/1622/1606ms，wall 省约 165ms（10%）、CPU 省约 450ms（12%）。

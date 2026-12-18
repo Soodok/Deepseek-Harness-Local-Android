@@ -39,7 +39,9 @@ def collect(root: str) -> list:
         for full in glob.glob(os.path.join(root, pattern)):
             if os.path.isfile(full):
                 paths.append(os.path.relpath(full, root).replace(os.sep, "/"))
-    return sorted(set(paths))
+    # hardssh lives in APK assets and is packed by build-hardssh, outside runtime.zip.
+    # Its existing Windows patch stays in the legacy fingerprint for cache compatibility.
+    return sorted(set(paths) - {"scripts/patch-hardssh-cordis.py"})
 
 
 def main() -> None:

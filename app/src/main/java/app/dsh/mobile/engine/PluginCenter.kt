@@ -616,7 +616,7 @@ object PluginCenter {
             return@runCatching emptyList()
         }
         val workDir = File(EngineConfig.dshHome(ctx), "profiles/web")
-        val env = EngineConfig.buildEnv(ctx, EngineConfig.DEFAULT_PORT)
+        val env = EngineConfig.buildEnv(ctx, LocalPorts.web)
         val pb = ProcessBuilder(
             buildList {
                 add(EngineConfig.nodeBin(ctx).absolutePath)
@@ -741,7 +741,7 @@ object PluginCenter {
 
         val node = EngineConfig.nodeBin(ctx)
         val entry = EngineConfig.dshEntry(ctx)
-        val env = EngineConfig.buildEnv(ctx, EngineConfig.DEFAULT_PORT)
+        val env = EngineConfig.buildEnv(ctx, LocalPorts.web)
         val pb = ProcessBuilder(
             buildList {
                 add(node.absolutePath)
@@ -2069,7 +2069,7 @@ object PluginCenter {
         val backedUp = runCatching { lock.copyTo(backup, overwrite = false) }.isSuccess
         if (!backedUp) Log.w(TAG, "healBrokenLockfile: backup failed; proceeding (pnpm may still fix)")
 
-        val env = EngineConfig.buildEnv(ctx, EngineConfig.DEFAULT_PORT)
+        val env = EngineConfig.buildEnv(ctx, LocalPorts.web)
         val pb = ProcessBuilder(
             buildList {
                 add(EngineConfig.nodeBin(ctx).absolutePath)

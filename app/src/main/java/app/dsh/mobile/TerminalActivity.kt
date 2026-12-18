@@ -34,6 +34,7 @@ import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 import app.dsh.mobile.engine.EngineConfig
+import app.dsh.mobile.engine.LocalPorts
 import app.dsh.mobile.engine.TerminalKeys
 import app.dsh.mobile.engine.TerminalKeys.Action
 import app.dsh.mobile.engine.TerminalKeys.ExtraKey
@@ -257,7 +258,7 @@ class TerminalActivity : Activity(), TerminalViewClient {
         // 环境变量与引擎内 AI 的 bash 工具保持一致；引擎未就绪时用默认端口，
         // 此时仅影响 notify/scr 等闸门脚本里的端口，bash 本身照常工作。
         val port = (application as DshApp).supervisor.healthyPort
-            .takeIf { it > 0 } ?: EngineConfig.DEFAULT_PORT
+            .takeIf { it > 0 } ?: LocalPorts.web
         // 新标签沿用当前标签的目录：在项目目录里再开一个终端是最常见的用法
         val startDir = currentTab()?.takeIf { it.running }?.session?.cwd()
         return TerminalPtySession.start(this, port, 80, 24, listener, startDir)

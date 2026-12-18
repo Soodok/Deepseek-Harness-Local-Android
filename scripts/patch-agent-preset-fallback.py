@@ -167,18 +167,22 @@ def patch_text(text: str) -> tuple[str, list[str]]:
     if MARK in text:
         return text, ["already"]
 
-    # 两代形态二选一：0.2.x 是 const wanted = id ?? this.defaultId，
-    # 0.3 起是 const wanted = this.requested(id)。只接受恰好命中一代。
-    if ANCHOR in text and ANCHOR_V03 not in text:
-        text = text.replace(ANCHOR, PATCHED, 1)
-    elif ANCHOR_V03 in text and ANCHOR not in text:
-        text = text.replace(ANCHOR_V03, PATCHED_V03, 1)
-    else:
+    # 0.3 uses requested() to distinguish an explicitly missing preset
+    # from a deployment with no default. Preserve the latter's error.
+    original = "const wanted = id ?? this.defaultId;"
+    requested = "const wanted = this.requested(id);"
+    anchor, patched = ANCHOR, PATCHED
+    if ANCHOR.replace(original, requested) in text:
+        anchor = ANCHOR.replace(original, requested)
+        patched = PATCHED.replace(original, requested)
+    if text.count(anchor) != 1:
         raise SystemExit(
             "错误：找不到 resolve() 的锚点（旧形态 %d 次 / 0.3 形态 %d 次）。上游形态已变"
             "（升级了包版本？），请重新核对 lib/index.js 里 async resolve(id) 的实现再更新本补丁。"
             % (text.count(ANCHOR), text.count(ANCHOR_V03))
         )
+
+    text = text.replace(anchor, patched, 1)
     applied.append("resolve() falls back to the default preset")
 
     # 诊断信息里带上降级来源，保证「不静默」

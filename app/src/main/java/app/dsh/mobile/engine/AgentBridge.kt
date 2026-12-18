@@ -53,7 +53,8 @@ import java.nio.charset.StandardCharsets
 object AgentBridge {
 
     private const val TAG = "AgentBridge"
-    const val PORT = 3083
+    @Volatile var PORT = LocalPorts.DEFAULT_BRIDGE
+        private set
     private const val CHANNEL_ID = "agent_notify"
 
     /** 请求体上限（字节）。超限直接 413，见 handleOnWorker 里的说明。 */
@@ -146,7 +147,7 @@ object AgentBridge {
     @Volatile private var token: String? = null
 
     /** 当前 token（供 EngineConfig 注入环境变量） */
-    fun currentToken(): String? = token
+    fun currentToken(): String? = token?.takeIf { server?.isClosed == false }
 
     private fun ensureToken(ctx: Context) {
         if (token != null) return
@@ -215,11 +216,17 @@ object AgentBridge {
      */
     fun rebindForRemoteAccess(ctx: Context) {
         if (server == null) return   // 还没启动过，等 start() 自己读开关
+        val previous = PORT
         runCatching { stop() }
         runCatching { start(ctx) }
+        if (server != null && previous != PORT) {
+            // Refresh the port exported into the running engine and its child shells.
+            (ctx.applicationContext as? app.dsh.mobile.DshApp)?.supervisor?.restart()
+        }
         Log.i(TAG, "bridge rebound on $boundAddress:$PORT")
     }
 
+    @Synchronized
     fun start(ctx: Context) {
         if (server != null) return
         shotCtx = ctx.applicationContext
@@ -229,7 +236,8 @@ object AgentBridge {
         // 同设备第三方 App 拿不到 → 无法调用读屏/点击/通知等能力。
         ensureToken(ctx)
         try {
-            val ss = ServerSocket(PORT, 16, java.net.InetAddress.getByName(bindAddress(ctx)))
+            val ss = LocalPorts.bindBridge(java.net.InetAddress.getByName(bindAddress(ctx)), PORT)
+            PORT = ss.localPort
             server = ss
             boundAddress = ss.inetAddress.hostAddress ?: "127.0.0.1"
             thread = Thread({
@@ -357,6 +365,7 @@ object AgentBridge {
                 .getBoolean("tts_on_complete", false)
         }.getOrDefault(false)
 
+    @Synchronized
     fun stop() {
         runCatching { server?.close() }
         server = null; thread = null
@@ -2096,7 +2105,7 @@ object AgentBridge {
 
         // 3080 HTTP 探测
         val httpProbe = runCatching {
-            val c = (java.net.URL("http://127.0.0.1:3080/").openConnection()
+            val c = (java.net.URL("http://127.0.0.1:${LocalPorts.web}/").openConnection()
                     as java.net.HttpURLConnection).apply { connectTimeout = 4000; readTimeout = 4000 }
             val code = c.responseCode
             // readNBytes(int) 是 API 33+；Android 11 上会 NoSuchMethod——用 Kotlin readBytes 截断
@@ -2109,10 +2118,10 @@ object AgentBridge {
         val crlf = "\r\n"
         val wsProbe = listOf("/ws", "/", "/api/ws", "/socket").joinToString("<br>") { p ->
             runCatching {
-                java.net.Socket("127.0.0.1", 3080).use { sock ->
+                java.net.Socket("127.0.0.1", LocalPorts.web).use { sock ->
                     sock.soTimeout = 4000
                     val req = "GET $p HTTP/1.1" + crlf +
-                        "Host: 127.0.0.1:3080" + crlf +
+                        "Host: 127.0.0.1:${LocalPorts.web}" + crlf +
                         "Upgrade: websocket" + crlf +
                         "Connection: Upgrade" + crlf +
                         "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" + crlf +
@@ -2131,7 +2140,7 @@ object AgentBridge {
 <h3>1. WebView UA</h3><pre id="ua"></pre>
 <h3>2. JS API probe (false = missing)</h3><pre id="api"></pre>
 <h3>3. Engine state</h3><pre>$engineState</pre>
-<h3>4. HTTP probe on 3080</h3><pre>$httpProbe</pre>
+<h3>4. HTTP probe on ${LocalPorts.web}</h3><pre>$httpProbe</pre>
 <h3>5. WebSocket probe</h3><pre>$wsProbe</pre>
 <h3>6. Runtime version</h3><pre>$runtimeVer</pre>
 <h3>7. Frontend polyfill</h3><pre>$poly</pre>

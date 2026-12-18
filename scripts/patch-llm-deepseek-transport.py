@@ -128,18 +128,36 @@ function formatBodyBytes(bytes) {
 '''
 
 
+def patch_iterator_payload(text: str) -> tuple[str, list[str]]:
+    # 0.3 sends in request(), but wraps transport errors in generate().
+    # Keep one counter per async iterator, including its upload retries.
+    call = """const iterator = this.request(options, connection, watchdog.signal, () => {
+				watchdog.pulse();
+			});"""
+    edits = [
+        (call, "let requestBodyBytes;\n\t\t\t" + call[:-3] +
+         "}, (bytes) => { requestBodyBytes = bytes; });"),
+        ("async *request(options, connection, signal, activity) {",
+         "async *request(options, connection, signal, activity, reportSize) {"),
+        ("const response = await fetch(messagesURL, {",
+         "reportSize?.(Buffer.byteLength(extensions.payload));\n\t\t\t\tconst response = await fetch(messagesURL, {"),
+        (TRANSPORT_WITH_BYTES_OLD, TRANSPORT_WITH_BYTES_NEW),
+        (HELPER_ANCHOR, BODY_HELPER + HELPER_ANCHOR),
+    ]
+    for before, after in edits:
+        if text.count(before) != 1:
+            raise SystemExit(f"Unexpected Messages transport layout: {before[:70]}")
+        text = text.replace(before, after, 1)
+    return text, ["request-local UTF-8 body size (0.3)"]
+
+
 def patch_payload_bytes(text: str) -> tuple[str, list[str]]:
     """第二层：采集请求体字节并拼进 TRANSPORT 文案（幂等）。"""
     if TRANSPORT_TAIL_MARKER in text:
         return text, ["already-has-body-size"]
-    # 两代形态二选一：0.2.x 是 fetch(`…` 模板字符串，0.3 起是 fetch(messagesURL, {。
-    # 只接受「恰好一处」的那种；两代都对不上就是上游又变了，必须红。
-    if text.count(PAYLOAD_ANCHOR) == 1 and text.count(PAYLOAD_ANCHOR_V03) == 0:
-        payload_anchor, payload_patched = PAYLOAD_ANCHOR, PAYLOAD_PATCHED
-    elif text.count(PAYLOAD_ANCHOR_V03) == 1 and text.count(PAYLOAD_ANCHOR) == 0:
-        payload_anchor, payload_patched = PAYLOAD_ANCHOR_V03, PAYLOAD_PATCHED_V03
-    else:
-        raise SystemExit(
+    if "const response = await fetch(messagesURL, {" in text:
+        return patch_iterator_payload(text)
+    if text.count(PAYLOAD_ANCHOR) != 1:        raise SystemExit(
             "错误：请求体字节采集锚点对上 %d 次（旧形态）/ %d 次（0.3 形态），期望恰好 1 次——"
             " 上游 fetch 调用形态变了？"
             % (text.count(PAYLOAD_ANCHOR), text.count(PAYLOAD_ANCHOR_V03))

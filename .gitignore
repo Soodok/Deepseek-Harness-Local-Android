@@ -80,6 +80,7 @@ scripts/probes/*.bin
 !/scripts/probes/gate_assert_audit.sh
 !/scripts/probes/gate_assert_audit.awk
 !/scripts/probes/r233_two_acts.sh
+!/scripts/probes/_test_fetch_runtime_freshness.py
 !/scripts/probes/_test_narrow_sidebar.mjs
 !/scripts/probes/_test_narrow_rightbar.mjs
 !/scripts/probes/_test_narrow_settings.mjs
