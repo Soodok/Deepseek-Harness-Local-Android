@@ -528,6 +528,10 @@ flutter_ui/test_probe/
 !/scripts/probes/data/client-modules-boot-injections.js
 !/scripts/probes/data/client-modules-diag-harness-head.js
 !/scripts/probes/data/client-modules-diag-harness-tail.js
+# 2026-12-14：上下文超限文案（issue #108 第二项）。
+!/scripts/probes/_test_ui_chat_context_window_copy.py
+# 2026-12-15：client-connection 网络恢复（issue #142）。
+!/scripts/probes/_test_client_connection_network_recover.py
 !/scripts/probes/m2_demo.sh
 !/scripts/probes/m2_ns_run.sh
 !/scripts/probes/m7_demo.sh

@@ -196,7 +196,31 @@ if "[diagnostics: script tags: " not in cm:
         "runtime lacks client-modules diagnostics patch: "
         "run scripts/patch-client-modules-diagnostics.py against the runtime",
     )
-print("verify: frontend-static no-store + client-modules diagnostics")
+# 2026-12-14（issue #108 第二项）：上下文超限时的可操作提示。
+ui = text("lib/node_modules/@deepseek-ai/dsh-client-ui-chat/lib/client.js")
+if "message.failure.contextWindowExceeded" not in ui:
+    raise SystemExit(
+        "runtime lacks ui-chat context-window copy patch (issue #108 第二项未修): "
+        "run scripts/patch-ui-chat-context-window-copy.py against the runtime",
+    )
+if "CONTEXT_WINDOW_EXCEEDED" not in ui:
+    raise SystemExit(
+        "runtime lacks the CONTEXT_WINDOW_EXCEEDED branch in failureMessage: "
+        "run scripts/patch-ui-chat-context-window-copy.py against the runtime",
+    )
+# issue #142：WebView 误报 offline 后必须能自愈（pageshow/visibilitychange 对账 + park 超时）。
+cb = text("lib/node_modules/@deepseek-ai/dsh-client-connection/lib/client.browser.js")
+if "pageshow" not in cb or "netReconcile" not in cb:
+    raise SystemExit(
+        "runtime lacks client-connection network recover patch (issue #142): "
+        "run scripts/patch-client-connection-network-recover.py against the runtime",
+    )
+if "waitForAbort(retryDelay.signal)" in cb and "Promise.race" not in cb:
+    raise SystemExit(
+        "runtime lacks the park timeout (issue #142): "
+        "run scripts/patch-client-connection-network-recover.py against the runtime",
+    )
+print("verify: frontend-static no-store + client-modules diagnostics + ui-chat context copy + connection network recover")
 PY
 
   # [sharp] android-* 分支 break 之后走的是 require("@img/sharp-wasm32/sharp.node")。
