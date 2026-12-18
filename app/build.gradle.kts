@@ -768,6 +768,42 @@ val prepareRuntimeAssets by tasks.registering {
             }
             logger.lifecycle("runtime: webview polyfill $polyVer")
 
+            // 2026-12-07（反馈 80fd70d6a5c9 冷启白屏）两条补丁的产物断言。
+            val noStoreOk = zipText(src, "lib/node_modules/@deepseek-ai/dsh-host-frontend-static/lib/index.js")
+                .contains("no-store")
+            val diagOk = zipText(src, "lib/node_modules/@deepseek-ai/dsh-client-modules/lib/index.js")
+                .contains("[diagnostics: script tags: ")
+            if (!noStoreOk || !diagOk) {
+                throw GradleException(
+                    "runtime: ${src.name} lacks the cold-start white-screen patch(es): " +
+                        (if (!noStoreOk) "frontend-static no-store " else "") +
+                        (if (!diagOk) "client-modules diagnostics " else "") +
+                        "- run scripts/patch-frontend-static-no-store.py / " +
+                        "scripts/patch-client-modules-diagnostics.py against the runtime.",
+                )
+            }
+            logger.lifecycle("runtime: white-screen patches present (no-store + diagnostics)")
+            // 2026-12-14（issue #108 第二项）：上下文超限时的可操作提示。
+            val uiChatPatchOk = zipText(src, "lib/node_modules/@deepseek-ai/dsh-client-ui-chat/lib/client.js")
+                .contains("message.failure.contextWindowExceeded")
+            if (!uiChatPatchOk) {
+                throw GradleException(
+                    "runtime: ${src.name} lacks the context-window copy patch (issue #108): " +
+                        "run scripts/patch-ui-chat-context-window-copy.py against the runtime.",
+                )
+            }
+            logger.lifecycle("runtime: ui-chat context-window copy present")
+            // issue #142：WebView 误报 offline 后必须能自愈（pageshow/visibilitychange 对账 + park 超时）。
+            val netRecoverOk = zipText(src, "lib/node_modules/@deepseek-ai/dsh-client-connection/lib/client.browser.js")
+                .contains("pageshow")
+            if (!netRecoverOk) {
+                throw GradleException(
+                    "runtime: ${src.name} lacks the client-connection network recover patch (issue #142): " +
+                        "run scripts/patch-client-connection-network-recover.py against the runtime.",
+                )
+            }
+            logger.lifecycle("runtime: client-connection network recover present")
+
             // [sharp] On Android the ONLY loadable sharp variant is the wasm fallback
             // (@img/sharp-wasm32), reached via the android-arm64 case that
             // scripts/patch-sharp-android.py adds. Without it every message carrying an

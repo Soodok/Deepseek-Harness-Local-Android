@@ -218,7 +218,10 @@ if command -v python3 >/dev/null 2>&1; then
   #   放在 polyfill 之后是为了让「polyfill 成功」的日志先出现，便于排查。
   python3 "$SCRIPTS_DIR/patch-webview-syntax-floor.py" "$ROOT" \
     || echo "WARN: webview syntax floor patch failed (低版本 WebView 会白屏，需人工确认)"
-  python3 "$SCRIPTS_DIR/patch-webview-polyfill.py" || echo "WARN: webview polyfill patch failed"
+  # 首页响应必须 no-store（反馈 80fd70d6a5c9 冷启白屏）。
+  python3 "$SCRIPTS_DIR/patch-frontend-static-no-store.py" \n    || { echo "错误：首页 no-store 补丁失败（冷启白屏未修）" >&2; exit 1; }
+  # 白屏诊断增强（同一反馈 80fd70d6a5c9 的另一层）。
+  python3 "$SCRIPTS_DIR/patch-client-modules-diagnostics.py" \n    || echo "WARN: client-modules 诊断补丁失败（白屏排障信息仍缺）"
 fi
 
 # [koffi] FFI 库：仅 glibc/x64 预编译。真实消费方只有 dsh-subprocess-local 的
@@ -399,6 +402,12 @@ python3 "$SCRIPTS_DIR/patch-llm-deepseek-transport.py" "$ROOT" || {
   exit 1
 }
 
+# [dsh-client-ui-chat] 上下文超限时的可操作提示（issue #108 第二项）。
+python3 "$SCRIPTS_DIR/patch-ui-chat-context-window-copy.py" || {
+  echo "错误：dsh-client-ui-chat 上下文超限文案补丁失败（上游形态已变？），中止构建" >&2
+  exit 1
+}
+
 # [steer] 插话在 Android 上失效（2026-11-26 私人反馈 82c93406）：
 #   ① 会话控制器的 steer 守卫只放行 next-turn，而 agent.steer() 写的正是 next-step
 #      —— 引擎自己的插话语义被这条守卫挡死；
@@ -454,6 +463,12 @@ python3 "$SCRIPTS_DIR/patch-agent-preset-fallback.py" "$ROOT" || {
 # 仍在同一行被拒。锚点在 0.3.0-rc.1 / rc.2 逐字相同。
 python3 "$SCRIPTS_DIR/patch-client-connection-trust.py" "$ROOT" || {
   echo "错误：client-connection 同源栅栏补丁失败（上游形态已变？），中止构建" >&2
+  exit 1
+}
+
+# [dsh-client-connection] WebView 误报 offline 后连接永久 park（issue #142）。
+python3 "$SCRIPTS_DIR/patch-client-connection-network-recover.py" || {
+  echo "错误：client-connection 网络恢复补丁失败" >&2
   exit 1
 }
 
