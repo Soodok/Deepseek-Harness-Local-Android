@@ -219,9 +219,11 @@ if command -v python3 >/dev/null 2>&1; then
   python3 "$SCRIPTS_DIR/patch-webview-syntax-floor.py" "$ROOT" \
     || echo "WARN: webview syntax floor patch failed (低版本 WebView 会白屏，需人工确认)"
   # 首页响应必须 no-store（反馈 80fd70d6a5c9 冷启白屏）。
-  python3 "$SCRIPTS_DIR/patch-frontend-static-no-store.py" \n    || { echo "错误：首页 no-store 补丁失败（冷启白屏未修）" >&2; exit 1; }
+  python3 "$SCRIPTS_DIR/patch-frontend-static-no-store.py" \
+    || { echo "错误：首页 no-store 补丁失败（冷启白屏未修）" >&2; exit 1; }
   # 白屏诊断增强（同一反馈 80fd70d6a5c9 的另一层）。
-  python3 "$SCRIPTS_DIR/patch-client-modules-diagnostics.py" \n    || echo "WARN: client-modules 诊断补丁失败（白屏排障信息仍缺）"
+  python3 "$SCRIPTS_DIR/patch-client-modules-diagnostics.py" \
+    || echo "WARN: client-modules 诊断补丁失败（白屏排障信息仍缺）"
 fi
 
 # [koffi] FFI 库：仅 glibc/x64 预编译。真实消费方只有 dsh-subprocess-local 的
