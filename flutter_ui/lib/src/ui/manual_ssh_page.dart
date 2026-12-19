@@ -3,9 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../transport/manual_ssh_service.dart';
 
 class ManualSshPage extends StatefulWidget {
-  const ManualSshPage({super.key, required this.platform});
-
-  final String platform;
+  const ManualSshPage({super.key});
 
   @override
   State<ManualSshPage> createState() => _ManualSshPageState();
@@ -132,7 +130,7 @@ class _ManualSshPageState extends State<ManualSshPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('${widget.platform} SSH')),
+    appBar: AppBar(title: const Text('手动 SSH')),
     body: SafeArea(
       child: Align(
         alignment: Alignment.topCenter,

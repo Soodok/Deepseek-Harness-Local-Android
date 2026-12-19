@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 与 Flutter DshMotion.settle 同一条曲线：落位时约 4% 的轻微回弹，只用于进场。 -->
+<pathInterpolator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:controlX1="0.34"
+    android:controlY1="1.36"
+    android:controlX2="0.64"
+    android:controlY2="1" />

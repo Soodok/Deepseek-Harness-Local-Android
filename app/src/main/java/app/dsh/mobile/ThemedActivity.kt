@@ -152,6 +152,29 @@ fun IslandPalette.themed(context: Context): IslandPalette.Colors {
 /** 所有原生 Activity 的基类：attachBaseContext 里应用主题，onCreate 里统一系统栏。 */
 open class ThemedActivity : Activity() {
 
+    /**
+     * 页面内的状态提示（「已保存」「失败」之类），统一用 Snackbar（L17）：贴在页面底部、
+     * 跟随主题配色，读屏器也会播报。页面已经在关闭时退回 Toast，免得提示随页面一起消失。
+     */
+    protected fun notice(message: CharSequence, long: Boolean = false) {
+        val root = findViewById<View>(android.R.id.content)
+        if (isFinishing || isDestroyed || root == null) {
+            android.widget.Toast.makeText(
+                this, message,
+                if (long) android.widget.Toast.LENGTH_LONG else android.widget.Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        com.google.android.material.snackbar.Snackbar.make(
+            root, message,
+            if (long) com.google.android.material.snackbar.Snackbar.LENGTH_LONG
+            else com.google.android.material.snackbar.Snackbar.LENGTH_SHORT,
+        ).show()
+    }
+
+    protected fun notice(@androidx.annotation.StringRes message: Int, long: Boolean = false) =
+        notice(getText(message), long)
+
     protected fun md3Dialog(): com.google.android.material.dialog.MaterialAlertDialogBuilder =
         TintedMaterialDialogBuilder(this)
 
@@ -206,8 +229,19 @@ open class ThemedActivity : Activity() {
     protected fun <T : android.app.Dialog> T.tintAccent(): T = apply {
         setOnShowListener { AccentTint.apply(window?.decorView) }
     }
+    /**
+     * 是否跟随应用内「显示大小」（[DisplaySize]）。默认跟随；网页壳与终端
+     * 有各自的缩放（网页内容、终端字号），只缩外层控件会大小不一，所以关掉。
+     */
+    protected open val followsDisplaySize: Boolean get() = true
+
+    /** 本页创建时用的显示大小；回到前台发现已被改过就重建，返回栈里的页面也跟上。 */
+    private var createdDisplaySize: DisplaySize.Size? = null
+
     override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(ThemeManager.wrap(newBase))
+        val themed = ThemeManager.wrap(newBase)
+        if (followsDisplaySize) createdDisplaySize = DisplaySize.get(newBase)
+        super.attachBaseContext(if (followsDisplaySize) DisplaySize.wrap(themed) else themed)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -265,6 +299,11 @@ open class ThemedActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        val created = createdDisplaySize
+        if (created != null && DisplaySize.get(this) != created) {
+            recreate()
+            return
+        }
         // 从外观页选完图返回时立即生效，不需要用户手动刷新
         if (usesSettingsBackground) applySettingsBackground()
         // 强调色可能在别的页面被改过（主题页重建的只是它自己），

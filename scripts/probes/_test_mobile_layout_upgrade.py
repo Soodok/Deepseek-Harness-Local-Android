@@ -262,8 +262,14 @@ check("E3 仍有断网跳过",
       "NetworkState.isOnline(ctx)" in code)
 check("E4 失败会计一次 recordFailure",
       "recordFailure(prefs, plugin.pkg)" in code)
-check("E5 sha256 校验仍在（防止打错包）",
-      "tgz sha256 mismatch" in code)
+with open(os.path.join(os.path.dirname(PROV), "StagedArchive.kt"), encoding="utf-8") as f:
+    archive = re.sub(r"/\*.*?\*/|//[^\n]*", "", f.read(), flags=re.S)
+install = code.partition("private fun install(")[2].partition("if (upgradeFrom != null)")[0]
+check("E5 安装前校验已暂存包和新副本的 sha256",
+      "StagedArchive.restore(staged, asset.sha256, verifyExisting = true)" in install
+      and 'MessageDigest.getInstance("SHA-256")' in archive
+      and "staged.inputStream().use { digest(it) }.equals(expected" in archive
+      and "!temp.inputStream().use { digest(it) }.equals(expected" in archive)
 
 print("\n" + "-" * 44)
 print("通过 %d / 失败 %d / 跳过 %d" % (passed, failed, skipped))

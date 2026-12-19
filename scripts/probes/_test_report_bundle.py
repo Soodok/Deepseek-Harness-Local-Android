@@ -96,6 +96,23 @@ def main():
     check("[D3] 上报体有上限常量（服务端也会拒，但客户端先不构造超大请求）",
           "take(8000)" in bundle and "take(200)" in bundle)
 
+    # ── D4–D6 ★ 2026-12-08 红魔 10 Air：崩溃取证
+    #
+    # 三条反馈的 logcat 段全是 "(logcat: no matching lines)"，堆栈一条没有。
+    # 三个缺口各有判据；判据都钉**动作**（真的调了哪个缓冲区 / 真的读了哪个文件），
+    # 只判函数名的话「函数留着但不调用」照样绿。
+    check("[D4] 采了崩溃专用缓冲区（logcat -b crash）",
+          'buffer = "crash"' in bundle,
+          "没采 -b crash 时，native/其他 TAG 的崩溃块一律拿不到")
+    check("[D5] 崩溃缓冲区按行限流（不是 -b crash -d 全量读）",
+          '"400"' in bundle or '"-t", "400"' in bundle,
+          "整条缓冲区 dump 在长跑设备上可达几十 MB")
+    check("[D6] crash-last.txt 进了报告（Java 崩溃唯一可靠现场）",
+          'crash-last.txt' in bundle and "LogcatFilter.render(" in bundle,
+          "DshApp 落的盘从没被采集过")
+    check("[D7] 过滤逻辑抽成了可单测的 LogcatFilter",
+          "app.dsh.mobile.engine.LogcatFilter" in bundle or "LogcatFilter." in bundle)
+
     # ── E 用户可见性：必须先能预览
     check("[E1] 有预览按钮与预览文案",
           re.search(r'android:id="@\+id/reportPreview"', layout) is not None)

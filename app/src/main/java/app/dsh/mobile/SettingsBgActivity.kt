@@ -300,7 +300,7 @@ class SettingsBgActivity : ThemedActivity() {
             addCategory(Intent.CATEGORY_OPENABLE)
         }
         runCatching { startActivityForResult(intent, REQ_PICK) }.onFailure {
-            Toast.makeText(this, R.string.setting_image_none, Toast.LENGTH_SHORT).show()
+            notice(R.string.setting_image_none)
         }
     }
 
@@ -309,7 +309,7 @@ class SettingsBgActivity : ThemedActivity() {
         if (requestCode != REQ_PICK) return
         val uri = data?.data ?: return
         if (!CustomVisualPref.importSettingsBg(this, uri)) {
-            Toast.makeText(this, R.string.setting_image_none, Toast.LENGTH_SHORT).show()
+            notice(R.string.setting_image_none)
             return
         }
         applySettingsBackground()

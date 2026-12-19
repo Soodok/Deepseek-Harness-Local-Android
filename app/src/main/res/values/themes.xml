@@ -118,6 +118,17 @@
         <item name="dshGridCellRadius">16dp</item>
         <item name="dshDialogRadius">28dp</item>
         <item name="dshDialogBlur">24dp</item>
+
+        <!-- 设置类页面统一转场（共享 X 轴，与 Flutter 设置一致）；
+             原生对话页的主题另有自己的转场，不受影响。 -->
+        <item name="android:windowAnimationStyle">@style/Animation.Dsh.Settings</item>
+    </style>
+
+    <style name="Animation.Dsh.Settings" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/dsh_settings_open_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/dsh_settings_open_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/dsh_settings_close_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/dsh_settings_close_exit</item>
     </style>
 
     <!-- 原生对话页专用主题：窗口透明，冷启动空窗由入场底图覆盖。 -->

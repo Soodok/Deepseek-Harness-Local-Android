@@ -14,6 +14,7 @@ import androidx.recyclerview.widget.RecyclerView
 import app.dsh.mobile.engine.EngineModeSelector
 import app.dsh.mobile.engine.EntryState
 import app.dsh.mobile.engine.ExtensionManager
+import app.dsh.mobile.engine.ExtensionRefreshPlan
 import app.dsh.mobile.engine.ExtensionVersionPlan
 import app.dsh.mobile.engine.LinuxExtensionBridge
 import app.dsh.mobile.engine.LinuxPackageManager
@@ -192,11 +193,10 @@ class ExtensionStoreActivity : ThemedActivity() {
         uiScope.launch {
             manager.tasks.collect { snapshot ->
                 notifyTaskTransitions(snapshot)
-                // Only changed ids are rebound: one progress tick now costs one
-                // single-card refresh instead of a full list walk.
-                val changed = snapshot.filterKeys { id -> lastTaskSnapshot[id] != snapshot[id] }
+                // Use the adapter's id index, including when a finished task is removed.
+                ExtensionRefreshPlan.changedIds(lastTaskSnapshot, snapshot).forEach(::refreshRowById)
+                if (ExtensionRefreshPlan.stateChanged(lastTaskSnapshot, snapshot)) refreshHeader()
                 lastTaskSnapshot = snapshot
-                changed.keys.forEach { refreshRowById(it) }
             }
         }
     }
@@ -502,15 +502,14 @@ class ExtensionStoreActivity : ThemedActivity() {
         entries.forEach { labels.add(it.second) }
 
         val current = entries.indexOfFirst { it.first == categoryFilter } + 1  // 0 == all
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.ext_filter_title)
-            .setSingleChoiceItems(labels.toTypedArray(), current) { dialog, which ->
+        // 统一单选弹窗：点一项即生效并关闭（与 Flutter 设置的单选一致）
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.ext_filter_title)
+            .choices(labels, current) { which ->
                 categoryFilter = if (which == 0) null else entries[which - 1].first
-                dialog.dismiss()
                 buildFilterChips()
                 renderAll()
             }
-            .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
@@ -1064,11 +1063,11 @@ class ExtensionStoreActivity : ThemedActivity() {
         }
         val insName = versionName(ext, ins.versionId)
         val targetName = versionName(ext, versionId)
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(ext.name)
-            .setMessage(getString(R.string.ext_version_switch_msg, targetName, insName))
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(getString(R.string.ext_version_switch_go, insName)) { _, _ ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(ext.name)
+            .message(getString(R.string.ext_version_switch_msg, targetName, insName))
+            .negative(R.string.action_cancel)
+            .positive(getString(R.string.ext_version_switch_go, insName), destructive = true) {
                 // Removal must name the installed version explicitly: selectedVersion
                 // has already moved to the tapped chip.
                 linuxRemove(ext, ins.versionId, onRemoved = {
@@ -1092,10 +1091,10 @@ class ExtensionStoreActivity : ThemedActivity() {
         // out. This catches keyboard/accessibility paths that bypass the greying and
         // explains why, instead of "Package gcovr is not in the Termux repository index".
         if (ext.linuxOnly) {
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle(ext.name)
-                .setMessage(getString(R.string.ext_state_linux_only_hint))
-                .setPositiveButton(android.R.string.ok, null)
+            app.dsh.mobile.ui.DshDialog(this)
+                .title(ext.name)
+                .message(getString(R.string.ext_state_linux_only_hint))
+                .positive(R.string.ob_got_it)
                 .show()
             return
         }
@@ -1115,10 +1114,10 @@ class ExtensionStoreActivity : ThemedActivity() {
      */
     private fun linuxInstall(ext: ExtensionManager.Extension) {
         LinuxExtensionBridge.unavailableReason(ext, linuxFamily)?.let { reason ->
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle(ext.name)
-                .setMessage(getString(R.string.ext_linux_unavailable, reason))
-                .setPositiveButton(android.R.string.ok, null)
+            app.dsh.mobile.ui.DshDialog(this)
+                .title(ext.name)
+                .message(getString(R.string.ext_linux_unavailable, reason))
+                .positive(R.string.ob_got_it)
                 .show()
             return
         }
@@ -1131,11 +1130,11 @@ class ExtensionStoreActivity : ThemedActivity() {
         // and reading --help works), but the dialog must say up front that they cannot
         // do their job yet.
         if (ext.rootOnly && !rootAvailable) {
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle(ext.name)
-                .setMessage(getString(R.string.ext_state_needs_root_hint))
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.ext_linux_action_install) { _, _ ->
+            app.dsh.mobile.ui.DshDialog(this)
+                .title(ext.name)
+                .message(getString(R.string.ext_state_needs_root_hint))
+                .negative(R.string.action_cancel)
+                .positive(R.string.ext_linux_action_install) {
                     doLinuxInstall(ext, pkgs, ver, shownName)
                 }
                 .show()
@@ -1144,11 +1143,11 @@ class ExtensionStoreActivity : ThemedActivity() {
         // Partially available entries are not greyed out, but what is missing must be
         // stated before installing.
         LinuxExtensionBridge.partialNote(ext, linuxFamily)?.let { missing ->
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle(ext.name)
-                .setMessage(getString(R.string.ext_linux_partial_note, missing))
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.ext_linux_action_install) { _, _ ->
+            app.dsh.mobile.ui.DshDialog(this)
+                .title(ext.name)
+                .message(getString(R.string.ext_linux_partial_note, missing))
+                .negative(R.string.action_cancel)
+                .positive(R.string.ext_linux_action_install) {
                     doLinuxInstall(ext, pkgs, ver, shownName)
                 }
                 .show()
@@ -1221,11 +1220,11 @@ class ExtensionStoreActivity : ThemedActivity() {
         val pkgs = LinuxExtensionBridge.resolvePackages(ext, target, linuxFamily)
             ?: LinuxExtensionBridge.packagesOf(ext.packages, linuxFamily)
         if (pkgs.isEmpty()) return
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.ext_uninstall_title, ext.name))
-            .setMessage(getString(R.string.ext_linux_uninstall_msg, pkgs.joinToString(" ")))
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(getString(R.string.ext_dialog_uninstall)) { _, _ ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(getString(R.string.ext_uninstall_title, ext.name))
+            .message(getString(R.string.ext_linux_uninstall_msg, pkgs.joinToString(" ")))
+            .negative(R.string.action_cancel)
+            .positive(getString(R.string.ext_dialog_uninstall), destructive = true) {
                 PkgProgressDialog.run(
                     activity = this,
                     title = getString(R.string.ext_linux_removing, ext.name),
@@ -1249,13 +1248,13 @@ class ExtensionStoreActivity : ThemedActivity() {
         // Enqueue and return: the task runs in the manager's process-level scope
         // (background download, survives leaving this screen) and reports progress
         // through the tasks StateFlow -- this Activity is one observer.
-        Toast.makeText(this, getString(R.string.ext_download_start, ext.name), Toast.LENGTH_SHORT).show()
+        notice(getString(R.string.ext_download_start, ext.name))
         runCatching { manager.enqueue(ext) }
             .onFailure { e ->
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                    .setTitle(getString(R.string.ext_download_failed, ext.name))
-                    .setMessage(e.message ?: getString(R.string.ext_unknown_error))
-                    .setPositiveButton(android.R.string.ok, null)
+                app.dsh.mobile.ui.DshDialog(this)
+                    .title(getString(R.string.ext_download_failed, ext.name))
+                    .message(e.message ?: getString(R.string.ext_unknown_error))
+                    .positive(R.string.ob_got_it)
                     .show()
             }
         refreshRow(ext)
@@ -1270,14 +1269,13 @@ class ExtensionStoreActivity : ThemedActivity() {
             val name = items.firstOrNull { it.id == id }?.name ?: id
             when (task.state) {
                 ExtensionManager.TaskState.DONE -> {
-                    Toast.makeText(this, getString(R.string.ext_download_done, name), Toast.LENGTH_SHORT).show()
-                    refreshHeader()
+                    notice(getString(R.string.ext_download_done, name))
                 }
                 ExtensionManager.TaskState.FAILED ->
-                    com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                        .setTitle(getString(R.string.ext_download_failed, name))
-                        .setMessage(task.error ?: getString(R.string.ext_unknown_error))
-                        .setPositiveButton(android.R.string.ok, null)
+                    app.dsh.mobile.ui.DshDialog(this)
+                        .title(getString(R.string.ext_download_failed, name))
+                        .message(task.error ?: getString(R.string.ext_unknown_error))
+                        .positive(R.string.ob_got_it)
                         .show()
                 else -> {}
             }
@@ -1290,14 +1288,14 @@ class ExtensionStoreActivity : ThemedActivity() {
                 // Never restart the engine synchronously: waiting for it on the main
                 // thread is an ANR (a real incident). The row shows the
                 // "takes effect after an engine restart" warning instead.
-                Toast.makeText(this, getString(R.string.ext_activate_toast), Toast.LENGTH_SHORT).show()
+                notice(getString(R.string.ext_activate_toast))
                 refreshRow(ext)
             }
     }
 
     private fun deactivate(ext: ExtensionManager.Extension) {
         manager.deactivate(ext.id)
-        Toast.makeText(this, getString(R.string.ext_deactivate_toast), Toast.LENGTH_SHORT).show()
+        notice(getString(R.string.ext_deactivate_toast))
         refreshRow(ext)
     }
 
@@ -1335,7 +1333,7 @@ class ExtensionStoreActivity : ThemedActivity() {
                 com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                     .setTitle(getString(R.string.ext_check_title))
                     .setMessage(msg)
-                    .setPositiveButton(android.R.string.ok, null)
+                    .setPositiveButton(R.string.ob_got_it, null)
                     .apply {
                         if (broken.isNotEmpty()) setNeutralButton(getString(R.string.ext_repair_go)) { _, _ -> confirmRepair(broken) }
                     }
@@ -1392,7 +1390,7 @@ class ExtensionStoreActivity : ThemedActivity() {
                 com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                     .setTitle(getString(R.string.ext_check_title))
                     .setMessage(msg)
-                    .setPositiveButton(android.R.string.ok, null)
+                    .setPositiveButton(R.string.ob_got_it, null)
                     .apply {
                         // Repair reuses repairBroken()'s Linux branch; confirmRepair()
                         // must never run here (that is the Termux download queue, a
@@ -1407,18 +1405,21 @@ class ExtensionStoreActivity : ThemedActivity() {
     }
 
     private fun alert(title: String, msg: String) {
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(title).setMessage(msg)
-            .setPositiveButton(android.R.string.ok, null).show()
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(title)
+            .message(msg)
+            .positive(R.string.ob_got_it)
+            .show()
     }
 
     /** Install all missing: enqueue every not-installed extension (concurrent downloads). */
     private fun installAllMissing() {
         val missing = items.filter { stateOf(it) == ExtensionManager.ExtState.NOT_DOWNLOADED }
         if (missing.isEmpty()) { alert(getString(R.string.ext_install_all_title), getString(R.string.ext_install_all_none)); return }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.ext_install_all_title))
-            .setMessage(getString(R.string.ext_install_all_msg, missing.size))
-            .setPositiveButton(getString(R.string.ext_install_all_go)) { _, _ ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(getString(R.string.ext_install_all_title))
+            .message(getString(R.string.ext_install_all_msg, missing.size))
+            .positive(getString(R.string.ext_install_all_go)) {
                 if (linuxMode) {
                     // Linux mode adds every package in one apk call: apk resolves the
                     // dependency closure itself, and calling it once per extension
@@ -1445,11 +1446,11 @@ class ExtensionStoreActivity : ThemedActivity() {
                     }, "ext-linux-install-all").start()
                 } else {
                     missing.forEach { runCatching { manager.enqueue(it) } }
-                    Toast.makeText(this, getString(R.string.ext_install_all_started, missing.size), Toast.LENGTH_SHORT).show()
+                    notice(getString(R.string.ext_install_all_started, missing.size))
                     refreshHeader()
                 }
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -1521,26 +1522,26 @@ class ExtensionStoreActivity : ThemedActivity() {
             return
         }
         val detail = broken.joinToString(NEWLINE) { LIST_BULLET + " " + it.name + ": " + it.reason() }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.ext_repair_title))
-            .setMessage(getString(R.string.ext_repair_msg, broken.size, detail))
-            .setPositiveButton(getString(R.string.ext_repair_go)) { _, _ ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(getString(R.string.ext_repair_title))
+            .message(getString(R.string.ext_repair_msg, broken.size, detail))
+            .positive(getString(R.string.ext_repair_go)) {
                 val byId = items.associateBy { it.id }
                 var n = 0
                 broken.forEach { h -> byId[h.id]?.let { runCatching { manager.enqueue(it) }.onSuccess { n++ } } }
-                Toast.makeText(this, getString(R.string.ext_repair_started, n), Toast.LENGTH_SHORT).show()
+                notice(getString(R.string.ext_repair_started, n))
                 refreshHeader()
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .negative(R.string.action_cancel)
             .show()
     }
 
     private fun confirmUninstall(ext: ExtensionManager.Extension) {
         if (stateOf(ext) == ExtensionManager.ExtState.NOT_DOWNLOADED) return
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.ext_uninstall_title))
-            .setMessage(getString(R.string.ext_uninstall_msg, ext.name))
-            .setPositiveButton(getString(R.string.ext_dialog_uninstall)) { _, _ ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(getString(R.string.ext_uninstall_title))
+            .message(getString(R.string.ext_uninstall_msg, ext.name))
+            .positive(getString(R.string.ext_dialog_uninstall), destructive = true) {
                 if (linuxMode) {
                     linuxRemove(ext)
                 } else {
@@ -1548,7 +1549,7 @@ class ExtensionStoreActivity : ThemedActivity() {
                     refreshRow(ext)
                 }
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -1556,9 +1557,9 @@ class ExtensionStoreActivity : ThemedActivity() {
     private fun confirmReinstall(ext: ExtensionManager.Extension) {
         if (stateOf(ext) == ExtensionManager.ExtState.NOT_DOWNLOADED) return
         val installPresence = installedPresence(ext)
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.ext_reinstall_title))
-            .setMessage(
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(getString(R.string.ext_reinstall_title))
+            .message(
                 if (linuxMode)
                     getString(R.string.ext_linux_reinstall_msg, ext.name,
                         (LinuxExtensionBridge.resolvePackages(
@@ -1568,23 +1569,23 @@ class ExtensionStoreActivity : ThemedActivity() {
                         ) ?: LinuxExtensionBridge.packagesOf(ext.packages, linuxFamily)).joinToString(" + "))
                 else getString(R.string.ext_reinstall_msg, ext.name, ext.packages.joinToString(" + "))
             )
-            .setPositiveButton(getString(R.string.ext_dialog_reinstall)) { _, _ ->
+            .positive(getString(R.string.ext_dialog_reinstall), destructive = true) {
                 if (linuxMode) {
                     linuxInstall(ext)   // apk has no "re-download": add again and it overwrites
-                    return@setPositiveButton
+                    return@positive
                 }
-                Toast.makeText(this, getString(R.string.ext_reinstall_start, ext.name), Toast.LENGTH_SHORT).show()
+                notice(getString(R.string.ext_reinstall_start, ext.name))
                 runCatching { manager.enqueue(ext) }
                     .onFailure { e ->
-                        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                            .setTitle(getString(R.string.ext_download_failed, ext.name))
-                            .setMessage(e.message ?: getString(R.string.ext_unknown_error))
-                            .setPositiveButton(android.R.string.ok, null)
-                            .show()
+                        app.dsh.mobile.ui.DshDialog(this)
+                        .title(getString(R.string.ext_download_failed, ext.name))
+                        .message(e.message ?: getString(R.string.ext_unknown_error))
+                        .positive(R.string.ob_got_it)
+                        .show()
                     }
                 refreshRow(ext)
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .negative(R.string.action_cancel)
             .show()
     }
 

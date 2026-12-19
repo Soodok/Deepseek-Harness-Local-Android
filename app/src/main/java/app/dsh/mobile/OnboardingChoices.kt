@@ -1,6 +1,14 @@
 package app.dsh.mobile
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.security.KeyStore
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 /**
  * 引导页里做的、要在引导结束后才生效的选择。
@@ -18,6 +26,9 @@ object OnboardingChoices {
     /** 待写入引擎凭据库的 DeepSeek key：单独一个文件，写进引擎后整个删掉 */
     private const val SECRET_PREFS = "onboarding_pending_secret"
     private const val KEY_PENDING_DEEPSEEK = "deepseek_api_key"
+    private const val ENCRYPTED_KEY = "pending_key_v2"
+    private const val KEYSTORE = "AndroidKeyStore"
+    private const val CIPHER = "AES/GCM/NoPadding"
 
     /**
      * 模型怎么接（2026-12 用户要求三选一 + 稍后）：
@@ -71,15 +82,47 @@ object OnboardingChoices {
      * 写进 `$DSH_HOME/.credentials.yaml`。为什么不当场写：引导时运行时可能还没解压完、DSH_HOME
      * 不一定存在；而引擎运行中改这个文件，既会和它的原子写锁抢，它内存里的凭据也不会刷新。
      */
-    fun setPendingDeepSeekKey(ctx: Context, key: String) {
-        // commit 而不是 apply：紧接着就要进主界面启动引擎，异步落盘可能还没写完就被读
-        secret(ctx).edit().putString(KEY_PENDING_DEEPSEEK, key.trim()).commit()
+    @Synchronized
+    fun setPendingDeepSeekKey(ctx: Context, key: String): Boolean {
+        if (!looksLikeApiKey(key)) return false
+        return runCatching {
+            val cipher = Cipher.getInstance(CIPHER)
+            cipher.init(Cipher.ENCRYPT_MODE, stagingKey(create = true))
+            check(cipher.iv.size == 12)
+            val encrypted = cipher.iv + cipher.doFinal(key.trim().toByteArray())
+            secret(ctx).edit().remove(KEY_PENDING_DEEPSEEK)
+                .putString(ENCRYPTED_KEY, Base64.getEncoder().encodeToString(encrypted)).commit()
+        }.getOrDefault(false)
     }
 
-    fun pendingDeepSeekKey(ctx: Context): String? =
-        secret(ctx).getString(KEY_PENDING_DEEPSEEK, null)?.takeIf { it.isNotBlank() }
+    private fun stagingKey(create: Boolean): SecretKey {
+        val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+        (store.getKey(SECRET_PREFS, null) as? SecretKey)?.let { return it }
+        check(create)
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
+        generator.init(
+            KeyGenParameterSpec.Builder(SECRET_PREFS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256).build(),
+        )
+        return generator.generateKey()
+    }
+
+    @Synchronized
+    fun pendingDeepSeekKey(ctx: Context): String? {
+        val prefs = secret(ctx)
+        // Existing installs may still have a value queued by the previous version.
+        val encoded = prefs.getString(ENCRYPTED_KEY, null)
+            ?: return prefs.getString(KEY_PENDING_DEEPSEEK, null)?.takeIf { it.isNotBlank() }
+        val raw = Base64.getDecoder().decode(encoded)
+        val cipher = Cipher.getInstance(CIPHER)
+        cipher.init(Cipher.DECRYPT_MODE, stagingKey(create = false), GCMParameterSpec(128, raw, 0, 12))
+        return String(cipher.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
+    }
 
     /** 写进凭据库后（或确认写不进去后）删掉暂存：key 不在两处长期并存 */
+    @Synchronized
     fun clearPendingDeepSeekKey(ctx: Context) {
         secret(ctx).edit().clear().commit()
         runCatching { ctx.deleteSharedPreferences(SECRET_PREFS) }

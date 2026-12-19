@@ -52,8 +52,8 @@ const CRITICAL_ROWS = {
   "storage-domain": "@deepseek-ai/dsh-storage-domain",
   "session-persistence-jsonl": "@deepseek-ai/dsh-session-persistence-jsonl",
 };
-// 被禁用或缺失的关键行没有 Loader entry 可供归因。补充合成行失败，
-// 这样 PluginRecovery 仍能按 id 匹配禁用了对应内置行的第三方 patch。
+// 只关联已有的失败行。服务缺失不能证明提供方或其所有依赖都加载失败；
+// PluginRecovery 会按 failedEntries 的 id 或包名直接摘掉匹配的第三方 bundle。
 const SERVICE_ROWS = {
   typert: [["typert", CRITICAL_ROWS.typert]],
   typertGateway: [["typert-gateway", CRITICAL_ROWS["typert-gateway"]], ["typert", CRITICAL_ROWS.typert]],
@@ -129,14 +129,14 @@ function writeMarker(value) {
  * @returns {string} 安全、可写日志的错误摘要。
  */
 function scrubError(error) {
-  if (!error || typeof error !== "object") return "";
-  const raw = String(error.stack || error.message || error) || "";
+  if (error == null) return "";
+  const raw = String(error.stack || error.message || error);
   const masked = raw
     // 常见密钥形态：sk-xxx / ghp_xxx / 长十六进制
     .replace(/(?<![A-Za-z0-9])(sk|ghp|gho|ghs)[-_][A-Za-z0-9_-]{8,}/g, "$1_***")
     .replace(/(?<![A-Za-z0-9])[A-Fa-f0-9]{32,}(?![A-Za-z0-9])/g, "***")
     // key: "..." / token=...
-    .replace(/((?:api[_-]?key|token|secret|password)\s*[:=]\s*["']?)[^\s"',}]{6,}/gi, "$1***");
+    .replace(/((?:api[_-]?key|token|secret|password)["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s"',}]+)/gi, "$1***");
   return masked.length > 2048 ? masked.slice(0, 2048) + "…(truncated)" : masked;
 }
 
@@ -148,9 +148,8 @@ function scrubError(error) {
  * `resolveReceiverContext()` 拿子 context、再在那上面 get，而探针查的是根 context
  * —— 服务在根 context 里存在，不代表网关那条解析路径能取到它。
  *
- * 这里问的是后端自己的 `capability()`：能返回 `kind` 就说明 apply() 真的跑完了、
- * 后端对象是活的（不是只剩一个注册表占位）。返回空串表示正常；否则返回一段
- * 可直接写进 marker 的根因描述。
+ * 两版控制器都在 `capability()` 的返回值上调用 list/createDirectory，
+ * 因此仅检查后端实例上的同名方法会漏报。这里不执行文件操作。
  *
  * @param {unknown} ctx - 宿主 context。
  * @returns {string} 空串（正常）或诊断文本。
@@ -167,7 +166,11 @@ function probeDirectoryPicker(ctx) {
     if (kind !== "browse") {
       return `directoryPicker capability is "${kind || "unknown"}" but Android needs "browse" (overlay not applied?)`;
     }
-    if (typeof picker.list !== "function") return "directoryPicker.has no list()";
+    for (const method of ["list", "createDirectory"]) {
+      if (typeof capability[method] !== "function") {
+        return `directoryPicker.capability() has no ${method}()`;
+      }
+    }
     return "";
   } catch (error) {
     return `directoryPicker probe failed: ${error?.message || error}`;
@@ -184,11 +187,8 @@ function probeDirectoryPicker(ctx) {
  * 被激活**，但它在根 context 里可能仍留着一个注册表占位，于是 `ctx.get()` 有值、
  * 网关 `resolveReceiverContext()` 之后却取不到。
  *
- * 判据取自 controller 自己的实现（`lib/index.js` 的 `requireCapability`）：
- *   · `list()` / `createDirectory()` 要 `browse` 能力 —— Android 上就该是 browse；
- *   · `pick()` 要 `native` 能力 —— Android **故意没有** native（无 DISPLAY/zenity），
- *     所以 pick 抛 `directory-picker/unavailable` 是**预期行为，不是缺陷**。
- * 因此这里只验 list/createDirectory 需要的 browse 路径，不去碰 pick。
+ * 后端的 browse 能力由 probeDirectoryPicker 单独检查。重复检查会把后端故障
+ * 误归因给 workspace-controller。这里只看控制器接口，Android 不调用原生 pick。
  *
  * 返回空串表示正常；否则返回可直接写进 marker 的根因描述。
  *
@@ -205,20 +205,6 @@ function probeDirectoryPickerController(ctx) {
         return `directoryPickerController has no ${method}() (not activated?)`;
       }
     }
-    // 后端能力：controller 的 list/createDirectory 都走 requireCapability("browse")。
-    // 拿不到 directoryPicker 时 controller 的 inject 就不满足 —— 这里直接点名，
-    // 比网关那句 "service unavailable" 更能定位。
-    const picker = safeGet(ctx, "directoryPicker");
-    if (picker === void 0) {
-      return "directoryPickerController is present but its injected directoryPicker is missing";
-    }
-    if (typeof picker.capability !== "function") {
-      return "directoryPickerController cannot verify: directoryPicker has no capability()";
-    }
-    const kind = String(picker.capability()?.kind || "");
-    if (kind !== "browse") {
-      return `directoryPickerController would reject list()/createDirectory(): needs "browse" but picker serves "${kind || "unknown"}"`;
-    }
     return "";
   } catch (error) {
     return `directoryPickerController probe failed: ${error?.message || error}`;
@@ -231,61 +217,58 @@ function inspect(ctx, options = {}) {
   const timedOut = options.timedOut === true;
   const loader = getLoader(ctx);
   const entries = loader && typeof loader.entries === "function" ? [...loader.entries()] : [];
-  // 超时窗口内仍无 fiber 的 entry 归入 pending（不参与失败判定）
-  const isPending = (entry) =>
-    timedOut && entry.fiber === void 0 && !entry.disabled && !entry.options?.group;
-  const failedEntries = entries
-    .filter((entry) => {
-      if (entry.disabled || entry.options?.group) return false;
-      // import 失败没有 fiber；插件 init 抛错则保留 fiber，但 Cordis
-      // 将其状态置为 3 并保存 _error。两种情况都表示 entry 不可用。
-      //
-      // ⚠️ 但「没有 fiber」在超时窗口里也可能只是**还没加载完**（Cordis 的
-      // Entry.fiber 是在 await import() 成功之后才赋值）。这类必须排除，
-      // 否则慢设备上正常插件会被误判、被 PluginRecovery 摘掉。
-      if (isPending(entry)) return false;
-      return entry.fiber === void 0 || entry.fiber.state === 3 || entry.fiber?._error !== void 0;
-    })
-    .map((entry) => ({
+  const failedEntries = [];
+  const pendingEntries = [];
+  const disabledEntries = [];
+  for (const entry of entries) {
+    if (entry.options?.group || entry.parent?.ctx?.fiber?.uid === null) continue;
+    const row = {
       id: String(entry.options?.id || entry.id || ""),
       name: String(entry.options?.name || ""),
-      error: scrubError(entry.fiber?._error),
-    }));
-  // pending 项单独列出：供诊断，但不进入 failedEntries（不被隔离）
-  const pendingEntries = entries.filter(isPending).map((entry) => ({
-    id: String(entry.options?.id || entry.id || ""),
-    name: String(entry.options?.name || ""),
-  }));
-  const criticalMismatches = entries
-    .filter((entry) => Object.hasOwn(CRITICAL_ROWS, entry.options?.id || ""))
-    .filter((entry) => entry.options?.name !== CRITICAL_ROWS[entry.options.id])
-    .map((entry) => ({
-      id: String(entry.options?.id || ""),
-      name: String(entry.options?.name || ""),
-      error: `critical row must be ${CRITICAL_ROWS[entry.options.id]}`,
-    }));
-  failedEntries.push(...criticalMismatches);
-  const missingServices = REQUIRED_SERVICES.filter((service) => safeGet(ctx, service) === void 0);
-  for (const service of missingServices) {
-    const rows = SERVICE_ROWS[service] || [];
-    for (const [id, name] of rows) {
-      if (failedEntries.some((entry) => entry.id === id)) continue;
-      // v1.4.3（用户反馈「数据迁移完成后 directoryPickerController is unavailable」）：
-      // 只报「required service X is unavailable」时，用户和我们都无法知道**为什么**。
-      // 这里把该行自己的 fiber 错误一并带出 —— 若是 workspace/storage 起不来导致
-      // 服务缺失，根因（scandir EACCES、软链失效、注册表损坏…）就直接可见。
-      const owner = entries.find((entry) => entry.id === id);
-      const ownerError = owner?.fiber?._error
-        ? String(owner.fiber._error?.stack || owner.fiber._error?.message || owner.fiber._error)
-        : "";
-      failedEntries.push({
-        id,
-        name,
-        error: ownerError
-          ? `required service ${service} is unavailable; row error: ${ownerError}`
-          : `required service ${service} is unavailable`,
-      });
+    };
+    try {
+      // 0.3 的 getter 会解析 !!js 及父级禁用状态，不能按表达式对象的真值判断。
+      if (entry.disabled ?? entry.options?.disabled === true) {
+        disabledEntries.push(row);
+        continue;
+      }
+    } catch (error) {
+      failedEntries.push({ ...row, error: scrubError(`disabled expression failed: ${error}`) });
+      continue;
     }
+    const { fiber } = entry;
+    const state = fiber?.state;
+    // dsh-app-boot: 0 pending, 1 loading, 2 active, 3 failed, 4 disposed, 5 unloading.
+    const noImport = !fiber || state === 4;
+    if ((timedOut && noImport) || state === 0 || state === 1 || state === 5) {
+      pendingEntries.push(row);
+      continue;
+    }
+    const problems = [];
+    if (Object.hasOwn(CRITICAL_ROWS, row.id) && row.name !== CRITICAL_ROWS[row.id]) {
+      problems.push(`critical row must be ${CRITICAL_ROWS[row.id]}`);
+    }
+    if (noImport) problems.push("failed to import");
+    else if (state === 3 || (state === void 0 && fiber._error != null)) {
+      problems.push(scrubError(fiber._error) || "plugin activation failed");
+    }
+    if (problems.length) failedEntries.push({ ...row, error: problems.join("; ") });
+  }
+  const missingServices = REQUIRED_SERVICES.filter((service) =>
+    (service === "loader" ? loader : safeGet(ctx, service)) === void 0);
+  for (const service of missingServices) {
+    for (const [id, name] of SERVICE_ROWS[service] || []) {
+      const failed = failedEntries.find((row) => row.id === id && row.name === name);
+      if (failed) failed.error += `; required service ${service} is unavailable`;
+    }
+  }
+  function reportProbe(service, problem) {
+    if (!missingServices.includes(service)) missingServices.push(service);
+    const [[id, name]] = SERVICE_ROWS[service];
+    if (pendingEntries.some(row => row.id === id) || disabledEntries.some(row => row.id === id)) return;
+    const existing = failedEntries.find(row => row.id === id);
+    if (existing) existing.error = scrubError(`${existing.error}; ${problem}`);
+    else failedEntries.push({ id, name, error: scrubError(problem) });
   }
   // v1.5.0（issue #76）：服务**在**注册表里也不代表能用。报告人的设备上探针 ok、
   // 网关却报 `directoryPickerController is unavailable` —— 两者能同时成立，因为
@@ -293,21 +276,13 @@ function inspect(ctx, options = {}) {
   // 所以这里不管 service 是否 missing，都对 picker 做一次功能性探测。
   const pickerProblem = probeDirectoryPicker(ctx);
   if (pickerProblem) {
-    const id = "android-directory-picker";
-    const name = CRITICAL_ROWS[id];
-    const existing = failedEntries.find((entry) => entry.id === id);
-    if (existing) existing.error = `${existing.error}; ${pickerProblem}`;
-    else failedEntries.push({ id, name, error: pickerProblem });
+    reportProbe("directoryPicker", pickerProblem);
   }
   // 第二半（issue #76 原文报错涉及的对象）：controller 与后端是两个独立服务，
   // 后端正常不代表 controller 激活成功 —— 见 probeDirectoryPickerController 注释。
   const controllerProblem = probeDirectoryPickerController(ctx);
   if (controllerProblem) {
-    const id = "workspace-controller";
-    const name = CRITICAL_ROWS[id];
-    const existing = failedEntries.find((entry) => entry.id === id);
-    if (existing) existing.error = `${existing.error}; ${controllerProblem}`;
-    else failedEntries.push({ id, name, error: controllerProblem });
+    reportProbe("directoryPickerController", controllerProblem);
   }
   const profile = safeGet(ctx, "profileContext");
   const bundles = Array.isArray(profile?.startedBundles) ? profile.startedBundles.map(String) : [];
@@ -320,6 +295,7 @@ function inspect(ctx, options = {}) {
     // timedOut 只用于诊断与日志，不参与 ok —— 否则慢设备永远报 degraded。
     timedOut,
     pendingEntries,
+    disabledEntries,
     ok: missingServices.length === 0 && failedEntries.length === 0,
     missingServices,
     failedEntries,
@@ -338,10 +314,12 @@ function inspect(ctx, options = {}) {
 function apply(ctx) {
   const started = Date.now();
   let finished = false;
+  let retryAt = 0;
   let timer;
   const check = () => {
     if (finished) return;
     try {
+      if (retryAt && Date.now() < retryAt) return;
       const loader = getLoader(ctx);
       const tasks = loader && typeof loader.getTasks === "function" ? loader.getTasks() : [];
       const elapsed = Date.now() - started;
@@ -356,9 +334,19 @@ function apply(ctx) {
       // 现在超时后仍然 inspect（报告当前状态），但**标记 timedOut 并跳过失败判定**：
       // 未完成的 entry 归入 pending，由 PluginRecovery 忽略，绝不据此隔离插件。
       const timedOut = tasks.length > 0;
+      // Slow imports can outlive the first marker. Refresh only while there
+      // is unresolved evidence, and stop all timers after the recovery window.
+      if (timedOut && retryAt && elapsed < 60000) {
+        retryAt = Date.now() + 2000;
+        return;
+      }
+      const marker = inspect(ctx, { timedOut });
+      if ((timedOut || !marker.ok) && elapsed < 60000) {
+        retryAt = Date.now() + 3000;
+        return;
+      }
       finished = true;
       if (timer !== void 0) clearInterval(timer);
-      inspect(ctx, { timedOut });
     } catch (error) {
       // 兜底：探针跑在定时器回调里，任何未捕获异常都会直接带崩引擎进程
       // （→ 监督器重启 → 再崩 → 无限重启循环）。这里吞掉并只写日志。

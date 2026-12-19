@@ -928,7 +928,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
       '时间：' + DateTime.now().toIso8601String(),
       '连接：' + status + (state.needsResync ? '（需要重新同步）' : ''),
       '运行环境：' + host.runtimeLabel + ' · ' + host.state,
-      '传输：' + (transport.isFixture ? '演示（fixture）' : '本机引擎'),
+      '传输：' + (transport.isFixture ? '演示（fixture）' : host.runtimeMode == 'remote' ? 'Remote Hub' : '本机引擎'),
       '代次：' +
           state.generation.toString() +
           ' · 下一序号：' +
@@ -1055,10 +1055,10 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
       case HeaderCardKind.web:
         widget.onOpenWebFallback?.call();
       case HeaderCardKind.settings:
-        unawaited(showSettingsHome(context, controller));
+        unawaited(showSettingsHome(context, widget.hostInfo?.runtimeMode == 'remote' ? null : controller));
       case HeaderCardKind.page:
         unawaited(
-          showSettingsDestination(context, card.destination!, chat: controller),
+          showSettingsDestination(context, card.destination!, chat: widget.hostInfo?.runtimeMode == 'remote' ? null : controller),
         );
       case HeaderCardKind.model:
         unawaited(showModelSelector(context, controller));
@@ -1119,6 +1119,11 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
   /// reported by the panel's own controls, not by this receipt.
   Future<ChatActionReport> _openRuntimePanel() async {
     if (!mounted) return const ChatActionReport(ok: false, message: '页面已经关闭');
+    final device = SessionDeviceScope.maybeOf(context);
+    if (device?.remoteName != null) {
+      device!.open();
+      return const ChatActionReport(ok: true, message: '已打开设备列表');
+    }
     if (Navigator.maybeOf(context) == null) {
       return const ChatActionReport(
         ok: false,
@@ -1130,6 +1135,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
       opening = showRuntimePanel(
         context,
         hostInfo: widget.hostInfo,
+        onSwitchDevice: device?.open,
         isFixture: widget.controller.transport.isFixture,
         isConversationBusy: () => widget.controller.isBusy,
         onOpenWebFallback: widget.onOpenWebFallback,
@@ -1167,6 +1173,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
     SettingsDestination destination,
   ) async {
     if (!mounted) return const ChatActionReport(ok: false, message: '页面已经关闭');
+    if (widget.hostInfo?.runtimeMode == 'remote') return _openRuntimePanel();
     if (Navigator.maybeOf(context) == null) {
       return ChatActionReport(ok: false, message: '无法打开${destination.title}');
     }
@@ -1184,6 +1191,8 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
       animation: _chromeSignal,
       builder: (context, _) {
         final state = widget.controller.state;
+        final device = SessionDeviceScope.maybeOf(context);
+        final remote = device?.remoteName != null;
         final firstPrompt = state.messages
             .where((m) => m.role == ChatRole.user)
             .map((m) => m.text)
@@ -1219,7 +1228,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
           onOpenSession: widget.onOpenSession,
           sessionsLabel: '会话列表',
           onNewSession: widget.onNewSession,
-          onOpenSettings: () => showSettingsHome(context, widget.controller),
+          onOpenSettings: () => showSettingsHome(context, remote ? null : widget.controller),
           onOpenEngineSessions: widget.onOpenEngineSessions,
           onShowcase:
               widget.controller.transport is FixtureTransport &&
@@ -1291,7 +1300,7 @@ class _ChatShellState extends State<ChatShell> with WidgetsBindingObserver {
                   ),
                 ),
                 composer: Composer(
-                  sharedSessionId: widget.currentSessionId,
+                  sharedSessionId: remote ? null : widget.currentSessionId,
                   controller: widget.controller,
                   availableHeight: viewport.maxHeight,
                   draft: _draft,
@@ -1460,6 +1469,7 @@ class _TopBar extends StatelessWidget {
     final palette = DshPalette.of(context);
     final strings = DshChatStrings.of(context);
     final fixture = controller.transport.isFixture;
+    final device = SessionDeviceScope.maybeOf(context);
     final actionColor = palette.inkSoft;
     // The session-list card does exactly what the menu button does.
     void activate(HeaderCard card, Rect anchor) {
@@ -1510,7 +1520,18 @@ class _TopBar extends StatelessWidget {
                       ),
                       const SizedBox(width: 2),
                       Expanded(
-                        child: OverflowTitle(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                          if (device?.remoteName != null)
+                            GestureDetector(
+                              onTap: device!.open,
+                              child: Text('远程 · ${device.remoteName}',
+                                style: TextStyle(color: palette.inkSoft, fontSize: DshTokens.of(context).text.meta),
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                            ),
+                          OverflowTitle(
                           key: const ValueKey('conversation-title'),
                           text: title,
                           style: TextStyle(
@@ -1519,6 +1540,8 @@ class _TopBar extends StatelessWidget {
                             letterSpacing: -.1,
                             color: palette.ink,
                           ),
+                          ),
+                          ],
                         ),
                       ),
                       if (fixture)

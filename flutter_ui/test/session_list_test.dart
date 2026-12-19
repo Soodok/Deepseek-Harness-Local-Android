@@ -201,6 +201,8 @@ void main() {
     ) async {
       await pump(tester);
       expect(find.text('4'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('sessions-search-open')));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('sessions-search')),
         '发布',

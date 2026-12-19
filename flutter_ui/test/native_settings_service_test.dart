@@ -5,7 +5,8 @@ import 'package:dsh_native_chat/src/transport/dsh_rpc_connection.dart';
 import 'package:dsh_native_chat/src/transport/native_settings_service.dart';
 
 class FakeRpc extends DshRpcConnection {
-  FakeRpc() : super(webUrl: 'http://127.0.0.1:1234/?token=test');
+  FakeRpc({String url = 'http://127.0.0.1:1234/?token=test'}) : super(webUrl: url);
+  bool officialKey = false;
   final updates = StreamController<Map<String, Object?>>.broadcast();
   final calls = <({String endpoint, Map<String, Object?> args})>[];
   Map<String, Object?> state = {
@@ -22,6 +23,19 @@ class FakeRpc extends DshRpcConnection {
   @override
   Future<Object?> call(String endpoint, Map<String, Object?> args) async {
     calls.add((endpoint: endpoint, args: args));
+    if (endpoint == 'credentials/set' || endpoint == 'credentials/unset') {
+      officialKey = endpoint == 'credentials/set';
+      return null;
+    }
+    if (endpoint == 'credentials/describe') {
+      return {
+        'DEEPSEEK_API_KEY': {
+          'configured': officialKey,
+          'writable': true,
+          if (officialKey) 'source': 'file',
+        },
+      };
+    }
     if (endpoint == 'account/startSignIn') {
       if (startGate != null) return startGate!.future;
       state = {
@@ -66,6 +80,36 @@ class FakeRpc extends DshRpcConnection {
 }
 
 void main() {
+  test('official key goes to the local built-in reference, not sign-in', () async {
+    final rpc = FakeRpc();
+    final service = NativeSettingsService(
+      rpc: rpc,
+      callbackOrigin: Uri.parse('http://127.0.0.1:1234'),
+      openBrowser: (_) async => throw StateError('unexpected browser'),
+    );
+    expect((await service.officialKeyStatus()).configured, isFalse);
+    await expectLater(service.saveOfficialKey(' '), throwsArgumentError);
+    expect((await service.saveOfficialKey('  example-only  ')).stored, isTrue);
+    expect(rpc.calls[1].args, {'ref': 'DEEPSEEK_API_KEY', 'value': 'example-only'});
+    expect((await service.removeOfficialKey()).configured, isFalse);
+    expect(rpc.calls.map((e) => e.endpoint), [
+      'credentials/describe', 'credentials/set', 'credentials/describe',
+      'credentials/unset', 'credentials/describe',
+    ]);
+    await service.close();
+  });
+  test('the target peer, not just the callback URL, must be local', () async {
+    final rpc = FakeRpc(url: 'https://remote.example/?token=test');
+    final service = NativeSettingsService(
+      rpc: rpc,
+      callbackOrigin: Uri.parse('http://127.0.0.1:1234'),
+      openBrowser: (_) async => false,
+    );
+    await expectLater(service.saveOfficialKey('example-only'), throwsStateError);
+    await expectLater(service.removeOfficialKey(), throwsStateError);
+    expect(rpc.calls, isEmpty);
+    await service.close();
+  });
   test(
     'cancellation during initialization cancels the eventual named attempt',
     () async {

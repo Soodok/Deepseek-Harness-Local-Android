@@ -214,13 +214,19 @@ void main() {
     expect(logoutCount, 1);
   });
 
-  testWidgets('token card follows the account identity without a large gap', (
+  testWidgets('settings follow the account identity without a large gap', (
     tester,
   ) async {
     await _pumpNarrowLarge(tester, _settings());
 
     final account = tester.getRect(find.text('登录 DeepSeek'));
+    final first = tester.getRect(
+      find.byKey(const ValueKey('settings-destination-models')),
+    );
     final token = tester.getRect(find.text('Token 记录'));
-    expect(token.top - account.bottom, lessThanOrEqualTo(96));
+    // Decision 4: the directory follows the account directly; the token
+    // record is the last section of the page.
+    expect(first.top - account.bottom, lessThanOrEqualTo(96));
+    expect(token.top, greaterThan(first.bottom));
   });
 }

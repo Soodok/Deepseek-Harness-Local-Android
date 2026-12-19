@@ -17,6 +17,22 @@ abstract final class DshFloatingPanel {
 /// The panel on screen, if any: only one floats at a time.
 DshPopupRoute<Object?>? _openPanel;
 
+/// Closes the panel on screen before another opens. On top it dissolves
+/// (same null result as before); covered by something else it goes at once.
+/// It used to be removed in one frame, so the old panel blinked out under
+/// the new one.
+void _closePrevious() {
+  final previous = _openPanel;
+  if (previous == null || !previous.isActive) return;
+  final navigator = previous.navigator;
+  if (navigator == null) return;
+  if (previous.isCurrent) {
+    navigator.pop();
+  } else {
+    navigator.removeRoute(previous);
+  }
+}
+
 /// Floats a glass panel for a quick choice or a glance, as wide as [anchor]
 /// (at least [DshFloatingPanel.minWidth], kept inside the screen) and
 /// [DshMotion.travel] from it on [side]. An outside tap or back closes
@@ -30,10 +46,7 @@ Future<T?> showDshFloatingPanel<T>(
 }) {
   final navigator = Navigator.of(context);
   final motion = DshTokens.of(context).motion;
-  final previous = _openPanel;
-  if (previous != null && previous.isActive) {
-    previous.navigator?.removeRoute(previous);
-  }
+  _closePrevious();
   final below = side == DshPanelSide.below;
   final route = DshPopupRoute<T>(
     motion: motion,
@@ -62,10 +75,7 @@ Future<T?> showDshBottomPanel<T>(
 }) {
   final navigator = Navigator.of(context);
   final motion = DshTokens.of(context).motion;
-  final previous = _openPanel;
-  if (previous != null && previous.isActive) {
-    previous.navigator?.removeRoute(previous);
-  }
+  _closePrevious();
   final route = DshPopupRoute<T>(
     motion: motion,
     pageBuilder: (context) => SafeArea(
@@ -142,12 +152,18 @@ class _PanelPlacement extends StatelessWidget {
           bottom: below ? null : screen.height - anchor.top + gap,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: math.max(room, minHeight)),
-            // Ink lands on a Material inside the glass, above its fill.
-            child: GlassPanel(
-              radius: t.radius.lg,
-              child: Material(
-                type: MaterialType.transparency,
-                child: builder(context),
+            // The shadow may spread to the sides and away from the anchor, but
+            // never back over it: a panel under the top bar used to cast its
+            // shadow up across the bar.
+            child: ClipRect(
+              clipper: _AwayFromAnchor(below: below),
+              // Ink lands on a Material inside the glass, above its fill.
+              child: GlassPanel(
+                radius: t.radius.lg,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: builder(context),
+                ),
               ),
             ),
           ),
@@ -155,4 +171,20 @@ class _PanelPlacement extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Clips at the edge facing the anchor only; elsewhere leaves room for the
+/// glass shadow.
+class _AwayFromAnchor extends CustomClipper<Rect> {
+  const _AwayFromAnchor({required this.below});
+  final bool below;
+  static const _room = 48.0;
+
+  @override
+  Rect getClip(Size size) => below
+      ? Rect.fromLTRB(-_room, 0, size.width + _room, size.height + _room)
+      : Rect.fromLTRB(-_room, -_room, size.width + _room, size.height);
+
+  @override
+  bool shouldReclip(_AwayFromAnchor old) => old.below != below;
 }

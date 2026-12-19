@@ -222,7 +222,7 @@ if inst:
     # 子串判据会因多了 option, 而假红；语义是「循环体内每轮重新核对 missing」。
     _loop_start = inst.find("while (missing.isNotEmpty()")
     _loop_body = inst[_loop_start:inst.find("// ⑥ 最后核对", _loop_start)] if _loop_start >= 0 else ""
-    chk("verifyAptInstalled(" in _loop_body and "missing = verifyAptInstalled(" in _loop_body,
+    chk(re.search(r"missing\s*=\s*verifyAptInstalled\((?:option,\s*)?packages\)", _loop_body) is not None,
         "E1d 每轮都重新核对（不能只在循环外查一次）")
     # 循环体内必须**同时**有 dpkg -i 与 configure
     loop = inst[inst.find("while (missing.isNotEmpty()"):]

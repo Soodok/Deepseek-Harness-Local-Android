@@ -74,12 +74,18 @@ prov_roots = re.findall(r'assetRoot\s*=\s*"([a-z0-9-]+)"', prov)
 # 全文搜会把「表里少一行、别处还有一处」判成齐全（实测踩过这个假通过）。
 # 只取 bundledProfilePlugins 那张表内部 —— pluginOverrides 里有同名条目，
 # 全文搜会把「表里少一行、别处还有一处」判成齐全（实测踩过这个假通过）。
-TB_RE = "val bundledProfilePlugins:[^=]*=\s*listOf\((.{0,1200}?)\)\n"
+TB_RE = r"val bundledProfilePlugins:[^=]*=\s*listOf\((.{0,1200}?)\)\n"
 m_tbl = re.search(TB_RE, gradle, re.S)
 tbl_src = m_tbl.group(1) if m_tbl else ""
 gradle_pairs = re.findall(r'"([a-z0-9-]+)"\s+to\s+[A-Za-z]+', tbl_src)
 check("A1 REGISTRY 含 mobile-layout", "mobile-layout" in prov_roots, str(prov_roots))
 check("A2 REGISTRY 含 solution-explorer", "solution-explorer" in prov_roots, str(prov_roots))
+check("A2b REGISTRY 含 remote-hub", "remote-hub" in prov_roots, str(prov_roots))
+check("A2c remote-hub 首装默认关闭且保持初装后用户状态",
+      re.search(r'pkg = REMOTE_HUB_PKG[\s\S]{0,180}?assetRoot = "remote-hub"[\s\S]{0,180}?enabledOnFirstRun = \{ app\.dsh\.mobile\.DshApp\.remoteHubEnabled\(it\) \}',
+                prov) is not None)
+check("A2d remote-hub 状态通过 profile bundles 判断",
+      "fun isRemoteHubEnabled(" in prov and "fun isRemoteHubInstalled(" in prov)
 check("A3 gradle 的 bundledProfilePlugins 覆盖同一批",
       set(prov_roots) == set(gradle_pairs),
       "prov=%s gradle=%s" % (sorted(prov_roots), sorted(gradle_pairs)))
@@ -100,6 +106,7 @@ check("B3 build-apk 依赖该 job",
 ASSET_TO_PROP = {
     "mobile-layout": "mobileLayoutTgzDir",
     "solution-explorer": "solutionExplorerTgzDir",
+    "remote-hub": "remoteHubTgzDir",
 }
 for root in prov_roots:
     prop = ASSET_TO_PROP.get(root)
@@ -126,6 +133,8 @@ check("C6 CI 调用的是这个脚本",
 check("C7 旧脚本不再被 CI 引用",
       "pack-mobile-layout.sh" not in ci,
       "两个脚本并存会让 CI 打出不同的资产布局")
+check("C8 矩阵变量缺省时使用工作流固定版本",
+      'vars[matrix.version_var] || env[matrix.version_var]' in ci)
 
 print("== D. 升级绕开 pnpm ==")
 check("D1 升级走 extractTgzInto",

@@ -29,7 +29,19 @@ internal class MemoryEntryAdapter(private val ctx: Context) : BaseAdapter() {
         val misses: Int,
         val steps: Int,
         val lastUsed: Long,
+        val failure: String = "",
     ) {
+        fun matches(search: String, filter: Int): Boolean {
+            if (!pkg.contains(search, true) && !title.contains(search, true) && !intent.contains(search, true)) return false
+            if (state == STATE_DISABLED) return filter == 0 || filter == 4
+            return when (filter) {
+                1 -> hits >= 2 && state == STATE_ACTIVE && !pending
+                2 -> pending && state != STATE_SUSPECT
+                3 -> state == STATE_SUSPECT
+                else -> filter == 0
+            }
+        }
+
         /** 列表展示名：title 为空时退化成 intent（派生签名也比空白强）。 */
         val display: String get() = title.ifBlank { intent }
     }
@@ -52,8 +64,12 @@ internal class MemoryEntryAdapter(private val ctx: Context) : BaseAdapter() {
         val row = rows[position]
 
         v.findViewById<TextView>(R.id.txtMemRowTitle).text = row.display
-        v.findViewById<TextView>(R.id.txtMemRowSub).text =
-            ctx.getString(R.string.mem_item_sub, row.pkg, row.steps, row.hits, row.misses)
+        v.findViewById<TextView>(R.id.txtMemRowSub).text = row.pkg
+        v.findViewById<TextView>(R.id.txtMemRecent).text = buildString {
+            append(ReplayUi.stats(ctx, row.steps, row.hits))
+            if (row.failure.isNotEmpty()) append(" · ").append(ctx.getString(ReplayUi.reason(row.failure)))
+            else if (row.lastUsed > 0) append(" · ").append(ReplayUi.relativeTime(ctx, row.lastUsed))
+        }
         applyBadge(ctx, v.findViewById(R.id.txtMemRowBadge), row.state, row.pending)
         return v
     }
@@ -66,9 +82,9 @@ internal class MemoryEntryAdapter(private val ctx: Context) : BaseAdapter() {
 
         /** 徽标的文案资源：pending 优先于 state 显示（待确认的条目还要人去标注）。 */
         fun badgeLabel(state: String, pending: Boolean): Int = when {
-            pending -> R.string.mem_badge_pending
-            state == STATE_SUSPECT -> R.string.mem_badge_suspect
             state == STATE_DISABLED -> R.string.mem_badge_disabled
+            state == STATE_SUSPECT -> R.string.fb_review
+            pending -> R.string.mem_badge_pending
             else -> R.string.mem_badge_active
         }
 
@@ -77,7 +93,7 @@ internal class MemoryEntryAdapter(private val ctx: Context) : BaseAdapter() {
             val fgAttr: Int
             val bgAttr: Int
             when {
-                pending || state == STATE_SUSPECT -> {
+                state == STATE_SUSPECT -> {
                     fgAttr = com.google.android.material.R.attr.colorOnErrorContainer
                     bgAttr = com.google.android.material.R.attr.colorErrorContainer
                 }

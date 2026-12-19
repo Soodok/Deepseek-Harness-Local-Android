@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'settings_detail_pages.dart';
+import 'settings_ui.dart';
 
 const _channel = MethodChannel('app.dsh.mobile/native_chat');
 typedef _Data = Map<Object?, Object?>;
@@ -118,25 +119,18 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage>
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<bool> _confirm(String title, String message, String action) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (dialog) => AlertDialog(
-          title: Text(title),
-          content: Text(message),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: Text(action),
-            ),
-          ],
-        ),
-      ) ??
-      false;
+  Future<bool> _confirm(
+    String title,
+    String message,
+    String action, {
+    bool danger = false,
+  }) => showSettingsConfirm(
+    context,
+    title: title,
+    message: message,
+    confirmLabel: action,
+    danger: danger,
+  );
 
   Future<void> _download(_Data info) => _run(() async {
     final args = {
@@ -159,7 +153,12 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage>
   });
 
   Future<void> _deleteApk(int version) => _run(() async {
-    final approved = await _confirm('删除安装包？', '需要安装时，可重新下载。', '确认删除');
+    final approved = await _confirm(
+      '删除安装包？',
+      '需要安装时，可重新下载。',
+      '确认删除',
+      danger: true,
+    );
     return approved && mounted
         ? _invoke('updateDeleteApk', {'versionCode': version})
         : 'cancelled';
@@ -181,26 +180,14 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage>
   });
 
   Future<void> _changeStrategy(String current) => _run(() async {
-    final value = await showDialog<String>(
-      context: context,
-      builder: (dialog) => SimpleDialog(
-        title: const Text('安装包策略'),
-        children: [
-          for (final mode in ['auto', 'keep'])
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(dialog, mode),
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(
-                  current == mode
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_unchecked,
-                ),
-                title: Text(_strategyLabel(mode)),
-              ),
-            ),
-        ],
-      ),
+    final value = await showSettingsChoice<String>(
+      context,
+      title: '安装包策略',
+      selected: current,
+      choices: [
+        for (final mode in ['auto', 'keep'])
+          SettingsChoice(mode, _strategyLabel(mode)),
+      ],
     );
     return mounted && value != null && value != current
         ? _setPreference('packageStrategy', value)
@@ -210,8 +197,27 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage>
   @override
   Widget build(BuildContext context) {
     final snapshot = _snapshot;
+    final canCheck =
+        snapshot != null &&
+        _canStart(snapshot) &&
+        !const {
+          'checking',
+          'downloading',
+          'verifying',
+          'installing',
+        }.contains(snapshot.object('app').text('phase'));
     return SettingsDetailPage(
       title: '升级',
+      actions: [
+        if (snapshot != null)
+          IconButton(
+            tooltip: '重新检查应用更新',
+            onPressed: canCheck
+                ? () => _run(() => _invoke('updateCheck'))
+                : null,
+            icon: const Icon(Icons.refresh),
+          ),
+      ],
       children: [
         if (_readFailed)
           SettingsGroup(
@@ -341,12 +347,15 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage>
         spacing: 8,
         runSpacing: 4,
         children: [
-          OutlinedButton(
-            onPressed: canStart
-                ? () => _run(() => _invoke('updateCheck'))
-                : null,
-            child: const Text('检查应用更新'),
-          ),
+          // An update is already offered or downloaded: the one thing to do
+          // is download / install it, so "check again" steps aside (L9).
+          if (!hasCandidate && downloaded <= 0)
+            OutlinedButton(
+              onPressed: canStart
+                  ? () => _run(() => _invoke('updateCheck'))
+                  : null,
+              child: const Text('检查应用更新'),
+            ),
           TextButton.icon(
             icon: const Icon(Icons.open_in_new),
             onPressed: _canEdit
@@ -380,7 +389,7 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage>
       if (info['runtimePrepare'] == true) '首次启动会准备运行时',
     ];
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -467,23 +476,22 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage>
         trailing: const Icon(Icons.chevron_right),
         onTap: _canEdit ? () => _changeStrategy(strategy) : null,
       ),
-      ListTile(
-        title: const Text('已忽略的版本'),
-        subtitle: Text(
-          ignoredVersion <= 0
-              ? '未忽略版本'
-              : (ignoredName.isEmpty ? '$ignoredVersion' : ignoredName),
+      // Only when a version is actually ignored: an empty "未忽略版本" row
+      // could not be acted on (L9).
+      if (ignoredVersion > 0)
+        ListTile(
+          title: const Text('已忽略的版本'),
+          subtitle: Text(
+            ignoredName.isEmpty ? '$ignoredVersion' : ignoredName,
+          ),
+          trailing: IconButton(
+            tooltip: '清除忽略',
+            icon: const Icon(Icons.clear),
+            onPressed: _canEdit
+                ? () => _run(() => _invoke('updateClearIgnored'))
+                : null,
+          ),
         ),
-        trailing: ignoredVersion <= 0
-            ? null
-            : IconButton(
-                tooltip: '清除忽略',
-                icon: const Icon(Icons.clear),
-                onPressed: _canEdit
-                    ? () => _run(() => _invoke('updateClearIgnored'))
-                    : null,
-              ),
-      ),
     ];
   }
 

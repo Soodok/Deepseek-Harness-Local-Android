@@ -19,16 +19,31 @@ class ModelGroupList extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onPick,
+    required this.header,
+    this.footer,
+    this.source,
   });
 
   final ChatController controller;
   final ValueChanged<ComposerModel> onPick;
+  final Widget header;
+  final Widget? footer;
+  final OfficialModelSource? source;
 
   @override
   State<ModelGroupList> createState() => _ModelGroupListState();
 }
 
 class _ModelGroupListState extends State<ModelGroupList> {
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   late final Set<String> _open = {
     if (_groups.isNotEmpty)
       _groups
@@ -38,99 +53,142 @@ class _ModelGroupListState extends State<ModelGroupList> {
                 ),
               )
               .firstOrNull
-              ?.name ??
-          _groups.first.name,
+              ?.id ??
+          _groups.first.id,
   };
 
-  List<({String name, List<ComposerModel> models})> get _groups {
+  List<({String id, String name, List<ComposerModel> models})> get _groups {
+    if (widget.source != null) return const [];
     final groups = <String, List<ComposerModel>>{};
     for (final model in widget.controller.models) {
       final name = model.group;
       if (name == null) return const [];
-      groups.putIfAbsent(name, () => []).add(model);
+      groups.putIfAbsent(model.providerId ?? name, () => []).add(model);
     }
     return [
       for (final entry in groups.entries)
-        (name: entry.key, models: entry.value),
+        (id: entry.key, name: entry.value.first.group!, models: entry.value),
     ];
   }
 
   @override
   Widget build(BuildContext context) {
     final groups = _groups;
-    if (groups.isEmpty) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [for (final model in widget.controller.models) _row(model)],
-      );
-    }
     final palette = DshPalette.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final group in groups) ...[
-          _GroupHeader(
-            key: ValueKey('model-group-' + group.name),
-            name: group.name,
-            count: group.models.length,
-            chosen: group.models
-                .where((m) => m.id == widget.controller.selectedModelId)
-                .firstOrNull
-                ?.label,
-            open: _open.contains(group.name),
-            // Browsing a group is not an outcome, so it stays silent.
-            onTap: () => setState(() {
-              if (!_open.remove(group.name)) _open.add(group.name);
-            }),
-          ),
-          // The rows unfold from under their header and fade in; closing
-          // folds them back. The old rows leave the tree once folded.
-          AnimatedSwitcher(
-            duration: DshTokens.of(context).motion.base,
-            reverseDuration: DshTokens.of(context).motion.fast,
-            switchInCurve: DshTokens.of(context).motion.enter,
-            switchOutCurve: DshTokens.of(context).motion.exit,
-            transitionBuilder: (child, animation) => SizeTransition(
-              sizeFactor: animation,
-              alignment: Alignment.topCenter,
-              child: FadeTransition(
-                opacity: animation,
-                child: SlideTransition(
-                  position: Tween(
-                    begin: const Offset(0, -.04),
-                    end: Offset.zero,
-                  ).animate(animation),
-                  child: child,
+    final source = widget.source;
+    final all = source == null
+        ? widget.controller.models
+        : widget.controller.models.where((m) => m.providerId == source.id).toList();
+    final searching = _query.isNotEmpty;
+    final matches = searching
+        ? all
+              .where(
+                (model) => [
+                  model.label,
+                  model.id,
+                  ?model.group,
+                ].any((value) => value.toLowerCase().contains(_query)),
+              )
+              .toList()
+        : all;
+    return CustomScrollView(
+      shrinkWrap: true,
+      primary: false,
+      slivers: [
+        SliverToBoxAdapter(child: widget.header),
+        if (groups.isNotEmpty || all.length > 5)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: TextField(
+                key: const ValueKey('model-search'),
+                controller: _search,
+                onChanged: (value) =>
+                    setState(() => _query = value.trim().toLowerCase()),
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: '搜索模型或服务商',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: _search.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: '清空搜索',
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => setState(() {
+                            _search.clear();
+                            _query = '';
+                          }),
+                        ),
+                  filled: true,
+                  fillColor: palette.ink.withValues(alpha: .05),
+                  border: OutlineInputBorder(
+                    borderSide: BorderSide.none,
+                    borderRadius: BorderRadius.circular(
+                      DshTokens.of(context).radius.sm,
+                    ),
+                  ),
                 ),
               ),
             ),
-            child: _open.contains(group.name)
-                ? Padding(
-                    key: ValueKey('model-group-rows-' + group.name),
-                    padding: const EdgeInsets.only(left: 10, bottom: 6),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        border: Border(
-                          left: BorderSide(color: palette.line, width: 1.5),
-                        ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [for (final m in group.models) _row(m)],
-                        ),
+          ),
+        if (matches.isEmpty)
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: Center(child: Text('没有匹配的模型')),
+            ),
+          )
+        else if (searching || groups.isEmpty)
+          SliverList.builder(
+            itemCount: matches.length,
+            itemBuilder: (_, index) =>
+                _row(matches[index], showGroup: searching),
+          )
+        else
+          for (final group in groups) ...[
+            SliverToBoxAdapter(
+              child: _GroupHeader(
+                key: ValueKey('model-group-' + group.id),
+                name: group.name,
+                count: group.models.length,
+                chosen: group.models
+                    .where((m) => m.id == widget.controller.selectedModelId)
+                    .firstOrNull
+                    ?.label,
+                open: _open.contains(group.id),
+                // Browsing a group is not an outcome, so it stays silent.
+                onTap: () => setState(() {
+                  if (!_open.remove(group.id)) _open.add(group.id);
+                }),
+              ),
+            ),
+            if (_open.contains(group.id))
+              SliverPadding(
+                key: ValueKey('model-group-rows-' + group.id),
+                padding: const EdgeInsets.only(left: 10, bottom: 6),
+                sliver: SliverList.builder(
+                  itemCount: group.models.length,
+                  itemBuilder: (_, index) => DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border(
+                        left: BorderSide(color: palette.line, width: 1.5),
                       ),
                     ),
-                  )
-                : const SizedBox(width: double.infinity),
-          ),
-        ],
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: _row(group.models[index]),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        if (!searching && widget.footer != null)
+          SliverToBoxAdapter(child: widget.footer),
       ],
     );
   }
 
-  Widget _row(ComposerModel model) {
+  Widget _row(ComposerModel model, {bool showGroup = false}) {
     final controller = widget.controller;
     final selected = controller.selectedModelId == model.id;
     final palette = DshPalette.of(context);
@@ -146,7 +204,9 @@ class _ModelGroupListState extends State<ModelGroupList> {
             StatusPill(
               label: current.label,
               color: effortColor(palette, model, current.id),
-            ),
+            )
+          else if (selected)
+            Icon(Icons.check_circle_rounded, size: 20, color: palette.sendBlue),
           Icon(Icons.chevron_right_rounded, color: palette.inkFaint),
         ],
       );
@@ -156,6 +216,7 @@ class _ModelGroupListState extends State<ModelGroupList> {
       child: SheetChoice(
         key: ValueKey('model-option-' + model.id),
         title: model.label,
+        detail: showGroup ? model.group : null,
         selected: selected,
         trailing: trailing,
         onTap: () {

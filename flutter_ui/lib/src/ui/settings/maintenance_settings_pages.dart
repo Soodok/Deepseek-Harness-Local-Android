@@ -10,6 +10,7 @@ import '../../theme/dsh_tokens.dart';
 import 'personal_workflow_pages.dart';
 import 'settings_detail_pages.dart';
 import 'update_settings_page.dart';
+import 'settings_ui.dart';
 
 const _channel = MethodChannel('app.dsh.mobile/native_chat');
 
@@ -40,26 +41,15 @@ Future<bool> _confirm(
   BuildContext context,
   String title,
   String detail,
-  String action,
-) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(title),
-        content: Text(detail),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text(action),
-          ),
-        ],
-      ),
-    ) ??
-    false;
+  String action, {
+  bool danger = false,
+}) => showSettingsConfirm(
+  context,
+  title: title,
+  message: detail,
+  confirmLabel: action,
+  danger: danger,
+);
 
 class DiagnosticsSettingsPage extends StatefulWidget {
   const DiagnosticsSettingsPage({super.key});
@@ -190,7 +180,7 @@ class _DiagnosticsSettingsPageState extends State<DiagnosticsSettingsPage> {
             _size > 256 * 1024 ? '文件 $_size B · 仅显示末尾 256 KB' : '文件 $_size B',
             style: TextStyle(color: colors.inkSoft),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           SelectableText(
             log,
             style: TextStyle(
@@ -381,7 +371,7 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
                 enabled: enabled,
                 onTap: enabled
                     ? () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
+                        SettingsPageRoute(
                           builder: (_) => _BackupConfigPage(id: id),
                         ),
                       )
@@ -484,7 +474,13 @@ class _BackupConfigPageState extends State<_BackupConfigPage> {
 
   Future<void> _load() async {
     if (_busy) return;
-    if (_dirty && !await _confirm(context, '重新读取配置？', '未保存的修改会被舍弃。', '重新读取'))
+    if (_dirty && !await _confirm(
+          context,
+          '重新读取配置？',
+          '未保存的修改会被舍弃。',
+          '重新读取',
+          danger: true,
+        ))
       return;
     if (!mounted) return;
     setState(() => _busy = true);
@@ -536,7 +532,13 @@ class _BackupConfigPageState extends State<_BackupConfigPage> {
     onPopInvokedWithResult: (didPop, _) async {
       if (didPop || _busy || _confirming || !_dirty) return;
       _confirming = true;
-      final discard = await _confirm(context, '舍弃修改？', '配置文件有未保存的修改。', '舍弃');
+      final discard = await _confirm(
+        context,
+        '舍弃修改？',
+        '配置文件有未保存的修改。',
+        '舍弃',
+        danger: true,
+      );
       _confirming = false;
       if (discard && context.mounted) Navigator.of(context).pop();
     },
@@ -742,13 +744,13 @@ class _AboutSettingsPageState extends State<AboutSettingsPage> {
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                     color: colors.ink,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
               if (info?['fork'] == true)
                 Padding(
-                  padding: const EdgeInsets.only(top: 6),
+                  padding: const EdgeInsets.only(top: 8),
                   child: Text('社区分支', style: TextStyle(color: colors.inkSoft)),
                 ),
               if (version.isNotEmpty)
@@ -791,7 +793,7 @@ class _AboutSettingsPageState extends State<AboutSettingsPage> {
                 icon: const Icon(Icons.system_update_outlined),
                 label: const Text('应用更新', textAlign: TextAlign.center),
                 onPressed: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(builder: (_) => const UpdateSettingsPage()),
+                  SettingsPageRoute(builder: (_) => const UpdateSettingsPage()),
                 ),
               ),
             ],
@@ -854,7 +856,7 @@ class _AboutSettingsPageState extends State<AboutSettingsPage> {
                   title: '开源致谢',
                   external: false,
                   onTap: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
+                    SettingsPageRoute(
                       builder: (creditsContext) => SettingsDetailPage(
                         title: '开源致谢',
                         children: [
@@ -868,10 +870,16 @@ class _AboutSettingsPageState extends State<AboutSettingsPage> {
                                 ),
                                 title: 'Flutter 与 Dart 许可证',
                                 external: false,
-                                onTap: () => showLicensePage(
-                                  context: creditsContext,
-                                  applicationName: 'DSH Mobile',
-                                  applicationVersion: version,
+                                // The framework's licence page, but on the
+                                // settings route and theme (title, rows,
+                                // transition) instead of its default look.
+                                onTap: () => Navigator.of(creditsContext).push(
+                                  SettingsPageRoute<void>(
+                                    builder: (_) => LicensePage(
+                                      applicationName: 'DSH Mobile',
+                                      applicationVersion: version,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
@@ -921,7 +929,7 @@ class _AboutSettingsPageState extends State<AboutSettingsPage> {
                 external: false,
                 onTap: () async {
                   await Navigator.of(context).push<void>(
-                    MaterialPageRoute(
+                    SettingsPageRoute(
                       builder: (_) => const DeveloperSettingsPage(),
                     ),
                   );
@@ -995,7 +1003,7 @@ class _AboutBrandIcon extends StatelessWidget {
       color: color.withValues(alpha: .10),
     ),
     child: Padding(
-      padding: const EdgeInsets.all(5),
+      padding: const EdgeInsets.all(4),
       child: ColorFiltered(
         colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
         child: Image.asset(

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'settings_detail_pages.dart';
+import 'settings_ui.dart';
 
 const _channel = MethodChannel('app.dsh.mobile/native_chat');
 
@@ -13,7 +14,7 @@ class AdvancedMaintenancePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     void open(Widget page) {
-      Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => page));
+      Navigator.of(context).push<void>(SettingsPageRoute(builder: (_) => page));
     }
 
     return SettingsDetailPage(
@@ -76,26 +77,15 @@ Future<bool> _confirm(
   required String title,
   required String detail,
   required String action,
-}) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        scrollable: true,
-        title: Text(title),
-        content: Text(detail),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text(action),
-          ),
-        ],
-      ),
-    ) ??
-    false;
+  bool danger = false,
+}) => showSettingsConfirm(
+  context,
+  title: title,
+  message: detail,
+  confirmLabel: action,
+  danger: danger,
+  icon: danger ? Icons.delete_outline_rounded : null,
+);
 
 String _operationError(Object error, String fallback) =>
     switch (error is PlatformException ? error.code : null) {
@@ -202,6 +192,7 @@ class _DeleteChatsPageState extends State<_DeleteChatsPage> {
     _confirming = true;
     final confirmed = await _confirm(
       context,
+      danger: true,
       title: '删除选中的 ${ids.length} 个对话？',
       detail: '引擎会暂时停止。会话文件将移到本机回收站，工作区会保留。',
       action: '确认删除',

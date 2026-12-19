@@ -34,6 +34,7 @@ class NativeSessionTransport
     required this.rpc,
     required this.sessionId,
     this.enableInteractions = false,
+    this.supportsAttachments = true,
     this.activateBlankSession = false,
     this.onAgentPresetState,
     Expando<String>? pendingReceiptIds,
@@ -109,7 +110,7 @@ class NativeSessionTransport
   Stream<ComposerConfiguration> get composerConfigurationChanges =>
       _configurationChanges.stream;
   @override
-  bool get supportsAttachments => true;
+  final bool supportsAttachments;
   @override
   bool get permissionCatalogReady => _permissionCatalogReady;
   @override
@@ -425,7 +426,9 @@ class NativeSessionTransport
               _text(model['description']) ??
                   (_text(group?['name']) ?? provider),
               efforts: List.unmodifiable(efforts),
-              group: _text(group?['name']) ?? provider,
+              providerId: provider,
+              group: OfficialModelSource.fromId(provider)?.label ??
+                  _text(group?['name']) ?? provider,
               defaultEffort: switch (_text(reasoning?['defaultEffort'])) {
                 final String effort
                     when efforts.any((known) => known.id == effort) =>
@@ -928,6 +931,9 @@ class NativeSessionTransport
       );
     // Validate every option before the first mutation; no unsupported input is discarded.
     final attachments = submission.attachments;
+    if (!supportsAttachments && attachments.isNotEmpty) {
+      throw _unsupported('当前远程网关不支持本机附件上传');
+    }
     if (attachments.length > 5 ||
         attachments.fold<int>(0, (sum, file) => sum + file.bytes.length) >
             20 * 1024 * 1024) {

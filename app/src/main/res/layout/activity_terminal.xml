@@ -7,6 +7,7 @@
        · 底部两行扩展键等宽铺满，不用横向滑动找键（由代码按 TerminalKeys.ROWS 生成）。
      页面始终深色：终端程序的配色假设黑底，图标用固定色而不是主题色。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/term_bg"
@@ -100,11 +101,12 @@
             android:visibility="gone" />
     </FrameLayout>
 
-    <View
+    <com.google.android.material.divider.MaterialDivider
         android:id="@+id/pty_keys_divider"
         android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/term_divider" />
+        android:layout_height="wrap_content"
+        app:dividerColor="@color/term_divider"
+        app:dividerThickness="1dp" />
 
     <!-- 扩展键：两行等宽，见 TerminalKeys.ROWS -->
     <LinearLayout

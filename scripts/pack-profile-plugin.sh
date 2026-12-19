@@ -3,8 +3,7 @@
 #
 # 内置用户态插件指：以 profile bundle 形式随 APK 分发、首启由 App 交给官方
 # `dsh plugin --profile web add <tgz>` 安装、之后由 WebUI 插件管理页接管的插件。
-# 它们与「内置能力」（hardssh 那种解包重组 node_modules 的）不同：tgz **原样**
-# 分发，不改一个字节。
+# 在临时副本中处理离线依赖和 Remote Hub 的 Android 适配，保留上游 tgz 原件。
 #
 # 用法:
 #   scripts/pack-profile-plugin.sh <pkg> <asset-dir-name> [输出目录]
@@ -59,6 +58,10 @@ VERSION_VAR="${ENV_PREFIX}_VERSION"
 TGZ_VAR="${ENV_PREFIX}_TGZ"
 VERSION_SPEC="${PLUGIN_VERSION:-${!VERSION_VAR:-latest}}"
 LOCAL_TGZ="${!TGZ_VAR:-}"
+if [ "$PKG" = "@xiaopb/dsh-remote-hub" ]; then
+  # 兼容原先去掉斜杠的 XIAOPBDSH_REMOTE_HUB_TGZ 和文档中的带下划线写法。
+  LOCAL_TGZ="${XIAOPB_DSH_REMOTE_HUB_TGZ:-$LOCAL_TGZ}"
+fi
 
 # tgz 文件名：@xiaopb/dsh-solution-explorer → xiaopb-dsh-solution-explorer
 TGZ_STEM="$(printf '%s' "$PKG" | sed 's/^@//' | tr '/' '-')"
@@ -75,7 +78,10 @@ if [ -n "$LOCAL_TGZ" ] && command -v cygpath >/dev/null 2>&1; then
   LOCAL_TGZ="$(cygpath -u "$LOCAL_TGZ")"
 fi
 
-rm -rf "$DEST"
+# Remote Hub 按 bundle.json 选择当前修订，保留旧 tgz 供回退。
+if [ "$PKG" != "@xiaopb/dsh-remote-hub" ]; then
+  rm -rf "$DEST"
+fi
 mkdir -p "$DEST"
 
 if [ -n "$LOCAL_TGZ" ]; then
@@ -175,20 +181,26 @@ fi
 # 因此：在**打进 APK 的那份副本**里把 dependencies 清空。
 # 只改 WORK 里的解包副本，不动上游 tgz 原件，也不动 npm 上的包。
 DEPS_BEFORE="$(node -e 'const p=require(process.argv[1]); process.stdout.write(Object.keys(p.dependencies||{}).join(" ")||"")' "$PKG_DIR/package.json")"
-if [ -n "$DEPS_BEFORE" ]; then
+if [ "$PKG" = "@xiaopb/dsh-remote-hub" ]; then
+  node "$(dirname "$0")/patch-remote-hub.mjs" "$PKG_DIR"
+  node --check "$PKG_DIR/lib/client.js"
+fi
+if [ -n "$DEPS_BEFORE" ] || [ "$PKG" = "@xiaopb/dsh-remote-hub" ]; then
   # ★用独立脚本文件而不是 `node -e '...'`：那段代码要写一个换行
   # （`JSON.stringify(...) + "\n"`），而 shell / heredoc 会把它变成真实换行
   # → 语法错误 `Expected ',', got 'string literal'`（实测踩过）。
   # 独立文件里 `\n` 就是字面转义，不经过任何转义层。
   node "$(dirname "$0")/strip-plugin-deps.js" "$PKG_DIR/package.json" >/dev/null
   echo "offline:      剥掉 dependencies（$DEPS_BEFORE）—— 运行时已内联，装它不需联网"
-  # 重打 tgz：只换 package.json，其余成员原样
-  ( cd "$WORK/pkg" && tar -czf "$WORK/offline.tgz" package )
+  ( cd "$WORK/pkg" && tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$WORK/offline.tgz" package )
   TGZ="$WORK/offline.tgz"
 fi
 
 # ---- 4. 落盘 + 元数据 -----------------------------------------------------
 TGZ_NAME="${TGZ_STEM}-${PKG_VERSION}.tgz"
+if [ "$PKG" = "@xiaopb/dsh-remote-hub" ]; then
+  TGZ_NAME="${TGZ_STEM}-${PKG_VERSION}-android.5.tgz"
+fi
 cp "$TGZ" "$DEST/$TGZ_NAME"
 SHA256="$(node -e '
   const crypto=require("crypto"), fs=require("fs");

@@ -94,8 +94,8 @@ class UpdateSettingsActivity : ThemedActivity() {
                 .icon(R.drawable.ic_download)
                 .title(R.string.settings_update_wifi_only)
                 .message(R.string.settings_update_wifi_warn)
-                .negative(android.R.string.cancel) { swWifi.isChecked = true }
-                .positive(android.R.string.ok) {
+                .negative(R.string.action_cancel) { swWifi.isChecked = true }
+                .positive(R.string.action_allow) {
                     AppUpdatePrefs.setWifiOnly(this, false)
                 }
                 .onCancel { swWifi.isChecked = true }
@@ -126,7 +126,7 @@ class UpdateSettingsActivity : ThemedActivity() {
 
         findViewById<LinearLayout>(R.id.rowUpdateCheckNow)?.setOnClickListener {
             AppUpdateScheduler.checkNow(this)
-            Toast.makeText(this, R.string.settings_update_check_started, Toast.LENGTH_SHORT).show()
+            notice(R.string.settings_update_check_started)
         }
     }
 
@@ -154,7 +154,7 @@ class UpdateSettingsActivity : ThemedActivity() {
                 )
                 refreshUpdateStrategyRow()
             }
-            .negative(android.R.string.cancel)
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -279,6 +279,6 @@ class UpdateSettingsActivity : ThemedActivity() {
     private fun clearIgnoredVersion() {
         AppUpdatePrefs.clearIgnored(this)
         refreshIgnoredRow()
-        Toast.makeText(this, R.string.settings_update_cleared, Toast.LENGTH_SHORT).show()
+        notice(R.string.settings_update_cleared)
     }
 }

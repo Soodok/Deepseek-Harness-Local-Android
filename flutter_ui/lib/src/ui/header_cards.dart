@@ -293,7 +293,7 @@ List<HeaderCard> headerCardCatalog({
     id: 'runtime',
     kind: HeaderCardKind.runtime,
     label: host.runtimeLabel,
-    icon: host.runtimeMode.startsWith('ssh_')
+    icon: host.runtimeMode.startsWith('ssh_') || host.runtimeMode == 'remote'
         ? Icons.dns_outlined
         : Icons.terminal_rounded,
   ),
@@ -310,10 +310,10 @@ List<HeaderCard> headerCardCatalog({
     label: '会话列表',
     icon: Icons.forum_outlined,
   ),
-  const HeaderCard(
+  HeaderCard(
     id: 'settings',
     kind: HeaderCardKind.settings,
-    label: '设置',
+    label: host.runtimeMode == 'remote' ? '本机设置' : '设置',
     icon: Icons.settings_outlined,
   ),
   if (canOpenWeb)
@@ -368,7 +368,7 @@ List<HeaderCard> headerCardCatalog({
     HeaderCard(
       id: 'page:${destination.name}',
       kind: HeaderCardKind.page,
-      label: destination.title,
+      label: host.runtimeMode == 'remote' ? '本机 · ${destination.title}' : destination.title,
       icon: _pageIcon(destination),
       destination: destination,
     ),

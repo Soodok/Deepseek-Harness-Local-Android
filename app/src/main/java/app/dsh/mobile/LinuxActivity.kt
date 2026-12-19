@@ -386,7 +386,7 @@ class LinuxActivity : ThemedActivity() {
             text = getString(R.string.linux_screen_hint)
             textSize = 12f
             setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
-            setPadding(0, dp(8), 0, dp(6))
+            setPadding(0, dp(8), 0, dp(8))
         })
         addView(actionRow(
             getString(R.string.linux_screen_start),
@@ -820,23 +820,23 @@ class LinuxActivity : ThemedActivity() {
             textSize = 20f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
-            setPadding(dp(10), 0, 0, 0)
+            setPadding(dp(12), 0, 0, 0)
         })
         setPadding(0, 0, 0, dp(12))
     }
 
     private fun sectionLabel(text: String): TextView = TextView(this).apply {
         this.text = text
-        textSize = 13f
+        textSize = 14f
         setTypeface(typeface, Typeface.BOLD)
         setTextColor(Accent.current(this@LinuxActivity).argb)
-        setPadding(dp(4), dp(18), dp(4), dp(8))
+        setPadding(dp(4), dp(16), dp(4), dp(8))
     }
 
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundResource(R.drawable.bg_card)
-        setPadding(dp(14), dp(12), dp(14), dp(12))
+        setPadding(dp(16), dp(12), dp(16), dp(12))
     }
 
     private fun actionsCard(): View = card().apply {
@@ -925,7 +925,7 @@ class LinuxActivity : ThemedActivity() {
         }
         col.addView(TextView(this).apply {
             text = getString(R.string.linux_engine_mode)
-            textSize = 15f
+            textSize = 16f
             setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
         })
         modeStatus = TextView(this).apply {
@@ -998,7 +998,7 @@ class LinuxActivity : ThemedActivity() {
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(10), dp(4), dp(10))
+            setPadding(dp(4), dp(12), dp(4), dp(12))
             isClickable = true
             isFocusable = true
             val tv = android.util.TypedValue()
@@ -1009,7 +1009,7 @@ class LinuxActivity : ThemedActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 addView(TextView(this@LinuxActivity).apply {
                     text = title
-                    textSize = 15f
+                    textSize = 16f
                     setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
                 })
                 addView(TextView(this@LinuxActivity).apply {
@@ -1044,13 +1044,13 @@ class LinuxActivity : ThemedActivity() {
         }
         inputRow.addView(TextView(this@LinuxActivity).apply {
             text = "$ "
-            textSize = 13f
+            textSize = 14f
             typeface = Typeface.MONOSPACE
             setTextColor(Accent.current(this@LinuxActivity).argb)
         })
         cmdInput = EditText(this@LinuxActivity).apply {
             hint = getString(R.string.linux_console_placeholder)
-            textSize = 13f
+            textSize = 14f
             typeface = Typeface.MONOSPACE
             setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
             setHintTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
@@ -1123,7 +1123,7 @@ class LinuxActivity : ThemedActivity() {
                 text = "▸ " + getString(R.string.linux_guide_show)
                 textSize = 12f
                 setTextColor(Accent.current(this@LinuxActivity).argb)
-                setPadding(dp(4), dp(6), 0, dp(6))
+                setPadding(dp(4), dp(8), 0, dp(8))
                 isClickable = true
                 setOnClickListener {
                     prefs.edit().putBoolean(KEY_GUIDE_HIDDEN, false).apply()
@@ -1159,7 +1159,7 @@ class LinuxActivity : ThemedActivity() {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(TextView(this@LinuxActivity).apply {
                     text = getString(title)
-                    textSize = 15f
+                    textSize = 16f
                     setTypeface(typeface, Typeface.BOLD)
                     setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1178,9 +1178,9 @@ class LinuxActivity : ThemedActivity() {
             })
             addView(TextView(this@LinuxActivity).apply {
                 text = body
-                textSize = 12.5f
+                textSize = 12f
                 setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
-                setPadding(0, dp(6), 0, 0)
+                setPadding(0, dp(8), 0, 0)
                 setLineSpacing(dp(3).toFloat(), 1f)
             })
             // 缺依赖时直接在卡里给动作，别让用户去别处找
@@ -1198,7 +1198,7 @@ class LinuxActivity : ThemedActivity() {
                     textSize = 12f
                     setTypeface(typeface, Typeface.BOLD)
                     setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
-                    setPadding(0, dp(10), 0, dp(2))
+                    setPadding(0, dp(12), 0, dp(2))
                 })
                 addView(actionRow(
                     getString(R.string.linux_next_open_terminal),
@@ -1436,9 +1436,9 @@ class LinuxActivity : ThemedActivity() {
 
             addView(TextView(this@LinuxActivity).apply {
                 text = getString(R.string.linux_distro_engine_note)
-                textSize = 11f
+                textSize = 12f
                 setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
-                setPadding(0, dp(10), 0, 0)
+                setPadding(0, dp(12), 0, 0)
             })
         })
     }
@@ -1460,7 +1460,7 @@ class LinuxActivity : ThemedActivity() {
         onToggle: (() -> Unit)?,
     ): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(4), dp(12), dp(4), dp(6))
+        setPadding(dp(4), dp(12), dp(4), dp(8))
         // 基础组是常展开的，没有折叠动作 —— 此时不设点击，避免点了没反应
         if (onToggle != null) {
             isClickable = true
@@ -1469,13 +1469,13 @@ class LinuxActivity : ThemedActivity() {
         }
         addView(TextView(this@LinuxActivity).apply {
             text = if (onToggle == null) title else (if (expanded) "▾ " else "▸ ") + title
-            textSize = 13f
+            textSize = 14f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Accent.current(this@LinuxActivity).argb)
         })
         addView(TextView(this@LinuxActivity).apply {
             text = sub
-            textSize = 11.5f
+            textSize = 12f
             setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
             setPadding(0, dp(2), 0, 0)
         })
@@ -1492,7 +1492,7 @@ class LinuxActivity : ThemedActivity() {
         // ★v1.5.3 改成纵向：上面是原横向内容，下面挂用途说明 + 行内进度条。
         //   原来是纯横向行 —— 加不进第二条（进度条），只能整行重排。
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(4), dp(10), dp(4), dp(10))
+        setPadding(dp(4), dp(12), dp(4), dp(12))
         isClickable = true
         isFocusable = true
         val tv = android.util.TypedValue()
@@ -1512,7 +1512,7 @@ class LinuxActivity : ThemedActivity() {
                 text = "${opt.displayName} ${opt.versionLabel}" +
                     if (opt.flavor == LinuxRootfsCatalog.Flavor.BASE) ""
                     else " · ${opt.flavor.label}"
-                textSize = 15f
+                textSize = 16f
                 setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
             })
             addView(TextView(this@LinuxActivity).apply {
@@ -1532,9 +1532,9 @@ class LinuxActivity : ThemedActivity() {
             //   不写这句用户分不出 Dev 和 GUI 的区别，只能靠猜。
             addView(TextView(this@LinuxActivity).apply {
                 text = getString(opt.flavor.useCaseRes)
-                textSize = 11.5f
+                textSize = 12f
                 setTextColor(Accent.current(this@LinuxActivity).argb)
-                setPadding(0, dp(3), 0, 0)
+                setPadding(0, dp(4), 0, 0)
             })
         })
 
@@ -1571,7 +1571,7 @@ class LinuxActivity : ThemedActivity() {
             isIndeterminate = true
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(6)
-            ).apply { topMargin = dp(6) }
+            ).apply { topMargin = dp(8) }
         }
         addView(bar)
         rowProgress[opt.family.id + ":" + opt.flavor.id] = bar
@@ -1710,17 +1710,17 @@ class LinuxActivity : ThemedActivity() {
     private fun statusLineLive(label: String, ok: Boolean): Pair<View, TextView> {
         val value = TextView(this).apply {
             text = "..."
-            textSize = 13f
+            textSize = 14f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(if (ok) dshColor(R.attr.dshSuccess, R.color.success) else dshColor(R.attr.dshWarning, R.color.warning))
         }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(3), 0, dp(3))
+            setPadding(0, dp(4), 0, dp(4))
             addView(TextView(this@LinuxActivity).apply {
                 text = label
-                textSize = 13f
+                textSize = 14f
                 setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
@@ -1733,16 +1733,16 @@ class LinuxActivity : ThemedActivity() {
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(3), 0, dp(3))
+            setPadding(0, dp(4), 0, dp(4))
             addView(TextView(this@LinuxActivity).apply {
                 text = label
-                textSize = 13f
+                textSize = 14f
                 setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             addView(TextView(this@LinuxActivity).apply {
                 text = value
-                textSize = 13f
+                textSize = 14f
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(if (ok) dshColor(R.attr.dshSuccess, R.color.success) else dshColor(R.attr.dshWarning, R.color.warning))
             })
@@ -2495,11 +2495,11 @@ class LinuxActivity : ThemedActivity() {
         } else {
             getString(R.string.linux_workbench_install_body, wholeMb(size.download), wholeMb(size.installed))
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.linux_workbench_install_title, title))
-            .setMessage(body)
-            .setPositiveButton(R.string.linux_workbench_install_go) { _, _ -> installPackages(packages, size) }
-            .setNegativeButton(android.R.string.cancel, null)
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(getString(R.string.linux_workbench_install_title, title))
+            .message(body)
+            .positive(R.string.linux_workbench_install_go) { installPackages(packages, size) }
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -2515,11 +2515,11 @@ class LinuxActivity : ThemedActivity() {
             return
         }
         val opt = LinuxRootfsCatalog.active(this)
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.linux_workbench_repair_title)
-            .setMessage(getString(R.string.linux_workbench_repair_body, opt.displayName + " " + opt.versionLabel))
-            .setPositiveButton(R.string.linux_workbench_repair_go) { _, _ -> deploy(force = true) }
-            .setNegativeButton(android.R.string.cancel, null)
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.linux_workbench_repair_title)
+            .message(getString(R.string.linux_workbench_repair_body, opt.displayName + " " + opt.versionLabel))
+            .positive(R.string.linux_workbench_repair_go, destructive = true) { deploy(force = true) }
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -2600,7 +2600,7 @@ class LinuxActivity : ThemedActivity() {
     }
 
     private fun toast(text: String) {
-        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+        notice(text)
     }
 
     /** 没进后台就能判定的失败（空间不够、容器没就绪…）：与后台操作的失败走同一张失败卡 */
@@ -3055,14 +3055,14 @@ class LinuxActivity : ThemedActivity() {
 
     /** 重启引擎：有中断后果，先确认。确认框与「诊断与维护」页里那一个用同一组文案 */
     private fun confirmRestartEngine() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.restart_confirm_title))
-            .setMessage(getString(R.string.restart_confirm_body))
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(getString(R.string.restart_confirm_title))
+            .message(getString(R.string.restart_confirm_body))
+            .positive(R.string.action_restart_now) {
                 (application as DshApp).supervisor.restart()
                 toast(getString(R.string.linux_workbench_restart_done))
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -3094,11 +3094,11 @@ class LinuxActivity : ThemedActivity() {
                 reportFailure(getString(R.string.linux_workbench_delete_running))
                 return@launch
             }
-            MaterialAlertDialogBuilder(this@LinuxActivity)
-                .setTitle(getString(R.string.linux_workbench_delete_title, name))
-                .setMessage(getString(R.string.linux_workbench_delete_body, mb(probe.second)))
-                .setPositiveButton(R.string.action_delete) { _, _ -> deleteImage(opt, name, probe.second) }
-                .setNegativeButton(android.R.string.cancel, null)
+            app.dsh.mobile.ui.DshDialog(this@LinuxActivity)
+                .title(getString(R.string.linux_workbench_delete_title, name))
+                .message(getString(R.string.linux_workbench_delete_body, mb(probe.second)))
+                .positive(R.string.action_delete, destructive = true) { deleteImage(opt, name, probe.second) }
+                .negative(R.string.action_cancel)
                 .show()
         }
     }

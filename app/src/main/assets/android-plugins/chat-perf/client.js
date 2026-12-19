@@ -38,6 +38,7 @@
  * 这是纯渲染优化：视觉结果相同、数据完全相同、滚动位置正常。没有需要用户
  * 权衡的取舍，因此不设开关（少一个用户需要理解的设置项）。
  *
+ * 以上限制指行布局优化。下方另为有明确 Android 回执的工具行提供可卸载的摘要。
  * @module dsh-android-chat-perf
  */
 
@@ -89,6 +90,11 @@ window.__ModuleLoader__.load({
         "  contain-intrinsic-size: " + ESTIMATED_ROW_HEIGHT_PX + "px;",
         "  contain-intrinsic-size: auto " + ESTIMATED_ROW_HEIGHT_PX + "px;",
         "}",
+        "[data-dsh-receipt] > :not(.dsh-receipt) { display:none !important; }",
+        ".dsh-receipt { color:var(--dsw-alias-label-primary, inherit); font-size:var(--dsh-content-font-size-secondary,14px); line-height:1.6; overflow-wrap:anywhere; }",
+        ".dsh-receipt summary { cursor:pointer; padding:11px 0; font-weight:500; }",
+        ".dsh-receipt summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }",
+        ".dsh-receipt div { padding:0 0 8px 1em; white-space:pre-line; color:var(--dsw-alias-label-secondary, inherit); }",
       ].join("\n");
     }
 
@@ -106,6 +112,149 @@ window.__ModuleLoader__.load({
       var old = document.getElementById(STYLE_ID);
       var p = old && (old.parentElement || old.parentNode);
       if (p) p.removeChild(old);
+    }
+
+    // 只输出枚举，reason 冒号后的诊断、命令、target、stdout 等都可能包含输入。
+    const reasons = new Map(Object.entries({
+      timeout: "超时，结果待确认", interrupted: "已中断", paused: "已暂停",
+      user_interference: "用户已接管", assertion_failed: "断言未通过", step_failed: "步骤失败",
+      "anchor-mismatch": "定位不匹配", "verify-failed": "验证未通过", "no-anchor": "缺少定位信息",
+      "protected-page": "受保护页面", "pkg-changed": "前台应用已切换", "pkg-mismatch": "应用不匹配",
+      disabled: "记忆已停用", empty: "无可回放步骤", budget: "超出时限", unsupported: "不支持此操作",
+      "action-failed": "操作失败", crash: "回放异常"
+    }));
+
+    function stepFailure(index) {
+      return Number.isSafeInteger(index) && index >= 0 ? "第 " + (index + 1) + " 步失败" : "";
+    }
+
+    function receipt(command, result, error) {
+      if (!result || typeof result !== "object" || typeof command !== "string") return;
+      command = command.trim();
+      // 接受单条 scr batch 的 heredoc；结束符之后还有命令时保留上游卡片。
+      const stdin = /^scr[ \t]+batch[ \t]+-[ \t]*<<[ \t]*(["']?)(\w+)\1[ \t]*\r?\n/.exec(command);
+      if (stdin) {
+        const lines = command.split(/\r?\n/);
+        if (lines.indexOf(stdin[2]) !== lines.length - 1) return;
+        command = "scr batch -";
+      }
+      if (/[;&|\n]/.test(command)) return;
+      if (/^shz\s+exec\s/.test(command)) {
+        const code = result.exit_code;
+        if (typeof result.timed_out !== "boolean" || !(code === null || Number.isInteger(code))) return;
+        const exit = code === null ? "退出码未知" : "退出码 " + code;
+        const state = result.timed_out ? "超时，结果待确认" : code === 0 && (error || result.ok === false) ? "执行异常" : exit;
+        return ["Shizuku · " + state, exit + (result.timed_out ? " · 已超时" : " · 未超时")];
+      }
+      if (typeof result.ok !== "boolean") return;
+      if (/^curl\s/.test(command) && /(?:^|\s)["']?http:\/\/(?:127\.0\.0\.1|localhost):3083\/memory\/run["']?(?:\s|$)/.test(command)) {
+        if (typeof result.fallback !== "boolean" || typeof result.reason !== "string") return;
+        const reason = reasons.get(result.reason.split(":", 1)[0]) ||
+          (result.reason.startsWith("tier=") ? "需要确认" : "未提供可显示的原因");
+        const failure = stepFailure(result.failedAt);
+        const ok = result.ok && !error && !failure && !result.fallback;
+        const state = ok ? (result.verified === true ? "目标已验证" : "已执行，效果未验证")
+          : (failure || "未完成") + (result.fallback ? " · 需接管" : "");
+        return ["记忆回放 · " + state, ok ? (result.verified === true ? "已核对目标状态" : "请先核对屏幕，再决定是否重试") : reason];
+      }
+      if (!/^scr\s+batch\s/.test(command)) return;
+      const reason = reasons.get(result.terminationReason);
+      const steps = result.steps;
+      if (!Array.isArray(steps)) {
+        if (!result.ok && result.terminationReason === "timeout") return ["屏幕操作 · " + reason, "核对当前屏幕后再决定是否重试"];
+        return;
+      }
+      let attempted = 0, verified = 0;
+      let failure = stepFailure(result.firstFailedStep);
+      const lines = [];
+      for (const step of steps) {
+        if (!step || typeof step.attempted !== "boolean" || typeof step.verified !== "boolean") return;
+        const i = Number.isSafeInteger(step.i) && step.i >= 0 ? step.i : lines.length;
+        const failed = step.ok === false || step.asserted === false;
+        if (failed && !failure) failure = stepFailure(i);
+        const checked = step.attempted && !failed && step.verified;
+        if (step.attempted) attempted++;
+        if (checked) verified++;
+        const status = !step.attempted ? "未尝试" : step.asserted === false ? "断言未通过" : failed ? "失败" : checked ? "已验证" : "未验证";
+        lines.push("第 " + (i + 1) + " 步：" + status + (checked && step.asserted === true ? "（断言通过）" : ""));
+      }
+      const counts = "已尝试 " + attempted + " 步，已验证 " + verified + " 步";
+      const stopped = error || !result.ok || failure || (result.terminationReason && result.terminationReason !== "completed");
+      const state = stopped ? [failure, reason].filter(Boolean).join(" · ") || "未完成" : counts;
+      return ["屏幕操作 · " + state, (stopped || !lines.length ? [counts].concat(lines) : lines).join("\n")];
+    }
+
+    // 上游 bash 插槽按工具名独占，不能覆盖。只读当前 React 分支的工具块；
+    // 没有匹配的结构时保留原卡，不从可见文案猜测结果。
+    function readReceipt(row) {
+      const key = Object.keys(row).find(k => k.startsWith("__reactFiber$"));
+      let fiber = key && row[key];
+      if (fiber?.alternate) {
+        let root = fiber;
+        while (root.return) root = root.return;
+        if (root.stateNode?.current !== root) fiber = fiber.alternate;
+      }
+      for (let node = fiber; node; node = node.return) {
+        const block = node.memoizedProps?.block;
+        if (!block) continue;
+        if (!block.call || block.content?.length !== 1 || block.content[0]?.type !== "text") return;
+        try {
+          const args = block.call.argsRaw ? JSON.parse(block.call.argsRaw) : block.args;
+          if (!/^(?:scr|shz|curl)\s/.test(args.command.trimStart())) return;
+          const text = block.content[0].text.trim();
+          const exit = /\n\[exit code: (-?\d+|null)\]$/.exec(text);
+          const result = JSON.parse(exit ? text.slice(0, exit.index) : text);
+          return receipt(args.command, result, block.isError || (exit && exit[1] !== "0"));
+        } catch { return; }
+      }
+    }
+
+    function installReceipts() {
+      const selector = '[data-tool="bash"], [data-sample="bash"][data-variant="bash"]';
+      function update(source) {
+        // BashRow 的 data-sample 在展开按钮上，正文是其兄弟节点。
+        const row = source.hasAttribute("data-sample") ? source.parentElement : source;
+        if (!row) return;
+        const old = row.querySelector(":scope > .dsh-receipt");
+        const data = source.matches(selector) && row.closest('[data-slot="conversation.chat.flow"]') && readReceipt(source);
+        if (!data) {
+          if (old) old.remove();
+          row.removeAttribute("data-dsh-receipt");
+          return;
+        }
+        if (old && old.firstChild.textContent === data[0] && old.lastChild.textContent === data[1]) return;
+        const card = document.createElement("details");
+        card.className = "dsh-receipt";
+        const summary = document.createElement("summary");
+        summary.textContent = data[0];
+        const body = document.createElement("div");
+        body.textContent = data[1];
+        card.append(summary, body);
+        if (old) old.replaceWith(card);
+        else row.append(card);
+        row.setAttribute("data-dsh-receipt", "");
+      }
+      document.querySelectorAll(selector).forEach(update);
+      const observer = new MutationObserver(records => {
+        const rows = new Set();
+        for (const record of records) {
+          if (record.type === "attributes" && record.target.matches(selector + ", [data-dsh-receipt]")) rows.add(record.target);
+          for (const el of record.addedNodes) {
+            if (el.nodeType !== 1 || el.classList.contains("dsh-receipt")) continue;
+            if (el.matches(selector)) rows.add(el);
+            el.querySelectorAll(selector).forEach(row => rows.add(row));
+          }
+        }
+        rows.forEach(update);
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true, attributeFilter: ["data-state", "data-tool"] });
+      return function () {
+        observer.disconnect();
+        document.querySelectorAll("[data-dsh-receipt]").forEach(row => {
+          row.querySelector(":scope > .dsh-receipt")?.remove();
+          row.removeAttribute("data-dsh-receipt");
+        });
+      };
     }
 
     /**
@@ -151,7 +300,9 @@ window.__ModuleLoader__.load({
         });
       }
 
+      const removeReceipts = installReceipts();
       return function () {
+        removeReceipts();
         removeStyle();
       };
     }

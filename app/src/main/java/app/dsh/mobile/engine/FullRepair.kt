@@ -2,6 +2,10 @@ package app.dsh.mobile.engine
 
 import android.content.Context
 import android.util.Log
+import app.dsh.mobile.DshApp
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 /**
@@ -107,6 +111,8 @@ object FullRepair {
         val restartNeeded: Boolean,
         val startedAt: Long,
         val finishedAt: Long,
+        val restartRequested: Boolean = false,
+        val previousPluginIssues: List<String> = emptyList(),
     ) {
         val fixed: Int get() = steps.count { it.status == Status.FIXED }
         val clean: Int get() = steps.count { it.status == Status.CLEAN }
@@ -114,8 +120,12 @@ object FullRepair {
         val failed: Int get() = steps.count { it.status == Status.FAILED }
         val elapsedMs: Long get() = finishedAt - startedAt
 
-        /** 是否每一项都没问题（全 CLEAN）。UI 用它决定文案：不用动员用户重启。 */
-        val allClean: Boolean get() = failed == 0 && fixed == 0 && skipped == 0
+        /** 只有活体插件探针完成后才可说复检通过；停机或探针超时均为未验证。 */
+        val verified: Boolean get() = after?.verified == true
+        val unresolved: Int get() = after?.issues ?: 0
+        val successful: Boolean get() = verified && failed == 0 && unresolved == 0 && skipped == 0 &&
+            steps.isNotEmpty()
+        val allClean: Boolean get() = successful && fixed == 0 && !restartNeeded
     }
 
     /**
@@ -131,19 +141,74 @@ object FullRepair {
         ctx: Context,
         skipSelfCheck: Boolean = false,
         includeReset: Boolean = false,
+        repairLinux: Boolean = false,
+        requireAlreadyStopped: Boolean = false,
     ): Report {
+        val app = ctx.applicationContext as DshApp
+        val supervisor = app.supervisor
+        if (RuntimeInstaller.installing) throw EngineSupervisor.MaintenanceStopException(true)
         val startedAt = System.currentTimeMillis()
         val before = if (skipSelfCheck) null else runCatching {
             SelfCheck.run(ctx)
-        }.onFailure { Log.w(TAG, "before self-check failed: ${it.javaClass.simpleName}: ${it.message}") }
-            .getOrNull()
+        }.onFailure { Log.w(TAG, "before self-check failed", it) }.getOrNull()
+        val state = supervisor.state.value
+        val resume = shouldResume(state)
+        var stopped = false
+        var requested = false
+        val steps = try {
+            supervisor.withStoppedEngineForMaintenance(requireAlreadyStopped = requireAlreadyStopped) {
+                stopped = true
+                if (RuntimeInstaller.installing) throw EngineSupervisor.MaintenanceStopException(true)
+                runStopped(app, includeReset, repairLinux)
+            }
+        } finally {
+            if (stopped && resume && !supervisor.isUserStopped()) {
+                supervisor.start(app.appScope)
+                requested = true
+            }
+        }
+        // start() queues the new loop asynchronously; Stopped can still be the previous publication.
+        if (requested && !skipSelfCheck) runBlocking {
+            withTimeoutOrNull(45_000L) {
+                supervisor.state.first {
+                    it is EngineSupervisor.State.Healthy || it is EngineSupervisor.State.SafeMode ||
+                        it is EngineSupervisor.State.Failed || supervisor.isUserStopped()
+                }
+            }
+        }
+        val after = if (skipSelfCheck) null else runCatching {
+            SelfCheck.run(ctx)
+        }.onFailure { Log.w(TAG, "after self-check failed", it) }.getOrNull()
+        val current = supervisor.state.value
+        return Report(
+            before = before, steps = steps, after = after,
+            startedAt = startedAt, finishedAt = System.currentTimeMillis(),
+            restartRequested = requested,
+            restartNeeded = current is EngineSupervisor.State.Failed ||
+                (current == EngineSupervisor.State.Stopped &&
+                    (requested || state is EngineSupervisor.State.Failed || steps.any { it.restartNeeded })),
+            previousPluginIssues = state.pluginWarnings()?.findings.orEmpty(),
+        ).also { result ->
+            Log.i(TAG, summarize(result))
+            runCatching { File(app.filesDir, "full-repair-last.txt").writeText(detail(result)) }
+                .onFailure { Log.w(TAG, "Unable to save repair report", it) }
+        }
+    }
 
+    internal fun shouldResume(state: EngineSupervisor.State): Boolean =
+        state is EngineSupervisor.State.Healthy || state is EngineSupervisor.State.SafeMode ||
+            state is EngineSupervisor.State.Backoff
+
+    private fun runStopped(
+        ctx: Context, includeReset: Boolean, repairLinux: Boolean,
+    ): List<Step> {
         val steps = mutableListOf<Step>()
 
         // ① 属主 / 权限 —— 后面所有步骤的前提
         steps += runStep("ownership", "File ownership & permissions") {
-            val fixed = Privilege.fixHomeOwnership(ctx)
-            val stillBad = Privilege.dshHomeNeedsOwnershipFix(ctx)
+            val needed = Privilege.dshHomeNeedsOwnershipFix(ctx)
+            val fixed = needed && Privilege.fixHomeOwnership(ctx)
+            val stillBad = needed && Privilege.dshHomeNeedsOwnershipFix(ctx)
             when {
                 // 修完复检仍报坏：多半是 root 占着、当前没有 su/Shizuku
                 stillBad -> Step(
@@ -169,6 +234,10 @@ object FullRepair {
                 r.skippedEngineRunning -> Step(
                     "stale-locks", "Stale lock files", Status.SKIPPED,
                     "engine is running; locks in use",
+                )
+                r.failed.isNotEmpty() -> Step(
+                    "stale-locks", "Stale lock files", Status.FAILED,
+                    "Removed ${r.removed}; ${r.failed.size} lock(s) remain", touched = r.removed,
                 )
                 r.removed > 0 -> Step(
                     "stale-locks", "Stale lock files", Status.FIXED,
@@ -201,10 +270,14 @@ object FullRepair {
         // ④ 工作区注册表 —— 同 path 多认领会让引擎根本起不来，必须早修
         steps += runStep("workspace-registry", "Workspace registry") {
             val merged = EngineConfig.healWorkspaceRegistryPublic(ctx)
-            if (merged > 0) {
+            val remaining = SelfCheck.checkWorkspaceRegistry(ctx).firstOrNull { it.status != SelfCheck.Item.Status.OK }
+            if (remaining != null) {
+                Step("workspace-registry", "Workspace registry", Status.FAILED, remaining.detail,
+                    touched = merged, restartNeeded = merged > 0)
+            } else if (merged > 0) {
                 Step(
                     "workspace-registry", "Workspace registry", Status.FIXED,
-                    "merged $merged duplicate path(s) and repaired dead paths",
+                    "updated $merged registry entries",
                     touched = merged, restartNeeded = true,
                 )
             } else {
@@ -262,24 +335,15 @@ object FullRepair {
             }
         }
 
-        // ⑧ pnpm 工作区 —— 插件装不上/更新报 broken lockfile 的收口
-        //
-        // ★`healPnpmWorkspace` 的返回值语义是「**有没有真的改写文件**」，不是
-        // 「工作区是否健康」。首版我把它当健康判据用，`false` 一律记 FAILED ——
-        // 模拟器实测就撞了：`pnpm=FAILED(heal returned false)`，而现场其实是
-        // 干净的（`profiles/web/pnpm-workspace.yaml` 里没有任何 pnpm 11 已删的
-        // 构建白名单键）。这会让用户看到一个假失败，比「没检查」更糟。
-        //
-        // 正确映射：改写过了 → FIXED；没改写 → CLEAN（没坏键就是常态）；
-        // 文件本身不存在 → SKIPPED（profile 还没建，不该算它坏）。
+        // A missing policy is normal on a fresh profile. A read/write failure must propagate.
         steps += runStep("pnpm", "pnpm workspace") {
             val policy = java.io.File(
                 java.io.File(EngineConfig.dshHome(ctx), "profiles/web"),
                 "pnpm-workspace.yaml",
             )
-            if (!policy.isFile) {
-                Step("pnpm", "pnpm workspace", Status.SKIPPED, "no pnpm-workspace.yaml yet (profile not installed)")
-            } else if (PluginCenter.healPnpmWorkspace(ctx)) {
+            if (java.nio.file.Files.notExists(policy.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                Step("pnpm", "pnpm workspace", Status.CLEAN, "no custom pnpm policy")
+            } else if (PluginCenter.repairPnpmWorkspace(ctx)) {
                 Step("pnpm", "pnpm workspace", Status.FIXED, "dropped obsolete pnpm 11 build whitelist keys")
             } else {
                 Step("pnpm", "pnpm workspace", Status.CLEAN, "no obsolete build keys")
@@ -288,7 +352,7 @@ object FullRepair {
 
         // ⑨ 内置插件暂存 tgz —— 缺了它之后**所有** pnpm 操作都失败
         steps += runStep("staged-tgz", "Bundled plugin staging") {
-            val n = ProfilePluginProvisioner.restoreMissingStaged(ctx)
+            val n = ProfilePluginProvisioner.repairStaged(ctx)
             if (n > 0) {
                 Step(
                     "staged-tgz", "Bundled plugin staging", Status.FIXED,
@@ -296,6 +360,39 @@ object FullRepair {
                 )
             } else {
                 Step("staged-tgz", "Bundled plugin staging", Status.CLEAN, "all staged tgz present")
+            }
+        }
+
+        steps += runStep("ssh-bundle", "Bundled SSH plugin") {
+            val installer = HardsshInstaller(ctx)
+            val target = EngineConfig.sshPluginDir(ctx)
+            when {
+                !installer.bundled() -> Step("ssh-bundle", "Bundled SSH plugin", Status.CLEAN, "Not bundled in this APK")
+                installer.isComplete(target) -> Step("ssh-bundle", "Bundled SSH plugin", Status.CLEAN)
+                installer.ensureInstalled() != null && installer.isComplete(target) ->
+                    Step("ssh-bundle", "Bundled SSH plugin", Status.FIXED, touched = 1, restartNeeded = true)
+                else -> Step("ssh-bundle", "Bundled SSH plugin", Status.FAILED, "Could not restore SSH plugin files")
+            }
+        }
+
+        steps += runStep("linux-runtime", "Linux dependencies") {
+            val errors = SelfCheck.checkLinux(ctx).filter { it.status != SelfCheck.Item.Status.OK }
+            when {
+                errors.isEmpty() -> Step("linux-runtime", "Linux dependencies", Status.CLEAN,
+                    if (EngineModeSelector.isLinuxEnabled(ctx)) "Ready" else "Linux mode not selected")
+                !repairLinux || errors.all { it.status == SelfCheck.Item.Status.UNVERIFIED } ->
+                    Step("linux-runtime", "Linux dependencies", Status.SKIPPED,
+                    errors.joinToString("; ") { it.detail })
+                else -> {
+                    val env = LinuxEnvironmentManager.get(ctx)
+                    val option = LinuxRootfsCatalog.active(ctx)
+                    val fixed = env.repairRuntimeDependencies(option)
+                    val left = SelfCheck.checkLinux(ctx).filter { it.status != SelfCheck.Item.Status.OK }
+                    if (fixed && left.isEmpty()) Step("linux-runtime", "Linux dependencies", Status.FIXED,
+                        touched = errors.size, restartNeeded = true)
+                    else Step("linux-runtime", "Linux dependencies", Status.FAILED,
+                        left.joinToString("; ") { it.detail }.ifBlank { "Linux repair could not be verified" })
+                }
             }
         }
 
@@ -339,7 +436,12 @@ object FullRepair {
         // ⑬ 插件应急开关 —— 让被强杀在中间的状态收敛回用户意图
         steps += runStep("kill-switch", "Plugin kill-switch") {
             val r = PluginKillSwitch.enforceBeforeBoot(ctx)
-            if (r.changed) {
+            if (r.error != null) {
+                Step("kill-switch", "Plugin kill-switch", Status.FAILED, r.error)
+            } else if (r.skipped.isNotEmpty()) {
+                Step("kill-switch", "Plugin kill-switch", Status.SKIPPED,
+                    "Not installed: ${r.skipped.joinToString()}", restartNeeded = r.changed)
+            } else if (r.changed) {
                 Step(
                     "kill-switch", "Plugin kill-switch", Status.FIXED,
                     "bundles converged ${r.before} -> ${r.after}", restartNeeded = true,
@@ -369,21 +471,7 @@ object FullRepair {
             }
         }
 
-        val after = if (skipSelfCheck) null else runCatching {
-            SelfCheck.run(ctx)
-        }.onFailure { Log.w(TAG, "after self-check failed: ${it.javaClass.simpleName}: ${it.message}") }
-            .getOrNull()
-
-        val report = Report(
-            before = before,
-            steps = steps,
-            after = after,
-            restartNeeded = steps.any { it.restartNeeded } || steps.any { it.status == Status.FIXED },
-            startedAt = startedAt,
-            finishedAt = System.currentTimeMillis(),
-        )
-        Log.i(TAG, summarize(report))
-        return report
+        return steps
     }
 
     /** 单步包装：任何异常都折算成 FAILED，绝不让一步炸掉整轮。 */
@@ -397,6 +485,8 @@ object FullRepair {
     fun summarize(r: Report): String = buildString {
         append("full-repair ${r.elapsedMs}ms: ")
         append("fixed=${r.fixed} clean=${r.clean} skipped=${r.skipped} failed=${r.failed}")
+        append(" recheck=${if (r.verified) r.unresolved else "unavailable"}")
+        if (r.restartRequested) append(" restart-requested")
         if (r.restartNeeded) append(" restart-needed")
         val bad = r.steps.filter { it.status == Status.FAILED || it.status == Status.FIXED }
         if (bad.isNotEmpty()) {
@@ -432,15 +522,21 @@ object FullRepair {
             appendLine("[$tag] ${s.id}: ${s.title}${if (s.detail.isNotBlank()) " — ${s.detail}" else ""}")
         }
         r.after?.let {
-            appendLine("after:  issues=${it.issues} fixed=${it.fixed}")
+            appendLine("after: engine=${it.engineState} verified=${it.verified} issues=${it.issues} fixed=${it.fixed}")
+            it.items.filter { item -> item.status != SelfCheck.Item.Status.OK && item.status != SelfCheck.Item.Status.FIXED }
+                .forEach { item -> appendLine("[${item.status}] ${item.id}: ${item.detail}") }
         }
+        if (!r.verified) appendLine("Recheck incomplete or not verified")
+        if (r.restartRequested) appendLine("Engine start requested")
+        if (r.previousPluginIssues.isNotEmpty()) appendLine("Before restart: ${r.previousPluginIssues.joinToString()}")
     }
 
     /** 供 UI 用的一句人话；也保证「全绿」时不会误报「请重启」。 */
     fun headline(ctx: Context, r: Report): String = when {
-        r.failed > 0 -> ctx.getString(
+        !r.verified -> ctx.getString(app.dsh.mobile.R.string.full_repair_recheck)
+        r.failed > 0 || r.unresolved > 0 || r.skipped > 0 -> ctx.getString(
             app.dsh.mobile.R.string.full_repair_headline_partial,
-            r.fixed, r.failed,
+            r.fixed, maxOf(r.failed + r.skipped, r.unresolved),
         )
         r.fixed > 0 -> ctx.getString(
             app.dsh.mobile.R.string.full_repair_headline_fixed,
@@ -455,7 +551,7 @@ object FullRepair {
             listOf(
                 "ownership", "stale-locks", "logs", "workspace-registry", "session-trash",
                 "shebangs", "corepack", "frontend", "pnpm", "staged-tgz",
-                "extensions", "orphans", "guardian", "kill-switch",
+                "ssh-bundle", "linux-runtime", "extensions", "orphans", "guardian", "kill-switch",
             ),
         )
         if (includeReset) add("deep-clean")
@@ -468,11 +564,9 @@ object FullRepair {
      * 运行期间改会被旧内存状态覆盖 —— 用户实测过「恢复成功、重启后全没了」。
      * 同理插件画像与 bundles 也在引擎内存里。
      *
-     * 所以 UI 在引擎 Healthy 时要先提示「将重启引擎」，或者干脆先 stop。
-     * 本类不自己停引擎（停顿是有副作用的动作，应由调用方决定时机）。
+     * UI 必须先告知暂停风险；run 在维护锁内停机，锁外恢复与复检。
      */
-    fun requiresEngineStopped(): List<String> =
-        listOf("workspace-registry", "staged-tgz", "pnpm", "kill-switch", "deep-clean")
+    fun requiresEngineStopped(): List<String> = stepIds(includeReset = true)
 
     /** 便捷判定：这条路径上会不会动「引擎独占」的东西。 */
     fun needsRestartFirst(r: Report): Boolean = r.steps.any {

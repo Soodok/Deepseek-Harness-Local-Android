@@ -3,6 +3,7 @@ package app.dsh.mobile.engine
 import android.content.Context
 import android.util.Log
 import app.dsh.mobile.R
+import app.dsh.mobile.pet.PetBridgeServer
 import java.io.File
 
 /**
@@ -42,8 +43,40 @@ class LinuxEngineLauncher(private val ctx: Context) {
     /** Linux 模式下要 bind 进容器的宿主目录（guest 路径 -> 宿主绝对路径） */
     private data class Bind(val guest: String, val host: File)
 
+    internal data class RuntimeInspection(
+        val distro: String,
+        val status: LinuxEnvironmentManager.Status,
+        val missingTools: List<String>,
+        val caBundlePresent: Boolean,
+        val node: LinuxNodeMetadata,
+    )
+
+    /** Read-only diagnostics. Avoid activeOption() (legacy migration) and engineRoot() (mkdirs). */
+    internal fun inspectRuntime(
+        option: LinuxRootfsCatalog.Option = LinuxRootfsCatalog.active(ctx),
+    ): RuntimeInspection {
+        val root = env.rootfsDir(option)
+        val status = try {
+            env.status(option)
+        } catch (e: java.io.IOException) {
+            LinuxEnvironmentManager.Status(LinuxEnvironmentManager.State.BROKEN, detail = "Unreadable rootfs marker")
+        }
+        val ca = File(root, "etc/ssl/certs/ca-certificates.crt")
+        return RuntimeInspection(
+            distro = option.displayName,
+            status = status,
+            missingTools = missingTools(option).map { it.first },
+            caBundlePresent = ca.isFile && ca.canRead() && ca.length() > 0,
+            node = LinuxNodeMetadata.inspect(
+                File(ctx.filesDir, "engine/lib/node_modules/@deepseek-ai/dsh/package.json"),
+                root,
+                officialTarball = option.nodeStrategy == LinuxRootfsCatalog.NodeStrategy.OFFICIAL_TARBALL,
+            ),
+        )
+    }
+
     /**
-     * 检查 Linux 模式是否可用（不启动任何东西）。
+     * 启动前准备并检查 Linux 环境。只读体检用 [inspectRuntime]。
      *
      * 逐项检查，每项失败都给出**可操作的原因**，而不是笼统的「不可用」。
      */
@@ -213,10 +246,8 @@ class LinuxEngineLauncher(private val ctx: Context) {
         // node 位置随发行版不同：
         //   Alpine - apk add nodejs 落在 usr/bin/node
         //   Ubuntu - Node 官方预编译包解到 /opt/node/bin/node（apt 源里没有 22）
-        missingRuntimeDependency(option)?.let {
-            return Readiness.NeedsPackages(ctx.getString(it))
-        }
-        return Readiness.Ready(st)
+        missingRuntimeDependency(option)?.let { return Readiness.NeedsPackages(it) }
+        return Readiness.Ready(st, option.displayName)
     }
 
     internal fun hasNode(option: LinuxRootfsCatalog.Option): Boolean {
@@ -224,8 +255,21 @@ class LinuxEngineLauncher(private val ctx: Context) {
         return node.isFile && node.canExecute()
     }
 
-    internal fun missingRuntimeDependency(option: LinuxRootfsCatalog.Option): Int? {
-        if (!hasNode(option)) return R.string.linux_err_need_node
+    internal fun missingRuntimeDependency(option: LinuxRootfsCatalog.Option): String? {
+        val missing = missingTools(option)
+        if (missing.isNotEmpty()) {
+            Log.w(TAG, "readiness: missing or non-executable tools: ${missing.joinToString { it.first }}")
+            return ctx.getString(missing.first().second)
+        }
+        val runtime = inspectRuntime(option)
+        if (!runtime.caBundlePresent) return ctx.getString(R.string.linux_err_need_ca)
+        if (runtime.node.compatible == false) return ctx.getString(
+            R.string.linux_err_node_version, runtime.node.version, runtime.node.requirement,
+        )
+        return null
+    }
+
+    private fun missingTools(option: LinuxRootfsCatalog.Option): List<Pair<String, Int>> {
         val rootfs = env.rootfsDir(option)
         // ★冷启前置产物的**完整清单**，不只 node（v1.6.17）。
         //
@@ -249,28 +293,19 @@ class LinuxEngineLauncher(private val ctx: Context) {
         // 只在**文件真的缺失时**才报 NeedsPackages 让人去点安装/修复；
         // 标记写着 attempted 但文件在（用户后来手动装过）→ 正常放行。
         val gateDeps = listOf(
+            nodePath(option).trimStart('/') to R.string.linux_err_need_node,
             "bin/bash" to R.string.linux_err_need_bash,
             "usr/bin/curl" to R.string.linux_err_need_bash,
         )
-        val missing = gateDeps.filter { (rel, _) -> !File(rootfs, rel).isFile }
-        if (missing.isNotEmpty()) {
-            Log.w(
-                "LinuxEngine",
-                "readiness: bootstrap artifacts missing: " +
-                    missing.joinToString(", ") { it.first },
-            )
-            return missing.first().second
+        return gateDeps.filter { (rel, _) ->
+            val tool = File(rootfs, rel)
+            !tool.isFile || !tool.canExecute()
         }
-
-        // ★基础包**不在这里装**：ensureDeployed() 已在部署阶段同步装完并写
-        // `.dsh-bootstrap` 标记。冷启路径只做纯本地判断，一次联网都不做。
-        // 详见 LinuxContainerRunner.ensureReady() 里同一段注释的代价说明。
-        return null
     }
 
     sealed class Readiness {
         /** 可以直接启动引擎 */
-        data class Ready(val status: LinuxEnvironmentManager.Status) : Readiness()
+        data class Ready(val status: LinuxEnvironmentManager.Status, val distro: String = "") : Readiness()
 
         /** rootfs 尚未部署，需要先调 ensureDeployed */
         data class NeedsDeploy(val status: LinuxEnvironmentManager.Status) : Readiness()
@@ -318,7 +353,7 @@ class LinuxEngineLauncher(private val ctx: Context) {
         val runner = File(File(ctx.filesDir, "linux"), "runner")
 
         // bind 表：别名 + 宿主路径同名挂载（详见 buildBinds 的注释）
-        val binds = buildBinds()
+        val binds = buildBinds(workspaces)
         val workspaceDomain = runCatching {
             binds.firstOrNull { it.guest == "/dsh" }?.let { home ->
                 NativeWorkspaceScope.domain("linux-posix:" + rootfs.canonicalPath, home.host, binds.map { it.guest to it.host })
@@ -347,18 +382,15 @@ class LinuxEngineLauncher(private val ctx: Context) {
                 add("--require")
                 add(it)
             }
-            // 入口 JS 走 bind 后的 guest 路径
-            add("/eng/lib/node_modules/@deepseek-ai/dsh/lib/bin.js")
+            fun guestPath(path: String) = requireNotNull(GuestPaths.enginePath(path, engineRoot.absolutePath)) {
+                "Expected an absolute engine path without parent segments"
+            }
+            add(guestPath(EngineConfig.dshEntry(ctx).absolutePath))
             add("--profile")
             add("web")
-            // patch 参数用 guest 路径：patch 文件在 engine 目录下（已被 /eng bind）
             patchPaths.forEach { p ->
-                val rel = runCatching { p.removePrefix(engineRoot.absolutePath).trimStart('/') }
-                    .getOrDefault("")
-                if (rel.isNotEmpty()) {
-                    add("--patch")
-                    add("/eng/$rel")
-                }
+                add("--patch")
+                add(guestPath(p))
             }
             add("--no-open")
             add("--port"); add(port.toString())
@@ -373,11 +405,13 @@ class LinuxEngineLauncher(private val ctx: Context) {
             add("DSH_ANDROID_PRIV_MODE=${Privilege.getMode(ctx).name.lowercase()}")
             add("DSH_NODE=${nodePath(option)}")
             add("HOME=/dsh")
+            add("SHELL=/bin/bash")
             add("TMPDIR=/tmp")
             add("TERM=xterm-256color")
             add("DSH_HOME=/dsh")
-            add("DSH_PROFILE=${runCatching { "web" }.getOrDefault("web")}")
+            add("DSH_PROFILE=web")
             add("DSH_PROFILE_DIR=/dsh/profiles/web")
+            EngineConfig.userDataLocation(ctx)?.let { add("DSH_ANDROID_USER_DATA=$it") }
             add("PORT=$port")
             add("DSH_WEB_PORT=$port")
             add("DSH_BRIDGE_PORT=${AgentBridge.PORT}")
@@ -440,6 +474,7 @@ class LinuxEngineLauncher(private val ctx: Context) {
             AgentBridge.currentToken()?.takeIf { it.isNotEmpty() }?.let {
                 add("DSH_BRIDGE_TOKEN=$it")
             }
+            add("DSH_PET_BRIDGE_TOKEN=${PetBridgeServer.currentToken()}")
             // ★Web 终端要跑在容器里，而不是宿主 bionic shell。
             //
             // 背景：引擎开终端时走 node-pty → `dsh_pty_exec`（Android NDK/bionic
@@ -614,11 +649,7 @@ class LinuxEngineLauncher(private val ctx: Context) {
      * @returns 对应的宿主绝对路径；无匹配挂载时 null
      */
     fun hostPathOf(guestPath: String): String? {
-        if (!guestPath.startsWith("/")) return null
-        // 归一化：去掉重复斜杠与结尾斜杠，避免 `/dsh//x` 之类对不上前缀
-        val guest = guestPath.replace(Regex("/{2,}"), "/").let {
-            if (it.length > 1) it.trimEnd('/') else it
-        }
+        val guest = GuestPaths.absolute(guestPath) ?: return null
         // 最长前缀优先：`/dsh` 与 `/dsh/cache` 同时存在时取更具体的那个
         val best = buildBinds()
             .filter { b ->
@@ -660,13 +691,12 @@ class LinuxEngineLauncher(private val ctx: Context) {
      * 用户可在终端里 `exec bash -l` 自己切。
      */
     fun buildTerminalArgv(): LaunchSpec {
-        val engineRoot = EngineConfig.engineRoot(ctx)
         val workspaces = EngineConfig.workspaces(ctx)
         val option = env.activeOption()
         val rootfs = env.rootfsDir(option)
         val runner = File(File(ctx.filesDir, "linux"), "runner")
 
-        val binds = buildBinds()
+        val binds = buildBinds(workspaces)
 
         val argv = buildList {
             add(File(runner, RUNNER_NAME).absolutePath)
@@ -764,9 +794,8 @@ class LinuxEngineLauncher(private val ctx: Context) {
      * 插件自己记的路径还会再引入宿主路径 —— 治不完。挂载是让两种视角
      * **结构上**都成立。
      */
-    private fun buildBinds(): List<Bind> {
+    private fun buildBinds(workspaces: File = EngineConfig.workspaces(ctx)): List<Bind> {
         val engineRoot = EngineConfig.engineRoot(ctx)
-        val workspaces = EngineConfig.workspaces(ctx)
         val dshHome = EngineConfig.dshHome(ctx).takeIf { it.isDirectory }
         return buildList {
             add(Bind("/eng", engineRoot))
@@ -852,7 +881,7 @@ class LinuxEngineLauncher(private val ctx: Context) {
          * 放在发行版目录之前：同名的 su/shz 遮罩也要优先命中引擎那份。
          */
         private const val CONTAINER_PATH =
-            "/eng/linux-bin:/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            "/eng/linux-bin:/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games"
 
         @Volatile
         private var instance: LinuxEngineLauncher? = null

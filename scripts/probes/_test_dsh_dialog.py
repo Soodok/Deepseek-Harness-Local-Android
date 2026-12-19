@@ -127,12 +127,20 @@ check("files dir path is middle-ellipsized on one line",
 breath = fn_body(ob, "private fun startGlowBreath(")
 check("glow breath does not start when animations are off",
       "motionMs(" in breath and "if (base == 0L) return" in breath)
-done = fn_body(ob, "private fun playCompletion(")
+done = fn_body(ob, "private fun showDoneOverlay(")
+# v3 合并后完成时刻就是就地等待页本身：关闭动画时直接把背景、logo、光晕落定，
+# 不启动任何动画（也不启动呼吸）；不再有独立的 playCompletion。
 check("completion moment is skipped when animations are off",
-      re.search(r"if \(fadeMs == 0L\) \{\s*enter\(\)\s*return", done) is not None)
+      re.search(
+          r"if \(fadeMs == 0L\) \{\s*doneOverlay\.alpha = 1f\s*logo\.alpha = 1f\s*glow\.alpha = 1f\s*return\s*\}",
+          done,
+      ) is not None)
+setup = fn_body(ob, "private fun enterAfterSetup(")
+wait = fn_body(ob, "private fun startWaiting(")
+calls = len(re.findall(r"(?<!fun )showDoneOverlay\(\)", ob))
 check("preferences are saved before the completion moment plays",
-      fn_body(ob, "private fun commitNow()").find("Privilege.markOnboarded(this)")
-      < fn_body(ob, "private fun commitNow()").find("playCompletion"))
+      0 <= setup.find("Privilege.markOnboarded(this)") < setup.find("startWaiting(blocked)")
+      and calls == 1 and "showDoneOverlay()" in wait)
 
 # 7. 设置体系整理（2026-12 设置页核查后）
 LAY = os.path.join(RES, "layout")

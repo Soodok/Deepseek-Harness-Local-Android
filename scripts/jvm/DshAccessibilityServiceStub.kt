@@ -88,3 +88,8 @@ class DshAccessibilityService {
         displayId: Int? = null,
     ): Boolean = false
 }
+
+/** Only the replay progress sink needs a window in the Android build. */
+object StatusOverlay {
+    fun stepProgress(index: Int, total: Int, type: String) = Unit
+}

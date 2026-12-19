@@ -4,7 +4,8 @@ import android.content.Context
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
-import java.security.MessageDigest
+import java.io.IOException
+import java.io.InputStream
 
 /**
  * 内置「用户态插件」预装器（v1.5.0）。
@@ -69,6 +70,7 @@ object ProfilePluginProvisioner {
      * 网络；升级走直接解包，不再需要网络（见 [extractTgzInto] 的说明）。
      */
     const val SOLUTION_EXPLORER_PKG = "@xiaopb/dsh-solution-explorer"
+    const val REMOTE_HUB_PKG = "@xiaopb/dsh-remote-hub"
 
     /**
      * 一个随 APK 分发、以 profile bundle 形式安装的插件。
@@ -115,10 +117,17 @@ object ProfilePluginProvisioner {
             enabledOnFirstRun = { false },
             hasNpmDependencies = true,
         ),
+        BundledProfilePlugin(
+            pkg = REMOTE_HUB_PKG,
+            assetRoot = "remote-hub",
+            enabledOnFirstRun = { app.dsh.mobile.DshApp.remoteHubEnabled(it) },
+        ),
     )
 
     /** 资产元数据（构建期由 scripts/pack-mobile-layout.sh 生成）。 */
-    private data class AssetBundle(val version: String, val tgz: String, val sha256: String?)
+    private data class AssetBundle(val version: String, val tgz: String, val sha256: String?) {
+        fun stagedFile(dir: File) = File(dir, tgz.removeSuffix(".tgz") + "-staged.tgz")
+    }
 
     /**
      * 请求在**下次启动时**把某个插件挂上/摘下 bundles。
@@ -139,6 +148,25 @@ object ProfilePluginProvisioner {
         }.onFailure { Log.w(TAG, "$pkg: cannot record pending state: ${it.message}") }
     }
 
+    fun requestRemoteHubEnabled(ctx: Context, on: Boolean) {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (on && !isRemoteHubInstalled(ctx)) {
+            clearFailure(prefs, REMOTE_HUB_PKG)
+            prefs.edit().remove(key(REGISTRY.first { it.pkg == REMOTE_HUB_PKG })).apply()
+        }
+        app.dsh.mobile.DshApp.setRemoteHubEnabled(ctx, on)
+        requestEnabled(ctx, REMOTE_HUB_PKG, on)
+    }
+
+    fun remoteHubVersion(ctx: Context): String = installedVersion(ctx, REMOTE_HUB_PKG).orEmpty()
+
+    fun isRemoteHubInstalled(ctx: Context): Boolean = installedVersion(ctx, REMOTE_HUB_PKG) != null
+
+    fun isRemoteHubEnabled(ctx: Context): Boolean = isManaged(ctx, REMOTE_HUB_PKG)
+
+    fun hasPendingRemoteHubChange(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains(pendingKey(REMOTE_HUB_PKG))
+
     /**
      * 重新释放**已被删掉的内置暂存 tgz**（v1.7.32）。
      *
@@ -155,27 +183,18 @@ object ProfilePluginProvisioner {
      * 校验，与当初装上的完全一致，所以不需要跑 pnpm —— 路径一恢复，
      * lockfile 立刻重新自洽。
      *
-     * @return 实际重建的文件数（0 = 没有需要修的）
+     * @return 成功补回的文件数。冷启和安装重试只记日志；修复中心使用 [repairStaged]。
      */
     fun restoreMissingStaged(ctx: Context): Int {
         var restored = 0
         for (plugin in REGISTRY) {
             runCatching {
                 val asset = readAsset(ctx, plugin) ?: return@runCatching
-                val stagingDir = File(ctx.filesDir, "plugin-staging").apply { mkdirs() }
-                val staged = File(stagingDir, asset.tgz.removeSuffix(".tgz") + "-staged.tgz")
-                if (staged.isFile && staged.length() > 0L) return@runCatching
-                ctx.assets.open("${plugin.assetRoot}/${asset.tgz}").use { input ->
-                    staged.outputStream().use { out -> input.copyTo(out) }
+                val staged = asset.stagedFile(File(ctx.filesDir, "plugin-staging"))
+                val changed = StagedArchive.restore(staged, asset.sha256, verifyExisting = false) {
+                    ctx.assets.open("${plugin.assetRoot}/${asset.tgz}")
                 }
-                // 与首装同一条校验：宁可重建失败，也不把半个文件留给 pnpm。
-                asset.sha256?.let { want ->
-                    val got = sha256(staged)
-                    if (!got.equals(want, ignoreCase = true)) {
-                        staged.delete()
-                        error("sha256 mismatch (got=$got want=$want)")
-                    }
-                }
+                if (!changed) return@runCatching
                 restored++
                 Log.i(TAG, "${plugin.pkg}: restored missing staged tgz -> ${staged.name}")
             }.onFailure {
@@ -183,6 +202,38 @@ object ProfilePluginProvisioner {
             }
         }
         return restored
+    }
+
+    /** 显式校验当前 APK 分发的暂存包。只修文件，不装插件、不改变挂载或待办。 */
+    fun repairStaged(ctx: Context): Int {
+        val assets = ctx.assets
+        val roots = assets.list("")?.toSet() ?: throw IOException("Cannot list bundled assets")
+        return repairStaged(File(ctx.filesDir, "plugin-staging"), roots, assets::open)
+    }
+
+    internal fun repairStaged(stagingDir: File, assetRoots: Set<String>, open: (String) -> InputStream): Int {
+        var repaired = 0
+        val failures = mutableListOf<IOException>()
+        for (plugin in REGISTRY) {
+            // Local builds can omit an entire plugin, but a present bundle must be readable.
+            if (plugin.assetRoot !in assetRoots) continue
+            try {
+                val asset = loadAsset(plugin, open)
+                val changed = StagedArchive.restore(asset.stagedFile(stagingDir), asset.sha256, verifyExisting = true) {
+                    open("${plugin.assetRoot}/${asset.tgz}")
+                }
+                if (changed) repaired++
+            } catch (e: Exception) {
+                failures += IOException("${plugin.pkg}: ${e.message}", e)
+            }
+        }
+        if (failures.isNotEmpty()) {
+            val details = failures.joinToString("; ") { it.message.orEmpty() }
+            throw IOException("Repaired $repaired; $details", failures.first()).apply {
+                failures.drop(1).forEach { addSuppressed(it) }
+            }
+        }
+        return repaired
     }
 
     /** 供 EngineSupervisor 在 spawnEngine 之前调用；不抛异常。 */
@@ -207,10 +258,20 @@ object ProfilePluginProvisioner {
             .onSuccess { if (it > 0) Log.i(TAG, "boot: restored $it missing staged tgz") }
             .onFailure { Log.w(TAG, "boot: restore staged tgz failed: ${it.message}") }
         for (plugin in REGISTRY) {
-            runCatching { applyPending(ctx, plugin) }
-                .onFailure { Log.w(TAG, "${plugin.pkg}: pending apply failed: ${it.message}") }
+            if (plugin.pkg == REMOTE_HUB_PKG) {
+                if (PluginKillSwitch.isBusy(ctx)) continue
+                // Only install on request, never on an ordinary boot after uninstall.
+                if (!isRemoteHubInstalled(ctx) && !hasPendingRemoteHubChange(ctx)) continue
+                if (!app.dsh.mobile.DshApp.remoteHubEnabled(ctx) && hasPendingRemoteHubChange(ctx)) {
+                    runCatching { applyPending(ctx, plugin) }
+                        .onFailure { Log.w(TAG, "cannot disable Remote Hub", it) }
+                    continue
+                }
+            }
             runCatching { ensure(ctx, plugin) }
                 .onFailure { Log.w(TAG, "${plugin.pkg}: provision failed: ${it.javaClass.simpleName}: ${it.message}") }
+            runCatching { applyPending(ctx, plugin) }
+                .onFailure { Log.w(TAG, "${plugin.pkg}: pending apply failed: ${it.message}") }
         }
     }
 
@@ -220,7 +281,9 @@ object ProfilePluginProvisioner {
         val k = pendingKey(plugin.pkg)
         if (!prefs.contains(k)) return
         val want = prefs.getBoolean(k, false)
+        if (want && installedVersion(ctx, plugin.pkg) == null) return
         if (want) ensureBundleEntry(ctx, plugin.pkg) else removeBundleEntry(ctx, plugin.pkg)
+        if (isManaged(ctx, plugin.pkg) != want || prefs.getBoolean(k, !want) != want) return
         prefs.edit().remove(k).apply()
         Log.i(TAG, "${plugin.pkg}: applied pending ${if (want) "enable" else "disable"}")
     }
@@ -238,10 +301,15 @@ object ProfilePluginProvisioner {
         //   2. 随包版本 > 已装版本 —— 用户自己装了更新版时绝不降级；
         //   3. 升级只换文件与依赖版本号，**绝不碰 bundles 挂载状态**（那是用户的开关）。
         if (prefs.getBoolean(key(plugin), false)) {
-            val bundled = readAsset(ctx, plugin)?.version
+            val asset = readAsset(ctx, plugin)
+            val bundled = asset?.version
             val current = installedVersion(ctx, plugin.pkg)
             if (bundled == null || current == null) {
                 Log.i(TAG, "${plugin.pkg}: already provisioned (bundled=$bundled current=$current); nothing to do")
+                return
+            }
+            if (plugin.pkg == REMOTE_HUB_PKG && bundled == current && needsHubRevision(ctx, asset)) {
+                install(ctx, plugin, asset, prefs, upgradeFrom = current, revision = true)
                 return
             }
             if (compareVersions(bundled, current) <= 0) {
@@ -249,7 +317,7 @@ object ProfilePluginProvisioner {
                 return
             }
             Log.i(TAG, "${plugin.pkg}: upgrading $current -> $bundled from bundled tgz")
-            install(ctx, plugin, readAsset(ctx, plugin)!!, prefs, upgradeFrom = current)
+            install(ctx, plugin, asset, prefs, upgradeFrom = current)
             return
         }
 
@@ -260,7 +328,7 @@ object ProfilePluginProvisioner {
 
         // 已由别的途径装好（旧版本内置、用户手动安装、或从云端恢复的 profile）：
         // 只补记标记，不改它当前的开关状态。
-        if (isManaged(ctx, plugin.pkg)) {
+        if (isManaged(ctx, plugin.pkg) && installedVersion(ctx, plugin.pkg) != null) {
             markProvisioned(prefs, plugin, installedVersion(ctx, plugin.pkg))
             Log.i(TAG, "${plugin.pkg}: already in profile; recorded without touching state")
             return
@@ -288,7 +356,7 @@ object ProfilePluginProvisioner {
         //     必须联网让 pnpm 从 registry 取，离线一定失败。
         // 两种情况在离线时都只是「推迟到下次启动」，不写失败退避，所以用户联网后
         // 重启一次就能装上，不会因为首启没网而永久跳过。
-        if (!app.dsh.mobile.update.NetworkState.isOnline(ctx)) {
+        if (plugin.pkg != REMOTE_HUB_PKG && !app.dsh.mobile.update.NetworkState.isOnline(ctx)) {
             Log.i(
                 TAG,
                 "${plugin.pkg}: offline; defer provisioning to next boot" +
@@ -343,26 +411,30 @@ object ProfilePluginProvisioner {
         prefs.edit().remove(failKey(pkg)).remove(retryAtKey(pkg)).apply()
     }
 
+    private fun needsHubRevision(ctx: Context, asset: AssetBundle): Boolean {
+        // Only upgrade an Android-provisioned file dependency. Never replace a registry or link install.
+        val root = profileDir(ctx)
+        val spec = JSONObject(File(root, "package.json").readText()).optJSONObject("dependencies")
+            ?.optString(REMOTE_HUB_PKG) ?: return false
+        if (!spec.startsWith("file:") || !spec.contains("/plugin-staging/xiaopb-dsh-remote-hub-")) return false
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs.getString("remote-hub:asset", null) != asset.tgz
+    }
+
     private fun install(
         ctx: Context,
         plugin: BundledProfilePlugin,
         asset: AssetBundle,
         prefs: android.content.SharedPreferences,
         upgradeFrom: String? = null,
+        revision: Boolean = false,
     ) {
-        val staged = File(ctx.filesDir, "plugin-staging").apply { mkdirs() }
-            .resolve(File(asset.tgz).name.removeSuffix(".tgz") + "-staged.tgz")
-        staged.delete()
-        ctx.assets.open("${plugin.assetRoot}/${asset.tgz}").use { input ->
-            staged.outputStream().use { out -> input.copyTo(out) }
+        val staged = asset.stagedFile(File(ctx.filesDir, "plugin-staging"))
+        val alreadyStaged = staged.isFile
+        StagedArchive.restore(staged, asset.sha256, verifyExisting = true) {
+            ctx.assets.open("${plugin.assetRoot}/${asset.tgz}")
         }
         try {
-            asset.sha256?.let { want ->
-                val got = sha256(staged)
-                check(got.equals(want, ignoreCase = true)) {
-                    "tgz sha256 mismatch (got $got, want $want)"
-                }
-            }
             // 升级路径：**直接解包覆盖，不走 pnpm**。
             //
             // 升级与首装的语义不同：首装要让引擎知道「多了一个包」（写 dependencies、
@@ -381,7 +453,7 @@ object ProfilePluginProvisioner {
                     return
                 }
                 val installed = extractTgzInto(staged, dest)
-                if (installed == null || compareVersions(installed, upgradeFrom) <= 0) {
+                if (installed == null || installed != asset.version || (!revision && compareVersions(installed, upgradeFrom) <= 0)) {
                     Log.w(
                         TAG,
                         "${plugin.pkg}: upgrade $upgradeFrom -> ${asset.version} failed " +
@@ -397,6 +469,7 @@ object ProfilePluginProvisioner {
                 //   之后所有 pnpm 操作都报 broken lockfile。）
                 // **绝不碰 bundles**：用户的开关状态不因为「随包带了新版」而改变。
                 markProvisioned(prefs, plugin, installed)
+                if (plugin.pkg == REMOTE_HUB_PKG) prefs.edit().putString("remote-hub:asset", asset.tgz).apply()
                 clearFailure(prefs, plugin.pkg)
                 Log.i(TAG, "${plugin.pkg}: upgraded $upgradeFrom -> $installed by direct extraction")
                 return
@@ -415,7 +488,10 @@ object ProfilePluginProvisioner {
             // 随后就会删掉，留下悬空路径 —— 用户之后装/更新任何插件时 pnpm 解析
             // 依赖会直接失败。装完立刻改回普通版本号：node_modules 里已是实体文件，
             // 引擎不读 dependencies，插件页的「更新」也能正常走 registry。
-            val effective = installedVersion(ctx, plugin.pkg) ?: asset.version
+            val effective = installedVersion(ctx, plugin.pkg) ?: run {
+                recordFailure(prefs, plugin.pkg)
+                return
+            }
             // 不调用 normalizeDependencySpec：见本函数末尾 finally 里的说明。
             // 把 `file:` 改回纯版本号会让 lockfile 的 packages/snapshots 与
             // importers 不一致，之后所有 pnpm 操作都会报 broken lockfile。
@@ -459,6 +535,7 @@ object ProfilePluginProvisioner {
             }
             markProvisioned(prefs, plugin, effective)
             clearFailure(prefs, plugin.pkg)
+            if (plugin.pkg == REMOTE_HUB_PKG) prefs.edit().putString("remote-hub:asset", asset.tgz).apply()
             Log.i(TAG, "${plugin.pkg}: installed $effective on first run (effective on this boot)")
         } finally {
             // ⚠️ 成功时**不删**暂存 tgz（v1.6.19 修的真实回归）。
@@ -481,7 +558,7 @@ object ProfilePluginProvisioner {
             //
             // 文件名自带版本号（`<pkg>-<ver>-staged.tgz`），各版本互不覆盖，
             // 所以旧版本记录也始终能解析到自己的文件。单份 190KB~4MB。
-            if (!runCatching { installedVersion(ctx, plugin.pkg) }.getOrNull().isNullOrBlank()) {
+            if (alreadyStaged || !runCatching { installedVersion(ctx, plugin.pkg) }.getOrNull().isNullOrBlank()) {
                 Log.i(TAG, "${plugin.pkg}: keeping ${staged.name} so pnpm-lock.yaml stays resolvable")
             } else {
                 staged.delete()
@@ -584,14 +661,20 @@ object ProfilePluginProvisioner {
 
     // ── 资产与标记 ─────────────────────────────────────────────────────────
 
-    private fun readAsset(ctx: Context, plugin: BundledProfilePlugin): AssetBundle? = runCatching {
-        val raw = ctx.assets.open("${plugin.assetRoot}/bundle.json")
+    private fun loadAsset(plugin: BundledProfilePlugin, open: (String) -> InputStream): AssetBundle {
+        val raw = open("${plugin.assetRoot}/bundle.json")
             .bufferedReader().use { it.readText() }
         val obj = JSONObject(raw)
-        val version = obj.optString("version")
-        val tgz = obj.optString("tgz")
-        if (version.isBlank() || tgz.isBlank()) return@runCatching null
-        AssetBundle(version, tgz, obj.optString("sha256").takeIf { it.isNotBlank() })
+        val version = obj.getString("version")
+        val tgz = obj.getString("tgz")
+        require(version.isNotBlank() && tgz.endsWith(".tgz") && '/' !in tgz && '\\' !in tgz) {
+            "Invalid bundle metadata for ${plugin.assetRoot}"
+        }
+        return AssetBundle(version, tgz, obj.optString("sha256").takeIf { it.isNotBlank() })
+    }
+
+    private fun readAsset(ctx: Context, plugin: BundledProfilePlugin): AssetBundle? = runCatching {
+        loadAsset(plugin, ctx.assets::open)
     }.getOrElse {
         if (it is java.io.FileNotFoundException) null
         else {
@@ -670,19 +753,6 @@ object ProfilePluginProvisioner {
                 .putLong(key(plugin) + ":at", System.currentTimeMillis())
                 .apply()
         }.onFailure { Log.w(TAG, "${plugin.pkg}: cannot record provisioning: ${it.message}") }
-    }
-
-    private fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buf = ByteArray(1 shl 16)
-            while (true) {
-                val n = input.read(buf)
-                if (n <= 0) break
-                digest.update(buf, 0, n)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     /**

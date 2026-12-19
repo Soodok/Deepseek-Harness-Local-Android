@@ -30,7 +30,7 @@ class _AssistantRichTextState extends State<AssistantRichText> {
   void _ensureParsed() {
     if (_parsedFor == widget.markdown) return;
     _parsedFor = widget.markdown;
-    _blocks = _parse(widget.markdown);
+    _blocks = _parse(_stripRawToolCalls(widget.markdown));
     _children = null;
     _childrenFor = null;
   }
@@ -124,6 +124,8 @@ Widget spansFor(String text, TextStyle style, DshColors colors) {
   if (!text.contains('**') &&
       !text.contains('__') &&
       !text.contains('`') &&
+      // [name](path) links: a local file link has no web scheme to spot.
+      !text.contains('](') &&
       !_webScheme.hasMatch(text)) {
     return SelectableText(text, style: style);
   }
@@ -245,8 +247,17 @@ class _SelectableInlineState extends State<_SelectableInline> {
         final uri = target.startsWith('<')
             ? target.substring(1, target.length - 1)
             : target;
+        // A link the host cannot open here (a local file path) shows its name
+        // only; the raw [name](<path>) markup must never reach the reader.
         spans.add(
-          _link(match[4]!, uri, style) ?? TextSpan(text: literal, style: style),
+          _link(match[4]!, uri, style) ??
+              TextSpan(
+                text: match[4]!,
+                style: style.copyWith(
+                  fontWeight: FontWeight.w500,
+                  color: widget.colors.terminal,
+                ),
+              ),
         );
       } else if (bold != null) {
         spans.addAll(
@@ -308,6 +319,24 @@ class _SelectableInlineState extends State<_SelectableInline> {
     );
   }
 }
+
+/// Skip Markdown examples and stop at the matching tag, not the end of the reply.
+String _stripRawToolCalls(String text) {
+  if (!_rawToolHint.hasMatch(text)) return text;
+  return text.replaceAllMapped(_rawToolBlock, (match) {
+    if (match[1] != null || match[2] != null) return match[0]!;
+    return '\n（模型以文本写出了一次工具调用，已省略）\n';
+  });
+}
+
+final _rawToolHint = RegExp(r'tool▁call|<tool_call>|<function_calls>|<｜DSML｜');
+final _rawToolBlock = RegExp(
+  r'(`{3,}|~{3,})[\s\S]*?(?:\1|$)|(`+)[^\n]*?\2'
+  r'|<｜tool▁calls▁begin｜>[\s\S]*?(?:<｜tool▁calls▁end｜>|$)'
+  r'|<tool_call>[\s\S]*?(?:</tool_call>|$)'
+  r'|<function_calls>[\s\S]*?(?:</function_calls>|$)'
+  r'|<｜DSML｜([\w-]+)\b[^>]*>[\s\S]*?(?:</｜DSML｜\3>|$)',
+);
 
 String _trimBareLink(String url) {
   // A balanced closing bracket can be part of a URL; surrounding prose isn't.

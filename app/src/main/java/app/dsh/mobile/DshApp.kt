@@ -70,6 +70,17 @@ class DshApp : Application() {
         // 遮罩第一帧渲染时 lastMode 已经是真值，连「检测中」那一帧都不会出现。
         // 成本是 Linux 关闭时读一次 SharedPreferences 布尔值（微秒级）。
         // Linux 开启时返回 false，仍由 spawnEngine 里的 resolve() 做完整探测。
+        // 回收 WebView 侧陈旧状态（issue 80fd70d6a5c9）：升级后第一次启动
+        // 把 app_webview/... 下的旧 Service Worker 数据改名并后台回收。
+        // 该状态会让旧 SW 继续控制页面、拦截 /plugins，表现为「冷启首屏白屏、
+        // 关掉前台再开就正常」。正文见 engine/WebViewStaleState.kt 的注释。
+        // 放在这里：Application.onCreate 早于任何 WebView 创建，改名时目录
+        // 还没有被渲染进程持有；成本只有一次 renameTo。
+        runCatching {
+            app.dsh.mobile.engine.WebViewStaleState.purgeOnUpgrade(this)
+        }.onFailure {
+            android.util.Log.w("DshApp", "webview stale-state purge failed: " + it.message, it)
+        }
         runCatching { app.dsh.mobile.engine.EngineModeSelector.resolveEarly(this) }
         supervisor = EngineSupervisor(this)
         // v1.6.11：容器内 DNS 代理必须随进程启动，不能只挂在 readiness()。
@@ -185,10 +196,10 @@ class DshApp : Application() {
         /**
          * 官方 DeepSeek chat 导出包导入开关（v1.6.0-beta.17）。
          *
-         * 缺省**关**：这个能力对应引擎里多挂一层 patch 层（见 ChatImportLayer），
-         * 上游注释写明 shipped profile 不含该层，属于可选能力；用户从「备份与恢复」页拨开。
+         * 缺省关闭。ChatImportLayer 按运行时的实际组合应用此偏好。
          */
         private const val KEY_CHAT_IMPORT = "deepseek_chat_import"
+        private const val KEY_REMOTE_HUB = "remote_hub_enabled"
 
         fun chatImportEnabled(context: android.content.Context): Boolean =
             context.getSharedPreferences(PREFS_UI, android.content.Context.MODE_PRIVATE)
@@ -197,6 +208,16 @@ class DshApp : Application() {
         fun setChatImportEnabled(context: android.content.Context, on: Boolean) {
             context.getSharedPreferences(PREFS_UI, android.content.Context.MODE_PRIVATE)
                 .edit().putBoolean(KEY_CHAT_IMPORT, on).apply()
+        }
+
+        /** Remote Hub only loads after the user opts in; installing its files alone does not expose a listener. */
+        fun remoteHubEnabled(context: android.content.Context): Boolean =
+            context.getSharedPreferences(PREFS_UI, android.content.Context.MODE_PRIVATE)
+                .getBoolean(KEY_REMOTE_HUB, false)
+
+        fun setRemoteHubEnabled(context: android.content.Context, on: Boolean) {
+            context.getSharedPreferences(PREFS_UI, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_REMOTE_HUB, on).apply()
         }
 
         /**

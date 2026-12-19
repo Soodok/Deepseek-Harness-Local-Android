@@ -59,7 +59,7 @@ def main():
        "[A4] 判定结果写进 g_dbg，后续所有打印都靠它")
     # 开关必须在 ldr_main **最开头**就求值并装 handler：放到 rootfs 打开之后，
     # 「rootfs 打不开 / stub 找不到」这类最早期失败期间仍然一句不打（#125 现场）。
-    ok(re.search(r"g_dbg = envp_has_\(envp, \"DSH_ALPINE_DEBUG\"\);\s*\n\s*if \(g_dbg\) ldr_install_crash_handlers\(\);\s*\n\s*g_force_container_path = 1;", body) is not None,
+    ok(re.search(r"g_dbg = envp_has_\(envp, \"DSH_ALPINE_DEBUG\"\);\s*\n\s*if \(g_dbg\) ldr_install_crash_handlers\(\);\s*\n(?:\s*ldr_ignore_job_signals\(\);\s*\n)?\s*g_force_container_path = 1;", body) is not None,
        "[A5] 开关与 crash handler 在 ldr_main 最开头装好（rootfs 打开之前）")
 
     # ---- B: 阶段标记覆盖装载 guest 段 ----

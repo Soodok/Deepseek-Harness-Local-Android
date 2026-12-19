@@ -5,6 +5,8 @@ import 'package:dsh_native_chat/src/transport/fixture_transport.dart';
 import 'package:dsh_native_chat/src/ui/chat_shell.dart';
 import 'package:dsh_native_chat/src/ui/composer_surface.dart';
 import 'package:dsh_native_chat/src/ui/model_picker.dart';
+import 'package:dsh_native_chat/src/ui/session_drawer.dart';
+import 'package:dsh_native_chat/src/ui/settings/settings_detail_pages.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -31,6 +33,19 @@ class _GroupedFixture extends FixtureTransport {
     ComposerModel('a-mini', 'Alpha Mini', 'd', group: 'Alpha'),
     ComposerModel('b-one', 'Beta One', 'd', group: 'Beta', efforts: _efforts),
   ];
+}
+
+class _ManyModels extends FixtureTransport {
+  @override
+  final models = List.generate(
+    350,
+    (i) => ComposerModel(
+      'relay-$i',
+      'Example Long Model $i',
+      '',
+      group: 'Cloud Workspace',
+    ),
+  );
 }
 
 /// Haptic types the platform received, in order.
@@ -82,6 +97,117 @@ Future<ChatController> _open(WidgetTester tester, {String? draft}) async {
 }
 
 void main() {
+  testWidgets('narrow dark picker finds a distant model with the keyboard up', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 690);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final chat = ChatController(_ManyModels());
+    addTearDown(chat.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DshTheme.dark(),
+        home: ChatShell(controller: chat),
+      ),
+    );
+    await _frames(tester);
+    await tester.tap(find.byKey(const ValueKey('composer-model')));
+    await _frames(tester);
+    final last = find.byKey(const ValueKey('model-option-relay-349'));
+    expect(last, findsNothing);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+    await tester.enterText(
+      find.byKey(const ValueKey('model-search')),
+      'relay-349',
+    );
+    await _frames(tester);
+    expect(find.text('Cloud Workspace'), findsOneWidget);
+    expect(tester.getBottomRight(last).dy, lessThanOrEqualTo(410));
+    await tester.tap(last);
+    await _frames(tester);
+    expect(chat.selectedModelId, 'relay-349');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'search reaches a folded provider, then restores the selection and folds',
+    (tester) async {
+      final controller = await _open(tester, draft: '保留这段草稿');
+      addTearDown(controller.dispose);
+      final search = find.byKey(const ValueKey('model-search'));
+      await tester.enterText(search, '  A-MINI ');
+      await _frames(tester);
+      expect(find.byKey(const ValueKey('model-option-a-mini')), findsOneWidget);
+      expect(find.byKey(const ValueKey('model-option-b-one')), findsNothing);
+      await tester.enterText(search, '不存在');
+      await _frames(tester);
+      expect(find.text('没有匹配的模型'), findsOneWidget);
+      await tester.tap(find.byTooltip('清空搜索'));
+      await _frames(tester);
+      expect(find.byKey(const ValueKey('model-option-a-mini')), findsNothing);
+      expect(controller.selectedModelId, 'b-one');
+      await tester.tap(find.byKey(const ValueKey('model-configure')));
+      await _frames(tester);
+      expect(find.byType(ModelConfigurationPage), findsOneWidget);
+      await tester.pageBack();
+      await _frames(tester);
+      expect(find.text('保留这段草稿'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'settings shows only the active model and can switch without stacking setup pages',
+    (tester) async {
+      final chat = ChatController(_GroupedFixture());
+      addTearDown(chat.dispose);
+      chat.selectModel('a-pro', reasoningEffort: 'high');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DshTheme.light(),
+          home: ModelConfigurationPage(controller: chat),
+        ),
+      );
+      await _frames(tester);
+      expect(find.text('Alpha Pro'), findsOneWidget);
+      expect(find.text('a-pro'), findsNothing);
+      expect(find.text('Alpha Mini'), findsNothing);
+      expect(find.textContaining('推理强度 · 高'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('settings-model-a-pro')));
+      await _frames(tester);
+      expect(find.byKey(const ValueKey('model-configure')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('model-option-a-mini')));
+      await _frames(tester);
+      expect(chat.selectedModelId, 'a-mini');
+      expect(find.text('Alpha Mini'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('remote picker never offers local provider setup', (
+    tester,
+  ) async {
+    final chat = ChatController(_GroupedFixture());
+    addTearDown(chat.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SessionDeviceScope(
+          remoteName: 'Studio',
+          open: () {},
+          child: ChatShell(controller: chat),
+        ),
+      ),
+    );
+    await _frames(tester);
+    await tester.tap(find.byKey(const ValueKey('composer-model')));
+    await _frames(tester);
+    expect(find.text('选择模型'), findsOneWidget);
+    expect(find.byKey(const ValueKey('model-configure')), findsNothing);
+    expect(find.text('广告'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('models are grouped by provider; the chosen group is open', (
     tester,
   ) async {

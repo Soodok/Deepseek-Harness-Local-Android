@@ -14,8 +14,8 @@
     <color name="action_allow">#FF22A06B</color>
     <!-- 播放/暂停按钮：红=已暂停（点下放行） -->
     <color name="action_pause">#FFE5534B</color>
-    <color name="accent">#FF0284C7</color>
-    <color name="accent_soft">#FFE0F2FE</color>
+    <color name="accent">#FF3E5F90</color>
+    <color name="accent_soft">#FFD5E3FF</color>
     <color name="accent_alt">#FF7C3AED</color>
     <color name="on_accent">#FFFFFFFF</color>
     <color name="divider">#FFE2E8F0</color>

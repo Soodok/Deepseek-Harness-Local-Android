@@ -2,7 +2,8 @@ package app.dsh.mobile
 
 import android.content.Context
 import android.os.Build
-import app.dsh.mobile.engine.LinuxRootfsCatalog
+import app.dsh.mobile.engine.EngineModeSelector
+import app.dsh.mobile.engine.LogcatFilter
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -132,13 +133,12 @@ object ReportBundle {
      * 只读偏好与目录状态，**不探测 su** —— 反馈页不该因为一次无关的 root 探测卡住。
      */
     private fun describeMode(ctx: Context): String = runCatching {
-        val rootfs = LinuxRootfsCatalog.active(ctx)
-        if (rootfs == null) {
-            "native"
-        } else {
-            val family = runCatching { rootfs.family.id }.getOrDefault("?")
-            val flavor = runCatching { rootfs.flavor.id }.getOrDefault("?")
-            "container:$family/$flavor"
+        val host = (ctx.applicationContext as DshApp).supervisor.nativeHostSnapshot()
+        when {
+            !host.available -> "not-running:${host.state.diagnosticState()}"
+            host.linuxFamily != null -> "container:${host.linuxFamily.id}"
+            EngineModeSelector.lastMode == EngineModeSelector.Mode.NATIVE_FALLBACK -> "native-fallback"
+            else -> "native"
         }
     }.getOrDefault("unknown")
 
@@ -204,8 +204,10 @@ object ReportBundle {
         sb.append("\n### engine.log (tail)\n")
         sb.append(engineLogTail(ctx))
 
-        sb.append("\n### logcat (last ").append(LOGCAT_LINES).append(" lines, filtered)\n")
-        sb.append(logcatTail())
+        // logcat 与 Java 崩溃现场：段的标题与空值语义由 LogcatFilter 统一给出，
+        // 这里不再重复写标题（重复会让报告里出现两个 logcat 段）。
+        sb.append("\n")
+        sb.append(logcatTail(ctx))
         return sb.toString()
     }
 
@@ -245,33 +247,73 @@ object ReportBundle {
     }.getOrDefault("(engine.log read failed)")
 
     /**
-     * logcat 尾部。设备上没有 [READ_LOGS] 时 exec 会失败，这里静默降级 ——
-     * 反馈功能不该因为拿不到 logcat 就整体不可用。
+     * logcat 三段 + Java 崩溃现场。
      *
-     * 3 秒硬超时：`logcat -d` 在个别机型上会卡住，卡住就等于用户点「发送」没反应。
+     * 设备上没有 READ_LOGS 时 exec 会失败，这里静默降级 —— 反馈功能不该因为拿不到
+     * logcat 就整体不可用。3 秒硬超时：`logcat -d` 在个别机型上会卡住，卡住就等于
+     * 用户点「发送」没反应。
+     *
+     * ★ 2026-12-08（红魔 10 Air 三条反馈）：「一键批量装插件崩溃」的报告里 logcat 段
+     * 只有 (logcat: no matching lines)，堆栈一条都没有，只能靠引擎反复冷启去猜。
+     * 两个缺口：主缓冲区只按 TAG 扫、崩溃缓冲区从没采过；另外 DshApp 落的
+     * crash-last.txt 也从没进过报告。过滤/分块逻辑在 LogcatFilter（纯函数，有 JVM 单测）。
      */
-    private fun logcatTail(): String = runCatching {
-        val p = ProcessBuilder("logcat", "-d", "-t", "$LOGCAT_LINES", "-v", "time")
-            .redirectErrorStream(true)
-            .start()
+    private fun logcatTail(ctx: Context): String = runCatching {
+        val main = logcatBuffer("-t", "$LOGCAT_LINES", buffer = null)
+        // 崩溃缓冲区用 -t 限行：'-b crash -d' 会把整条缓冲区读进来，
+        // 长时间运行后可能有几十 MB，一次 readText 就能把主线程之外的内存顶爆。
+        // 崩溃块本身很短，取最近 400 行足够覆盖上一次崩溃。
+        val crash = logcatBuffer("-t", "400", buffer = "crash")
+        val javaCrash = runCatching {
+            val f = File(ctx.filesDir, "crash-last.txt")
+            if (!f.isFile) "" else f.readText().take(LOG_TAIL_BYTES)
+        }.getOrDefault("")
+        // ★ 2026-12-13：截断一律**留尾部、按行边界**（LogcatFilter.tailLines）。
+        //
+        // 原来这里是 .take(LOG_TAIL_BYTES)：取前 64 KB，把最近的行丢掉、
+        // 还常在行中间切断（反馈里的半个行头 `D/WindowManager(226` 就是这么来的）。
+        //
+        // 预算分配：logcat 主缓冲区吃掉一半，崩溃块与 crash-last 各占四分之一，
+        // 这样三段都不会把另外两段挤没 —— 之前是各段独立 take，先拼好的整段被后面挤掉。
+        val half = LOG_TAIL_BYTES / 2
+        val quarter = LOG_TAIL_BYTES / 4
+        LogcatFilter.render(
+            main = LogcatFilter.tailLines(
+                main.lineSequence().filter { LogcatFilter.keepMain(it) }.joinToString("\n"),
+                half,
+            ),
+            crash = LogcatFilter.tailLines(crash, quarter),
+            javaCrash = LogcatFilter.tailLines(javaCrash, quarter),
+        )
+    }.getOrDefault("(logcat unavailable)")
+
+    /**
+     * 读一条 logcat 缓冲区。
+     *
+     * @param dumpMode '-t <N>'（取尾部 N 行）或 '-d'（dump 全部）。
+     * @param count 与 '-t' 搭配的行数；'-d' 时传 null。
+     * @param buffer 缓冲区名（'crash'）；null = 主缓冲区。
+     * @returns 原始文本；失败或超时返回空串（空值语义由调用方标注）。
+     */
+    private fun logcatBuffer(dumpMode: String, count: String?, buffer: String?): String = runCatching {
+        val cmd = ArrayList<String>()
+        cmd.add("logcat")
+        if (buffer != null) {
+            cmd.add("-b")
+            cmd.add(buffer)
+        }
+        cmd.add(dumpMode)
+        if (count != null) cmd.add(count)
+        cmd.add("-v")
+        cmd.add("time")
+        val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
         val text = p.inputStream.bufferedReader().use { it.readText() }
         if (!p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) {
             p.destroy()
-            return@runCatching "(logcat timeout)"
+            return@runCatching ""
         }
-        val keep = text.lineSequence()
-            .filter { line ->
-                val l = line.lowercase()
-                l.contains("app.dsh") || l.contains("engine") || l.contains("fatal") ||
-                    l.contains("androidruntime") ||
-                    // 安装器与启动打点的 TAG 不含 "engine"，旧过滤会把它们整段丢掉 ——
-                    // 而"运行时装不出来"正是最需要这些行的时候。
-                    l.contains("runtimeinstaller") || l.contains("boottrace") ||
-                    l.contains("enginesupervisor")
-            }
-            .joinToString("\n")
-        if (keep.isEmpty()) "(logcat: no matching lines)" else keep.take(LOG_TAIL_BYTES)
-    }.getOrDefault("(logcat unavailable)")
+        text
+    }.getOrDefault("")
 
     // ---------------------------------------------------------------- 渲染
 

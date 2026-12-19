@@ -742,7 +742,7 @@
     <string name="pet_pack_installed_at">Instalado em %1$s</string>
     <string name="pet_pack_license">Os recursos de animação não vêm incluídos. Instale um pacote dsh-pet do repositório de recursos ou importe seu próprio arquivo (os recursos do projeto original são para uso não comercial).</string>
     <string name="pet_size">Tamanho do mascote</string>
-    <string name="pet_size_value">%1$d dp</string>
+    <string name="pet_size_value">%1$d%%</string>
     <string name="pet_test_bubble">Testar balão</string>
     <string name="pet_test_bubble_text">Vamos concluir o trabalho de hoje juntos.</string>
     <string name="pet_bubble_thinking">Pensando…</string>
@@ -2091,4 +2091,42 @@ Somente o desenvolvedor lê. Não é público, não é indexado, é apagado apó
     <string name="file_editor_changed">O arquivo foi alterado no disco. Recarregue-o antes de salvar.</string>
     <string name="import_preferences_done">%1$d preferências do app restauradas. Reabra o app para aplicar.</string>
     <string name="share_draft_failed">Não foi possível importar o compartilhamento. Escolha até 5 arquivos legíveis, totalizando no máximo 20 MiB.</string>
+    <string name="setting_display_size" formatted="false">Tamanho da exibição</string>
+    <string name="setting_display_size_sub" formatted="false">Texto e controles nas configurações, no chat e na configuração inicial</string>
+    <string name="display_size_compact" formatted="false">Compacto · 90%</string>
+    <string name="display_size_standard" formatted="false">Padrão · 100%</string>
+    <string name="display_size_relaxed" formatted="false">Ampliado · 110%</string>
+    <string name="action_allow">Permitir</string>
+    <string name="action_apply">Aplicar</string>
+    <string name="action_save">Salvar</string>
+    <string name="full_repair_recheck">Verificação incompleta. Verifique de novo quando o mecanismo estiver em execução.</string>
+    <string name="linux_err_need_ca">Faltam certificados de autoridade no Linux. Repare as dependências do Linux.</string>
+    <string name="linux_err_node_version">O Node %1$s não atende ao requisito do mecanismo (%2$s). Repare as dependências do Linux.</string>
+    <string name="ob_wait_add_provider">Adicionar provedor</string>
+    <string name="ob_wait_caps_blocked">Recursos não ativados por falta de permissão do sistema: %1$s. Ative em Configurações → Permissões.</string>
+    <string name="ob_wait_connected">✓ Conectado ao DeepSeek</string>
+    <string name="ob_wait_enter">Começar a usar</string>
+    <string name="ob_wait_enter_now">Entrar agora e continuar a inicialização em segundo plano</string>
+    <string name="ob_wait_failed">O mecanismo não iniciou. Em Manutenção, consulte os registros e tente novamente.</string>
+    <string name="ob_wait_key_present">✓ Chave de API salva</string>
+    <string name="ob_wait_key_saved">Chave de API salva. Ela será verificada na primeira conversa.</string>
+    <string name="ob_wait_later_hint">Configure um modelo quando quiser em Configurações → Modelos.</string>
+    <string name="ob_wait_ready">✓ Mecanismo pronto</string>
+    <string name="ob_wait_signed_in">✓ Sessão iniciada</string>
+    <string name="ob_wait_signin">Entrar pelo navegador</string>
+    <string name="ob_wait_signin_again">Reabrir navegador</string>
+    <string name="ob_wait_signin_incomplete">O login ainda não foi concluído.</string>
+    <string name="ob_wait_signin_opening">Abrindo a página de login no navegador. Volte aqui ao terminar.</string>
+    <string name="ob_wait_signin_pending">Aguardando a conclusão do login no navegador…</string>
+    <string name="ob_wait_signin_retry">Verificar novamente</string>
+    <string name="ob_wait_signin_unknown">Não foi possível confirmar o login agora.</string>
+    <string name="ob_wait_starting">Iniciando…</string>
+    <string name="ob_wait_sub_key">Ao iniciar, o mecanismo recebe sua chave de API para você conversar imediatamente.</string>
+    <string name="ob_wait_sub_later">Você pode configurar um modelo depois em Configurações → Modelos.</string>
+    <string name="ob_wait_sub_login">Quando o mecanismo estiver pronto, entre no DeepSeek aqui.</string>
+    <string name="ob_wait_sub_other">Quando o mecanismo estiver pronto, adicione seu provedor aqui.</string>
+    <string name="ob_wait_title_ready">Tudo pronto</string>
+    <string name="ob_wait_title_starting">Preparando</string>
+    <string name="ob_wizard_done">Concluir</string>
+    <string name="self_check_incomplete">Não foi possível concluir algumas verificações</string>
 </resources>

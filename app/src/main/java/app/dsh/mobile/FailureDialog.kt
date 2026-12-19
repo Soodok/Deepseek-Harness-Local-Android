@@ -69,7 +69,7 @@ object FailureDialog {
             MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.failure_title)
                 .setMessage(state.reason)
-                .setPositiveButton(android.R.string.ok, null)
+                .setPositiveButton(R.string.ob_got_it, null)
                 .create()
                 // 窗口背景交给主题（materialAlertDialogTheme → DshMaterialAlertDialog），
                 // 不在 show 之后替换：那会让面板首帧后突然撑大（真机逐帧实测过）。
@@ -84,7 +84,7 @@ object FailureDialog {
         val dlg = MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.failure_title)
             .setView(ScrollView(activity).apply { addView(box) })
-            .setPositiveButton(android.R.string.ok, null)
+            .setPositiveButton(R.string.ob_got_it, null)
             .create()
         render(activity, state, box, null)
         dlg.show()
@@ -189,10 +189,10 @@ object FailureDialog {
     ) {
         // 重装运行时走不了这里（要进度界面），直接给指引
         if (fix.kind == EngineTriage.Fix.Kind.REINSTALL_RUNTIME) {
-            MaterialAlertDialogBuilder(activity)
-                .setTitle(fixTitleRes(fix.kind))
-                .setMessage(R.string.failure_reinstall_hint)
-                .setPositiveButton(android.R.string.ok, null)
+            app.dsh.mobile.ui.DshDialog(activity)
+                .title(fixTitleRes(fix.kind))
+                .message(R.string.failure_reinstall_hint)
+                .positive(R.string.ob_got_it)
                 .show()
             return
         }
@@ -209,13 +209,13 @@ object FailureDialog {
             execute(activity, state, box, fix)
             return
         }
-        MaterialAlertDialogBuilder(activity)
-            .setTitle(fixTitleRes(fix.kind))
-            .setMessage(R.string.failure_confirm_body)
-            .setPositiveButton(R.string.failure_confirm_yes) { _, _ ->
+        app.dsh.mobile.ui.DshDialog(activity)
+            .title(fixTitleRes(fix.kind))
+            .message(R.string.failure_confirm_body)
+            .positive(R.string.failure_confirm_yes) {
                 execute(activity, state, box, fix)
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -252,6 +252,7 @@ object FailureDialog {
         EngineTriage.Cause.SYSTEM_KILLED -> R.string.cause_system_killed
         EngineTriage.Cause.AUTH_EXPIRED -> R.string.cause_auth_expired
         EngineTriage.Cause.UNKNOWN -> R.string.cause_unknown
+        EngineTriage.Cause.HEALTHY -> R.string.status_healthy
     }
 
     private fun fixTitleRes(kind: EngineTriage.Fix.Kind): Int = when (kind) {

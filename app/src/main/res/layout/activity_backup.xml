@@ -57,13 +57,13 @@
                     android:gravity="center_vertical"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
                     android:minHeight="@dimen/md3_item_two_line"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
 
                     <ImageView
                     android:layout_width="@dimen/md3_icon_chip"
                     android:layout_height="@dimen/md3_icon_chip"
-                    android:padding="9dp"
+                    android:padding="8dp"
                     android:src="@drawable/ic_export"
                     android:background="@drawable/bg_md3_icon_chip"
                     android:tint="?attr/colorPrimary" />
@@ -73,7 +73,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:orientation="vertical"
-                    android:layout_marginStart="14dp">
+                    android:layout_marginStart="16dp">
 
                     <TextView
                     android:layout_width="wrap_content"
@@ -105,13 +105,13 @@
                     android:gravity="center_vertical"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
                     android:minHeight="@dimen/md3_item_two_line"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
 
                     <ImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_restore"
                         android:background="@drawable/bg_md3_icon_chip"
                         android:tint="?attr/colorPrimary" />
@@ -121,7 +121,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:orientation="vertical"
-                        android:layout_marginStart="14dp">
+                        android:layout_marginStart="16dp">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -153,13 +153,13 @@
                     android:gravity="center_vertical"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
                     android:minHeight="@dimen/md3_item_two_line"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
 
                     <ImageView
                     android:layout_width="@dimen/md3_icon_chip"
                     android:layout_height="@dimen/md3_icon_chip"
-                    android:padding="9dp"
+                    android:padding="8dp"
                     android:src="@drawable/ic_search"
                     android:background="@drawable/bg_md3_icon_chip"
                     android:tint="?attr/colorPrimary" />
@@ -169,7 +169,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:orientation="vertical"
-                    android:layout_marginStart="14dp">
+                    android:layout_marginStart="16dp">
 
                     <TextView
                     android:layout_width="wrap_content"
@@ -201,13 +201,13 @@
                     android:gravity="center_vertical"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
                     android:minHeight="@dimen/md3_item_two_line"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
 
                     <ImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_log"
                         android:background="@drawable/bg_md3_icon_chip"
                         android:tint="?attr/colorPrimary" />
@@ -217,7 +217,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:orientation="vertical"
-                        android:layout_marginStart="14dp">
+                        android:layout_marginStart="16dp">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -252,13 +252,13 @@
                     android:gravity="center_vertical"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
                     android:minHeight="@dimen/md3_item_two_line"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
 
                     <ImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_download"
                         android:background="@drawable/bg_md3_icon_chip"
                         android:tint="?attr/colorPrimary" />
@@ -268,7 +268,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:orientation="vertical"
-                        android:layout_marginStart="14dp">
+                        android:layout_marginStart="16dp">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -278,6 +278,7 @@
                             android:textAppearance="?attr/textAppearanceBodyLarge" />
 
                         <TextView
+                            android:id="@+id/txtChatImportSub"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/setting_chat_import_sub"
@@ -290,8 +291,14 @@
                         android:id="@+id/swChatImport"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
+                        android:layout_marginStart="12dp"
                         android:contentDescription="@string/setting_chat_import" />
+                    <ImageView
+                        android:id="@+id/chatImportUpgrade"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:visibility="gone"
+                        android:src="@drawable/ic_chevron" />
                 </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

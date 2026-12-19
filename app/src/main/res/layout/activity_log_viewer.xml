@@ -6,7 +6,7 @@
     android:orientation="vertical"
     android:background="#FF101418"
     android:paddingHorizontal="12dp"
-    android:paddingTop="6dp"
+    android:paddingTop="8dp"
     android:paddingBottom="8dp">
 
     <LinearLayout
@@ -19,7 +19,7 @@
             android:id="@+id/btnBack"
             android:layout_width="44dp"
             android:layout_height="44dp"
-            android:padding="11dp"
+            android:padding="12dp"
             android:src="@drawable/ic_back"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/settings_back" />
@@ -36,21 +36,21 @@
             android:includeFontPadding="false"
             android:maxLines="1"
             android:paddingHorizontal="12dp"
-            android:paddingVertical="7dp"
+            android:paddingVertical="8dp"
             android:text="@string/log_viewer_title"
             android:textColor="#FF9AA5B4"
-            android:textSize="13sp" />
+            android:textAppearance="?attr/textAppearanceBodyMedium" />
 
         <TextView
             android:id="@+id/log_viewer_share"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
-            android:layout_marginStart="6dp"
+            android:layout_marginStart="8dp"
             android:gravity="center"
             android:paddingHorizontal="12dp"
             android:text="@string/log_viewer_share"
             android:textColor="#FF7DD3FC"
-            android:textSize="13sp"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
             android:background="?android:attr/selectableItemBackground" />
 
         <TextView
@@ -61,7 +61,7 @@
             android:paddingHorizontal="12dp"
             android:text="@string/log_viewer_refresh"
             android:textColor="#FF7DD3FC"
-            android:textSize="13sp"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
             android:background="?android:attr/selectableItemBackground" />
     </LinearLayout>
 
@@ -71,7 +71,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:paddingBottom="6dp" />
+        android:paddingBottom="8dp" />
 
     <!-- 文件路径与大小 -->
     <TextView
@@ -83,13 +83,13 @@
         android:includeFontPadding="false"
         android:maxLines="1"
         android:textColor="#FF6B7684"
-        android:textSize="11sp" />
+        android:textAppearance="?attr/textAppearanceBodySmall" />
 
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="8dp"
         android:background="@drawable/bg_terminal"
         android:fillViewport="true">
 
@@ -97,10 +97,10 @@
             android:id="@+id/log_viewer_text"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:padding="10dp"
+            android:padding="12dp"
             android:fontFamily="monospace"
             android:textIsSelectable="true"
             android:textColor="#FFC9D4E0"
-            android:textSize="12sp" />
+            android:textAppearance="?attr/textAppearanceBodySmall" />
     </ScrollView>
 </LinearLayout>

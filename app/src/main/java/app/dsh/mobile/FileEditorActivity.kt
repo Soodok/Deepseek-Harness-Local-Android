@@ -106,7 +106,7 @@ class FileEditorActivity : ThemedActivity() {
         findViewById<android.view.View>(R.id.btnCopyPath).setOnClickListener {
             val cm = getSystemService(android.content.ClipboardManager::class.java)
             cm?.setPrimaryClip(android.content.ClipData.newPlainText("path", f.absolutePath))
-            Toast.makeText(this, getString(R.string.file_editor_path_copied), Toast.LENGTH_SHORT).show()
+            notice(getString(R.string.file_editor_path_copied))
         }
         btnSave.setOnClickListener { save() }
         btnReload.setOnClickListener { load(reloading = true) }
@@ -179,7 +179,7 @@ class FileEditorActivity : ThemedActivity() {
         btnSave.visibility = android.view.View.VISIBLE
         btnReload.visibility = android.view.View.VISIBLE
         if (reloading) {
-            Toast.makeText(this, getString(R.string.file_editor_reloaded), Toast.LENGTH_SHORT).show()
+            notice(getString(R.string.file_editor_reloaded))
         }
     }
 
@@ -214,9 +214,9 @@ class FileEditorActivity : ThemedActivity() {
             try {
                 edit.save(loadedText, text)
                 loadedText = text
-                Toast.makeText(this, R.string.file_editor_saved, Toast.LENGTH_SHORT).show()
+                notice(R.string.file_editor_saved)
             } catch (_: WorkspaceTextChanged) {
-                Toast.makeText(this, R.string.file_editor_changed, Toast.LENGTH_LONG).show()
+                notice(R.string.file_editor_changed, long = true)
             } catch (e: Exception) {
                 Toast.makeText(this,
                     getString(R.string.file_editor_save_failed, e.message ?: e.javaClass.simpleName),
@@ -238,7 +238,7 @@ class FileEditorActivity : ThemedActivity() {
                 tmp.delete()
             }
             loadedText = text
-            Toast.makeText(this, getString(R.string.file_editor_saved), Toast.LENGTH_SHORT).show()
+            notice(getString(R.string.file_editor_saved))
         } catch (e: Exception) {
             runCatching { tmp.delete() }
             Toast.makeText(
@@ -252,11 +252,11 @@ class FileEditorActivity : ThemedActivity() {
     /** 有未保存修改时先确认，再决定是否退出。 */
     private fun confirmDiscardThenFinish() {
         if (editable && editor.text.toString() != loadedText) {
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.file_editor_unsaved_title)
-                .setMessage(R.string.file_editor_unsaved_body)
-                .setPositiveButton(R.string.file_editor_discard) { _, _ -> finish() }
-                .setNegativeButton(R.string.file_editor_keep_editing, null)
+            app.dsh.mobile.ui.DshDialog(this)
+                .title(R.string.file_editor_unsaved_title)
+                .message(R.string.file_editor_unsaved_body)
+                .positive(R.string.file_editor_discard) { finish() }
+                .negative(R.string.file_editor_keep_editing)
                 .show()
             return
         }

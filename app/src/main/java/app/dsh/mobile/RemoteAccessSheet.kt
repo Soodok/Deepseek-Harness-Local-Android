@@ -131,11 +131,11 @@ object RemoteAccessSheet {
                     text = "${p.name}\n${df.format(java.util.Date(p.at))}"
                     setTextColor(0xFFE57373.toInt())
                     setOnClickListener {
-                        com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx)
-                            .setTitle(R.string.remote_access_revoke)
-                            .setMessage(ctx.getString(R.string.remote_access_revoke_msg, p.name))
-                            .setNegativeButton(R.string.action_cancel, null)
-                            .setPositiveButton(R.string.remote_access_revoke) { _, _ ->
+                        app.dsh.mobile.ui.DshDialog(ctx)
+                            .title(R.string.remote_access_revoke)
+                            .message(ctx.getString(R.string.remote_access_revoke_msg, p.name))
+                            .negative(R.string.action_cancel)
+                            .positive(R.string.remote_access_revoke, destructive = true) {
                                 RemoteAccess.revokePair(ctx, p.key)
                                 renderPairs()
                                 onChanged()
@@ -162,17 +162,13 @@ object RemoteAccessSheet {
         val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.setting_remote_access)
             .setView(root)
-            .setPositiveButton(R.string.remote_access_regenerate) { _, _ ->
-                RemoteAccess.openPairWindow(ctx)
-                renderCode(ctx, codeView, hintView)
-                onChanged()
-            }
+            .setPositiveButton(R.string.remote_access_regenerate, null)
             .setNeutralButton(R.string.remote_access_reset_key) { _, _ ->
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx)
-                    .setTitle(R.string.remote_access_reset_key)
-                    .setMessage(R.string.remote_access_reset_key_msg)
-                    .setNegativeButton(R.string.action_cancel, null)
-                    .setPositiveButton(R.string.remote_access_reset_key) { _, _ ->
+                app.dsh.mobile.ui.DshDialog(ctx)
+                    .title(R.string.remote_access_reset_key)
+                    .message(R.string.remote_access_reset_key_msg)
+                    .negative(R.string.action_cancel)
+                    .positive(R.string.remote_access_reset_key, destructive = true) {
                         RemoteAccess.resetSecret(ctx)
                         renderPairs()
                         onChanged()
@@ -190,6 +186,13 @@ object RemoteAccessSheet {
             onChanged()
         }
         dialog.show()
+        // A builder listener dismisses the dialog and invalidates the new code.
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            RemoteAccess.openPairWindow(ctx)
+            renderCode(ctx, codeView, hintView)
+            renderPairs()
+            onChanged()
+        }
         // 点码即复制（用户下一步就是粘到电脑上）
         codeView.setOnClickListener {
             val code = RemoteAccess.currentPairCode(ctx) ?: return@setOnClickListener

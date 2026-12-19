@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'rpc_multipart.dart';
 
+part 'remote_hub_login.dart';
+
 class DshRpcException implements Exception {
   const DshRpcException(this.code, this.message, [this.details = const {}]);
   final String code;
@@ -23,6 +25,12 @@ class DshRpcUnconfirmed extends DshRpcException {
 
 /// Native, memory-only Peer connection to one DSH deployment.
 class DshRpcConnection {
+  DshRpcConnection._hub(Uri origin, String cookie) {
+    _base = origin.resolve('/');
+    _hubCookie = cookie;
+    _token = cookie.substring(cookie.indexOf('=') + 1);
+  }
+
   DshRpcConnection({required String webUrl}) {
     final uri = Uri.tryParse(webUrl);
     if (uri == null ||
@@ -61,6 +69,12 @@ class DshRpcConnection {
   );
   late final Uri _base;
   late final String _token;
+  String? _hubCookie;
+  bool get isLocalEngine =>
+      _hubCookie == null &&
+      _base.scheme == 'http' &&
+      _base.hasPort &&
+      const {'127.0.0.1', 'localhost', '::1'}.contains(_base.host);
   HttpClient? _http;
   WebSocket? _socket;
   Future<void>? _connecting;
@@ -99,14 +113,17 @@ class DshRpcConnection {
     _http = client;
     WebSocket? socket;
     try {
-      final cookie = await _exchange(client).timeout(_timeout);
+      final cookie = _hubCookie ?? await _exchange(client).timeout(_timeout);
       _check(generation);
       final target = _base.resolve('api/remote.mux');
       final socketFuture = WebSocket.connect(
         target
             .replace(scheme: target.scheme == 'https' ? 'wss' : 'ws')
             .toString(),
-        headers: {HttpHeaders.cookieHeader: cookie},
+        headers: {
+          HttpHeaders.cookieHeader: cookie,
+          if (_hubCookie != null) 'Origin': _base.origin,
+        },
         customClient: client,
       );
       socket = await socketFuture.timeout(
@@ -125,6 +142,7 @@ class DshRpcConnection {
       );
       _check(generation);
       _cookie = cookie;
+      if (_hubCookie != null) socket.pingInterval = const Duration(seconds: 25);
       _socket = socket;
       socket.listen(
         (raw) => _receive(generation, raw),
@@ -271,6 +289,7 @@ class DshRpcConnection {
         request!.followRedirects = false;
         request!.headers.contentType = ContentType.json;
         request!.headers.set(HttpHeaders.cookieHeader, _cookie!);
+        if (_hubCookie != null) request!.headers.set('Origin', _base.origin);
         final body = utf8.encode(
           jsonEncode({
             'type': 'client-request',
@@ -287,6 +306,9 @@ class DshRpcConnection {
         request!.add(body);
         dispatched = true;
         final response = await request!.close();
+        if (_hubCookie != null && response.statusCode == HttpStatus.unauthorized) {
+          throw const DshRpcException('connection/authentication', '登录已过期，请在切换设备中重新登录');
+        }
         if (response.statusCode < 200 || response.statusCode >= 300) {
           throw DshRpcException(
             'connection/http',

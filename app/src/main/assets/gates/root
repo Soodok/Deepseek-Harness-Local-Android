@@ -1003,7 +1003,8 @@ EOF
     fi
     out=$(sh -c "$cmd" 2>&1)
     rc=$?
-    printf '{"ok":%s,"exit_code":%d,"output":"%s"}\n' "$([ $rc -eq 0 ] && echo true || echo false)" "$rc" "$(json_escape "$out")"
+    printf '{"ok":%s,"exit_code":%d,"output":"%s","channel":"root"}\n' "$([ $rc -eq 0 ] && echo true || echo false)" "$rc" "$(json_escape "$out")"
+    exit "$rc"
     ;;
 
   help|-h|--help)

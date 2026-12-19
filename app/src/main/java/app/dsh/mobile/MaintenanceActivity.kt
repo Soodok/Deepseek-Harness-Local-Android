@@ -11,6 +11,7 @@ import app.dsh.mobile.engine.BootTrace
 import app.dsh.mobile.engine.PluginKillSwitch
 import app.dsh.mobile.engine.HomeResetter
 import app.dsh.mobile.engine.SelfCheck
+import app.dsh.mobile.ui.DshDialog
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.progressindicator.CircularProgressIndicator
@@ -75,10 +76,12 @@ class MaintenanceActivity : ThemedActivity() {
                         )
                         return@runOnUiThread
                     }
-                    selfCheckSub.text = if (report.issues == 0) {
+                    selfCheckSub.text = if (!report.verified) {
+                        getString(R.string.self_check_incomplete)
+                    } else if (report.issues == 0 && report.fixed == 0) {
                         getString(R.string.self_check_ok)
                     } else {
-                        getString(R.string.self_check_issues, report.issues, report.fixed)
+                        getString(R.string.self_check_issues, report.issues + report.fixed, report.fixed)
                     }
                     ReportDialog.show(
                         this,
@@ -90,6 +93,7 @@ class MaintenanceActivity : ThemedActivity() {
                                     SelfCheck.Item.Status.FIXED -> ReportDialog.Status.FIXED
                                     SelfCheck.Item.Status.WARN -> ReportDialog.Status.WARN
                                     SelfCheck.Item.Status.FAIL -> ReportDialog.Status.FAIL
+                                    SelfCheck.Item.Status.UNVERIFIED -> ReportDialog.Status.WARN
                                 },
                                 title = item.title,
                                 detail = item.detail,
@@ -155,14 +159,14 @@ class MaintenanceActivity : ThemedActivity() {
 
         // —— 重启引擎：有中断后果，先确认再动手（v1.4.45 起）——
         findViewById<LinearLayout>(R.id.rowRestart).setOnClickListener {
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle(getString(R.string.restart_confirm_title))
-                .setMessage(getString(R.string.restart_confirm_body))
-                .setPositiveButton(android.R.string.ok) { _, _ ->
+            app.dsh.mobile.ui.DshDialog(this)
+                .title(getString(R.string.restart_confirm_title))
+                .message(getString(R.string.restart_confirm_body))
+                .positive(R.string.action_restart_now) {
                     (application as DshApp).supervisor.restart()
-                    Toast.makeText(this, getString(android.R.string.ok), Toast.LENGTH_SHORT).show()
+                    notice(getString(R.string.plugin_kill_restarting))
                 }
-                .setNegativeButton(android.R.string.cancel, null)
+                .negative(R.string.action_cancel)
                 .show()
         }
 
@@ -211,11 +215,11 @@ class MaintenanceActivity : ThemedActivity() {
      */
     private fun confirmFullRepair() {
         val sub = findViewById<android.widget.TextView>(R.id.txtFullRepairSub)
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.full_repair_title)
-            .setMessage(R.string.full_repair_confirm_body)
-            .setPositiveButton(R.string.full_repair_go) { _, _ -> runFullRepair() }
-            .setNegativeButton(android.R.string.cancel, null)
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.full_repair_title)
+            .message(R.string.full_repair_confirm_body)
+            .positive(R.string.full_repair_go) { runFullRepair() }
+            .negative(R.string.action_cancel)
             .show()
         sub?.text = getString(R.string.full_repair_sub)
     }
@@ -236,17 +240,11 @@ class MaintenanceActivity : ThemedActivity() {
                     sub?.text = getString(R.string.full_repair_failed)
                     return@runOnUiThread
                 }
-                // 落一份完整报告到 filesDir：用户反馈时直接把这个文件发出来，
-                // 比让他描述「点了修复之后还是不行」有用得多。
-                runCatching {
-                    java.io.File(filesDir, "full-repair-last.txt")
-                        .writeText(app.dsh.mobile.engine.FullRepair.detail(report))
-                }
                 sub?.text = app.dsh.mobile.engine.FullRepair.headline(this, report)
                 val b = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.full_repair_title)
                     .setMessage(app.dsh.mobile.engine.FullRepair.detail(report))
-                    .setPositiveButton(android.R.string.ok, null)
+                    .setPositiveButton(R.string.ob_got_it, null)
                 if (report.restartNeeded) {
                     b.setNeutralButton(R.string.full_repair_restart) { _, _ ->
                         (application as DshApp).supervisor.restart()
@@ -324,7 +322,7 @@ class MaintenanceActivity : ThemedActivity() {
                     ok -> R.string.fix_owner_ok
                     else -> R.string.fix_owner_none
                 }
-                Toast.makeText(this, getString(msg), Toast.LENGTH_LONG).show()
+                notice(getString(msg), long = true)
                 sub?.text = getString(R.string.setting_fix_owner_sub)
             }
         }.apply { isDaemon = true }.start()
@@ -342,7 +340,7 @@ class MaintenanceActivity : ThemedActivity() {
     private fun confirmClean(mode: HomeResetter.Mode) {
         // 体积统计必须在后台算（见 refreshHomeUsage 的 ANR 说明）。
         // 算的这点时间用户感知不到，先显示一个「正在计算」的占位更稳。
-        Toast.makeText(this, getString(R.string.clean_calculating), Toast.LENGTH_SHORT).show()
+        notice(getString(R.string.clean_calculating))
         Thread {
             val usage = runCatching { HomeResetter.usage(this) }.getOrNull()
             val willDelete = when (mode) {
@@ -362,11 +360,11 @@ class MaintenanceActivity : ThemedActivity() {
                     HomeResetter.Mode.RESET ->
                         getString(R.string.reset_home_confirm_body, formatSize(willDelete))
                 }
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                    .setTitle(titleId)
-                    .setMessage(body)
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(R.string.action_choose_backup) { _, _ -> pickBackupLocation(mode) }
+                app.dsh.mobile.ui.DshDialog(this)
+                    .title(titleId)
+                    .message(body)
+                    .negative(R.string.action_cancel)
+                    .positive(R.string.action_choose_backup) { pickBackupLocation(mode) }
                     .show()
             }
         }.apply { isDaemon = true }.start()
@@ -386,7 +384,7 @@ class MaintenanceActivity : ThemedActivity() {
             startActivityForResult(intent, REQ_BACKUP)
             pendingMode = mode
         }.onFailure {
-            Toast.makeText(this, getString(R.string.backup_unavailable, it.message ?: ""), Toast.LENGTH_LONG).show()
+            notice(getString(R.string.backup_unavailable, it.message ?: ""), long = true)
         }
     }
 
@@ -412,16 +410,16 @@ class MaintenanceActivity : ThemedActivity() {
             hint = getString(R.string.reset_type_hint)
             setSingleLine()
         }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.reset_final_title)
-            .setMessage(getString(R.string.reset_final_body))
-            .setView(input)
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.reset_final_title)
+            .message(getString(R.string.reset_final_body))
+            .body(input)
+            .negative(R.string.action_cancel)
+            .positive(R.string.action_reset, destructive = true) {
                 if (input.text.toString().trim().equals("RESET", ignoreCase = true)) {
                     executeClean(HomeResetter.Mode.RESET, uri)
                 } else {
-                    Toast.makeText(this, getString(R.string.reset_wrong_word), Toast.LENGTH_SHORT).show()
+                    notice(getString(R.string.reset_wrong_word))
                 }
             }
             .show()
@@ -462,10 +460,10 @@ class MaintenanceActivity : ThemedActivity() {
                     progress.dismiss()
                     cleanProgress = null
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                        .setTitle(R.string.backup_failed_title)
-                        .setMessage(getString(R.string.backup_failed_body, backupErr ?: ""))
-                        .setPositiveButton(android.R.string.ok, null)
+                    app.dsh.mobile.ui.DshDialog(this)
+                        .title(R.string.backup_failed_title)
+                        .message(getString(R.string.backup_failed_body, backupErr ?: ""))
+                        .positive(R.string.ob_got_it)
                         .show()
                 }
                 return@Thread
@@ -474,9 +472,9 @@ class MaintenanceActivity : ThemedActivity() {
             runOnUiThread {
                 if (progress.isShowing) progress.setMessage(getString(R.string.clean_running))
             }
-            val app = application as DshApp
+            val dshApp = application as DshApp
             // 停引擎：运行中删除会让引擎崩溃在半途
-            runCatching { app.supervisor.stopForMaintenance() }
+            runCatching { dshApp.supervisor.stopForMaintenance() }
 
             val result = runCatching { HomeResetter.run(this, mode) }
                 .getOrElse {
@@ -495,15 +493,15 @@ class MaintenanceActivity : ThemedActivity() {
                 progress.dismiss()
                 cleanProgress = null
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                    .setTitle(if (result.ok) R.string.clean_done_title else R.string.clean_partial_title)
-                    .setMessage(cleanSummary(mode, result))
-                    .setPositiveButton(R.string.action_restart_now) { _, _ ->
-                        app.supervisor.restart()
+                DshDialog(this)
+                    .title(if (result.ok) R.string.clean_done_title else R.string.clean_partial_title)
+                    .message(cleanSummary(mode, result))
+                    .positive(R.string.action_restart_now) {
+                        dshApp.supervisor.restart()
                         Toast.makeText(this, getString(R.string.engine_restarting), Toast.LENGTH_SHORT).show()
                         finish()
                     }
-                    .setNegativeButton(android.R.string.cancel, null)
+                    .negative(R.string.action_cancel)
                     .show()
                 refreshHomeUsage()
             }
@@ -605,15 +603,15 @@ class MaintenanceActivity : ThemedActivity() {
         val restore = st.active
         val list = if (restore) st.disabled else st.thirdParty
         if (list.isEmpty()) {
-            Toast.makeText(this, getString(R.string.plugin_kill_none), Toast.LENGTH_SHORT).show()
+            notice(getString(R.string.plugin_kill_none))
             return
         }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(
                 if (restore) R.string.plugin_kill_restore_title
                 else R.string.plugin_kill_disable_title,
             )
-            .setMessage(
+            .message(
                 getString(
                     if (restore) R.string.plugin_kill_restore_body
                     else R.string.plugin_kill_disable_body,
@@ -621,8 +619,8 @@ class MaintenanceActivity : ThemedActivity() {
                     summarizePackages(list),
                 ),
             )
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(android.R.string.ok) { _, _ -> applyKillSwitch(restore) }
+            .negative(R.string.action_cancel)
+            .positive(if (restore) R.string.action_restore else R.string.action_disable) { applyKillSwitch(restore) }
             .show()
     }
 
@@ -651,7 +649,7 @@ class MaintenanceActivity : ThemedActivity() {
             ).show()
             return
         }
-        Toast.makeText(this, getString(R.string.plugin_kill_restarting), Toast.LENGTH_SHORT).show()
+        notice(getString(R.string.plugin_kill_restarting))
         (application as DshApp).supervisor.restart()
         refreshPluginKill()
     }

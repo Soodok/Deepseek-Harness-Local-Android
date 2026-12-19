@@ -89,11 +89,12 @@ class HardsshInstaller(private val ctx: Context) {
     }
 
     /** 必需文件齐全（入口、patch 层、两个运行期依赖）。 */
-    private fun isComplete(root: File): Boolean =
-        File(root, "lib/index.js").isFile &&
-            File(root, "cordis.patch.yml").isFile &&
-            File(root, "node_modules/ssh2/package.json").isFile &&
-            File(root, "node_modules/ws/package.json").isFile
+    internal fun bundled(): Boolean = readBundle() != null
+
+    internal fun isComplete(root: File): Boolean = listOf(
+        "package.json", "lib/index.js", "cordis.patch.yml",
+        "node_modules/ssh2/package.json", "node_modules/ws/package.json",
+    ).all { name -> File(root, name).let { it.isFile && it.canRead() && it.length() > 0 } }
 
     private fun stampFile(): File = File(EngineConfig.engineRoot(ctx), ".hardssh.json")
 

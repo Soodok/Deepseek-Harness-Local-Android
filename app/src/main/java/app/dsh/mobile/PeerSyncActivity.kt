@@ -54,7 +54,7 @@ class PeerSyncActivity : ThemedActivity() {
                 if (v.isNotBlank() && !PeerSync.isPrivateHost(v)) {
                     // 公网地址一律拒绝：密码是明文请求头，发出去等于交钥匙。
                     // 在输入处就拦，比等到同步失败再解释要清楚。
-                    Toast.makeText(this, R.string.peersync_public_host, Toast.LENGTH_LONG).show()
+                    notice(R.string.peersync_public_host, long = true)
                     return@editText
                 }
                 save(host = v)
@@ -65,7 +65,7 @@ class PeerSyncActivity : ThemedActivity() {
             editText(value = cur.toString(), hint = getString(R.string.peersync_enter_port), numeric = true) { v ->
                 val p = v.toIntOrNull()
                 if (p == null || p <= 0 || p > 65535) {
-                    Toast.makeText(this, R.string.peersync_invalid_port, Toast.LENGTH_SHORT).show()
+                    notice(R.string.peersync_invalid_port)
                     return@editText
                 }
                 save(port = p)
@@ -75,7 +75,7 @@ class PeerSyncActivity : ThemedActivity() {
             editText(value = "", hint = getString(R.string.peersync_enter_password), numeric = false) { v ->
                 if (v.isBlank()) return@editText
                 save(password = v)
-                Toast.makeText(this, R.string.peersync_saved, Toast.LENGTH_SHORT).show()
+                notice(R.string.peersync_saved)
             }
         }
         findViewById<LinearLayout>(R.id.rowDirection).setOnClickListener {
@@ -191,7 +191,7 @@ class PeerSyncActivity : ThemedActivity() {
         if (syncing) return
         val cfg = PeerSyncPrefs.load(this)
         if (cfg.host.isBlank() || cfg.password.isBlank()) {
-            Toast.makeText(this, R.string.peersync_need_config, Toast.LENGTH_LONG).show()
+            notice(R.string.peersync_need_config, long = true)
             return
         }
         val btn = findViewById<MaterialButton>(R.id.btnSync)
@@ -257,22 +257,18 @@ class PeerSyncActivity : ThemedActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ))
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(hint)
-            .setView(box)
-            .setPositiveButton(android.R.string.ok) { _, _ -> onOk(input.text.toString().trim()) }
-            .setNegativeButton(android.R.string.cancel, null)
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(hint)
+            .body(box)
+            .positive(R.string.action_save) { onOk(input.text.toString().trim()) }
+            .negative(R.string.action_cancel)
             .show()
     }
 
     private fun choice(title: String, labels: Array<String>, checked: Int, onPick: (Int) -> Unit) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(title)
-            .setSingleChoiceItems(labels, checked) { d, which ->
-                d.dismiss()
-                onPick(which)
-            }
-            .setNegativeButton(android.R.string.cancel, null)
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(title)
+            .choices(labels.toList(), checked) { which -> onPick(which) }
             .show()
     }
 }

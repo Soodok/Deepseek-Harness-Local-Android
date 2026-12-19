@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:dsh_native_chat/main.dart';
+import 'package:dsh_native_chat/src/model/composer_model.dart';
 import 'package:dsh_native_chat/src/model/settings_model.dart';
 import 'package:dsh_native_chat/src/ui/settings/settings_detail_pages.dart';
 import 'package:dsh_native_chat/src/ui/settings/settings_home.dart';
@@ -18,6 +19,28 @@ import 'package:dsh_native_chat/src/transport/native_settings_service.dart';
 
 import 'settings_controller_test.dart' show FakeService;
 
+class _PartnerAssets extends CachingAssetBundle {
+  _PartnerAssets(this.payload);
+  final String payload;
+
+  @override
+  Future<ByteData> load(String key) async {
+    if (key == 'assets/model_partners.json') {
+      return ByteData.sublistView(utf8.encode(payload));
+    }
+    return rootBundle.load(key);
+  }
+}
+
+const _samplePartner = {
+  'name': '示例中转站',
+  'description': '测试用接入说明',
+  'url': 'https://relay.example/join?ref=dsh',
+  'route': 'test-local',
+  'api': 'openai-responses',
+  'baseUrl': 'https://api.relay.example/v1',
+};
+
 String _pageTitle(SettingsDestination destination) => switch (destination) {
   SettingsDestination.plugins => '插件',
   SettingsDestination.extensions => '扩展',
@@ -28,11 +51,33 @@ class _ProviderRpc extends DshRpcConnection {
   _ProviderRpc() : super(webUrl: 'http://localhost:1234/?token=test');
   final calls = <(String, Map<String, Object?>)>[];
   int revision = 7;
+  bool signedIn = false;
+  bool hasKey = false;
   final providers = <String, Object?>{};
 
   @override
   Future<Object?> call(String endpoint, Map<String, Object?> args) async {
     calls.add((endpoint, args));
+    if (endpoint == 'account/getState') {
+      return {
+        'status': signedIn ? 'credential-stored' : 'signed-out',
+        'links': {},
+      };
+    }
+    if (endpoint == 'credentials/describe') {
+      return {
+        'DEEPSEEK_API_KEY': {
+          'configured': hasKey,
+          'writable': true,
+          if (hasKey) 'source': 'file',
+        },
+      };
+    }
+    if (args['ref'] == 'DEEPSEEK_API_KEY' &&
+        (endpoint == 'credentials/set' || endpoint == 'credentials/unset')) {
+      hasKey = endpoint == 'credentials/set';
+      return null;
+    }
     Map<String, Object?> section() => {
       'ns': 'llm-pi-ai',
       'revision': revision,
@@ -75,6 +120,32 @@ class _ProviderRpc extends DshRpcConnection {
       ];
     throw StateError('unexpected RPC: $endpoint');
   }
+}
+
+class _EmptyModels extends FixtureTransport {
+  @override
+  List<ComposerModel> get models => const [];
+}
+
+class _OfficialModels extends FixtureTransport {
+  @override
+  List<ComposerModel> get models => const [
+    ComposerModel(
+      'account',
+      '同名模型',
+      '',
+      providerId: 'deepseek-account',
+      group: 'DeepSeek 账号',
+    ),
+    ComposerModel(
+      'key',
+      '同名模型',
+      '',
+      providerId: 'deepseek-official',
+      group: 'DeepSeek API Key',
+    ),
+    ComposerModel('custom', '同名模型', '', providerId: 'custom', group: '自定义'),
+  ];
 }
 
 Future<void> settle(WidgetTester tester) async {
@@ -123,7 +194,377 @@ Future<void> _fillProvider(WidgetTester tester, String id, String text) async {
   await settle(tester);
 }
 
+void _expectOnlyOfficialKeyRead(_ProviderRpc rpc) {
+  final calls = rpc.calls.where((c) => c.$1.startsWith('credentials/'));
+  expect(calls.map((c) => c.$1), ['credentials/describe']);
+  expect(calls.single.$2, {
+    'refs': ['DEEPSEEK_API_KEY'],
+  });
+}
+
 void main() {
+  testWidgets('empty picker shows setup and refresh without a partner entry', (
+    tester,
+  ) async {
+    final chat = ChatController(_EmptyModels());
+    addTearDown(chat.dispose);
+    await tester.pumpWidget(
+      DefaultAssetBundle(
+        bundle: _PartnerAssets(jsonEncode([_samplePartner])),
+        child: MaterialApp(home: ChatShell(controller: chat)),
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('composer-model')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('model-configure')), findsOneWidget);
+    expect(find.byKey(const ValueKey('model-refresh')), findsOneWidget);
+    expect(find.byKey(const ValueKey('model-partners')), findsNothing);
+    expect(find.text('广告'), findsNothing);
+  });
+
+  testWidgets(
+    'official account and key are independent of editable providers',
+    (tester) async {
+      final rpc = _ProviderRpc()..signedIn = true;
+      await _showProviderPage(tester, rpc);
+      expect(find.text('DeepSeek 账号'), findsOneWidget);
+      expect(find.text('DeepSeek API Key'), findsNothing);
+      await _tapProvider(tester, 'official-key-manage');
+      await _fillProvider(tester, 'official-key-input', 'example-key');
+      await _tapProvider(tester, 'official-key-save');
+      await tester.pumpAndSettle();
+      expect(find.text('DeepSeek 账号'), findsOneWidget);
+      expect(find.text('DeepSeek API Key'), findsOneWidget);
+      expect(find.text('example-key'), findsNothing);
+      for (final id in ['deepseek-account', 'deepseek-official']) {
+        expect(find.byKey(ValueKey('provider-edit-$id')), findsNothing);
+        expect(find.byKey(ValueKey('provider-remove-$id')), findsNothing);
+      }
+      await _tapProvider(tester, 'official-key-manage');
+      await _tapProvider(tester, 'official-key-remove');
+      expect(rpc.hasKey, isTrue);
+      await _tapProvider(tester, 'official-key-confirm');
+      await tester.pumpAndSettle();
+      expect(find.text('DeepSeek 账号'), findsOneWidget);
+      expect(find.text('DeepSeek API Key'), findsNothing);
+      expect(rpc.hasKey, isFalse);
+      expect(rpc.calls.any((c) => c.$1 == 'settings/mutate'), isFalse);
+    },
+  );
+
+  testWidgets('a key alone never implies an account login', (tester) async {
+    final rpc = _ProviderRpc()..hasKey = true;
+    await _showProviderPage(tester, rpc);
+    expect(find.text('DeepSeek 账号'), findsNothing);
+    expect(find.text('DeepSeek API Key'), findsOneWidget);
+    expect(find.byKey(const ValueKey('provider-add')), findsOneWidget);
+  });
+
+  testWidgets('each official provider only offers its own catalog', (
+    tester,
+  ) async {
+    final rpc = _ProviderRpc()
+      ..signedIn = true
+      ..hasKey = true;
+    final chat = ChatController(_OfficialModels());
+    addTearDown(chat.dispose);
+    final service = NativeSettingsService(
+      rpc: rpc,
+      callbackOrigin: Uri.parse('http://localhost:1234'),
+      openBrowser: (_) async => false,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ModelConfigurationPage(controller: chat, providers: service),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final (route, model) in [
+      ('deepseek-official', 'key'),
+      ('deepseek-account', 'account'),
+    ]) {
+      await _tapProvider(tester, 'builtin-$route');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('model-option-custom')), findsNothing);
+      expect(
+        find.byKey(
+          ValueKey('model-option-${model == 'key' ? 'account' : 'key'}'),
+        ),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('model-configure')), findsNothing);
+      await tester.tap(find.byKey(ValueKey('model-option-$model')));
+      await tester.pumpAndSettle();
+      expect(chat.selectedModelId, model);
+    }
+    expect(rpc.calls.where((c) => c.$1 == 'account/getState'), hasLength(1));
+    expect(rpc.calls.any((c) => c.$1 == 'settings/mutate'), isFalse);
+  });
+
+  testWidgets(
+    'partner disclosures open only the supplied URL and prefill a new draft without writes',
+    (tester) async {
+      final rpc = _ProviderRpc();
+      final chat = ChatController(FixtureTransport());
+      addTearDown(chat.dispose);
+      final settings = SettingsController(
+        NativeSettingsService(
+          rpc: rpc,
+          callbackOrigin: Uri.parse('http://localhost:1234'),
+          openBrowser: (_) async => false,
+        ),
+      );
+      addTearDown(settings.dispose);
+      final links = <Object?>[];
+      const channel = MethodChannel('app.dsh.mobile/native_chat');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'openResource') links.add(call.arguments);
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(
+        DefaultAssetBundle(
+          bundle: _PartnerAssets(
+            jsonEncode([
+              {
+                ..._samplePartner,
+                'name': '不应展示',
+                'url': 'http://relay.example',
+              },
+              _samplePartner,
+            ]),
+          ),
+          child: SettingsScope(
+            controller: settings,
+            child: MaterialApp(home: ChatShell(controller: chat)),
+          ),
+        ),
+      );
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('composer-model')));
+      await tester.pumpAndSettle();
+      expect(find.text('广告'), findsNothing);
+      expect(find.byKey(const ValueKey('model-partners')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('model-configure')));
+      await tester.pumpAndSettle();
+      expect(find.text('广告'), findsOneWidget);
+      expect(links, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('model-partners')));
+      await tester.pumpAndSettle();
+      expect(find.text('不应展示'), findsNothing);
+      expect(find.text('测试用接入说明'), findsOneWidget);
+      expect(links, isEmpty);
+      await tester.tap(find.text('访问官网'));
+      await tester.pumpAndSettle();
+      expect(links, [
+        {'uri': _samplePartner['url']},
+      ]);
+      await tester.tap(find.text('预填配置'));
+      await tester.pumpAndSettle();
+      String field(String id) => tester
+          .widget<TextField>(find.byKey(ValueKey('provider-$id')))
+          .controller!
+          .text;
+      expect(field('url'), _samplePartner['baseUrl']);
+      expect(field('route'), 'test-local');
+      expect(field('key'), isEmpty);
+      expect(field('models'), isEmpty);
+      expect(find.text('OpenAI Responses'), findsOneWidget);
+      expect(chat.selectedModelId, 'fixture-balanced');
+      expect(
+        rpc.calls.map((call) => call.$1),
+        everyElement(
+          isIn([
+            'settings/describe',
+            'account/getState',
+            'credentials/describe',
+          ]),
+        ),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('the price directory opens its own link without changing providers', (tester) async {
+    tester.view.physicalSize = const Size(340, 760);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final rpc = _ProviderRpc();
+    final links = <Object?>[];
+    const channel = MethodChannel('app.dsh.mobile/native_chat');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'openResource') links.add(call.arguments);
+      if (call.method == 'readModelPartnersAdDismissed') {
+        return {'dismissed': false};
+      }
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final service = NativeSettingsService(
+      rpc: rpc,
+      callbackOrigin: Uri.parse('http://localhost:1234'),
+      openBrowser: (_) async => false,
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: ModelConfigurationPage(controller: null, providers: service),
+    ));
+    await tester.pumpAndSettle();
+    final directory = find.byKey(const ValueKey('model-directory-mozhenzhen.com'));
+    expect(directory, findsOneWidget);
+    expect(find.textContaining('模真真'), findsOneWidget);
+    expect(find.textContaining('Infistar'), findsOneWidget);
+    expect(links, isEmpty);
+    await tester.ensureVisible(directory);
+    await tester.pumpAndSettle();
+    await tester.tap(directory);
+    await tester.pumpAndSettle();
+    expect(links, [
+      {'uri': 'https://mozhenzhen.com/go/deepseek-harness-local-android'},
+    ]);
+    expect(find.text('预填配置'), findsNothing);
+    expect(rpc.calls.any((c) => c.$1 == 'settings/mutate'), isFalse);
+    await tester.tap(find.byKey(const ValueKey('model-partners-close')));
+    await tester.pumpAndSettle();
+    expect(directory, findsNothing);
+    expect(find.byKey(const ValueKey('model-partners')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'a sponsored preset creates a separate draft when the route already exists',
+    (tester) async {
+      final rpc = _ProviderRpc()
+        ..providers['test-local'] = _configuredProvider();
+      const channel = MethodChannel('app.dsh.mobile/native_chat');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'readModelPartnersAdDismissed') {
+          return {'dismissed': false};
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final service = NativeSettingsService(
+        rpc: rpc,
+        callbackOrigin: Uri.parse('http://localhost:1234'),
+        openBrowser: (_) async => false,
+      );
+      await tester.pumpWidget(
+        DefaultAssetBundle(
+          bundle: _PartnerAssets(
+            jsonEncode([
+              _samplePartner,
+              {
+                ..._samplePartner,
+                'name': '只展示链接',
+                'baseUrl': 'http://relay.example',
+              },
+            ]),
+          ),
+          child: MaterialApp(
+            home: ModelConfigurationPage(controller: null, providers: service),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('model-partners')));
+      await tester.pumpAndSettle();
+      expect(find.text('预填配置'), findsOneWidget);
+      expect(find.text('访问官网'), findsNWidgets(2));
+      await tester.tap(find.text('预填配置'));
+      await tester.pumpAndSettle();
+      expect(find.text('test-local-2'), findsOneWidget);
+      await _tapProvider(tester, 'discover');
+      final discovery = rpc.calls.singleWhere(
+        (c) => c.$1 == 'llm/discoverModels',
+      );
+      expect(discovery.$2.containsKey('provider'), isFalse);
+      expect(discovery.$2.containsKey('apiKey'), isFalse);
+      expect(rpc.providers['test-local'], _configuredProvider());
+      expect(rpc.calls.any((c) => c.$1 == 'settings/mutate'), isFalse);
+    },
+  );
+
+  testWidgets(
+    'invalid campaign data leaves manual setup available and hides the ad',
+    (tester) async {
+      final rpc = _ProviderRpc()
+        ..providers['test-local'] = _configuredProvider();
+      final service = NativeSettingsService(
+        rpc: rpc,
+        callbackOrigin: Uri.parse('http://localhost:1234'),
+        openBrowser: (_) async => false,
+      );
+      await tester.pumpWidget(
+        DefaultAssetBundle(
+          bundle: _PartnerAssets('malformed'),
+          child: MaterialApp(
+            home: ModelConfigurationPage(controller: null, providers: service),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('广告'), findsNothing);
+      expect(find.textContaining('127.0.0.1:8000'), findsOneWidget);
+      expect(find.textContaining('FIXTURE_SHARED_REF'), findsNothing);
+      await _tapProvider(tester, 'add');
+      await _fillProvider(tester, 'models', 'one，two\nthree');
+      expect(find.text('已填 3 个模型'), findsOneWidget);
+    },
+  );
+
+  testWidgets('model config ad can be closed', (tester) async {
+    final rpc = _ProviderRpc()..providers['test-local'] = _configuredProvider();
+    var adDismissed = false;
+    const channel = MethodChannel('app.dsh.mobile/native_chat');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'readModelPartnersAdDismissed') {
+        return {'dismissed': adDismissed};
+      }
+      if (call.method == 'writeModelPartnersAdDismissed') {
+        adDismissed = call.arguments['dismissed'] as bool;
+        return true;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final service = NativeSettingsService(
+      rpc: rpc,
+      callbackOrigin: Uri.parse('http://localhost:1234'),
+      openBrowser: (_) async => false,
+    );
+    await tester.pumpWidget(
+      DefaultAssetBundle(
+        bundle: _PartnerAssets(jsonEncode([_samplePartner])),
+        child: MaterialApp(
+          home: ModelConfigurationPage(controller: null, providers: service),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('model-partners')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('model-partners-close')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('model-partners')), findsNothing);
+    expect(find.text('广告'), findsNothing);
+
+    await tester.pumpWidget(
+      DefaultAssetBundle(
+        bundle: _PartnerAssets(jsonEncode([_samplePartner])),
+        child: MaterialApp(
+          home: ModelConfigurationPage(controller: null, providers: service),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(adDismissed, isTrue);
+    expect(find.byKey(const ValueKey('model-partners')), findsNothing);
+  });
+
   for (final destination in [
     'home',
     for (final destination in SettingsDestination.values) destination.name,
@@ -309,28 +750,27 @@ void main() {
     },
   );
 
-  testWidgets(
-    'settings opened outside a scope keeps the settings home route',
-    (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showSettingsHome(context),
-              child: const Text('打开设置'),
-            ),
+  testWidgets('settings opened outside a scope keeps the settings home route', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showSettingsHome(context),
+            child: const Text('打开设置'),
           ),
         ),
-      );
-      await tester.tap(find.text('打开设置'));
-      await settle(tester);
-      expect(find.byKey(const ValueKey('settings-search')), findsOneWidget);
-      expect(find.text('连接'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('settings-back')));
-      await settle(tester);
-      expect(find.text('打开设置'), findsOneWidget);
-    },
-  );
+      ),
+    );
+    await tester.tap(find.text('打开设置'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('settings-search')), findsOneWidget);
+    expect(find.text('连接'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('settings-back')));
+    await settle(tester);
+    expect(find.text('打开设置'), findsOneWidget);
+  });
 
   testWidgets(
     'setting a background updates Flutter routes and cancel keeps it',
@@ -375,13 +815,13 @@ void main() {
           matching: find.byType(Scrollable),
         ),
       );
-    await tester.ensureVisible(entry);
-    await tester.pump();
+      await tester.ensureVisible(entry);
+      await tester.pump();
       await tester.tap(entry);
       await settle(tester);
       final choose = find.byKey(const ValueKey('settings-background-choose'));
-    await tester.ensureVisible(choose);
-    await tester.pump();
+      await tester.ensureVisible(choose);
+      await tester.pump();
       await tester.tap(choose);
       await settle(tester);
       final preview = find.byKey(const ValueKey('settings-background-preview'));
@@ -428,7 +868,7 @@ void main() {
         ],
       });
       expect(rpc.providers['untouched'], original);
-      expect(rpc.calls.where((c) => c.$1.startsWith('credentials/')), isEmpty);
+      _expectOnlyOfficialKeyRead(rpc);
       await _tapProvider(tester, 'edit-test-local');
       final models = tester.widget<TextField>(
         find.byKey(const ValueKey('provider-models')),
@@ -454,7 +894,7 @@ void main() {
       await _tapProvider(tester, 'confirm-remove');
       expect(find.text('test-local'), findsNothing);
       expect(rpc.providers.keys, ['untouched']);
-      expect(rpc.calls.where((c) => c.$1.startsWith('credentials/')), isEmpty);
+      _expectOnlyOfficialKeyRead(rpc);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -481,10 +921,15 @@ void main() {
         'apiKey': 'fixture-key',
       },
     });
-    expect(rpc.calls.map((c) => c.$1), [
-      'settings/describe',
-      'llm/discoverModels',
-    ]);
+    expect(
+      rpc.calls
+          .map((c) => c.$1)
+          .where(
+            (name) =>
+                !{'account/getState', 'credentials/describe'}.contains(name),
+          ),
+      ['settings/describe', 'llm/discoverModels'],
+    );
     expect(rpc.providers, isEmpty);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -570,6 +1015,14 @@ void main() {
   testWidgets(
     'drawer account menu opens settings, preview sign-in and confirmed logout share identity',
     (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const channel = MethodChannel('app.dsh.mobile/native_chat');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       await tester.pumpWidget(const DshApp(preview: true));
       await settle(tester);
       await tester.tap(find.byTooltip('打开会话抽屉'));
@@ -702,6 +1155,9 @@ void main() {
   });
 
   testWidgets('preview settings reuse the local pages', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final calls = <MethodCall>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(

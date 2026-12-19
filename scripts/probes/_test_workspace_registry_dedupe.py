@@ -36,9 +36,8 @@
 
 A 段：`WorkspaceDedupe` 的合并规则（赢家=顺序表靠前、会话取并集、时间戳取极值、
       幂等）。
-B 段：**接线必须真的存在** —— 两个污点源头各调一次，且 `healWorkspaceRegistry`
-      里 dedupe 必须在「按 basename 兜底」**之前**（顺序反了会让已合并掉的 id
-      又被兜底逻辑摸到）。
+B 段：两个入口都要去重，且 `healWorkspaceRegistry` 必须在路径映射后去重，
+      不能建空目录、按 basename 猜测或在原子替换失败时直接覆盖。
 C 段：上游约束不许被「绕过去」—— 不允许把 path 改写成别的值来躲校验（那会让
       引擎在错误目录里建工作区）。判据：合并后赢家的 path 原样不变。
 D 段：JVM 断言真的被调起来（定义了不调 = 一条都没跑）。
@@ -172,9 +171,9 @@ chk("canonicalPath" not in dedupe_nc,
 bs = chr(92)
 chk("replace(" + repr(bs)[1:-1] + "" in dedupe_nc or (bs in dedupe_nc and "/" in dedupe_nc),
     "A7c 反斜杠归一成斜杠（Windows 造的备份包里可能是反斜杠）")
-chk("endsWith(" in dedupe_nc and "dropLast(1)" in dedupe_nc, "A7d 去尾斜杠")
-chk('contains("//")' in dedupe_nc and 'replace("//", "/")' in dedupe_nc,
-    "A7e 压缩重复斜杠")
+chk("posixNamesAreNotWindowsAliases" in read(os.path.join(
+    ROOT, "app/src/test/java/app/dsh/mobile/engine/WorkspaceDedupeTest.kt")),
+    "A7d Linux 文件名差异有专门的行为测试")
 
 chk("val changed: Boolean get() = merges.isNotEmpty()" in dedupe_nc,
     "A8  Plan.changed 由 merges 是否为空推出（干净表必须报 false，避免每次开机白写）")
@@ -186,18 +185,23 @@ chk("dedupeWorkspaceRegistry" in engine_nc, "B1  EngineConfig 里有 dedupeWorks
 i_heal = engine_nc.find("private fun healWorkspaceRegistry")
 chk(i_heal >= 0, "B1b healWorkspaceRegistry 存在")
 if i_heal >= 0:
-    body = engine_nc[i_heal:i_heal + 2500]
+    body = engine_nc[i_heal:engine_nc.index("private fun dedupeWorkspaceRegistry", i_heal)]
+    i_map = body.find('ws.put("path",')
     i_call = body.find("dedupeWorkspaceRegistry(root, tables)")
-    chk(i_call >= 0, "B1c healWorkspaceRegistry 里真的调了 dedupeWorkspaceRegistry")
-    i_base = body.find("val replacement = File(wsRoot, name)")
-    chk(i_call >= 0 and i_base >= 0 and i_call < i_base,
-        "B1d dedupe 在 basename 兜底之前（顺序反了会让已合并掉的 id 又被兜底逻辑摸到）")
+    chk(0 <= i_map < i_call, "B1c 路径映射后再去重")
+    chk(".mkdirs(" not in body and "File(path).name" not in body,
+        "B1d 不建空目录、不按 basename 重指")
+    chk("ATOMIC_MOVE" in body and ".copyTo(" not in body and "before-heal-" in body,
+        "B1h 写回须有备份且只允许原子替换")
+    entry = engine_nc[engine_nc.index("fun healWorkspaceRegistryPublic"):i_heal]
+    chk("getOrDefault" not in entry and "runCatching" not in entry,
+        "B1i 显式修复入口不能把异常转为无改动")
 
 i_dedupe = engine_nc.find("private fun dedupeWorkspaceRegistry")
 if i_dedupe >= 0:
-    seg = engine_nc[i_dedupe:i_dedupe + 3000]
-    chk('ws.put("path", r.path)' in seg,
-        "B1e 合并后写回的 path 就是原 path（绝不改写路径来躲上游校验）")
+    seg = engine_nc[i_dedupe:engine_nc.index("fun dshHome(", i_dedupe)]
+    chk('put("path"' not in seg,
+        "B1e 去重阶段不再改写路径")
     chk("tables.remove(m.loser)" in seg,
         "B1f 被并的 id 真的从 tables 里删掉")
     chk('global.put("workspaceIds"' in seg,

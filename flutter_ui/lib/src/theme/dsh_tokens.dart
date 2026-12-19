@@ -72,6 +72,12 @@ class DshTypeScale {
 /// Durations, curves and the few motion distances, "moderately springy".
 @immutable
 class DshMotion {
+  /// Shared settings page transitions and the popup dissolve timing. UI code
+  /// reads these tokens instead of writing durations or curves of its own.
+  static const pageEnter = Duration(milliseconds: 300);
+  static const pageExit = Duration(milliseconds: 210);
+  static const dissolveDuration = Duration(milliseconds: 200);
+
   const DshMotion({
     this.fast = const Duration(milliseconds: 150),
     this.base = const Duration(milliseconds: 240),

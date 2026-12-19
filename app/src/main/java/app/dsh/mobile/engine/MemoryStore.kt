@@ -136,6 +136,8 @@ data class MemoryEntry(
      * 比逐张读省 N-1 次往返与 N-1 份上下文。
      */
     val strip: String = "",
+    val lastFailure: String = "",
+    val lastFailureAt: Long = 0L,
 ) {
     fun isActive(): Boolean = state == MemoryContract.STATE_ACTIVE
 
@@ -171,11 +173,12 @@ data class MemoryEntry(
      */
     fun afterHit(now: Long): MemoryEntry {
         val nextHits = hits + 1
-        if (!pending) return copy(hits = nextHits, misses = 0, lastUsed = now)
+        if (!pending) return copy(hits = nextHits, misses = 0, lastUsed = now, lastFailure = "", lastFailureAt = 0L)
         val promoTry = pendingHits + 1
         val promoted = promoTry >= PROMOTE_HITS
         return copy(
             hits = nextHits,
+            lastFailure = "", lastFailureAt = 0L,
             misses = 0,
             lastUsed = now,
             pending = !promoted,
@@ -202,7 +205,9 @@ data class MemoryEntry(
      * 否则一条坏记忆会因为反复失败而一直躲过 LRU 淘汰（设计文档 §3D 第 3 条要的是
      * 「连续失败就降级」，不是「越失败越新」）。
      */
-    fun afterMiss(): MemoryEntry = copy(
+    fun afterMiss(reason: String = "", now: Long = 0L): MemoryEntry = copy(
+        lastFailure = ActionFeedback.failureCode(reason),
+        lastFailureAt = now,
         misses = misses + 1,
         state = if (misses + 1 >= MemoryContract.MAX_MISSES) MemoryContract.STATE_SUSPECT else state,
     )
@@ -669,27 +674,29 @@ object MemoryStore {
     }
 
     /** 命中一次（复用成功）。 */
-    fun markHit(ctx: Context, id: String, now: Long = System.currentTimeMillis()): Unit =
+    fun markHit(ctx: Context, id: String, now: Long = System.currentTimeMillis(), appVersion: String = ""): Unit =
         synchronized(LOCK) {
             val groups = loadAllLocked(ctx)
             for ((pkg, group) in groups) {
                 val at = group.indexOfFirst { it.id == id }
                 if (at < 0) continue
-                group[at] = group[at].afterHit(now)
+                val entry = group[at]
+                if (entry.state == MemoryContract.STATE_DISABLED) return@synchronized
+                group[at] = entry.afterHit(now).copy(appVersion = appVersion.ifBlank { entry.appVersion })
                 writePkgLocked(ctx, pkg, group)
                 return@synchronized
             }
         }
 
     /** 失败一次；misses 达到 [MemoryContract.MAX_MISSES] 自动转 suspect（不再自动命中）。 */
-    fun markMiss(ctx: Context, id: String, now: Long = System.currentTimeMillis()): Unit =
+    fun markMiss(ctx: Context, id: String, now: Long = System.currentTimeMillis(), reason: String = ""): Unit =
         synchronized(LOCK) {
             val groups = loadAllLocked(ctx)
             for ((pkg, group) in groups) {
                 val at = group.indexOfFirst { it.id == id }
                 if (at < 0) continue
                 val before = group[at]
-                val after = before.afterMiss()
+                val after = before.afterMiss(reason, now)
                 group[at] = after
                 writePkgLocked(ctx, pkg, group)
                 // now 不写进条目（见 MemoryEntry.afterMiss 的解释），但留在日志里便于与轨迹对时间

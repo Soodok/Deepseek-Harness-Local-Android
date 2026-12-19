@@ -226,88 +226,111 @@ class _TurnNoticeCardState extends State<TurnNoticeCard> {
               : _notice.title + '：' + _notice.message,
           expanded: expanded,
           button: hasDetails,
-          child: Material(
-            color: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.all(
-                Radius.circular(DshTokens.of(context).radius.sm),
-              ),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              key: const ValueKey('turn-notice'),
-              onTap: hasDetails ? _toggle : null,
-              borderRadius: BorderRadius.circular(
-                DshTokens.of(context).radius.sm,
-              ),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: DshDisplayScope.minTargetOf(context),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 5,
+          // Only the summary row is the tap target: the ripple stays one row
+          // tall, and the buttons in the details are not nested inside it.
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Material(
+                color: Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.all(
+                    Radius.circular(DshTokens.of(context).radius.sm),
                   ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 1),
-                        child: Icon(icon, size: 16, color: tone),
-                      ),
-                      const SizedBox(width: 7),
-                      Expanded(
-                        child: DshSwap(
-                          swapKey: expanded,
-                          child: expanded
-                              ? _ExpandedNotice(
-                                  notice: _notice,
-                                  colors: colors,
-                                  onCopy: _copy,
-                                  retry: retry,
-                                  openSettings: openSettings,
-                                  onCopyDiagnostics: diagnostics == null
-                                      ? null
-                                      : () => _copyDiagnostics(actions!),
-                                  pending: _pending,
-                                  feedback: _feedback,
-                                  feedbackOk: _feedbackOk,
-                                  onRun: _run,
-                                )
-                              : Text(
-                                  _notice.message.isEmpty
-                                      ? _notice.title
-                                      : _notice.message,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: colors.inkSoft,
-                                    fontSize: DshTokens.of(context).text.meta,
-                                    height: 1.3,
-                                  ),
-                                ),
-                        ),
-                      ),
-                      if (hasDetails)
-                        Padding(
-                          padding: const EdgeInsets.only(left: 5, top: 1),
-                          child: AnimatedRotation(
-                            turns: expanded ? .5 : 0,
-                            duration: DshTokens.of(context).motion.fast,
-                            curve: DshTokens.of(context).motion.enter,
-                            child: Icon(
-                              Icons.expand_more_rounded,
-                              size: 17,
-                              color: colors.inkFaint,
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const ValueKey('turn-notice'),
+                  onTap: hasDetails ? _toggle : null,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: DshDisplayScope.minTargetOf(context),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Row(
+                        children: [
+                          Icon(icon, size: 16, color: tone),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              key: expanded
+                                  ? const ValueKey('turn-notice-title')
+                                  : null,
+                              expanded || _notice.message.isEmpty
+                                  ? _notice.title
+                                  : _notice.message,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: expanded ? colors.ink : colors.inkSoft,
+                                fontSize: DshTokens.of(context).text.meta,
+                                fontWeight: expanded
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                height: 1.3,
+                              ),
                             ),
                           ),
-                        ),
-                    ],
+                          if (hasDetails)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 4),
+                              child: AnimatedRotation(
+                                turns: expanded ? .5 : 0,
+                                duration: DshTokens.of(context).motion.fast,
+                                curve: DshTokens.of(context).motion.enter,
+                                child: Icon(
+                                  Icons.expand_more_rounded,
+                                  size: 17,
+                                  color: colors.inkFaint,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
+              AnimatedSize(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : DshTokens.of(context).motion.base,
+                curve: DshTokens.of(context).motion.enter,
+                alignment: Alignment.topLeft,
+                child: !expanded
+                    ? const SizedBox(width: double.infinity)
+                    : Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(top: 4),
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                        decoration: BoxDecoration(
+                          color: tone.withValues(alpha: .06),
+                          borderRadius: BorderRadius.circular(
+                            DshTokens.of(context).radius.sm,
+                          ),
+                          border: Border.all(
+                            color: tone.withValues(alpha: .18),
+                          ),
+                        ),
+                        child: _ExpandedNotice(
+                          notice: _notice,
+                          colors: colors,
+                          onCopy: _copy,
+                          retry: retry,
+                          openSettings: openSettings,
+                          onCopyDiagnostics: diagnostics == null
+                              ? null
+                              : () => _copyDiagnostics(actions!),
+                          pending: _pending,
+                          feedback: _feedback,
+                          feedbackOk: _feedbackOk,
+                          onRun: _run,
+                        ),
+                      ),
+              ),
+            ],
           ),
         ),
       ),
@@ -379,18 +402,6 @@ class _ExpandedNotice extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      // The state name stays with the details: the collapsed row only carries
-      // the reason, so the ending itself must still be readable once opened.
-      Text(
-        notice.title,
-        key: const ValueKey('turn-notice-title'),
-        style: TextStyle(
-          color: colors.ink,
-          fontSize: DshTokens.of(context).text.label,
-          height: 1.35,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
       if (notice.message.isNotEmpty) ...[
         const SizedBox(height: 3),
         Text(

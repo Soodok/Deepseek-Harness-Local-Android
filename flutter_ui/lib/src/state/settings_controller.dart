@@ -54,6 +54,16 @@ abstract interface class ModelProviderSettings {
   Future<void> setModelProviderKey(String reference, String value);
 }
 
+typedef OfficialKeyStatus = ({bool configured, bool stored, bool writable});
+
+abstract interface class OfficialKeySettings {
+  bool get supportsOfficialProviders;
+  Future<bool> officialAccountConfigured();
+  Future<OfficialKeyStatus> officialKeyStatus();
+  Future<OfficialKeyStatus> saveOfficialKey(String key);
+  Future<OfficialKeyStatus> removeOfficialKey();
+}
+
 abstract interface class AccountUsageLink {
   Future<Uri> usagePage();
 }

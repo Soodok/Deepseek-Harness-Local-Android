@@ -71,14 +71,18 @@ void main() {
     expect(opacity(), 0);
     await tester.pumpAndSettle();
     expect(opacity(), 1);
-    // Opening it: both states are on screen part-way, and the height eases.
-    final before = tester.getSize(find.byKey(const ValueKey('turn-notice'))).height;
-    await tester.tap(find.byKey(const ValueKey('turn-notice')));
+    final summary = find.byKey(const ValueKey('turn-notice'));
+    final card = find.byType(TurnNoticeCard);
+    final tapHeight = tester.getSize(summary).height;
+    final before = tester.getSize(card).height;
+    await tester.tap(summary);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 60));
-    final mid = tester.getSize(find.byKey(const ValueKey('turn-notice'))).height;
+    final mid = tester.getSize(card).height;
     await tester.pumpAndSettle();
-    final after = tester.getSize(find.byKey(const ValueKey('turn-notice'))).height;
+    final after = tester.getSize(card).height;
+    expect(tester.getSize(summary).height, tapHeight);
+    expect(find.descendant(of: summary, matching: find.text('详细原因')), findsNothing);
     expect(after, greaterThan(before));
     expect(mid, inExclusiveRange(before, after));
   });

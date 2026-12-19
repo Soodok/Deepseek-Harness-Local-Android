@@ -77,7 +77,9 @@ function mkCtx(picker, controller) {
     profileContext: { startedBundles: ["x"] } };
   return { get(s) { return svc[s]; } };
 }
-const okPicker = { capability: () => ({ kind: "browse" }), list: async () => ({}) };
+const okPicker = { capability: () => ({
+  kind: "browse", list: async () => ({}), createDirectory: async () => "",
+}) };
 const cases = {
   ok_browse:      okPicker,
   bad_native:     { capability: () => ({ kind: "native" }), list: async () => ({}) },
@@ -192,9 +194,10 @@ if node:
 
         check(payload["ctl_native_back"]["ok"] is False,
               "controller backed by a native picker must degrade")
-        check("browse" in (payload["ctl_native_back"]["controllerError"] or ""),
-              "controller check must explain the browse requirement, got %r"
-              % (payload["ctl_native_back"]["controllerError"],))
+        check("browse" in (payload["ctl_native_back"]["pickerError"] or ""),
+              "backend failure must explain the browse requirement")
+        check(payload["ctl_native_back"]["controllerError"] is None,
+              "a native backend must not quarantine the working controller")
 else:
     print("skip behaviour checks (no node available)")
 

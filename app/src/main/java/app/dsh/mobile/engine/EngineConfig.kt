@@ -855,101 +855,131 @@ object EngineConfig {
      *   → workspaceRegistry 解析失败 → workspace / storageDomain 起不来
      *   → directoryPickerController 缺失 → 选工作区直接报 unavailable
      *
-     * ## 修法（只改「确实失效」的条目）
-     * 路径存在就原样保留；不存在时，若其 basename 在当前 `workspaces/` 下有同名
-     * 目录，则把 path 重指到新位置。**绝不删除任何条目** —— 找不到对应就保留原值，
-     * 宁可让引擎报错，也不静默丢用户的工作区。
+     * 仅转换 [GuestPaths] 有明确映射且目标目录存在的路径，再合并重复登记。
+     * 缺失的目录或仅在容器内可见的路径不能凭同名推断。0 表示没有可安全写回的改动。
      *
-     * 幂等：所有路径有效时不写文件。
-     *
-     * v1.7.6：先做容器视角拼写翻译（见 [GuestPaths]），再走 basename 兜底。
+     * [FullRepair] 在引擎停止后调用，读写及解析失败必须传给其 runStep。
+     * 冷启动由 [ensureUserDataExternal] 自行捕获异常。
      */
-    /**
-     * 公开包装：供 [FullRepair] 与「一键修复」调用。
-     *
-     * 内部实现见 [healWorkspaceRegistry]（private，因为它只应在启动链里跑）。
-     * 这里开一个薄壳而不是把实现改成 public：调用方不该关心它内部还修了
-     * 什么，也不该绕过「引擎未运行」这个前提（见 [FullRepair.requiresEngineStopped]）。
-     *
-     * @return 本次改动条目数（合并掉的重复 path + 重指的失效路径；0 = 干净）
-     */
-    fun healWorkspaceRegistryPublic(ctx: android.content.Context): Int =
-        runCatching { healWorkspaceRegistry(ctx) }.getOrDefault(0)
+    fun healWorkspaceRegistryPublic(ctx: android.content.Context): Int = healWorkspaceRegistry(ctx)
 
     private fun healWorkspaceRegistry(ctx: android.content.Context): Int {
-        val registry = File(dshHome(ctx), "storages/workspace.json")
-        if (!registry.isFile) return 0
-        val text = runCatching { registry.readText() }.getOrNull() ?: return 0
-        val root = runCatching { org.json.JSONObject(text) }.getOrNull() ?: return 0
-        val tables = root.optJSONObject("tables")?.optJSONObject("workspaces") ?: return 0
-        val wsRoot = File(dshHome(ctx), "workspaces")
+        val registry = File(ctx.filesDir, "dsh-home/storages/workspace.json")
+        return healWorkspaceRegistry(registry, ::validateWorkspaceRegistryJson) { registryGuestPath(ctx, it) }
+    }
 
-        // ★v1.7.x：先做「同 path 多认领」合并，再修路径。
-        //
-        // 顺序很关键：合并可能删掉一条记录，而后面按 basename 兜底那次改写是按
-        // id 找 path 的 —— 先合并能让「已删掉的 id」不再被兜底逻辑摸到。
-        //
-        // 为什么非做不可：上游 `validateStoredState` 遇到同 path 直接 throw，而它
-        // 抛在 `[cordis.init]` 里 → workspace / storage-domain / session-persistence
-        // 全 failed → workspaceRegistry 缺失 → session-controller / workspace-controller
-        // / ui-deliverables 全部 pending → 用户看到「会话全没了、选工作区 unavailable」。
-        // 磁盘上的会话文件一个都没少，坏的只是这张登记表。
-        // 详见 [WorkspaceDedupe] 的注释与真机日志。
-        val dedupeChanged = runCatching { dedupeWorkspaceRegistry(root, tables) }
-            .onFailure { Log.w(TAG, "workspace dedupe failed: ${it.message}") }
-            .getOrDefault(0)
+    internal fun registryGuestPath(ctx: android.content.Context, path: String): String? {
+        // workspaces(ctx) 和 engineRoot(ctx) 会建目录；修复时只读已有的 bind 目标。
+        val home = File(ctx.filesDir, "dsh-home")
+        val engine = File(ctx.filesDir, "engine")
+        val legacy = File(home, "workspaces")
+        val wsRoot by lazy {
+            if (legacy.list()?.isNotEmpty() == true) {
+                legacy
+            } else if (android.os.Build.VERSION.SDK_INT >= 30 && android.os.Environment.isExternalStorageManager()) {
+                File(android.os.Environment.getExternalStorageDirectory(), "Download/DSH MOBILE")
+            } else {
+                legacy
+            }
+        }
+        return GuestPaths.toHost(path, home, wsRoot, engine)
+    }
 
-        var changed = dedupeChanged
-        var dedupCount = dedupeChanged
-        for (id in tables.keys().asSequence().toList()) {
-            val ws = tables.optJSONObject(id) ?: continue
-            val path = ws.optString("path").takeIf { it.isNotBlank() } ?: continue
-            if (File(path).isDirectory) continue          // 仍然有效，不动
-
-            // ★容器视角拼写（v1.7.6 真机）：Linux 模式下引擎的 `DSH_HOME=/dsh`，
-            //   它把默认工作区记成 `/dsh/workspaces`。宿主上 `/dsh` 这一级不可能
-            //   存在（根目录不可写），而下面按 basename 兜底会拼成
-            //   `.../workspaces/workspaces`（同样不存在）→ 条目原样保留
-            //   → 引擎启动时 `ensure project directory "/dsh/workspaces"` 失败
-            //   → `initial Session restoration failed`（用户看到的是一打开就空白）。
-            //   所以先按 bind 表把 guest 拼写翻回宿主拼写（两种模式都成立）。
-            val guestHost = guestToHost(ctx, path)
-            if (guestHost != null && guestHost != path) {
-                val dir = File(guestHost)
-                val usable = dir.isDirectory || runCatching { dir.mkdirs() }.getOrDefault(false)
-                if (usable) {
-                    ws.put("path", dir.absolutePath)
-                    changed++
-                    Log.i(TAG, "workspace $id guest path mapped: $path -> ${dir.absolutePath}")
-                    continue
+    // Android 的 JSONTokener 允许非标准语法，且同名键会被后值覆盖（包括整条会话列表）。
+    private fun validateWorkspaceRegistryJson(text: String) {
+        android.util.JsonReader(text.reader()).use { reader ->
+            fun readValue(depth: Int) {
+                check(depth <= 128) { "Workspace registry JSON is too deeply nested" }
+                when (reader.peek()) {
+                    android.util.JsonToken.BEGIN_OBJECT -> {
+                        reader.beginObject()
+                        val names = HashSet<String>()
+                        while (reader.hasNext()) {
+                            check(names.add(reader.nextName())) { "Duplicate key in workspace registry" }
+                            readValue(depth + 1)
+                        }
+                        reader.endObject()
+                    }
+                    android.util.JsonToken.BEGIN_ARRAY -> {
+                        reader.beginArray()
+                        while (reader.hasNext()) readValue(depth + 1)
+                        reader.endArray()
+                    }
+                    else -> reader.skipValue()
                 }
-                Log.w(TAG, "workspace $id guest path $path -> ${dir.absolutePath} unusable; trying basename")
             }
+            readValue(0)
+            check(reader.peek() == android.util.JsonToken.END_DOCUMENT) { "Trailing data in workspace registry" }
+        }
+    }
 
-            val name = File(path).name.takeIf { it.isNotBlank() } ?: continue
-            val replacement = File(wsRoot, name)
-            if (!replacement.isDirectory) {
-                Log.w(TAG, "workspace $id path missing, no replacement '$name'; left as-is")
-                continue
+    internal fun healWorkspaceRegistry(
+        registry: File,
+        validateJson: (String) -> Unit = {},
+        mapGuest: (String) -> String?,
+    ): Int {
+        val file = registry.toPath()
+        val noFollow = java.nio.file.LinkOption.NOFOLLOW_LINKS
+        if (Files.notExists(file, noFollow)) return 0
+        check(Files.isRegularFile(file, noFollow)) { "Workspace registry is not a readable regular file" }
+        val original = Files.readAllBytes(file)
+        val text = original.decodeToString(throwOnInvalidSequence = true)
+        var changed = 0
+        val updated = try {
+            validateJson(text)
+            val input = org.json.JSONTokener(text)
+            val root = input.nextValue() as? org.json.JSONObject
+                ?: error("Invalid workspace registry: expected an object")
+            check('\u0000' !in text && input.nextClean() == '\u0000') { "Trailing data in workspace registry" }
+            val tables = root.getJSONObject("tables").getJSONObject("workspaces")
+            for (id in tables.keys()) {
+                val ws = tables.getJSONObject(id)
+                val path = ws.opt("path")
+                check(id.isNotBlank() && path is String && path.isNotBlank() && '\u0000' !in path) {
+                    "Invalid workspace id or path"
+                }
+                if (!GuestPaths.isGuest(path)) continue
+                val mapped = mapGuest(path) ?: continue
+                if (mapped == path || !File(mapped).isDirectory) continue
+                ws.put("path", mapped)
+                changed++
             }
-            ws.put("path", replacement.absolutePath)
-            changed++
-            Log.i(TAG, "workspace $id repointed: $path -> ${replacement.absolutePath}")
+            // /ws/X、/dsh/workspaces/X 和宿主路径可能在映射后才相同。
+            changed += dedupeWorkspaceRegistry(root, tables)
+            if (changed == 0) return 0
+            (root.toString(2) + "\n").encodeToByteArray(throwOnInvalidSequence = true)
+        } catch (e: org.json.JSONException) {
+            // Android JSONException.message 可能包含整份注册表，不能直接进入修复报告。
+            throw IllegalArgumentException("Invalid workspace registry JSON or schema", e)
         }
 
-        if (changed == 0) return dedupCount
-        // 原子写：同目录临时文件 + rename，避免写到一半留下坏 JSON
-        val tmp = File(registry.parentFile, ".workspace.json.tmp")
-        try {
-            tmp.writeText(root.toString(2) + "\n")
-            if (!tmp.renameTo(registry)) {
-                tmp.copyTo(registry, overwrite = true)
-                tmp.delete()
+        val parent = requireNotNull(registry.parentFile)
+        fun writeSynced(target: File, bytes: ByteArray) {
+            target.outputStream().use { out ->
+                out.write(bytes)
+                out.fd.sync()
             }
-            Log.i(TAG, "workspace registry healed ($changed entries)")
+        }
+        val backup = File.createTempFile("workspace.json.before-heal-", ".bak", parent)
+        try {
+            writeSynced(backup, original)
         } catch (e: Exception) {
-            runCatching { tmp.delete() }
+            backup.delete()
             throw e
+        }
+        val tmp = File.createTempFile(".workspace.json.", ".tmp", parent)
+        try {
+            writeSynced(tmp, updated)
+            check(Files.isRegularFile(file, noFollow) && original.contentEquals(Files.readAllBytes(file))) {
+                "Workspace registry changed during repair"
+            }
+            Files.move(
+                tmp.toPath(), file,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            )
+        } finally {
+            tmp.delete()
         }
         return changed
     }
@@ -960,69 +990,56 @@ object EngineConfig {
      * 只改内存里的 [root]/[tables]，不写文件 —— 写与备份由调用方统一做（它已经
      * 有一次原子写，不要写两遍）。返回改动条数（0 = 本来干净）。
      *
-     * 合并规则全部在 [WorkspaceDedupe] 里（纯函数，宿主 JVM 可断言）。这里只做
-     * JSON ↔ 数据类的搬运，任何一条记录读不出来就原样跳过 —— 损坏的字段不能
-     * 变成「删掉用户的工作区」。
+     * 先校验全部记录再执行 [WorkspaceDedupe] 的计划。字段类型错误时整次中止，
+     * 不能把读不出来的会话当成空数组再删掉原记录。
      */
     private fun dedupeWorkspaceRegistry(
         root: org.json.JSONObject,
         tables: org.json.JSONObject,
     ): Int {
-        val global = root.optJSONObject("global")
-        val orderArr = global?.optJSONArray("workspaceIds")
-        val order = if (orderArr == null) {
-            emptyList()
-        } else {
-            (0 until orderArr.length()).mapNotNull { orderArr.optString(it).takeIf(String::isNotBlank) }
+        fun ids(obj: org.json.JSONObject, key: String): List<String> {
+            val arr = obj.getJSONArray(key)
+            return List(arr.length()) { i ->
+                val value = arr.get(i)
+                check(value is String && value.isNotBlank()) { "Invalid $key entry at $i" }
+                value
+            }
         }
 
+        val global = root.getJSONObject("global")
+        val order = ids(global, "workspaceIds")
+        check(order.all { tables.has(it) }) { "Workspace order references a missing record" }
         val records = ArrayList<WorkspaceDedupe.Record>(tables.length())
-        for (id in tables.keys().asSequence().toList()) {
-            val ws = tables.optJSONObject(id) ?: continue
-            val path = ws.optString("path").takeIf { it.isNotBlank() } ?: continue
+        for (id in tables.keys()) {
+            val ws = tables.getJSONObject(id)
+            fun field(key: String): String {
+                if (!ws.has(key)) return ""
+                return ws.get(key) as? String ?: error("Invalid workspace $key")
+            }
             records += WorkspaceDedupe.Record(
                 id = id,
-                path = path,
-                title = ws.optString("title"),
-                sessionIds = buildList {
-                    ws.optJSONArray("sessionIds")?.let { arr ->
-                        for (i in 0 until arr.length()) {
-                            arr.optString(i).takeIf(String::isNotBlank)?.let(::add)
-                        }
-                    }
-                },
-                createdAt = ws.optString("createdAt"),
-                updatedAt = ws.optString("updatedAt"),
+                path = ws.getString("path"),
+                title = field("title"),
+                sessionIds = ids(ws, "sessionIds"),
+                createdAt = field("createdAt"),
+                updatedAt = field("updatedAt"),
             )
         }
-        if (records.size < 2) return 0
 
         val plan = WorkspaceDedupe.plan(order, records)
-        if (!plan.changed) return 0
-
-        // ① 删掉被并掉的 id（表与顺序表都删）
-        for (m in plan.merges) {
-            tables.remove(m.loser)
-            Log.w(TAG, "workspace ${m.loser} merged into ${m.winner} (same path '${m.path}')")
-        }
-        // ② 赢家记录用合并后的内容覆盖（会话取并集、时间戳取极值）
+        if (!plan.changed && plan.order == order) return 0
+        val winners = plan.merges.mapTo(mutableSetOf()) { it.winner }
         for (r in plan.keep) {
-            val ws = tables.optJSONObject(r.id) ?: org.json.JSONObject().also { tables.put(r.id, it) }
-            ws.put("path", r.path)
-            ws.put("title", r.title)
-            ws.put(
-                "sessionIds",
-                org.json.JSONArray().apply { r.sessionIds.forEach { put(it) } },
-            )
+            if (r.id !in winners) continue
+            val ws = tables.getJSONObject(r.id)
+            if (r.title.isNotBlank()) ws.put("title", r.title)
+            ws.put("sessionIds", org.json.JSONArray(r.sessionIds))
             if (r.createdAt.isNotBlank()) ws.put("createdAt", r.createdAt)
             if (r.updatedAt.isNotBlank()) ws.put("updatedAt", r.updatedAt)
         }
-        // ③ 顺序表按计划重写（原来没有 global/workspaceIds 时补上）
-        if (global != null) {
-            val arr = org.json.JSONArray().apply { plan.order.forEach { put(it) } }
-            global.put("workspaceIds", arr)
-        }
-        return plan.merges.size
+        for (m in plan.merges) tables.remove(m.loser)
+        global.put("workspaceIds", org.json.JSONArray(plan.order))
+        return plan.merges.size.coerceAtLeast(1)
     }
 
     /** $DSH_HOME（凭证、会话、配置）—— 保持私有；sessions/ 由 ensureUserDataExternal 外置 */
@@ -1740,6 +1757,23 @@ object EngineConfig {
             |# Anchor fallback (issue #119): old Android WebViews lack CSS anchor positioning.
             |    - id: android-chat-anchor-fallback
             |      name: ./android-plugins/chat-anchor-fallback/index.js
+            |# Settings geometry guard (issue #122): on vivo y300pro / WebView 126
+            |# opening a plugin settings page and then tapping one entry collapses the
+            |# whole dialog to a sliver behind the status bar. Two known causes, both
+            |# from mobile-layout text-regular expressions: (1) tagStatsDialog() tags any
+            |# [role=dialog] whose textContent matches /tok|usage|context/ and CSS then
+            |# pins it with !important to top:calc(...) + max-height:55vh; (2) the plugin
+            |# fullscreen rule only applies under html[data-dshm-mode=mobile], so under the
+            |# native preset it falls back to the floating-window branch. This guard only
+            |# acts on structural markers ([data-shortcut-modal="settings"] / nav >= 3 /
+            |# node inside the settings subtree), never on text, and it never touches
+            |# [data-dshm-stats] (the real session-level stats bar).
+            |    - id: android-settings-geometry-guard
+            |      name: ./android-plugins/settings-geometry-guard/index.js
+            |    - id: android-remote-hub-settings
+            |      name: ./android-plugins/remote-hub-settings/index.js
+            |    - id: android-panel-shortcuts
+            |      name: ./android-plugins/panel-shortcuts/index.js
             |# v1.4.24: the community dsh-web-mobile plugin was removed. It turned the
             |# sidebar into a drawer and also registered a session-delete route plus
             |# response compression; in practice it produced many bugs (vanishing quick
@@ -1766,6 +1800,31 @@ object EngineConfig {
         }
         // The overlay references the plugins by relative path, so the files must
         // sit beside it. Deploy from assets (kept in sync by the same idempotent check).
+        // ★逐文件独立部署 + 读回校验（反馈 709664af21e8 的成因之一，详见 PluginDeploy）。
+        //
+        // 原实现把整批插件包在**一个** runCatching 里：任何一个文件写失败都会静默中断
+        // 后面全部部署；而 deployOne 写完不读回。留下的旧 fast-mode.mjs 在新引擎上会
+        // 每步 throw（"proposed reasoning effort \"off\" after step preparation fixed ..."），
+        // 整轮对话失败。现在：每个文件独立处理，失败只影响该文件，并汇总成一行日志。
+        // 两类失败要分开记：`assets.open` 失败多半是「这个包没打进 APK」（发版裁剪、
+        // 新增插件漏同步），而写入失败才是权限/属主问题。混在一起会让日志把人引向
+        // 错误的方向（历史教训：把打包缺文件报成「旧文件没被覆盖」）。
+        val deployMissing = mutableListOf<String>()
+        val deployFailed = mutableListOf<String>()
+        var deployWritten = 0
+        fun deployAsset(rel: String) {
+            val dst = File(f.parentFile, "android-plugins/$rel")
+            runCatching { ctx.assets.open("android-plugins/$rel").use { it.readBytes() } }
+                .onSuccess { bytes ->
+                    when (PluginDeploy.deploy(dst, bytes.toString(Charsets.UTF_8))) {
+                        PluginDeploy.Outcome.UNCHANGED -> Unit
+                        PluginDeploy.Outcome.WRITTEN,
+                        PluginDeploy.Outcome.REWRITTEN_AFTER_RENAME -> deployWritten += 1
+                        PluginDeploy.Outcome.FAILED -> deployFailed += rel
+                    }
+                }
+                .onFailure { deployMissing += rel }
+        }
         runCatching {
             // 单文件插件（.mjs）：overlay 直接指向文件
             listOf(
@@ -1778,11 +1837,7 @@ object EngineConfig {
                 "device-tools.mjs",
                 "plugin-health.mjs",
                 "open-file.mjs",
-            ).forEach { fileName ->
-                val src = ctx.assets.open("android-plugins/$fileName").use { it.readBytes() }
-                val dst = File(f.parentFile, "android-plugins/$fileName")
-                deployOne(dst, src.toString(Charsets.UTF_8), fileName)
-            }
+            ).forEach { fileName -> deployAsset(fileName) }
             // 目录形式的客户端插件包（v1.2.175+）：引擎按 package.json 的 name 索引
             // 浏览器端 bundle，所以 index.js / client.js / package.json 三个文件
             // 必须同目录且完整。缺任何一个 → client-modules 抛
@@ -1796,15 +1851,27 @@ object EngineConfig {
                 "resume-reconnect" to listOf("package.json", "index.js", "client.js"),
                 "turn-rewind" to listOf("package.json", "index.js", "client.js", "core.js"),
                 "chat-anchor-fallback" to listOf("package.json", "index.js", "client.js"),
+                "settings-geometry-guard" to listOf("package.json", "index.js", "client.js"),
+                "remote-hub-settings" to listOf("package.json", "index.js", "client.js"),
+                "panel-shortcuts" to listOf("package.json", "index.js", "client.js"),
             ).forEach { (pkg, files) ->
-                files.forEach { fileName ->
-                    val src = ctx.assets.open("android-plugins/$pkg/$fileName")
-                        .use { it.readBytes() }
-                    val dst = File(f.parentFile, "android-plugins/$pkg/$fileName")
-                    deployOne(dst, src.toString(Charsets.UTF_8), "$pkg/$fileName")
-                }
+                files.forEach { fileName -> deployAsset("$pkg/$fileName") }
             }
-        }.onFailure { Log.w(TAG, "android plugin deploy failed: ${it::class.simpleName}: ${it.message}", it) }
+        }
+        if (deployWritten > 0 || deployFailed.isNotEmpty() || deployMissing.isNotEmpty()) {
+            Log.i(TAG, "android plugins redeployed: written=" + deployWritten +
+                ", writeFailed=" + deployFailed.size + ", assetMissing=" + deployMissing.size +
+                (if (deployFailed.isEmpty()) "" else " failed=" + deployFailed.joinToString(",")) +
+                (if (deployMissing.isEmpty()) "" else " missing=" + deployMissing.joinToString(",")))
+        }
+        if (deployMissing.isNotEmpty()) {
+            Log.w(TAG, "android plugin assets MISSING from this APK build: " + deployMissing.joinToString(",") +
+                " (packaging problem, not a device permission problem)")
+        }
+        if (deployFailed.isNotEmpty()) {
+            Log.w(TAG, "android plugin deploy INCOMPLETE: some files are still the OLD version (" +
+                deployFailed.joinToString(",") + "). Old fast-mode is known to fail every turn on 0.2.2+ engines.")
+        }
         // v1.5.0: 旧版把 mobile-layout 部署到 engine 目录并靠 overlay 挂载。升级后
         // 该目录已无人引用（overlay insert 已移除），清掉避免留下会被误认为
         // "内置副本"的陈旧文件。
@@ -1814,7 +1881,12 @@ object EngineConfig {
         return f
     }
 
-    /** Write or withdraw the optional chat import overlay for the current runtime. */
+    /**
+     * 旧组合关闭时撤回插入层。Web 组合已预装的版本关闭时要显式禁用原条目。
+     *
+     * 文件落在 engineRoot 而不是 filesDir：容器模式 launcher 把 patch 路径映射成
+     * guest `/eng/<rel>`，只有在 engine 目录下的文件两种模式才都可达。
+     */
     fun ensureChatImportLayer(ctx: android.content.Context): File? {
         val layer = File(engineRoot(ctx), ChatImportLayer.LAYER_FILE_NAME)
         fun withdraw(reason: String) {
@@ -1822,12 +1894,12 @@ object EngineConfig {
                 .onFailure { Log.w(TAG, "cannot remove chat import layer: ${it.message}") }
             Log.i(TAG, "chat import layer not provided: $reason")
         }
-        val present = File(engineRoot(ctx), ChatImportLayer.PLUGIN_ENTRY).isFile
-        if (!ChatImportLayer.shouldProvide(app.dsh.mobile.DshApp.chatImportEnabled(ctx), present)) {
-            withdraw(if (present) "switched off" else "plugin missing in this runtime")
+        val mode = ChatImportLayer.detect(engineRoot(ctx))
+        val body = ChatImportLayer.patch(mode, app.dsh.mobile.DshApp.chatImportEnabled(ctx))
+        if (body == null) {
+            withdraw(if (mode == ChatImportLayer.Mode.MISSING) "plugin missing in this runtime" else "switched off")
             return null
         }
-        val body = ChatImportLayer.body()
         runCatching {
             if (!layer.isFile || layer.readText() != body) layer.writeText(body)
             layer.setReadable(true, false)
@@ -1856,44 +1928,6 @@ object EngineConfig {
         return false
     }
 
-
-    /**
-     * 把一个资产文本部署到引擎目录，带「重装后自愈」语义。
-     *
-     * ⚠️ v1.2.173 实测背景：每次重装 APK，Android 分配**新 uid**，而旧插件文件
-     * 属主仍是旧 uid + 权限 600 → app 自己读不了（EACCES → 引擎 "failed to import"）。
-     * 提权修复走不通（Shizuku 的 adb 身份无权访问 app 私有目录）。
-     * 但 app 对自己的目录有写权限：删掉目录里的文件只需目录写权限，不需要文件本身的
-     * 权限 → 正解 = 读不了就**删掉重建**。
-     *
-     * ⚠️ v1.2.174：判空必须写成 `!dst.isFile || …`。写成 `dst.isFile && …` 时
-     * 文件不存在会让整式为 false（stale=false），于是文件**永不创建**。
-     *
-     * @param dst 目标文件（父目录会自动创建）。
-     * @param text 期望内容。
-     * @param label 日志用标签。
-     */
-    private fun deployOne(dst: File, text: String, label: String) {
-        dst.parentFile?.mkdirs()
-        // 启动路径优化：每次引擎启动都要过一遍 14 个插件文件（5 个 .mjs + 3 个目录插件 × 3 文件），
-        // 原实现每个都 readText() 全文比对。现在先比长度：长度不等必然过期，免去读文件；
-        // 长度相等仍要读内容比对（同长度不同内容的情况真实存在，不能只看长度）。
-        val expectedLen = text.toByteArray(Charsets.UTF_8).size.toLong()
-        val stale = when {
-            !dst.isFile -> true
-            dst.length() != expectedLen -> true
-            else -> runCatching { dst.readText() != text }.getOrDefault(true)
-        }
-        if (stale) {
-            runCatching { dst.delete() }   // 旧属主也能删（目录归 app）
-            if (!dst.isFile || runCatching { dst.readText() }.getOrNull() != text) {
-                dst.writeText(text)
-            }
-        }
-        dst.setReadable(true, false)
-        dst.setReadable(true, true)
-        Log.i(TAG, "plugin deployed: $label (${dst.length()} bytes, readable=${dst.canRead()})")
-    }
 
     /**
      * 引擎默认 shell 路径（v1.3.1，issue #18）。

@@ -155,11 +155,11 @@ class PermissionListActivity : ThemedActivity() {
     }
 
     private fun confirmRevoke(row: Row) {
-        md3Dialog()
-            .setTitle(R.string.perm_list_revoke_title)
-            .setMessage(getString(R.string.perm_list_revoke_msg, row.short))
-            .setPositiveButton(R.string.perm_list_revoke) { _, _ -> revokeOne(row) }
-            .setNegativeButton(R.string.btn_back, null)
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.perm_list_revoke_title)
+            .message(getString(R.string.perm_list_revoke_msg, row.short))
+            .positive(R.string.perm_list_revoke, destructive = true) { revokeOne(row) }
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -179,7 +179,7 @@ class PermissionListActivity : ThemedActivity() {
         }.start()
     }
 
-    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    private fun toast(s: String) = notice(s)
 
     private inner class Adapter : BaseAdapter() {
         private val inflater = LayoutInflater.from(this@PermissionListActivity)

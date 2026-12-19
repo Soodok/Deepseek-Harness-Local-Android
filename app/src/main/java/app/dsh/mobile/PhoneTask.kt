@@ -56,8 +56,10 @@ class PhoneTask(
         val steps: Int,
         /** 最近一步的描述。 */
         val lastStep: String?,
-        /** 是否处于停止窗口内。 */
+        /** 停止保护期内，或停止前的调用尚未全部返回。 */
         val stopped: Boolean,
+        internal val allowed: Boolean,
+        internal val callsInFlight: Int,
         /** 生命周期代号，用于让旧 Owner 失效。 */
         internal val lifecycle: Long,
     ) {
@@ -81,14 +83,14 @@ class PhoneTask(
     private var lifecycle = 0L
     private var state = State.IDLE
     private var lastCallAt = 0L
-    private var stoppedUntil = 0L
+    private var stoppedUntil: Long? = null
     private var stopReason: String? = null
 
     /**
      * 用户是否允许 AI 操作手机（v1.6.27）。
      *
      * 与 [stoppedUntil] 是两回事：
-     *  - 停止是**一次事件**，30 秒后自动放行；
+     *  - 停止是**一次事件**，保护期结束且旧调用已返回后自动放行；
      *  - 这个开关是**持久态度**，关上就一直拒绝，直到用户手动打开。
      *
      * 为什么不能复用 [pause]：pause 只是「不推进空闲计时」，
@@ -122,15 +124,9 @@ class PhoneTask(
         var started = false
         synchronized(lock) {
             val now = clock()
-            // 用户关掉了「允许 AI 操作」：一律拒绝，不动任何状态。
-            // 这条必须在停止窗口之后、状态处理之前 ——
-            // 否则拒绝时还会把任务开起来，用户看到的状态就是「在行动」。
+            // 关闭允许开关后，拒绝请求也不续期。
             if (!allowed) return NOT_ALLOWED_MESSAGE
-            if (now < stoppedUntil) {
-                stoppedUntil = now + stopHoldMs
-                return stoppedMessage()
-            }
-            if (state == State.STOPPED) resetIdleLocked()
+            if (stoppedLocked(now, retry = true)) return stoppedMessage()
             // 在飞的调用不算空闲：handoff 可以等很久。
             if (state == State.RUNNING && inFlight == 0 && now - lastCallAt > idleMs) resetIdleLocked()
             if (state == State.IDLE) {
@@ -153,7 +149,7 @@ class PhoneTask(
     /** 这个 Owner 是否仍属于当前任务。 */
     fun isCurrent(o: Owner?): Boolean = synchronized(lock) {
         o != null && o.taskId == id && o.lifecycle == lifecycle &&
-            state != State.IDLE && clock() >= stoppedUntil
+            (state == State.RUNNING || state == State.PAUSED)
     }
 
     /** 一个动作开始执行（在飞的调用数加一）。 */
@@ -185,14 +181,19 @@ class PhoneTask(
      * 而实际上已经什么都不会发生了。
      */
     fun setAllowed(value: Boolean) {
-        var changed = false
+        changeAllowed(value, fromOverlay = false)
+    }
+
+    /** Check the displayed action and pending calls under the same lock as the change. */
+    internal fun changeAllowed(value: Boolean, fromOverlay: Boolean): Boolean {
         synchronized(lock) {
-            val stopped = clock() < stoppedUntil || state == State.STOPPED
+            val stopped = stoppedLocked(clock())
+            if (fromOverlay && value != (!allowed || stopped)) return false
+            if (value && inFlight > 0) return false
             // v1.6.34：已经允许、但正处于叫停窗口时，用户再点一次「继续」也必须有反应 ——
             // 否则悬浮窗绿灯按下去没效果，要白等满 30 秒叫停窗口（链路联调实测踩到）。
-            if (allowed == value && !(value && stopped)) return
+            if (allowed == value && !(value && stopped)) return false
             allowed = value
-            changed = true
             if (!value) {
                 // 关掉 = 中止当前任务（但不进入 stop 窗口）
                 if (state == State.RUNNING || state == State.PAUSED) {
@@ -202,19 +203,20 @@ class PhoneTask(
             } else if (stopped) {
                 // 打开 = 用户明确说「继续」，解除叫停窗口。
                 // 这是**唯一**能清掉用户叫停的入口：模型侧的 /task/resume 不能自己解刹车。
-                stoppedUntil = 0L
+                stoppedUntil = null
                 stopReason = null
                 if (state == State.STOPPED) resetIdleLocked()
             }
             lock.notifyAll()
         }
-        if (changed) fire()
+        fire()
+        return true
     }
 
     /** 当前是否允许 AI 操作。 */
     fun isAllowed(): Boolean = allowed
 
-        /** 用户点了停止。 */
+    /** 用户点了停止。 */
     fun stop(reason: String = USER_STOP_REASON) {
         synchronized(lock) {
             // v1.6.34：**任何状态**都要踩下刹车。原来只在 RUNNING/PAUSED 时生效，
@@ -238,7 +240,7 @@ class PhoneTask(
     fun interruptReason(): String? = synchronized(lock) {
         when {
             !allowed -> NOT_ALLOWED_MESSAGE
-            clock() < stoppedUntil -> stoppedMessage()
+            stoppedLocked(clock()) -> stoppedMessage()
             else -> null
         }
     }
@@ -288,8 +290,8 @@ class PhoneTask(
                 }
             }
             // 暂停期间任务被结束了：那不是恢复。
-            if (expect != 0L && (state == State.IDLE || id != expect)) return false
-            return clock() >= stoppedUntil
+            if (!allowed || stoppedLocked(clock())) return false
+            return expect == 0L || id == expect
         }
     }
 
@@ -340,14 +342,14 @@ class PhoneTask(
     fun clearStop() {
         synchronized(lock) {
             lifecycle++
-            stoppedUntil = 0L
+            if (stoppedUntil != null) stoppedUntil = clock()
             stopReason = null
         }
         fire()
     }
 
     fun isPaused(): Boolean = synchronized(lock) { state == State.PAUSED }
-    fun isStopped(): Boolean = synchronized(lock) { clock() < stoppedUntil }
+    fun isStopped(): Boolean = synchronized(lock) { stoppedLocked(clock()) }
     fun isActive(): Boolean = synchronized(lock) { state != State.IDLE }
 
     /**
@@ -357,8 +359,9 @@ class PhoneTask(
      * 不依赖任何定时器 —— 否则悬浮窗的停止按钮会一直亮着。
      */
     fun snapshot(): Snapshot = synchronized(lock) {
-        val idle = idleLocked(clock())
-        val effective = if (idle) State.IDLE else state
+        val now = clock()
+        val stopped = stoppedLocked(now)
+        val effective = if (idleLocked(now)) State.IDLE else state
         Snapshot(
             id = if (effective == State.IDLE) 0L else id,
             state = effective,
@@ -366,9 +369,24 @@ class PhoneTask(
             stopReason = stopReason,
             steps = log.size(),
             lastStep = log.last()?.summary,
-            stopped = clock() < stoppedUntil,
+            stopped = stopped,
+            allowed = allowed,
+            callsInFlight = inFlight,
             lifecycle = lifecycle,
         )
+    }
+
+    // finish() 可先于旧动作返回，不能仅凭任务状态解除停止保护。
+    private fun stoppedLocked(now: Long, retry: Boolean = false): Boolean {
+        val deadline = stoppedUntil ?: return false
+        if (now < deadline) {
+            if (retry) stoppedUntil = now + stopHoldMs
+            return true
+        }
+        if (inFlight > 0) return true
+        stoppedUntil = null
+        if (state == State.STOPPED) resetIdleLocked()
+        return false
     }
 
     private fun idleLocked(now: Long): Boolean =

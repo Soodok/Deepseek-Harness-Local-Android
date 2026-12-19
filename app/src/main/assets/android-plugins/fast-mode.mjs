@@ -235,6 +235,19 @@ async function apply(ctx) {
   // 只有 true 时才认为「会话已经进过无思考模式」，撤回才会炸（见下方 else 分支）。
   let offAppliedByUs = false;
 
+  // 旧钩子分支真的被主契约引擎执行到时只警告一次：这说明「旧文件被当成新插件用」，
+  // 属于部署/版本对不上的信号，值得在 engine.log 里留一条可检索的痕迹。
+  const warnedLegacyOnContract = { done: false };
+  const warnLegacyOnContractOnce = () => {
+    if (warnedLegacyOnContract.done) return;
+    warnedLegacyOnContract.done = true;
+    console.warn(
+      "[android-fast-mode] stale plugin path: this engine rejects effort changes in " +
+      "agent/request, so fast mode is NOT applied (the turn would fail otherwise). " +
+      "Reinstall/redeploy android-plugins to restore pre-step mode.",
+    );
+  };
+
   const warnedNoRevert = { done: false };
   const warnNoRevertOnce = () => {
     if (warnedNoRevert.done) return;
@@ -288,6 +301,17 @@ async function apply(ctx) {
     const proposed = await next();
     if (proposed === void 0) return proposed;
     if (!isFast()) return proposed;              // 常规模式：一字不改
+    // ★自保护：引擎有硬契约（在 agent/request 里改 effort 会 throw）时，绝不返回 off。
+    //
+    // 这条保护真正覆盖的是 `fastSelectHook` 在**拿不到 agent.model**时回退到本函数的
+    // 路径（见下方 fastSelectHook 的第一段）：那时引擎可能有硬契约却没有 model API，
+    // 走老钩子只会每步 throw。而不是「旧插件文件被当成新插件用」——那种情形跑的是
+    // 旧代码，里面没有这段守卫，只能靠部署层（PluginDeploy 的读回校验）兜住。
+    // 代价只是这一步不提速，而它本来只是提速。
+    if (hasHardContract()) {
+      warnLegacyOnContractOnce();
+      return proposed;
+    }
     const provider = proposed.provider;
     const model = proposed.model;
     if (provider && model) {
@@ -385,6 +409,7 @@ async function apply(ctx) {
   // agent-loop 里存在「在 agent/request 改 effort 就 throw」的硬契约吗？
   // Unknown, mixed or unreadable installations must not modify a prepared request.
   let legacy = false;
+  let contract = false;
   for (const dir of ["lib/node_modules", "node_modules"]) {
     const manifest = readEngineFile(dir, "dsh-agent/package.json");
     const agent = readEngineFile(dir, "dsh-agent/lib/index.js");
@@ -393,13 +418,15 @@ async function apply(ctx) {
     let version;
     try { version = JSON.parse(manifest).version; } catch { /* unknown */ }
     const hasAgentModel = agent.includes("AgentModel");
-    if (!/^0\.2\.1-rc\.\d+$/.test(version) || !agent || !loop || hasAgentModel ||
-        HARD_CONTRACT_MARKERS.some((m) => loop.includes(m))) {
+    contract = HARD_CONTRACT_MARKERS.some((m) => loop.includes(m));
+    if (!/^0\.2\.1-rc\.\d+$/.test(version) || !agent || !loop || hasAgentModel || contract) {
       legacy = false;
       break;
     }
     legacy = true;
   }
+  // Reuse the startup scan in the legacy hook without reading the bundle per step.
+  const hasHardContract = () => contract;
   const usePreStep = !legacy;
 
   if (usePreStep) {

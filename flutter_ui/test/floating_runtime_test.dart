@@ -190,10 +190,11 @@ void main() {
         expect(find.byKey(const ValueKey('runtime-native')), findsOneWidget);
         expect(find.byKey(const ValueKey('runtime-linux')), findsOneWidget);
         expect(
-          find.byKey(const ValueKey('runtime-ssh-windows')),
+          find.byKey(const ValueKey('runtime-connections')),
           findsOneWidget,
         );
-        expect(find.byKey(const ValueKey('runtime-ssh-linux')), findsOneWidget);
+        expect(find.text('Windows 主机'), findsNothing);
+        expect(find.text('Linux 主机'), findsNothing);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
         controller.dispose();
@@ -201,7 +202,7 @@ void main() {
     );
   }
   testWidgets(
-    'runtime opens SSH natively and keeps Web and local actions separate',
+    'runtime opens connections and keeps Web and local actions separate',
     (tester) async {
       const channel = MethodChannel('app.dsh.mobile/native_chat');
       final calls = <MethodCall>[];
@@ -240,22 +241,24 @@ void main() {
       await openHeaderCard(tester, 'runtime');
       await tester.pumpAndSettle();
       final web = find.byKey(const ValueKey('runtime-web-fallback'));
-      for (final platform in ['windows', 'linux']) {
-        final entry = find.byKey(ValueKey('runtime-ssh-$platform'));
-        await tester.ensureVisible(entry);
-        await tester.tap(entry);
-        await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('ssh-host')), findsOneWidget);
-        expect(find.byKey(const ValueKey('ssh-password')), findsOneWidget);
-        expect(find.byKey(const ValueKey('ssh-fingerprint')), findsOneWidget);
-        expect(calls, isEmpty);
-        Navigator.of(tester.element(find.byKey(const ValueKey('ssh-host'))))
-            .pop();
-        await tester.pumpAndSettle();
-      }
-      final sshLinux = find.byKey(const ValueKey('runtime-ssh-linux'));
+      final entry = find.byKey(const ValueKey('runtime-connections'));
+      await tester.ensureVisible(entry);
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, '连接与远程'), findsOneWidget);
+      expect(find.text('手动 SSH'), findsOneWidget);
       expect(
-        tester.getTopLeft(web).dy - tester.getBottomLeft(sshLinux).dy,
+        calls.map((call) => call.method),
+        unorderedEquals([
+          'engineInfo',
+          'connectionSettingsRemoteHubStatus',
+          'connectionSettingsStatus',
+        ]),
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(web).dy - tester.getBottomLeft(entry).dy,
         lessThanOrEqualTo(8),
       );
       expect(tester.getSize(web).height, greaterThanOrEqualTo(48));

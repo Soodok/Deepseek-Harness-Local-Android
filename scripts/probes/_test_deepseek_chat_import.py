@@ -46,7 +46,7 @@ TEST = os.path.join(ROOT, "app", "src", "test", "java", "app", "dsh", "mobile",
 
 PKG = "@deepseek-ai/dsh-deepseek-chat-import"
 KEYS = ("setting_chat_import", "setting_chat_import_sub",
-        "setting_chat_import_restart_hint")
+        "setting_chat_import_restart_hint", "setting_chat_import_update", "setting_chat_import_general")
 LOCALES = ["values", "values-zh-rCN", "values-de", "values-pt-rBR", "values-th",
            "values-ru"]
 
@@ -176,6 +176,14 @@ check("切完提示重启引擎（层在 spawn 时才生效）",
 check("运行时缺包时开关置灰",
       "swChatImport.isEnabled = runtimeHasPlugin" in bp,
       "能点亮却点不动，比灰着更误导")
+check("缺包时可从导入行进入运行时升级页",
+      "R.id.rowChatImport" in bp and "UpdateSettingsActivity::class.java" in bp
+      and "R.string.setting_chat_import_update" in bp)
+check("从升级页返回后重新检测导入组件",
+      re.search(r'override fun onResume\(\).*?refreshChatImport\(\)', bp, re.S) is not None)
+check("预装导入插件的组合使用原条目及官方缓存目录",
+      "dsh-web-app/cordis.patch.yml" in code and "stagingDirectory:" in code
+      and "disabled: true" in code)
 
 # ─────────────────────────── E. 布局：新行是 Material 卡片末行 ───────────────────────────
 lay = read(LAYOUT)
@@ -205,7 +213,7 @@ for loc in LOCALES:
         continue
     s = read(p)
     missing = [k for k in KEYS if ('name="%s"' % k) not in s]
-    check("%s: 三条文案齐全" % loc, not missing, "缺 %s" % ", ".join(missing))
+    check("%s: 导入文案齐全" % loc, not missing, "缺 %s" % ", ".join(missing))
     if loc == "values" and not missing:
         for k in KEYS:
             m = re.search(r'<string name="%s">(.*?)</string>' % k, s, re.S)

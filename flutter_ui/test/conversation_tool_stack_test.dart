@@ -327,7 +327,7 @@ Future<void> _pumpJournal(
 
 void main() {
   testWidgets(
-    'a single structured tool skips the redundant execution disclosure',
+    'a single tool opens from a named capsule without a timeline rail',
     (tester) async {
       final journal = _StackJournal()
         ..user('SINGLE-TOOL-PROMPT')
@@ -336,12 +336,20 @@ void main() {
         ..answer(1, 2, 'SINGLE-TOOL-FINAL');
       await _pumpJournal(tester, journal);
 
-      expect(find.byType(ExecutionGroupHeader), findsNothing);
+      expect(find.byType(ExecutionGroupHeader), findsOneWidget);
+      expect(find.text('bash'), findsOneWidget);
+      expect(find.textContaining('1 步'), findsNothing);
+      expect(_card('single-tool'), findsNothing);
+      await _openGroups(tester);
       expect(_card('single-tool'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('timeline-rail-row-tool-single-tool')),
+        findsNothing,
+      );
       final command = find.byKey(const ValueKey('process-command-single-tool'));
       expect(command, findsOneWidget);
       expect(find.text('命令'), findsNothing);
-      expect(find.text('bash'), findsOneWidget);
+      expect(find.descendant(of: command, matching: find.text('bash')), findsOneWidget);
 
       await tester.tap(command);
       await tester.pumpAndSettle();
@@ -679,14 +687,16 @@ void main() {
         ..step(2, 1, 'next-turn')
         ..answer(2, 2, 'SECOND-FINAL');
       await _pumpJournal(tester, journal);
-      expect(find.byType(ExecutionGroupHeader), findsOneWidget);
+      expect(find.byType(ExecutionGroupHeader), findsNWidgets(3));
       expect(
         tester
             .widgetList<ExecutionGroupHeader>(find.byType(ExecutionGroupHeader))
             .map((group) => group.tools.map((tool) => tool.id).toList())
             .toList(),
         [
+          ['before-prose'],
           ['after-prose', 'after-prose-step'],
+          ['next-turn'],
         ],
       );
       for (final text in [
@@ -763,8 +773,11 @@ void main() {
         ..start(1)
         ..step(1, 1, 'live-one');
       await _pumpJournal(tester, journal);
-      expect(find.byType(ExecutionGroupHeader), findsNothing);
-      expect(_card('live-one'), findsOneWidget);
+      final initial = tester.widget<ExecutionGroupHeader>(
+        find.byType(ExecutionGroupHeader),
+      );
+      expect(initial.tools.single.id, 'live-one');
+      expect(_card('live-one'), findsNothing);
 
       journal.step(1, 2, 'live-two', reasoning: 'LIVE-THOUGHT', pending: true);
       const approval = ActionRequest(
@@ -800,6 +813,7 @@ void main() {
         find.byType(ExecutionGroupHeader),
       );
       expect(updated.groupId, startsWith('message-'));
+      expect(updated.groupId, initial.groupId);
       expect(updated.expanded, isFalse);
       expect(updated.tools.map((tool) => tool.id), ['live-one', 'live-two']);
       final originalToggle = find.byKey(

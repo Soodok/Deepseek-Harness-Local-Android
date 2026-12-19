@@ -216,7 +216,11 @@ void main() {
           .first,
     );
     expect(tool, findsOneWidget);
-    expect(find.byType(ExecutionGroupHeader), findsNothing);
+    expect(find.byType(ExecutionGroupHeader), findsOneWidget);
+    expect(
+      tester.widget<ExecutionGroupHeader>(find.byType(ExecutionGroupHeader)).expanded,
+      isFalse,
+    );
     expect(find.byKey(const ValueKey('approval-approve')), findsOneWidget);
 
     await tester.ensureVisible(find.byKey(const ValueKey('approval-approve')));
@@ -365,7 +369,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('approval-stop')));
     await tester.pump();
 
-    final stopped = find.text('已停止');
+    final stopped = find.text('已取消 · 读取项目状态');
     await tester.scrollUntilVisible(
       stopped,
       120,
@@ -377,7 +381,16 @@ void main() {
           .first,
     );
     expect(stopped, findsOneWidget);
-    expect(find.byType(ExecutionGroupHeader), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(ExecutionGroupHeader),
+        matching: find.byIcon(Icons.stop_rounded),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(stopped);
+    await tester.pumpAndSettle();
+    expect(find.text('已停止'), findsOneWidget);
     expect(find.byKey(const ValueKey('approval-card')), findsNothing);
     controller.dispose();
   });

@@ -123,7 +123,7 @@ class A11ySettingsActivity : ThemedActivity() {
                 .icon(R.drawable.ic_touch)
                 .title(R.string.a11y_row_overlay)
                 .message(R.string.a11y_overlay_need_service)
-                .negative(android.R.string.cancel)
+                .negative(R.string.action_cancel)
                 .positive(R.string.action_go_enable) { toggleService() }
                 .show()
             return
@@ -142,11 +142,11 @@ class A11ySettingsActivity : ThemedActivity() {
             .icon(R.drawable.ic_shield)
             .title(R.string.a11y_row_safety)
             .message(R.string.a11y_safety_body)
-            .positive(android.R.string.ok)
+            .positive(R.string.ob_got_it)
             .show()
     }
 
     private fun toast(msg: String) {
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        notice(msg)
     }
 }

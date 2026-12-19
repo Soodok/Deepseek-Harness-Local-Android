@@ -81,36 +81,36 @@ internal val screenActionGroups: List<Triple<String, String, List<EndpointCatalo
                 ),
                 e(
                     "wait", "POST", "/wait",
-                    "等界面稳定或某个文本出现/消失",
+                    "等待无障碍节点的文本或描述出现或消失",
                     perm = "无障碍服务（DSH Screen Control）已启用",
-                    params = "text=<等待出现的文本>；desc=<等待出现的描述>；gone=true 改为等它消失；timeoutMs=<默认 5000>",
+                    params = "text=<必填>；gone=true 等待消失；timeoutMs=100~15000，默认 5000",
                     body = "{\"text\":\"加载完成\",\"timeoutMs\":8000}",
                     examples = listOf(
                         "dev api POST /wait '{\"text\":\"首页\"}'",
                     ),
-                    limits = "① 超时返回 408 而不是 ok —— 别把超时当成功继续下一步。\n② 判据是读屏文本，纯图形界面（图片按钮）等不到，改用 /frame-wait。\n③ 默认 5 秒；网络慢的页面要显式调大，否则会在加载中途放行。",
+                    limits = "条件超时返回 HTTP 200、ok=false，scr wait 退出 1。读不到窗口不能证明文本已消失。",
                 ),
                 e(
                     "wait-text", "POST", "/wait-text",
-                    "wait 的纯文本特化版（参数更少，语义更明确）",
+                    "等待文本出现或消失，限制并发读取",
                     perm = "无障碍服务（DSH Screen Control）已启用",
-                    params = "text=<必填>；gone=true 等它消失；timeoutMs=<默认 5000>",
+                    params = "text=<必填>；gone=true 等待消失；timeoutMs=200~60000，默认 8000",
                     body = "{\"text\":\"支付成功\"}",
                     examples = listOf(
                         "dev api POST /wait-text '{\"text\":\"支付成功\"}'",
                     ),
-                    limits = "① 与 /wait 同源，超时同样返回 408。\n② 只认可见文本，不含 contentDescription。",
+                    limits = "超时返回 HTTP 200、ok=false。并发等待过多时返回 429。",
                 ),
                 e(
                     "batch", "POST", "/batch",
                     "在一个请求里连续执行多步动作（省往返、省超时）",
                     perm = "无障碍服务（DSH Screen Control）已启用",
-                    params = "steps=<必填数组，每步 {action,args}>；stopOnError=true 遇错即停；settleMs=<每步之间等多久，默认 250>",
-                    body = "{\"steps\":[{\"action\":\"tap\",\"text\":\"搜索\"},{\"action\":\"input\",\"text\":\"天气\"}],\"settleMs\":300}",
+                    params = "steps=<1~50 个含 type 的对象>；stopOnError 默认 true，settleMs 默认 2000。abortOnInterference=true 时接管即停。步骤可指定 expectPkg、assert={text,gone,timeoutMs}、retry={times,backoffMs}。",
+                    body = "{\"steps\":[{\"type\":\"tap\",\"text\":\"搜索\",\"assert\":{\"text\":\"取消\",\"timeoutMs\":3000}}],\"abortOnInterference\":true}",
                     examples = listOf(
-                        "dev api POST /batch '{\"steps\":[{\"action\":\"key\",\"action\":\"back\"}]}'",
+                        "dev api POST /batch '{\"steps\":[{\"type\":\"key\",\"action\":\"back\"}]}'",
                     ),
-                    limits = "① 上限 50 步，超过直接 400。\n② 单步失败默认继续（stopOnError=false），逐步结果要看 decisions 字段而不是只看 ok。\n③ 整批共用一次 HTTP 超时，步骤多时容易整批超时；长流程请拆成多次 /batch。",
+                    limits = "仅 idempotent=true 允许重试。检查 steps[].attempted、verified、terminationReason 和 firstFailedStep（从 0 起）。超时或接管后先核对屏幕，不自动重放提交。",
                 ),
                 e(
                     "screen", "GET", "/screen",
@@ -135,12 +135,13 @@ internal val screenActionGroups: List<Triple<String, String, List<EndpointCatalo
                 ),
                 e(
                     "diff", "GET", "/diff",
-                    "节点级差异：与上一次读屏相比新增/消失了哪些文本",
+                    "与上次 /diff 快照比较节点文本和位置",
                     perm = "无障碍服务（DSH Screen Control）已启用",
+                    params = "reset=1 重新建立基线（scr diff --reset）",
                     examples = listOf(
                         "dev api GET /diff",
                     ),
-                    limits = "① 比的是节点集合，同文本换了位置不算变化。\n② 第一次调用没有基线，返回空差异。",
+                    limits = "首次或重置返回空差异。标签相同但中心位置改变也算变化。",
                 ),
                 e(
                     "frame-diff", "GET", "/frame-diff",

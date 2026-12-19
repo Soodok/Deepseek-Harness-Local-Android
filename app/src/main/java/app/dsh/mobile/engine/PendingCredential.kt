@@ -42,15 +42,17 @@ object PendingCredential {
      * 有暂存的 key 就合并进凭据库。[engineRunning] 为 true 时什么都不做（留到下次启动前）。
      * 写成功后删掉暂存；其余情况保留暂存，下次启动再试。
      */
-    fun apply(ctx: Context, engineRunning: () -> Boolean): Result {
-        val key = OnboardingChoices.pendingDeepSeekKey(ctx) ?: return Result.NOTHING
+    fun apply(ctx: Context, engineRunning: () -> Boolean): Result = synchronized(OnboardingChoices) {
+        val key = runCatching { OnboardingChoices.pendingDeepSeekKey(ctx) }
+            .getOrElse { return Result.FAILED } ?: return Result.NOTHING
+        if (!OnboardingChoices.looksLikeApiKey(key)) return Result.FAILED
         if (engineRunning()) return Result.ENGINE_RUNNING.also { Log.i(TAG, "engine running; key kept for next start") }
         val file = CredentialProbe.credFile(ctx)
         if (File(file.path + ".lock").exists()) {
             Log.w(TAG, "credentials lock present; key kept for next start")
             return Result.LOCKED
         }
-        return runCatching {
+        runCatching {
             val current = if (file.isFile) file.readText() else null
             val merged = merge(current, key)
             if (merged == null) {
@@ -58,12 +60,16 @@ object PendingCredential {
                 return Result.UNSUPPORTED
             }
             file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile, ".credentials.yaml.onboarding-tmp")
-            tmp.writeText(merged)
-            Os.chmod(tmp.path, MODE_OWNER_RW)
-            if (!tmp.renameTo(file)) {
-                tmp.delete()
-                error("rename failed")
+            val tmp = File.createTempFile(".credentials.yaml.onboarding-", ".tmp", file.parentFile)
+            try {
+                Os.chmod(tmp.path, MODE_OWNER_RW)
+                tmp.outputStream().use {
+                    it.write(merged.toByteArray())
+                    it.fd.sync()
+                }
+                check(tmp.renameTo(file))
+            } finally {
+                if (tmp.exists()) tmp.delete()
             }
             OnboardingChoices.clearPendingDeepSeekKey(ctx)
             Log.i(TAG, "DeepSeek key stored under refs.$REF")

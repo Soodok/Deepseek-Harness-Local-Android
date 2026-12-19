@@ -57,6 +57,10 @@ object MemoryCodec {
         put("misses", e.misses)
         put("createdAt", e.createdAt)
         put("lastUsed", e.lastUsed)
+        if (e.lastFailure.isNotEmpty()) {
+            put("lastFailure", e.lastFailure)
+            put("lastFailureAt", e.lastFailureAt)
+        }
         put("originTraceId", e.originTraceId)
         put("rev", e.rev)
         put("pending", e.pending)
@@ -153,6 +157,8 @@ object MemoryCodec {
             misses = o.optInt("misses", 0).coerceAtLeast(0),
             createdAt = o.optLong("createdAt", 0L),
             lastUsed = o.optLong("lastUsed", 0L),
+            lastFailure = ActionFeedback.failureCode(str(o, "lastFailure")),
+            lastFailureAt = o.optLong("lastFailureAt", 0L),
             originTraceId = str(o, "originTraceId"),
             rev = o.optInt("rev", 1).coerceAtLeast(1),
             pending = o.optBoolean("pending", true),

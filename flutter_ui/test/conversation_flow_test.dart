@@ -243,12 +243,10 @@ void main() {
     await tester.tap(codeToggle);
     await tester.pump();
     expect(find.text('const answer = 42;\n'), findsOneWidget);
-    // A single tool no longer nests under a group disclosure, so the code block
-    // is the only disclosure left here: adding rows must not close it.
-    expect(
-      find.byKey(const ValueKey('execution-toggle-message-reply')),
-      findsNothing,
-    );
+    final tool = find.byKey(const ValueKey('execution-toggle-message-reply'));
+    expect(find.byType(ToolRunCard), findsNothing);
+    await tester.tap(tool);
+    await tester.pumpAndSettle();
     expect(find.byType(ToolRunCard), findsOneWidget);
     await pump();
     expect(find.text('const answer = 42;\n'), findsOneWidget);

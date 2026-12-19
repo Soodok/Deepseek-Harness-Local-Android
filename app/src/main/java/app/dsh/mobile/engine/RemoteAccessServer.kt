@@ -75,6 +75,8 @@ object RemoteAccessServer {
     /** 每 IP 的配对尝试计数（窗口期内有效；窗口关闭时清空）。 */
     private val pairAttempts = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
+    internal fun resetPairAttempts() = pairAttempts.clear()
+
     /** 请求处理池：有界，防刷连接。与桥同款理由。 */
     private val exec = java.util.concurrent.ThreadPoolExecutor(
         2, 4, 30L, java.util.concurrent.TimeUnit.SECONDS,
@@ -86,6 +88,7 @@ object RemoteAccessServer {
     // ------------------------------------------------------------ 生命周期
 
     /** 启动（幂等）。总开关没开时直接返回 —— 调用方不需要再判一次。 */
+    @Synchronized
     fun start(ctx: Context) {
         appCtx = ctx.applicationContext
         if (!RemoteAccess.isEnabled(ctx)) {
@@ -123,6 +126,7 @@ object RemoteAccessServer {
     }
 
     /** 停止（幂等）。 */
+    @Synchronized
     fun stop() {
         running.set(false)
         runCatching { server?.close() }
@@ -252,7 +256,7 @@ object RemoteAccessServer {
      * 失败原因**不细分**（不说「码错了」还是「窗口关了」）—— 减少信息泄露，
      * 但日志里记清楚，方便用户自己排查。
      */
-    private fun pair(ctx: Context, body: String, peer: InetAddress?): String {
+    private fun pair(ctx: Context, body: String, peer: InetAddress?): String = synchronized(RemoteAccess) {
         val ip = peer?.hostAddress ?: "?"
         if (!RemoteAccess.pairWindowOpen(ctx)) {
             Log.w(TAG, "pair from $ip rejected: window closed")

@@ -69,6 +69,16 @@ function makeEl(opts = {}) {
     getBoundingClientRect() {
       return el._box;
     },
+    /**
+     * 只实现插件真正用到的那一种查询：判「是不是消息流内的本轮用量面板」。
+     *
+     * 用假 DOM 复刻这一条，是为了让「结构判据」本身可被断言 —— 之前这里没有
+     * querySelector，插件一旦开始做结构判断就会 TypeError，测试会误报成插件坏了。
+     */
+    querySelector(sel) {
+      const kids = opts.querySelector || {};
+      return Object.prototype.hasOwnProperty.call(kids, sel) ? kids[sel] : null;
+    },
     get offsetHeight() {
       return typeof opts.height === "function" ? opts.height() : (opts.height || 0);
     },
@@ -188,6 +198,37 @@ async function loadPlugin(tag) {
 
 const PANEL_HEIGHT = 120;
 
+/**
+ * 带 @param 的假元素需要 right/bottom，而 makeEl 只认 box 原样。
+ * 面板一律按「左上角 + 宽高」描述，这里补成完整矩形。
+ */
+function boxOf(left, top, width, height) {
+  return { left, top, width, height, right: left + width, bottom: top + height };
+}
+
+/**
+ * 消息流内的「本轮用量」面板：子树里带 data-turn-usage-details。
+ *
+ * 这个属性是引擎真实存在的结构（dsh-client-ui-chat 的 TurnUsagePanel 给详情表
+ * 打了它），所以这里复刻的是**引擎的契约**，不是我们自己编的标记。
+ */
+function makeInStreamPanel(box) {
+  const marker = { nodeType: 1 };
+  return makeEl({
+    box,
+    // offsetHeight 必须真实：place() 先量高度再决定摆上/摆下，量成 0 会让
+    // 「面板完整在视口内」这类断言在最容易坏的路径上假绿。
+    height: PANEL_HEIGHT,
+    attrs: { role: "dialog" },
+    querySelector: { "[data-turn-usage-details]": marker },
+  });
+}
+
+/** 会话级胶囊的弹层：子树里**没有**那个属性，必须原样不动。 */
+function makeSessionLevelPanel(box) {
+  return makeEl({ box, height: PANEL_HEIGHT, attrs: { role: "dialog" }, querySelector: {} });
+}
+
 /** 造一个展开中的 trigger（消息行里那个用量按钮）。 */
 function makeTrigger(box) {
   return makeEl({
@@ -196,18 +237,56 @@ function makeTrigger(box) {
   });
 }
 
-// ── A. 新内核：完全不介入 ─────────────────────────────────────────────────
+// ── A. 新内核：只接管消息流内的「本轮用量」，其余一个字不动 ──────────────
+//
+// 反馈 a9df8321ce1d：这四个弹层都是 portal 到 body + position:fixed，位置却由
+// **滚动内容里**的 trigger 用 CSS 锚点算出来，于是「跟聊天一起滚、滚出视口就
+// 没了」；而 mobile-layout 还会按文本关键词把它拽到状态带下方。
+//
+// 新内核下必须管**只有消息流内那一块**（子树带 data-turn-usage-details）；
+// 会话级的三个胶囊固定到状态带下方是上游有意设计，碰它是错的。
 
 {
   const env = makeEnv({ anchorSupported: true });
   const mod = await loadPlugin("new");
   const applied = mod.apply({ effect() {} });
-  check("A1 新内核：不订阅任何 DOM 变更", env.observers.length === 0,
+  check("A1 新内核：订阅 DOM 变更（要等消息流内的用量面板出现）",
+        env.observers.length === 1,
         "observers=" + env.observers.length);
   check("A2 现代窄屏：只给统计浮层注册视口样式",
         env.style?.textContent.includes('--dsh-stat-') && globalThis.document.body.children.length === 0);
   check("A3 新内核：apply 不抛错", applied === undefined || applied === null,
         String(applied));
+
+  // A4: 消息流内的面板 —— 必须接管，且坐标夹在视口内
+  const trigger = makeTrigger(boxOf(20, 700, 40, 24));
+  env.setTriggers([trigger]);
+  const panel = makeInStreamPanel(boxOf(20, 0, 380, PANEL_HEIGHT));
+  env.body.appendChild(panel);
+  check("A4 消息流内的用量面板被接管并写位",
+        panel.style.getPropertyValue("position") === "fixed" &&
+          panel.style.getPropertyValue("top") !== "",
+        "position=" + panel.style.getPropertyValue("position") +
+          " top=" + panel.style.getPropertyValue("top"));
+  check("A5 写的是内联 !important（否则压不过 mobile-layout 的样式表规则）",
+        panel._style.get("top") !== undefined && panel._style.get("top").prio === "important",
+        JSON.stringify(panel._style.get("top") || null));
+  const top = parseFloat(panel.style.getPropertyValue("top"));
+  check("A6 面板完整落在视口内（这正是「滚出去就没了」的对立面）",
+        top >= 12 && top + PANEL_HEIGHT <= 915 - 12 + 0.5,
+        "top=" + top);
+  check("A7 面板摆在 trigger 上方或下方且不重叠",
+        top + PANEL_HEIGHT <= 700 - 8 + 0.5 || top >= 724 - 0.5,
+        "top=" + top + " triggerTop=" + 700);
+
+  // A8: 会话级胶囊 —— 一个字都不能改
+  const sibling = makeSessionLevelPanel(boxOf(20, 0, 380, PANEL_HEIGHT));
+  env.body.appendChild(sibling);
+  check("A8 会话级面板不被接管（那是上游有意的固定位）",
+        sibling.style.getPropertyValue("position") === "" &&
+          sibling.style.getPropertyValue("top") === "",
+        "position=" + sibling.style.getPropertyValue("position") +
+          " top=" + sibling.style.getPropertyValue("top"));
 }
 
 // ── B. 老内核：接管并摆到 trigger 上方 ────────────────────────────────────

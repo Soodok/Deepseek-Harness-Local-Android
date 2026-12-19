@@ -4,6 +4,7 @@ import '../model/engine_workspace.dart';
 import '../theme/display_scale.dart';
 import '../theme/dsh_theme.dart';
 import 'glass_panel.dart';
+import 'interaction_haptics.dart';
 import 'chat_strings.dart';
 import '../bridge/native_workspace_directories.dart';
 import '../theme/dsh_tokens.dart';
@@ -116,11 +117,20 @@ class NativeWorkspacePicker extends StatelessWidget {
     final strings = DshChatStrings.of(context);
     final picker = PopupMenuButton<Object>(
       tooltip: strings.selectWorkspace,
+      // The glass panel inside is the whole menu surface. The menu's own frame
+      // must draw nothing: the theme's bordered shape and the 8dp menu padding
+      // used to paint a second outline around the glass (an empty box while
+      // the menu opened, then two nested edges once it was open).
       color: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       shadowColor: Colors.transparent,
       elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
+      ),
+      menuPadding: EdgeInsets.zero,
       padding: EdgeInsets.zero,
+      onOpened: InteractionHaptics.workspaceToggled,
       position: PopupMenuPosition.under,
       onSelected: (value) async {
         if (value == _WorkspaceAction.privateDirectory) {
@@ -133,8 +143,10 @@ class NativeWorkspacePicker extends StatelessWidget {
         }
         String failure;
         try {
-          if (await onSelect(value is EngineWorkspace ? value.id : null))
+          if (await onSelect(value is EngineWorkspace ? value.id : null)) {
+            InteractionHaptics.optionChosen();
             return;
+          }
           failure = strings.workspaceSaveFailed;
         } on Object catch (error) {
           failure = strings.workspaceUnavailable + ' · ' + error.toString();
@@ -258,7 +270,7 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
     final strings = DshChatStrings.of(context);
     return GlassPanel(
       key: const ValueKey('welcome-workspace-glass'),
-      radius: 16,
+      radius: DshTokens.of(context).radius.md,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

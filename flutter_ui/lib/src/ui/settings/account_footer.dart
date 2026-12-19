@@ -5,7 +5,11 @@ import '../../theme/dsh_theme.dart';
 import '../../theme/dsh_tokens.dart';
 import 'settings_scope.dart';
 import 'settings_home.dart';
+import 'settings_ui.dart';
 
+/// The account row at the foot of the conversation list. Kept compact: it is
+/// a way into settings, not a profile card (avatar 28, name 14, status 12;
+/// the tappable row stays above the 48dp touch floor).
 class AccountFooter extends StatelessWidget {
   const AccountFooter({super.key, required this.onOpenSettings});
   final VoidCallback onOpenSettings;
@@ -16,7 +20,7 @@ class AccountFooter extends StatelessWidget {
     final profile = controller.profile;
     final colors = DshPalette.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
       child: Material(
         color: colors.surface,
         borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
@@ -60,10 +64,10 @@ class AccountFooter extends StatelessWidget {
               ),
           ],
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(
               children: [
-                AccountAvatar(profile: profile),
+                AccountAvatar(profile: profile, size: 28),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -75,27 +79,28 @@ class AccountFooter extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: colors.ink,
-                          fontSize: DshTokens.of(context).text.body,
+                          fontSize: SettingsType.label,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(height: 4),
                       Text(
                         controller.busy
                             ? '正在处理账号…'
                             : profile == null
                             ? (controller.isDemo ? '未登录 · 本地预览' : '登录与设置')
                             : (controller.isDemo ? '演示资料' : '个人账号'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: colors.inkSoft,
-                          fontSize: DshTokens.of(context).text.meta,
+                          fontSize: SettingsType.caption,
                         ),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(width: 8),
-                Icon(Icons.more_horiz_rounded, color: colors.inkSoft),
+                Icon(Icons.more_horiz_rounded, size: 20, color: colors.inkSoft),
               ],
             ),
           ),

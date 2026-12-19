@@ -39,11 +39,13 @@ let bridge = {
   fromOption: true,
   asks: [],       // 收到的提问
   pendingOnce: 1, // 第一次 GET /ask 仍报 pending，之后才给答案
+  /** 悬浮窗此刻能不能显示（无障碍服务在不在）。默认在。 */
+  overlayAvailable: true,
   pendingLeft: 0,
 };
 
 function resetBridge(over = {}) {
-  bridge = { allowed: true, askOk: true, answer: "选项A", fromOption: true, asks: [], pendingOnce: 1, pendingLeft: 0, ...over };
+  bridge = { allowed: true, askOk: true, answer: "选项A", fromOption: true, asks: [], pendingOnce: 1, pendingLeft: 0, overlayAvailable: true, ...over };
 }
 
 const server = http.createServer((req, res) => {
@@ -57,6 +59,15 @@ const server = http.createServer((req, res) => {
     if (req.headers["x-dsh-token"] !== "test-token") return send(403, { ok: false, error: "unauthorised" });
     const url = req.url.split("?")[0];
     if (url === "/task/allow") return send(200, { ok: true, allowed: bridge.allowed });
+    // 2026-12-13 新契约：除 /task/allow 外还要「此刻确实有任务在跑」。
+    // 本文件各场景验的是接管/让路的其它分支，所以夹具默认给 active=true；
+    // 「没有任务时不接管」由 _test_ask_bridge_v1709.mjs 的 A 段专门验。
+    if (url === "/task") return send(200, { ok: true, active: bridge.taskActive !== false, state: "RUNNING", steps: 0 });
+    // 真桥的 POST /overlay 在 op 为空时**不执行任何动作**，只回 available/state。
+    // 插件用这条探「悬浮窗此刻能不能显示」—— 探不到就不该接管提问。
+    if (url === "/overlay") {
+      return send(200, { ok: true, op: "", available: bridge.overlayAvailable, state: {} });
+    }
     if (url === "/ask" && req.method === "POST") {
       if (!bridge.askOk) return send(409, { ok: false, error: "a question is already pending" });
       let parsed = {};
@@ -259,6 +270,33 @@ async function main() {
     signal: new AbortController().signal,
   });
   check("F: a rejected /ask falls through to native", f.nextCalls === 1, "nextCalls=" + f.nextCalls);
+
+  // G. 悬浮窗根本显示不了 → 必须让路给原生卡片
+  //
+  // 2026-12-08 反馈（红魔 10 Air / beta.36）「AI 限时提问不弹窗：触发限时提问后，
+  // 提问框和选项都不会弹出」。机制：插件只看 /task/allow，不看悬浮窗在不在。
+  // 无障碍服务没连上（被系统杀掉、用户关了服务、或从未授权）时，POST /ask 照样
+  // 200、问题落进一个**谁也看不见**的 PhoneAsk —— 插件于是接管了这次提问，
+  // 原生卡片被 next() 跳过，用户端表现就是「点了没反应、什么都不弹」。
+  // 这种接管是净损失：用户既没看到悬浮窗，也丢了本来能用的原生卡片。
+  resetBridge({ overlayAvailable: false });
+  const g = await dispatch(ctx.hooks, {
+    name: "ask_user_question",
+    arguments: { questions: [{ id: "q1", question: "问什么" }] },
+    signal: new AbortController().signal,
+  });
+  check("G: no overlay ⇒ falls through to native card", g.nextCalls === 1, "nextCalls=" + g.nextCalls);
+  check("G: nothing was posted to the invisible panel", bridge.asks.length === 0, "asks=" + bridge.asks.length);
+
+  // H. 悬浮窗恢复后照常接管（不能让上一条把功能永久关掉）
+  resetBridge();
+  const h = await dispatch(ctx.hooks, {
+    name: "ask_user_question",
+    arguments: { questions: [{ id: "q1", question: "还问吗", options: [{ label: "问" }] }] },
+    signal: new AbortController().signal,
+  });
+  check("H: overlay back ⇒ interception resumes", h.nextCalls === 0, "nextCalls=" + h.nextCalls);
+  check("H: the question reached the panel again", bridge.asks.length === 1, "asks=" + bridge.asks.length);
 
   await new Promise((r) => server.close(r));
   console.log();

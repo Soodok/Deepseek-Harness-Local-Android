@@ -9,7 +9,11 @@ import java.io.EOFException
 import java.io.File
 import java.io.InputStream
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Paths
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.COPY_ATTRIBUTES
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.zip.GZIPInputStream
 
 /**
@@ -393,7 +397,7 @@ class LinuxEnvironmentManager(private val ctx: Context) {
         //   早先这里丢后台线程、启动路径上又各调一次，结果每次冷启都要
         //   重新判断/重跑一遍，Ubuntu 侧因 apt 慢变成 63 秒。
         //   装完写标记，之后启动时 ensureBootstrapPackages 是 O(1) 文件判断。
-        runCatching { ensureBootstrapPackages(option) }
+        runCatching { ensureBootstrapPackages(option, retryMissingBase = false) }
             .onFailure { Log.w(TAG, "bootstrap failed: " + it.message) }
 
         return status(option)
@@ -556,14 +560,15 @@ class LinuxEnvironmentManager(private val ctx: Context) {
      * 完全感知不到。
      */
     private fun nodeVersionOf(option: LinuxRootfsCatalog.Option?): String? = runCatching {
+        option ?: return null
         val r = LinuxContainerRunner.get(ctx).run(
-            "/bin/sh",
-            listOf("-c", "/usr/bin/node --version 2>/dev/null || " +
-                LinuxRootfsCatalog.GLIBC_NODE_PATH + " --version 2>/dev/null"),
+            LinuxEngineLauncher.get(ctx).nodePath(option),
+            listOf("--version"),
             15_000L,
             skipReady = true,
-            option = option ?: return null,
+            option = option,
         )
+        if (!r.ok) return null
         val raw = r.stdout.trim().removePrefix("v")
         if (raw.matches(Regex("""\d{1,2}\.\d{1,2}\.\d{1,3}"""))) raw else null
     }.getOrNull()
@@ -1029,6 +1034,12 @@ class LinuxEnvironmentManager(private val ctx: Context) {
         }
 
         writeIfChanged("etc/hosts", HOSTS)
+        // ★IPv4 优先（RFC 6724 默认 table 会把 IPv6 排在前面）。容器与 App 共享的
+        //   Android 网络只有 link-local IPv6，没有全局 IPv6 路由；DNS 同时返回 A 与
+        //   AAAA（实测 getent ahosts 两类都有、curl -6 8s 超时 rc=28、curl -4 200），
+        //   不调整优先级时偏好 IPv6 的客户端会先试 IPv6 再等超时，表现为时快时慢。
+        //   这里只降低 IPv6 优先级，不删除 AAAA 记录：显式 -6 仍如实失败（平台限制）。
+        writeIfChanged("etc/gai.conf", GAI_CONF)
         // ★resolv.conf 必须按 libc 分叉：
         //   glibc 加 `options use-vc` 强制走 TCP 查询 —— 这是唯一能穿透 Android
         //   netd/SELinux 对 UDP 53 封锁的办法（实测：加之前 getent 报 EAI_AGAIN、
@@ -1189,7 +1200,23 @@ class LinuxEnvironmentManager(private val ctx: Context) {
 
     /** 下载到本地后 node tarball 在 cacheDir 里的文件名 */
     private fun nodeTarballFile(tb: LinuxRootfsCatalog.NodeTarball): File =
-        File(File(ctx.cacheDir, "linux-node").apply { mkdirs() }, "node-${tb.version}-linux-arm64.tar.xz")
+        File(File(ctx.cacheDir, "linux-node").apply { mkdirs() }, tb.urls.first().substringAfterLast('/'))
+
+    /** Use the published host family, not a preference that may already point to another distro. */
+    internal fun runtimeInUse(option: LinuxRootfsCatalog.Option): Boolean {
+        val app = ctx.applicationContext as? app.dsh.mobile.DshApp ?: return true
+        val host = runCatching { app.supervisor.nativeHostSnapshot() }.getOrNull() ?: return true
+        if (host.linuxFamily == option.family || host.state is EngineSupervisor.State.Starting ||
+            host.state is EngineSupervisor.State.Installing
+        ) return true
+        val self = android.os.Process.myPid().toString()
+        val processes = File("/proc").listFiles() ?: return true
+        return processes.any { p ->
+            if (p.name == self || !p.name.all { it.isDigit() }) return@any false
+            val cmd = runCatching { File(p, "cmdline").readText() }.getOrNull() ?: return@any false
+            LinuxNodeRepair.usesRoot(cmd, option.family.id)
+        }
+    }
 
     /**
      * 把官方预编译 node 装进 glibc 发行版的 rootfs（`/opt/node`）。
@@ -1205,64 +1232,137 @@ class LinuxEnvironmentManager(private val ctx: Context) {
      *
      * ## 形态
      *
-     * 用 [HttpDownloader]（带 sha256 pin、多源回退、断点续传），解 `tar.xz` 到
-     * rootfs 根的临时目录，再把 `node-v<ver>-linux-arm64/` 整体移成 `/opt/node`。
-     * 官方包内部是相对链接，不需要重写绝对链接。
+     * 首装发布整棵目录。已有前缀只更新可执行文件及版本头，保留用户全局模块和命令。
      *
      * @return 是否装好（`/opt/node/bin/node` 存在且可执行）
      */
     fun installNodeTarball(option: LinuxRootfsCatalog.Option): Boolean {
         if (option.nodeStrategy != LinuxRootfsCatalog.NodeStrategy.OFFICIAL_TARBALL) return true
+        return try {
+            LinuxPkgLock.withLock { installNodeLocked(option) }
+        } catch (e: Exception) {
+            Log.w(TAG, "node tarball install failed", e)
+            false
+        }
+    }
+
+    private fun installNodeLocked(option: LinuxRootfsCatalog.Option): Boolean {
         val root = rootfsDir(option)
         val tb = LinuxRootfsCatalog.nodeTarball
         val target = File(root, tb.installDir.trimStart('/'))
         val bin = File(target, "bin/node")
-        if (bin.isFile) return true
-
-        return try {
-            val archive = nodeTarballFile(tb)
-            if (!archive.isFile || archive.length() != tb.bytes ||
-                !RuntimeInstaller.sha256(archive).equals(tb.sha256, ignoreCase = true)
-            ) {
-                HttpDownloader(ctx).download(
-                    urls = tb.urls,
-                    dest = archive,
-                    expectedSha256 = tb.sha256,
-                    expectedSize = tb.bytes,
-                )
-            }
-            // 解到 rootfs 内的临时目录：官方包里顶层是 node-v<ver>-linux-arm64/，
-            // 先解到 staging 再整体 rename，避免中途失败留下半个 /opt/node。
-            val staging = File(root, ".dsh-node-staging")
-            staging.deleteRecursively()
-            staging.mkdirs()
+        val launcher = LinuxEngineLauncher.get(ctx)
+        val metadata = launcher.inspectRuntime(option).node
+        val installed = bin.isFile && bin.canExecute()
+        if (installed && metadata.compatible != false) return true
+        check(!runtimeInUse(option)) { "Linux runtime in use" }
+        check(target.canonicalFile == root.canonicalFile.resolve(tb.installDir.trimStart('/')))
+        fun mayInstall(): Boolean {
+            if (launcher.inspectRuntime(option).node != metadata) return false
+            if (installed) return LinuxNodeRepair.canUpgrade(metadata, nodeVersionOf(option), tb.version)
+            return Files.notExists(bin.toPath(), NOFOLLOW_LINKS) &&
+                (metadata.version == null || NativePluginCheck.compareSemver(metadata.version, tb.version) <= 0)
+        }
+        check(mayInstall()) { "Cannot safely replace Node ${metadata.version} (${metadata.requirement})" }
+        val archive = nodeTarballFile(tb)
+        if (!archive.isFile || archive.length() != tb.bytes ||
+            !RuntimeInstaller.sha256(archive).equals(tb.sha256, ignoreCase = true)
+        ) {
+            HttpDownloader(ctx).download(
+                urls = tb.urls,
+                dest = archive,
+                expectedSha256 = tb.sha256,
+                expectedSize = tb.bytes,
+            )
+        }
+        check(!runtimeInUse(option)) { "Linux runtime in use" }
+        val staging = Files.createTempDirectory(root.toPath(), ".dsh-node-").toFile()
+        try {
             val pending = mutableListOf<LinkJob>()
             openArchive(archive, LinuxRootfsCatalog.ArchiveFormat.TAR_XZ).use { ins ->
                 untar(ins, staging, pending)
             }
             materialiseLinks(staging, pending)
-            val inner = staging.listFiles()?.firstOrNull { it.isDirectory && it.name.startsWith("node-") }
-            if (inner == null) {
-                Log.w(TAG, "node tarball has no node-* directory at top level")
-                staging.deleteRecursively()
-                return false
+            val inner = File(staging, archive.name.removeSuffix(".tar.xz"))
+            check(inner.resolve(LinuxNodeRepair.HEADER).useLines { LinuxNodeMetadata.headerVersion(it) } == tb.version)
+            check(inner.resolve("bin/npm").isFile && inner.resolve("bin/npx").isFile)
+            LinuxNodeRepair.publish(inner, target, {
+                !runtimeInUse(option) && mayInstall() && !runtimeInUse(option)
+            }) {
+                nodeVersionOf(option) == tb.version && launcher.inspectRuntime(option).node.version == tb.version
             }
-            target.deleteRecursively()
-            target.parentFile?.mkdirs()
-            if (!inner.renameTo(target)) {
-                inner.copyRecursively(target, overwrite = true)
-                inner.deleteRecursively()
-            }
-            staging.deleteRecursively()
             Log.i(TAG, "node installed at ${target.absolutePath} (version ${tb.version})")
-            bin.isFile
-        } catch (e: Throwable) {
-            Log.w(TAG, "node tarball install failed: ${e.javaClass.simpleName}: ${e.message}")
-            false
+            return true
+        } finally {
+            // npm contains relative symlinks. Walk without following them.
+            runCatching {
+                Files.walk(staging.toPath()).use { paths ->
+                    paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+                }
+            }.onFailure { Log.w(TAG, "node staging cleanup failed", it) }
         }
     }
-    fun ensureBootstrapPackages(option: LinuxRootfsCatalog.Option, retryMissingBase: Boolean = false) {
+
+    /** Explicit install/repair only. Startup and diagnostics must never call this network path. */
+    internal fun repairRuntimeDependencies(option: LinuxRootfsCatalog.Option): Boolean = LinuxPkgLock.withLock {
+        val launcher = LinuxEngineLauncher.get(ctx)
+        val before = launcher.inspectRuntime(option)
+        if (before.status.state != State.READY) return@withLock false
+        if (before.missingTools.isEmpty() && before.caBundlePresent && before.node.compatible != false) {
+            return@withLock true
+        }
+        if (runtimeInUse(option)) return@withLock false
+        ensureBootstrapPackages(option, retryMissingBase = true)
+        if (option.nodeStrategy == LinuxRootfsCatalog.NodeStrategy.APK_PACKAGE &&
+            (!launcher.hasNode(option) || before.node.compatible == false)
+        ) {
+            if (!repairApkNode(option)) return@withLock false
+        }
+        val after = launcher.inspectRuntime(option)
+        after.status.state == State.READY && after.missingTools.isEmpty() &&
+            after.caBundlePresent && after.node.compatible != false
+    }
+
+    private fun repairApkNode(option: LinuxRootfsCatalog.Option): Boolean {
+        val launcher = LinuxEngineLauncher.get(ctx)
         val root = rootfsDir(option)
+        val node = File(root, launcher.nodePath(option).trimStart('/'))
+        val provider = File(root, "lib/apk/db/installed").useLines { lines ->
+            lines.firstOrNull { it == "P:nodejs" || it == "P:nodejs-current" }?.removePrefix("P:")
+        }
+        val executable = launcher.hasNode(option)
+        val metadata = launcher.inspectRuntime(option).node
+        if (executable) {
+            if (metadata.compatible != false) return true
+            if (provider == null || nodeVersionOf(option) != metadata.version) return false
+        } else if (provider == null && !Files.notExists(node.toPath(), NOFOLLOW_LINKS)) {
+            return false // Do not take ownership of an unregistered file.
+        }
+        if (runtimeInUse(option)) return false
+        val r = LinuxContainerRunner.get(ctx).run(
+            "/sbin/apk", LinuxNodeRepair.apkNodeArgs(provider, executable), 600_000L,
+            skipReady = true, option = option,
+        )
+        val actual = nodeVersionOf(option)
+        val updated = launcher.inspectRuntime(option).node
+        if (actual == null || actual != updated.version || updated.compatible == false) {
+            Log.w(TAG, "apk Node repair incomplete: rc=${r.exitCode} node=$actual required=${updated.requirement}")
+            return false
+        }
+        return true
+    }
+
+    fun ensureBootstrapPackages(option: LinuxRootfsCatalog.Option, retryMissingBase: Boolean = true) {
+        val root = rootfsDir(option)
+        if (runtimeInUse(option)) return
+        // The bootstrap marker covers OS packages, not the separately pinned Ubuntu Node.
+        if (option.nodeStrategy == LinuxRootfsCatalog.NodeStrategy.OFFICIAL_TARBALL &&
+            (retryMissingBase || !File(root, LinuxRootfsCatalog.GLIBC_NODE_PATH.trimStart('/')).isFile)
+        ) {
+            val installed = runCatching { installNodeTarball(option) }.getOrDefault(false)
+            if (!installed) Log.w(TAG, "Ubuntu Node installation incomplete")
+            if (runtimeInUse(option)) return
+        }
         /*
          * ★标记文件按 **flavor 分开**，不共用。
          *
@@ -1297,16 +1397,19 @@ class LinuxEnvironmentManager(private val ctx: Context) {
              * 却因为「只查 node」判定 Ready，UI 一片正常、功能全废。
              *
              * 现在的判据：attempted 标记 + 目标文件确实缺 → 允许再试一次。
-             * 成功标记则无条件早退（文件被人手动删掉属用户操作，不代他恢复）。
+             * 成功标记只在显式补齐依赖时重新检查实际文件。
              *
              * ★合并（2026-11-09）：`attempted:` 语义与「按 flavor 分标记」正交，
              *   两条线各自修的是不同的坑，故合并后**同时生效**：先按 flavor 取标记，
              *   再按前缀区分「已成功」与「只尝试过」。
              */
-            val marker = runCatching { mark.readText().trim() }.getOrNull().orEmpty()
-            val attemptedOnly = marker.startsWith("attempted:")
-            val stillMissing = BOOTSTRAP_PROBE_FILES.any { !File(root, it).isFile }
-            if (!attemptedOnly && !(retryMissingBase && stillMissing)) return
+            if (!retryMissingBase) {
+                val marker = runCatching { mark.readText().trim() }.getOrNull().orEmpty()
+                val attemptedOnly = marker.startsWith("attempted:")
+                if (!attemptedOnly) return
+            }
+            val missingFiles = BOOTSTRAP_PROBE_FILES.filterNot { LinuxNodeRepair.probeReady(File(root, it)) }
+            val stillMissing = missingFiles.isNotEmpty()
             // ★flavor 的额外包也必须参与「要不要重试」的判断（v1.7.16）。
             //   只查那三个基础文件会有个死角：DEV/GUI 形态额外装 build-base、
             //   python3 等，它们失败时基础三个文件仍可能在（上一个形态装过），
@@ -1334,19 +1437,11 @@ class LinuxEnvironmentManager(private val ctx: Context) {
             if (!stillMissing && flavorMissing.isEmpty()) return
             Log.w(
                 TAG,
-                "bootstrap marker says attempted but packages still missing " +
-                    "(base=" + BOOTSTRAP_PROBE_FILES.filter { !File(root, it).isFile }.joinToString(",") +
+                "bootstrap packages still missing " +
+                    "(base=" + missingFiles.joinToString(",") +
                     " flavor=" + flavorMissing.joinToString(",") + "); retrying",
             )
         }
-        // glibc 发行版的 node 不在 apt 源里（需要 >= 24.9，镜像里只有 18.x），
-        // 单独走官方 tarball。它必须和基础包一起装完，否则 readiness() 立刻
-        // 判 NeedsPackages，用户点「补齐依赖」也补不上（apt 装 nodejs 是 18.x）。
-        if (option.nodeStrategy == LinuxRootfsCatalog.NodeStrategy.OFFICIAL_TARBALL) {
-            runCatching { installNodeTarball(option) }
-                .onFailure { Log.w(TAG, "node tarball install failed: " + it.message) }
-        }
-
         val pkgs = BOOTSTRAP_PACKAGES + option.flavor.extraPackages
         val ok = when (option.pkgManager) {
             LinuxRootfsCatalog.PackageManager.APK -> {
@@ -1365,23 +1460,24 @@ class LinuxEnvironmentManager(private val ctx: Context) {
                 // 无人监听 → fetch 报 temporary error → 回落成 "no such package"。
                 // 带上端口后同样空索引一次成功。
                 //
-                // 所以这里只做一件事：add。多跑一次 update 是白白多一轮联网，
-                // 在慢网/离线时还会多等一个超时。
-                val r = LinuxPkgLock.withLock { LinuxContainerRunner.get(ctx).run(
-                    guestPath = "/sbin/apk",
-                    // --no-chown：同 LinuxPackageManager.install 里的说明 ——
-                    // 非 root 容器下 apk 改属主必失败。
-                    // ★合并（2026-11-09）：参数用 pkgs（= BOOTSTRAP_PACKAGES +
-                    //   option.flavor.extraPackages），不能退成 BOOTSTRAP_PACKAGES，
-                    //   否则切到 DEV / GUI 形态时额外包永远不装。
-                    args = listOf("add", "--no-progress", "--no-chown") + pkgs,
-                    timeoutMs = 600_000L,
-                    // 必须跳过 ensureReady：它会回调本方法，形成
-                    // run -> ensureReady -> ensureBootstrapPackages -> run 的死循环
-                    // （实测表现：启动变慢、.dsh-bootstrap 永远不出现）。
-                    skipReady = true,
-                    option = option,
-                ) }
+                // apk add 自行抓索引；空证书先用已安装的信任源在本地重建。
+                val r = LinuxPkgLock.withLock {
+                    if (runtimeInUse(option)) return@withLock null
+                    val runner = LinuxContainerRunner.get(ctx)
+                    if (retryMissingBase && LinuxNodeRepair.canRebuildCa(root)) {
+                        runner.run(LinuxNodeRepair.UPDATE_CA, timeoutMs = 60_000L, skipReady = true, option = option)
+                        if (runtimeInUse(option)) return@withLock null
+                    }
+                    runner.run(
+                        guestPath = "/sbin/apk",
+                        // 非 root 容器下 apk 改属主必失败。
+                        args = listOf("add", "--no-progress", "--no-chown") + pkgs,
+                        timeoutMs = 600_000L,
+                        // 避免 run -> ensureReady -> ensureBootstrapPackages -> run 递归。
+                        skipReady = true,
+                        option = option,
+                    )
+                } ?: return
                 if (!r.ok) {
                     // ★别只打 combined()：它会把空行 trim 成空串，看起来像"没报错"。
                     // 这里把 rc 与两路长度都打出来，否则「bootstrap failed: 」后面
@@ -1409,6 +1505,17 @@ class LinuxEnvironmentManager(private val ctx: Context) {
                 //      退出码（实测 `apk add xvfb` → rc=28 "2 errors updating
                 //      directory permissions"，而 /usr/bin/Xvfb 确实已落地）。
                 //   按 rc 判会在 ② 上误判失败、在 ① 上误判成功，两种都会写错标记。
+                // apk add may do nothing for a package whose database record survived file loss.
+                if (retryMissingBase) LinuxPkgLock.withLock {
+                    val damaged = LinuxNodeRepair.damagedApkBase(root)
+                    if (damaged.isNotEmpty() && !runtimeInUse(option)) {
+                        val fix = LinuxContainerRunner.get(ctx).run(
+                            "/sbin/apk", listOf("fix", "--reinstall", "--no-progress", "--no-chown") + damaged,
+                            600_000L, skipReady = true, option = option,
+                        )
+                        if (!fix.ok) Log.w(TAG, "apk fix $damaged: rc=${fix.exitCode} ${fix.combined().take(400)}")
+                    }
+                }
                 val missing = verifyApkInstalled(option, pkgs)
                 if (missing.isNotEmpty()) {
                     Log.w(
@@ -1434,12 +1541,13 @@ class LinuxEnvironmentManager(private val ctx: Context) {
         // 没解出来 —— 真机确有此事），写下的就是一份「骗人的成功标记」：
         // flavorPackagesReady() 从此恒真，页面显示已就绪，而容器里没有 curl，
         // 且因为标记不带 attempted 前缀，**永远不会再重试**。
-        val filesOk = BOOTSTRAP_PROBE_FILES.all { File(root, it).isFile }
+        if (runtimeInUse(option)) return
+        val filesOk = BOOTSTRAP_PROBE_FILES.all { LinuxNodeRepair.probeReady(File(root, it)) }
         if (ok && !filesOk) {
             Log.w(
                 TAG,
                 "bootstrap install reported success but probe files missing: " +
-                    BOOTSTRAP_PROBE_FILES.filter { !File(root, it).isFile }.joinToString(","),
+                    BOOTSTRAP_PROBE_FILES.filterNot { LinuxNodeRepair.probeReady(File(root, it)) }.joinToString(","),
             )
         }
         if (ok && filesOk) {
@@ -1657,6 +1765,34 @@ class LinuxEnvironmentManager(private val ctx: Context) {
                 )
             }
         }.onFailure { Log.w(TAG, "dpkg recovery probe failed: " + it.message) }
+
+        // ⓪-3 ★收掉「半配置 / 半解包」的包状态。
+        //
+        // 现场复现（模拟器 x86_64 / Ubuntu 24.04 base）：进场时 dpkg --audit 报
+        // libalgorithm-diff-xs-perl、libalgorithm-merge-perl 停在 iU，apt-get install
+        // 直接 E: Unmet dependencies；但 updates 目录是空的，上面的 ⓪-2 判据抓不到。
+        // 成因是某次安装中断，status 文件留下了 half-configured/unpacked 条目。
+        // 先用 apt-get --fix-broken install -y 补齐依赖（幂等；健康时不会触发）。
+        runCatching {
+            val status = File(rootfsDir(option), "var/lib/dpkg/status")
+            val broken = status.isFile && runCatching {
+                status.useLines { seq ->
+                    seq.any {
+                        it.startsWith("Status: install ok half-configured") ||
+                            it.startsWith("Status: install ok unpacked") ||
+                            it.startsWith("Status: install ok half-installed")
+                    }
+                }
+            }.getOrDefault(false)
+            if (broken) {
+                Log.w(TAG, "dpkg status has half-configured/unpacked packages; running --fix-broken")
+                step(
+                    "apt-get --fix-broken install (recover half-configured packages)",
+                    APT_GET,
+                    listOf("-o", APT_SANDBOX_OFF, "-y", "--fix-broken", "install"),
+                )
+            }
+        }.onFailure { Log.w(TAG, "dpkg broken-state probe failed: " + it.message) }
 
         // ① 先刷新索引（失败不致命：可能是半成品缓存，先清再试一次）
         if (!step(
@@ -2463,6 +2599,19 @@ class LinuxEnvironmentManager(private val ctx: Context) {
         """.trimIndent().lines()
 
         /**
+         * `/etc/gai.conf` —— glibc 的 getaddrinfo 排序表。
+         *
+         * RFC 6724 默认把 IPv6 排在前；但 Android 的 App 网络只有 link-local IPv6，
+         * 没有全局 IPv6 路由（实测 curl -6 8s 超时、curl -4 0.65s 成功）。DNS 同时
+         * 返回 A 与 AAAA，于是偏好 IPv6 的程序会先卡一轮超时再回退。这两行把
+         * IPv4-mapped 地址的优先级提到最高，不改 AAAA 记录本身 —— 显式 IPv6 请求
+         * 仍然如实失败，这是平台限制。
+         */
+        val GAI_CONF = """
+            precedence ::ffff:0:0/96  100
+        """.trimIndent().lines()
+
+        /**
          * `/etc/resolv.conf` —— 容器内 DNS 配置（**musl 版**）。
          *
          * 这是**必须写**的：musl 的解析器只认 `/etc/resolv.conf`，没有它就
@@ -2535,5 +2684,115 @@ class LinuxEnvironmentManager(private val ctx: Context) {
             instance ?: synchronized(this) {
                 instance ?: LinuxEnvironmentManager(ctx.applicationContext).also { instance = it }
             }
+    }
+}
+
+internal object LinuxNodeRepair {
+    const val HEADER = "include/node/node_version.h"
+    const val UPDATE_CA = "/usr/sbin/update-ca-certificates"
+    private const val BIN = "bin/node"
+    private const val CA = "etc/ssl/certs/ca-certificates.crt"
+
+    fun canUpgrade(current: LinuxNodeMetadata, live: String?, pin: String): Boolean =
+        live != null && current.version == live && current.compatible == false &&
+            current.copy(version = pin).compatible == true && NativePluginCheck.compareSemver(live, pin) < 0
+
+    fun usesRoot(command: String, family: String): Boolean {
+        val path = "/linux/distros/$family"
+        var index = command.indexOf(path)
+        while (index >= 0) {
+            val next = command.getOrNull(index + path.length)
+            if (next == null || !next.isLetterOrDigit()) return true
+            index = command.indexOf(path, index + 1)
+        }
+        return false
+    }
+
+    fun probeReady(file: File): Boolean =
+        file.isFile && if (file.name == "ca-certificates.crt") file.canRead() && file.length() > 0 else file.canExecute()
+
+    fun canRebuildCa(root: File): Boolean =
+        !probeReady(root.resolve(CA)) && probeReady(root.resolve(UPDATE_CA.trimStart('/')))
+
+    fun damagedApkBase(root: File): List<String> = buildList {
+        if (!probeReady(root.resolve("bin/bash"))) add("bash")
+        if (!probeReady(root.resolve("usr/bin/curl"))) add("curl")
+        if (!probeReady(root.resolve(CA))) add("ca-certificates-bundle")
+    }
+
+    fun apkNodeArgs(provider: String?, executable: Boolean): List<String> {
+        require(provider == "nodejs" || provider == "nodejs-current" || (provider == null && !executable))
+        val command = when {
+            executable -> listOf("upgrade")
+            provider != null -> listOf("fix", "--reinstall")
+            else -> listOf("add")
+        }
+        return command + listOf("--no-progress", "--no-chown", provider ?: "nodejs")
+    }
+
+    /** Only the two managed files change in an existing npm prefix. Never copy over a live executable. */
+    fun publish(candidate: File, target: File, canCommit: () -> Boolean, verify: () -> Boolean) {
+        check(probeReady(candidate.resolve(BIN)) && candidate.resolve(HEADER).isFile)
+        val dest = target.toPath()
+        if (Files.notExists(dest, NOFOLLOW_LINKS)) {
+            check(canCommit()) { "Node installation state changed" }
+            Files.createDirectories(dest.parent)
+            Files.move(candidate.toPath(), dest, ATOMIC_MOVE)
+            try {
+                check(verify()) { "Installed Node failed verification" }
+            } catch (failure: Throwable) {
+                Files.move(dest, candidate.toPath(), ATOMIC_MOVE)
+                throw failure
+            }
+            return
+        }
+
+        check(Files.isDirectory(dest, NOFOLLOW_LINKS))
+        val paths = listOf(BIN, HEADER)
+        for (path in paths) {
+            val old = target.resolve(path)
+            check(old.canonicalFile == target.canonicalFile.resolve(path))
+            check(Files.notExists(old.toPath(), NOFOLLOW_LINKS) || Files.isRegularFile(old.toPath(), NOFOLLOW_LINKS))
+        }
+        // Hard links are not available in every Android app domain. Copy to a private sibling
+        // before committing; keep the backup if the filesystem itself rejects a rollback.
+        val backup = Files.createTempDirectory(dest.parent, ".dsh-node-backup-")
+        val changed = mutableListOf<String>()
+        var keepBackup = false
+        try {
+            for (path in paths) {
+                val old = dest.resolve(path)
+                if (!Files.notExists(old, NOFOLLOW_LINKS)) {
+                    Files.copy(old, backup.resolve(old.fileName), COPY_ATTRIBUTES)
+                }
+            }
+            check(canCommit()) { "Node installation state changed" }
+            for (path in paths) {
+                val old = dest.resolve(path)
+                Files.createDirectories(old.parent)
+                Files.move(candidate.resolve(path).toPath(), old, ATOMIC_MOVE, REPLACE_EXISTING)
+                changed.add(path)
+            }
+            check(verify()) { "Upgraded Node failed verification" }
+        } catch (failure: Throwable) {
+            for (path in changed.asReversed()) {
+                val old = dest.resolve(path)
+                val saved = backup.resolve(old.fileName)
+                try {
+                    if (Files.notExists(saved)) Files.delete(old)
+                    else Files.move(saved, old, ATOMIC_MOVE, REPLACE_EXISTING)
+                } catch (rollback: Exception) {
+                    keepBackup = true
+                    failure.addSuppressed(rollback)
+                }
+            }
+            throw failure
+        } finally {
+            if (!keepBackup) {
+                backup.resolve("node").toFile().delete()
+                backup.resolve("node_version.h").toFile().delete()
+                backup.toFile().delete()
+            }
+        }
     }
 }

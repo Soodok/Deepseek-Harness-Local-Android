@@ -69,6 +69,7 @@ import kotlinx.coroutines.launch
  * 不再使用悬浮弹窗菜单。
  */
 class MainActivity : ThemedActivity() {
+    override val followsDisplaySize: Boolean get() = false
 
     private lateinit var webView: WebView
     private lateinit var statusBar: TextView
@@ -188,6 +189,12 @@ class MainActivity : ThemedActivity() {
     private var splashDismissed = false
     private var startupWebReady = false
     private var webPageReady = false
+    private val panelShortcuts = WebPanelShortcuts()
+    private var panelDocumentEpoch: String? = null
+    private var panelReturnSession: String? = null
+    private var panelWasOpened = false
+    private var pendingHubPage: String? = null
+    private var hubNavigationId = 0
     private var mainFrameFailed = false
     private var currentMainUrl: String? = null
     private var forwardedShare: String? = null
@@ -261,6 +268,13 @@ class MainActivity : ThemedActivity() {
         }
         launchRoutePending = savedInstanceState?.getBoolean(KEY_LAUNCH_ROUTE_PENDING)
             ?: (intent?.action != NativeChatActivity.ACTION_SHARED_DRAFT)
+        pendingHubPage = savedInstanceState?.getString(EXTRA_HUB_PAGE)
+            ?: intent?.takeIf { it.action == ACTION_OPEN_REMOTE_HUB }?.getStringExtra(EXTRA_HUB_PAGE)
+                ?.takeIf { it == "devices" || it == "account" }
+        if (pendingHubPage != null) {
+            launchRoutePending = false
+            intent.removeExtra(EXTRA_HUB_PAGE)
+        }
         bottomToolbarCollapsed = savedInstanceState?.getBoolean("bottom_toolbar_collapsed") ?: false
         setContentView(R.layout.activity_main)
 
@@ -273,6 +287,7 @@ class MainActivity : ThemedActivity() {
         // 若写在 apply{} 里会在赋值完成前执行而触发 UninitializedPropertyAccessException。
         webView = findViewById<WebView>(R.id.webView)
         setupWebView()
+        panelOwner = java.lang.ref.WeakReference(this)
         // v1.6.0：立刻预热 WebView（详见 webViewPreheated 注释）。
         // 必须放在 setupWebView 之后（settings/client 已就绪）、且在
         // 任何 await 引擎状态的 UI 逻辑之前 —— 这样 Chromium 的 700ms
@@ -451,12 +466,113 @@ runCatching { (application as DshApp).supervisor.webUrl() }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // singleTask may clear the native child when the launcher brings this task back.
+        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
+            !panelWasOpened && pendingHubPage == null && OnboardingChoices.preferNativeUi(this)
+        ) {
+            launchRoutePending = true
+        }
+        if (intent.action == ACTION_OPEN_REMOTE_HUB) acceptHubPage(intent)
         if (intent.action == ShareInboxActivity.ACTION_WEB_INBOX && ::webView.isInitialized &&
             startupWebReady && webView.progress == 100) {
             val url = webView.url?.let(Uri::parse)
             if (url?.scheme == "http" && url.host in setOf("127.0.0.1", "localhost") &&
                 url.port == (application as DshApp).supervisor.healthyPort) deliverInboxFiles(webView)
         }
+    }
+
+    private fun acceptHubPage(data: Intent?): Boolean {
+        val page = data?.getStringExtra(EXTRA_HUB_PAGE) ?: return false
+        if (page != "devices" && page != "account") return false
+        data.removeExtra(EXTRA_HUB_PAGE)
+        launchRoutePending = false
+        pendingHubPage = page
+        navigateHub()
+        return true
+    }
+
+    private fun isEngineDocument(view: WebView?): Boolean {
+        if (!webPageReady || view !== webView) return false
+        val uri = view?.url?.let(Uri::parse) ?: return false
+        val engine = (application as DshApp).supervisor
+        return engine.hasLoadableUrl() && uri.scheme == "http" &&
+            uri.host in setOf("127.0.0.1", "localhost") && uri.port == engine.healthyPort &&
+            uri.path in setOf("", "/", "/index.html")
+    }
+
+    private fun panelEpoch(): String? {
+        if (isFinishing || isDestroyed || !isEngineDocument(webView)) return null
+        val snapshot = (application as DshApp).supervisor.state.value.coldEntrySnapshot()
+        return snapshot.epoch?.takeIf { it == panelDocumentEpoch }
+    }
+
+    internal fun requestPanel(id: String?, session: String?, current: () -> Boolean, reply: (Any) -> Unit) {
+        val epoch = panelEpoch()
+        val unavailable: Any = if (id == null) emptyList<Any>() else false
+        if (epoch == null || !current() || (id != null && !panelShortcuts.allows(epoch, id))) {
+            reply(unavailable)
+            return
+        }
+        val request = if (id == null) panelShortcuts.begin(epoch) else null
+        val view = webView
+        val origin = org.json.JSONObject.quote(Uri.parse(view.url).let { "${it.scheme}://${it.authority}" })
+        val action = if (id == null) "list()" else "open(${org.json.JSONObject.quote(id)})"
+        val expires = System.currentTimeMillis() + 3000L
+        val js = """
+            (function() {
+              if (location.origin !== $origin || Date.now() >= $expires ||
+                  !['/', '/index.html'].includes(location.pathname)) return null;
+              return window.__dshNativePanels && window.__dshNativePanels.$action;
+            })()
+        """.trimIndent()
+        var done = false
+        fun complete(raw: String?) {
+            if (done) return
+            done = true
+            if (view !== webView || epoch != panelEpoch() || !current()) {
+                reply(unavailable)
+            } else if (request != null) {
+                reply(panelShortcuts.publish(request, epoch, raw))
+            } else if (raw == "true" && panelShortcuts.allows(epoch, id!!)) {
+                panelReturnSession = session
+                panelWasOpened = true
+                launchRoutePending = false
+                reply(true)
+            } else {
+                reply(false)
+            }
+        }
+        val timeout = Runnable { complete(null) }
+        entryHandler.postDelayed(timeout, 3000L)
+        runCatching {
+            view.evaluateJavascript(js) {
+                entryHandler.removeCallbacks(timeout)
+                complete(it)
+            }
+        }.onFailure {
+            entryHandler.removeCallbacks(timeout)
+            complete(null)
+        }
+    }
+
+    private fun navigateHub() {
+        val page = pendingHubPage ?: return
+        if (!isEngineDocument(webView)) return
+        val id = ++hubNavigationId
+        val js = "!!(window.__dshOpenRemoteHub && window.__dshOpenRemoteHub(${org.json.JSONObject.quote(page)}))"
+        fun attempt(left: Int) {
+            if (isFinishing || isDestroyed || id != hubNavigationId || !isEngineDocument(webView)) return
+            webView.evaluateJavascript(js) { opened ->
+                if (id != hubNavigationId || !isEngineDocument(webView)) return@evaluateJavascript
+                if (opened == "true") pendingHubPage = null
+                else if (left > 0) webView.postDelayed({ attempt(left - 1) }, 250)
+                else {
+                    pendingHubPage = null
+                    Toast.makeText(this, R.string.remote_hub_unavailable, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        attempt(60)
     }
 
     private val nativeEntryResults get() = NativeEntryProcess.results
@@ -484,6 +600,13 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                             entry.sessionId?.let { putExtra(NativeChatActivity.EXTRA_SESSION_ID, it) }
                             entry.backdropPath?.let { putExtra(NativeChatActivity.EXTRA_BACKDROP, it) }
                         }, code)
+                        // Consume the cold launch once. Resuming Web must not reopen chat.
+                        launchRoutePending = false
+                        if (!panelWasOpened && !OnboardingChoices.preferNativeUi(this@MainActivity)) {
+                            OnboardingChoices.setPreferNativeUi(this@MainActivity, true)
+                        }
+                        panelWasOpened = false
+                        panelReturnSession = null
                     } catch (failure: Exception) {
                         nativeEntryResults.abandon(code)
                         throw failure
@@ -679,9 +802,11 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             onResult(SessionOutcome.Value(null))
             return
         }
+        val returnTo = panelReturnSession?.takeIf { panelEpoch() != null }
         val js = """
             (function () {
               try {
+                if (${returnTo != null} && window.__dshNativePanels?.isOpen()) return null;
                 var raw = window.localStorage.getItem('dsh.sessions.current');
                 if (!raw) return '';
                 var value = JSON.parse(raw);
@@ -692,7 +817,11 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         runCatching {
             view.evaluateJavascript(js) { raw ->
                 val outcome = try {
-                    SessionOutcome.Value(jsString(raw).takeIf { it.isNotBlank() })
+                    if (raw == "null" && returnTo != null && panelEpoch() != null) {
+                        SessionOutcome.Value(returnTo)
+                    } else {
+                        SessionOutcome.Value(jsString(raw).takeIf { it.isNotBlank() })
+                    }
                 } catch (_: Exception) { SessionOutcome.Failed }
                 onResult(outcome)
             }
@@ -835,6 +964,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("bottom_toolbar_collapsed", bottomToolbarCollapsed)
         outState.putBoolean(KEY_LAUNCH_ROUTE_PENDING, launchRoutePending)
+        outState.putString(EXTRA_HUB_PAGE, pendingHubPage)
         super.onSaveInstanceState(outState)
         sessionHandoff.save(outState)
         outState.putString("share.forwarded", forwardedShare)
@@ -1237,6 +1367,10 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 if (view === webView) {
+                    panelShortcuts.invalidate()
+                    panelReturnSession = null
+                    panelWasOpened = false
+                    panelDocumentEpoch = (application as DshApp).supervisor.state.value.coldEntrySnapshot().epoch
                     webPageReady = false
                     mainFrameFailed = false
                     currentMainUrl = url
@@ -1269,6 +1403,13 @@ runCatching { (application as DshApp).supervisor.webUrl() }
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val uri = request?.url ?: return false
+                if (uri.scheme == "dsh-app") {
+                    if (uri.toString() == "dsh-app://remote-settings" && request.isForMainFrame &&
+                        request.hasGesture() && isEngineDocument(view)) {
+                        startActivity(NativeChatActivity.settingsIntent(this@MainActivity, "connections"))
+                    }
+                    return true
+                }
                 // 仅允许回环导航；外部链接交给系统浏览器
                 if (uri.host == "127.0.0.1" || uri.host == "localhost") return false
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
@@ -1396,6 +1537,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                     enginePort > 0 && readyUri.port == enginePort
                 ) {
                     startupWebReady = true
+                    navigateHub()
                     if (splashController == null) AppUpdateScheduler.onStartupUiReady(this@MainActivity)
                 }
                 dismissSplash()
@@ -2597,7 +2739,8 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         val debuggable =
             (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
         val override = if (debuggable) intent?.getLongExtra("splash_min_ms", 0L) ?: 0L else 0L
-        splashMinMs = if (recreateTransition) 0L else override.takeIf { it > 0L } ?: 700L
+        val readyFromOnboarding = intent?.getBooleanExtra(EXTRA_ENGINE_READY_FROM_ONBOARDING, false) == true
+        splashMinMs = if (recreateTransition || readyFromOnboarding) 0L else override.takeIf { it > 0L } ?: 700L
 
         splashController = app.dsh.mobile.ui.SplashController(
             activity = this,
@@ -2697,20 +2840,17 @@ runCatching { (application as DshApp).supervisor.webUrl() }
      * 每个降级组合只提示一次（[lastDegradedKey]），避免状态回流时反复打扰。
      */
     private fun showDegradedNotice(degraded: EngineSupervisor.State.Degraded) {
-        val key = degraded.missingServices.joinToString(",") + "|" + degraded.failedEntries.joinToString(",")
+        val findings = degraded.findings
+        if (findings.isEmpty()) return
+        val key = findings.sorted().joinToString(",")
         if (key == lastDegradedKey) return
         lastDegradedKey = key
-        val detail = degraded.affected.joinToString("\n") { "\u00b7 $it" }
+        val detail = findings.joinToString("\n") { "\u00b7 $it" }
         app.dsh.mobile.ui.DshDialog(this)
             .icon(R.drawable.ic_info)
             .title(getString(R.string.degraded_title))
-            .message(
-                getString(
-                    if (degraded.missingServices.isEmpty()) R.string.degraded_plugins_body else R.string.degraded_body,
-                    degraded.affected.size, detail,
-                ),
-            )
-            .negative(android.R.string.ok)
+            .message(getString(R.string.degraded_body, findings.size, detail))
+            .negative(R.string.ob_got_it)
             .positive(R.string.degraded_open_maintenance) {
                 startActivity(NativeChatActivity.settingsIntent(this, "diagnostics"))
             }
@@ -3413,6 +3553,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             app.dsh.mobile.engine.EngineTriage.Cause.SYSTEM_KILLED -> R.string.cause_system_killed
             app.dsh.mobile.engine.EngineTriage.Cause.AUTH_EXPIRED -> R.string.cause_auth_expired
             app.dsh.mobile.engine.EngineTriage.Cause.UNKNOWN -> R.string.cause_unknown
+            app.dsh.mobile.engine.EngineTriage.Cause.HEALTHY -> R.string.status_healthy
         }
 
     private fun render(state: EngineSupervisor.State) {
@@ -3464,14 +3605,10 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                 // 降级：UI 已经能正常用了，所以**不弹大字报**，只在状态栏说清楚
                 // 缺了几项能力，并提供点开看详情。这类问题（插件加载失败）用户
                 // 从来不知道，也就从来没反馈过。
-                val degraded = when (state) {
-                    is EngineSupervisor.State.Healthy -> state.degraded
-                    is EngineSupervisor.State.SafeMode -> state.degraded
-                    else -> null
-                }
-                if (degraded != null) {
-                    showDegradedNotice(degraded)
-                }
+                val degraded = state.pluginWarnings()
+                if (degraded == null) lastDegradedKey = null
+                // Optional plugin failures belong in diagnostics, not a blocking startup dialog.
+                else if (degraded.missingServices.isNotEmpty()) showDegradedNotice(degraded)
             }
             is EngineSupervisor.State.Failed -> {
                 dismissSplash()
@@ -3502,11 +3639,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                     val u = (application as DshApp).supervisor.webUrl()
                     if (u.isNotEmpty()) loadLocalUrl(u) else urlLoaded = false
                 }
-                state.recoveredPlugin?.let { getString(R.string.status_plugin_recovered, it) }
-                    ?: state.degraded?.let {
-                        getString(R.string.status_degraded, it.affected.size)
-                    }
-                    ?: getString(R.string.status_healthy)
+                state.readyStatus(this)
             }
             is EngineSupervisor.State.SafeMode -> {
                 if (pendingBrowserFallback) {
@@ -3519,11 +3652,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                     val u = (application as DshApp).supervisor.webUrl()
                     if (u.isNotEmpty()) loadLocalUrl(u) else urlLoaded = false
                 }
-                state.recoveredPlugin?.let { getString(R.string.status_plugin_recovered, it) }
-                    ?: state.degraded?.let {
-                        getString(R.string.status_degraded, it.affected.size)
-                    }
-                    ?: getString(R.string.status_safe_mode)
+                state.readyStatus(this)
             }
             is EngineSupervisor.State.Backoff ->
                 getString(R.string.status_backoff, state.delayMs / 1000, state.attempt)
@@ -3698,6 +3827,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             onNotHandled()
             return
         }
+        val checkPanel = panelWasOpened && panelEpoch() != null
         var decided = false
         val timeout = Runnable {
             if (decided) return@Runnable
@@ -3707,12 +3837,21 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         webView.postDelayed(timeout, 260L)
         runCatching {
             webView.evaluateJavascript(
-                "(function(){try{return !!(window.__dshBackGuard&&window.__dshBackGuard.back())}" +
-                    "catch(e){return false}})()",
+                """(function(){try{
+                    var guard = window.__dshBackGuard;
+                    if ($checkPanel &&
+                        (window.__dshNativePanels?.isOpen() || document.querySelector('[data-global-panel]')) &&
+                        !(guard && guard.state().overlay)) return 'native';
+                    return !!(guard && guard.back());
+                }catch(e){return false}})()""",
             ) { raw ->
                 if (decided) return@evaluateJavascript
                 decided = true
                 webView.removeCallbacks(timeout)
+                if (raw == "\"native\"" && checkPanel && panelEpoch() != null) {
+                    requestNativeChat()
+                    return@evaluateJavascript
+                }
                 val handled = raw.trim().trim('"') == "true"
                 if (!handled) runOnUiThread { onNotHandled() }
             }
@@ -3736,12 +3875,14 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         if (nativeEntryResults.recognizes(requestCode)) {
             val delivered = nativeEntryResults.complete(requestCode)
             if (delivered && resultCode == RESULT_OK) {
+                if (acceptHubPage(data)) return
                 sessionHandoff.enqueue(data?.getStringExtra(NativeChatActivity.EXTRA_SESSION_ID))
             }
             return
         }
         // Legacy fixed-code children retain SID handoff, never guessed screenshot cleanup.
         if (requestCode == REQ_NATIVE_CHAT) {
+            if (resultCode == RESULT_OK && acceptHubPage(data)) return
             if (resultCode == RESULT_OK) sessionHandoff.enqueue(data?.getStringExtra(NativeChatActivity.EXTRA_SESSION_ID))
             return
         }
@@ -4291,6 +4432,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
 
     override fun onDestroy() {
         coldEntryCoordinator.onDestroy()
+        if (panelOwner?.get() === this) panelOwner = null
         sessionHandoff.pause()
         bottomMenu?.dismiss()
         bottomMenu = null
@@ -4526,6 +4668,13 @@ runCatching { (application as DshApp).supervisor.webUrl() }
     }
 
     companion object {
+        const val EXTRA_ENGINE_READY_FROM_ONBOARDING = "engine_ready_from_onboarding"
+        private var panelOwner: java.lang.ref.WeakReference<MainActivity>? = null
+        internal fun panelHost(task: Int): MainActivity? =
+            panelOwner?.get()?.takeIf { it.taskId == task && !it.isFinishing && !it.isDestroyed }
+
+        internal const val ACTION_OPEN_REMOTE_HUB = "app.dsh.mobile.OPEN_REMOTE_HUB"
+        internal const val EXTRA_HUB_PAGE = "app.dsh.mobile.extra.HUB_PAGE"
         private const val REQ_NATIVE_CHAT = 1081
         private const val ENTRY_NEXT_CODE = "native.entry.nextCode"
         private const val ENTRY_CHILD_CODE = "native.entry.childCode"

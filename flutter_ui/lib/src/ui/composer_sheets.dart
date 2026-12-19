@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../model/composer_model.dart';
+import 'session_drawer.dart';
 import 'settings/settings_home.dart' show showModelConfiguration;
 import '../state/chat_controller.dart';
 import '../theme/dsh_theme.dart';
@@ -111,8 +112,11 @@ Future<void> showAttachmentActions(
 
 Future<void> showModelSelector(
   BuildContext context,
-  ChatController controller,
-) => _show(context, controller, true);
+  ChatController controller, {
+  bool allowConfiguration = true,
+  OfficialModelSource? source,
+}) => _show(context, controller, true,
+    allowConfiguration: allowConfiguration, source: source);
 Future<void> showPermissionSelector(
   BuildContext context,
   ChatController controller,
@@ -133,8 +137,54 @@ Future<void> _show(
   ChatController controller,
   bool models, {
   bool persist = false,
+  bool allowConfiguration = true,
+  OfficialModelSource? source,
 }) async {
   final modelLoad = models ? controller.loadModelCatalog() : null;
+  final remote =
+      models && SessionDeviceScope.maybeOf(context)?.remoteName != null;
+  final configure = models && allowConfiguration && !remote && source == null;
+  final title = source?.label ?? '选择模型';
+  Widget configureButton(BuildContext sheetContext) =>
+      TextButton.icon(
+        key: const ValueKey('model-configure'),
+        icon: const Icon(Icons.tune_rounded),
+        label: const Text('配置模型'),
+        onPressed: () {
+          Navigator.of(sheetContext).pop();
+          showModelConfiguration(context, controller);
+        },
+      );
+  Widget catalog(BuildContext sheetContext) => ModelGroupList(
+    controller: controller,
+    source: source,
+    header: SheetHeader(
+      title: title,
+      onClose: () => Navigator.of(sheetContext).pop(),
+    ),
+    footer: configure ? configureButton(sheetContext) : null,
+    onPick: (model) {
+      controller.selectModel(model.id);
+      Navigator.of(sheetContext).pop();
+      if (model.efforts.isNotEmpty && context.mounted) {
+        unawaited(
+          showEffortSheet(
+            context,
+            controller,
+            model,
+            onModels: () => unawaited(
+              showModelSelector(
+                context,
+                controller,
+                allowConfiguration: allowConfiguration,
+                source: source,
+              ),
+            ),
+          ),
+        );
+      }
+    },
+  );
   Widget content(
     BuildContext sheetContext,
     bool loadingModels,
@@ -144,147 +194,145 @@ Future<void> _show(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(sheetContext).height * .75,
         ),
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SheetHeader(
-                  title: models ? '选择模型' : '工具权限',
-                  // The model list marks the current model itself.
-                  subtitle: models
-                      ? null
-                      : controller.transport.isFixture
-                      ? '仅影响当前对话的演示工具，不修改手机系统权限。'
-                      : persist
-                      ? '立即写入当前会话，选择后即生效，不会发送消息。'
-                      : '使用引擎提供的可用选项。',
-                  onClose: () => Navigator.of(sheetContext).pop(),
-                ),
-                if (!controller.supportsComposerOptions)
-                  const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: Text('当前引擎尚未接入此能力，请使用 Web 版。'),
-                  )
-                else if (loadingModels)
-                  const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                else if (models && controller.models.isEmpty) ...[
-                  const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: Text('还没有可用模型，请先配置模型提供商或登录账号。'),
-                  ),
-                  TextButton.icon(
-                    key: const ValueKey('model-configure'),
-                    icon: const Icon(Icons.settings_outlined),
-                    label: const Text('配置模型'),
-                    onPressed: () {
-                      Navigator.of(sheetContext).pop();
-                      showModelConfiguration(context, controller);
-                    },
-                  ),
-                  TextButton.icon(
-                    key: const ValueKey('model-refresh'),
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('重新读取可用模型'),
-                    onPressed: () async {
-                      Navigator.of(sheetContext).pop();
-                      if (context.mounted)
-                        await showModelSelector(context, controller);
-                    },
-                  ),
-                ] else if (models)
-                  ModelGroupList(
-                    controller: controller,
-                    onPick: (model) {
-                      controller.selectModel(model.id);
-                      Navigator.of(sheetContext).pop();
-                      if (model.efforts.isNotEmpty && context.mounted) {
-                        unawaited(
-                          showEffortSheet(
-                            context,
-                            controller,
-                            model,
-                            onModels: () => unawaited(
-                              showModelSelector(context, controller),
-                            ),
+        child: models && controller.models.any(
+          (m) => source == null || m.providerId == source.id,
+        )
+            ? Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                child: catalog(sheetContext),
+              )
+            : SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SheetHeader(
+                        title: models ? title : '工具权限',
+                        subtitle: models
+                            ? null
+                            : controller.transport.isFixture
+                            ? '仅影响当前对话的演示工具，不修改手机系统权限。'
+                            : persist
+                            ? '立即写入当前会话，选择后即生效，不会发送消息。'
+                            : '使用引擎提供的可用选项。',
+                        onClose: () => Navigator.of(sheetContext).pop(),
+                      ),
+                      if (!controller.supportsComposerOptions)
+                        const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Text('当前引擎尚未接入此能力，请使用 Web 版。'),
+                        )
+                      else if (loadingModels)
+                        const Padding(
+                          padding: EdgeInsets.all(16),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (models) ...[
+                        Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Text(
+                            source != null
+                                ? '暂未读取到该渠道的官方模型。'
+                                : remote
+                                ? '远端暂无可用模型，请在连接的设备上配置服务商。'
+                                : '还没有可用模型，请先配置模型提供商或登录账号。',
                           ),
-                        );
-                      }
-                    },
-                  )
-                else
-                  AnimatedBuilder(
-                    animation: controller,
-                    builder: (context, _) => Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        StaggeredReveal(
-                          children: ComposerPermission.values
-                              .map(
-                                (mode) => SheetChoice(
-                                  key: ValueKey(
-                                    'permission-option-' + mode.name,
-                                  ),
-                                  leading: DshPermissionIcon(
-                                    glyph: switch (mode) {
-                                      ComposerPermission.readOnly =>
-                                        DshPermissionGlyph.readOnly,
-                                      ComposerPermission.workspaceWrite =>
-                                        DshPermissionGlyph.workspaceWrite,
-                                      ComposerPermission.fullAccess =>
-                                        DshPermissionGlyph.fullAccess,
-                                    },
-                                    size: 20,
-                                  ),
-                                  title: mode.label,
-                                  detail: controller.supportsPermission(mode)
-                                      ? mode.description
-                                      : '当前引擎未提供此模式，请使用 Web 版查看。',
-                                  // A settings write names the value the Host
-                                  // actually holds; the composer sheet shows
-                                  // the draft that the next send applies.
-                                  selected:
-                                      controller.permissionKnown &&
-                                      (persist
-                                          ? controller.sessionPermission == mode
-                                          : controller.permission == mode),
-                                  onTap:
-                                      !controller.supportsPermission(mode) ||
-                                          (persist &&
-                                              !controller
-                                                  .canApplySessionPermission)
-                                      ? null
-                                      : () {
-                                          if (!persist) {
-                                            controller.selectPermission(mode);
-                                            Navigator.of(sheetContext).pop();
-                                            return;
-                                          }
-                                          unawaited(
-                                            _persist(
-                                              sheetContext,
-                                              controller,
-                                              mode,
-                                            ),
-                                          );
-                                        },
-                                ),
-                              )
-                              .toList(),
                         ),
-                        if (persist) _writeStatus(context, controller),
-                      ],
-                    ),
+                        if (configure) configureButton(sheetContext),
+                        TextButton.icon(
+                          key: const ValueKey('model-refresh'),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('重新读取可用模型'),
+                          onPressed: () async {
+                            Navigator.of(sheetContext).pop();
+                            if (context.mounted)
+                              await showModelSelector(
+                                context,
+                                controller,
+                                allowConfiguration: allowConfiguration,
+                                source: source,
+                              );
+                          },
+                        ),
+                      ] else
+                        AnimatedBuilder(
+                          animation: controller,
+                          builder: (context, _) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              StaggeredReveal(
+                                children: ComposerPermission.values
+                                    .map(
+                                      (mode) => SheetChoice(
+                                        key: ValueKey(
+                                          'permission-option-' + mode.name,
+                                        ),
+                                        leading: DshPermissionIcon(
+                                          glyph: switch (mode) {
+                                            ComposerPermission.readOnly =>
+                                              DshPermissionGlyph.readOnly,
+                                            ComposerPermission.workspaceWrite =>
+                                              DshPermissionGlyph.workspaceWrite,
+                                            ComposerPermission.fullAccess =>
+                                              DshPermissionGlyph.fullAccess,
+                                          },
+                                          size: 20,
+                                        ),
+                                        title: mode.label,
+                                        detail:
+                                            controller.supportsPermission(mode)
+                                            ? mode.description
+                                            : '当前引擎未提供此模式，请使用 Web 版查看。',
+                                        // A settings write names the value the Host
+                                        // actually holds; the composer sheet shows
+                                        // the draft that the next send applies.
+                                        selected:
+                                            controller.permissionKnown &&
+                                            (persist
+                                                ? controller
+                                                          .sessionPermission ==
+                                                      mode
+                                                : controller.permission ==
+                                                      mode),
+                                        onTap:
+                                            !controller.supportsPermission(
+                                                  mode,
+                                                ) ||
+                                                (persist &&
+                                                    !controller
+                                                        .canApplySessionPermission)
+                                            ? null
+                                            : () {
+                                                if (!persist) {
+                                                  controller.selectPermission(
+                                                    mode,
+                                                  );
+                                                  Navigator.of(sheetContext)
+                                                      .pop();
+                                                  return;
+                                                }
+                                                unawaited(
+                                                  _persist(
+                                                    sheetContext,
+                                                    controller,
+                                                    mode,
+                                                  ),
+                                                );
+                                              },
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                              if (persist) _writeStatus(context, controller),
+                            ],
+                          ),
+                        ),
+                    ],
                   ),
-              ],
-            ),
-          ),
-        ),
+                ),
+              ),
       ),
     ),
   );
@@ -297,7 +345,7 @@ Future<void> _show(
             builder: (context, snapshot) => content(
               context,
               snapshot.connectionState == ConnectionState.waiting &&
-                  controller.models.isEmpty,
+                  (source != null || controller.models.isEmpty),
             ),
           ),
   );

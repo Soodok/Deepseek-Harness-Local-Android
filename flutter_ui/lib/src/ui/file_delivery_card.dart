@@ -202,11 +202,7 @@ class FileDeliveryCard extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(
-                Icons.insert_drive_file_outlined,
-                size: 20,
-                color: palette.inkSoft,
-              ),
+              _FileBadge(name: file.target.split(RegExp(r'[?#]')).first),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -239,6 +235,62 @@ class FileDeliveryCard extends StatelessWidget {
               Icon(Icons.more_horiz_rounded, size: 20, color: palette.inkSoft),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// File type at a glance: an icon and a short extension tag on a tinted chip.
+class _FileBadge extends StatelessWidget {
+  const _FileBadge({required this.name});
+  final String name;
+
+  static ({IconData icon, String tag}) kindOf(String name) {
+    final dot = name.lastIndexOf('.');
+    final ext = dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
+    final icon = switch (ext) {
+      'js' || 'ts' || 'jsx' || 'tsx' || 'dart' || 'kt' || 'java' || 'py' ||
+      'go' || 'rs' || 'c' || 'cpp' || 'h' || 'swift' || 'rb' || 'php' ||
+      'sh' || 'html' || 'css' || 'vue' => Icons.code_rounded,
+      'json' || 'yaml' || 'yml' || 'toml' || 'xml' || 'ini' || 'env' =>
+        Icons.data_object_rounded,
+      'md' || 'txt' || 'log' || 'rtf' => Icons.article_outlined,
+      'pdf' => Icons.picture_as_pdf_outlined,
+      'doc' || 'docx' || 'odt' => Icons.description_outlined,
+      'xls' || 'xlsx' || 'csv' || 'tsv' => Icons.table_chart_outlined,
+      'ppt' || 'pptx' || 'key' => Icons.slideshow_outlined,
+      'png' || 'jpg' || 'jpeg' || 'gif' || 'webp' || 'svg' || 'bmp' ||
+      'heic' => Icons.image_outlined,
+      'mp3' || 'wav' || 'flac' || 'm4a' || 'ogg' => Icons.audiotrack_outlined,
+      'mp4' || 'mov' || 'mkv' || 'webm' || 'avi' => Icons.movie_outlined,
+      'zip' || 'tar' || 'gz' || 'tgz' || '7z' || 'rar' || 'apk' =>
+        Icons.folder_zip_outlined,
+      _ => Icons.insert_drive_file_outlined,
+    };
+    final tag = ext.length > 4 ? ext.substring(0, 4) : ext;
+    return (icon: icon, tag: tag.toUpperCase());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = DshPalette.of(context);
+    final kind = kindOf(name);
+    return SizedBox(
+      width: 40,
+      height: 40,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: palette.ice.withValues(alpha: .1),
+          borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            // The type is already spelled out under the name; the chip only
+            // carries the icon.
+            Icon(kind.icon, size: 20, color: palette.ice),
+          ],
         ),
       ),
     );

@@ -42,4 +42,20 @@ class InteractionHaptics {
   /// One firmer tick when a long press on send really opened the choice
   /// between interjecting and queueing.
   static void deliveryChoiceOpened() => HapticFeedback.mediumImpact().ignore();
+
+  /// One firmer tick when a long press folds the header cards into symbols
+  /// or unfolds them back: the same weight as the system's long-press
+  /// feedback, so the change of form is felt before it is seen.
+  static void deckFolded() => HapticFeedback.mediumImpact().ignore();
+
+  /// One selection tick each time another card comes to the front: a swipe
+  /// on the stacked cards, or the symbol wheel turning past a notch while it
+  /// is dragged (once per notch crossed, like a detent). A swipe too short to
+  /// move a card and a wheel let go on the same notch stay silent.
+  static void deckStepped() => HapticFeedback.selectionClick().ignore();
+
+  /// One selection tick when a workspace really opens or closes: the
+  /// workspace menu dropping open, or a workspace group in the conversation
+  /// list folding or unfolding.
+  static void workspaceToggled() => HapticFeedback.selectionClick().ignore();
 }

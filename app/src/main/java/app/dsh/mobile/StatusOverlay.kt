@@ -55,7 +55,7 @@ object StatusOverlay {
     private const val DOT_DP = 14
 
     /** 展开态面板宽度（dp）。C 版设计稿定为 224。 */
-    private const val PANEL_WIDTH_DP = 224
+    private const val PANEL_WIDTH_DP = 256
 
     /** 松手后吸附边缘的动画时长 */
     private const val SNAP_MS = 180L
@@ -280,7 +280,10 @@ object StatusOverlay {
                     // （raiseForAsk 在 show 之前/同时被调用，见 raisePending 的说明），
                     // 复位就要让位，否则刚抬起来的一档会被这一句压回去（真机实测）。
                     // 正在等回答时也不许退回折叠态，否则提问抽屉会再次不可见。
-                    if (!raisePending) expandLevel = if (askPending) 1 else 0
+                    if (!raisePending) {
+                        if (askPending) expandLevel = 1
+                        else if (!working) expandLevel = 0
+                    }
                     raisePending = false
                     applyExpandLevel(view)
                 }
@@ -750,84 +753,61 @@ object StatusOverlay {
 
     /** 按钮就绪：按当前状态画一次，并开始轮询真实值。 */
     private fun ensurePauseButton(ctx: Context) {
-        val b = pauseBtn ?: return
-        // ⚠️ 不能再用 pauseReady 守卫（v1.7.8 真机）：hide() 会 removeView 并把
-        // root 置空，下一次 show() 是**重新 inflate** 的新 ImageView，而 pauseReady
-        // 只在 teardown（引擎退出）时复位 → 新按钮上没有触摸监听 → 点它等于点面板
-        // 空白处，只会「收起悬浮窗」（用户实测的原话）。setOnTouchListener 本身幂等，
-        // 每次都挂一遍最省心。
-        run {
-            pauseReady = true
-            // 显式触摸：与麦克风同一写法（overlay 里可点控件都走这条）
-            b.setOnTouchListener { view, ev ->
-                when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { view.alpha = 0.6f; true }
-                    MotionEvent.ACTION_UP -> {
-                        view.alpha = 1f
-                        toggleAllow()
-                        true
-                    }
-                    MotionEvent.ACTION_CANCEL -> { view.alpha = 1f; true }
-                    else -> false
-                }
-            }
+        val task = PhoneTask.shared()
+        root?.findViewById<View>(R.id.overlayStop)?.setOnClickListener {
+            app.dsh.mobile.engine.AgentBridge.stopFromOverlay()
         }
-        renderAllow()
+        renderAllow(ctx, task)
+        applyState(stateKind)
         scheduleAllowPoll()
     }
 
-    /** 开关在线上与本地之间切换。 */
-    private fun toggleAllow() {
-        val want = !allowOn
-        allowOn = want
-        renderAllow()
-        Thread {
-            runCatching { postBridge("/task/allow", allowBody(want)) }
-        }.apply { isDaemon = true }.start()
-    }
+    private var displayedControl: ReplayUi.OverlayControls? = null
 
-    private fun allowBody(on: Boolean): String {
-        val q = "\""
-        return "{" + q + "allowed" + q + ":" + on + "}"
-    }
-
-    /** 按 allowOn 切图标与底色。 */
-    private fun renderAllow() {
-        val ctx = appCtx ?: return
+    private fun renderAllow(ctx: Context, task: PhoneTask) {
         val b = pauseBtn ?: return
-        b.setImageResource(if (allowOn) R.drawable.ic_pause_white else R.drawable.ic_play_white)
-        b.setBackgroundResource(
-            if (allowOn) R.drawable.bg_overlay_pb_green else R.drawable.bg_overlay_pb_red
-        )
-        b.contentDescription = ctx.getString(
-            if (allowOn) R.string.overlay_allow_ai_on else R.string.overlay_allow_ai_off
-        )
-        // 切换后立刻重绘状态区：暂停时红点+「已暂停」，恢复时回到真实任务状态。
-        applyState(stateKind)
+        allowOn = task.isAllowed()
+        val control = ReplayUi.overlayControls(task)
+        displayedControl = control
+        b.setImageResource(if (control.showResume) R.drawable.ic_play_white else R.drawable.ic_pause_white)
+        b.setBackgroundResource(if (control.showResume) R.drawable.bg_overlay_pb_red else R.drawable.bg_overlay_pb_green)
+        b.contentDescription = ctx.getString(when {
+            !control.canToggle -> R.string.fb_stopping
+            control.showResume -> R.string.fb_resume
+            else -> R.string.fb_pause
+        })
+        b.isEnabled = control.canToggle
+        b.alpha = if (control.canToggle) 1f else 0.5f
+        b.setOnClickListener {
+            if (ReplayUi.toggleOperations(task, control.showResume)) {
+                cancelIdleReset()
+                clearProgress()
+                working = false
+                stateKind = OverlayState.Kind.IDLE
+                finishedGreen = false
+            }
+            renderAllow(ctx, task)
+            refreshActionVisibility()
+            applyState(stateKind)
+        }
     }
 
-    /** 每 2 秒问一次桥：真实的 allowed 是什么（模型也可以自己改）。 */
     private fun scheduleAllowPoll() {
         cancelAllowPoll()
         val r = Runnable {
             allowPoll = null
             if (expandLevel < 1) return@Runnable
-            runCatching {
-                daemonPollExec.execute {
-                    val body = runCatching { getBridge("/task/allow") }.getOrNull()
-                    val on = runCatching {
-                        org.json.JSONObject(body ?: "{}").optBoolean("allowed", true)
-                    }.getOrDefault(true)
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        allowOn = on
-                        renderAllow()
-                        if (expandLevel >= 1) scheduleAllowPoll()
-                    }
-                }
+            val ctx = appCtx ?: return@Runnable
+            val task = PhoneTask.shared()
+            val changed = allowOn != task.isAllowed()
+            if (changed || displayedControl != ReplayUi.overlayControls(task)) {
+                renderAllow(ctx, task)
+                if (changed) applyState(stateKind)
             }
+            scheduleAllowPoll()
         }
         allowPoll = r
-        mainHandler.postDelayed(r, 2_000L)
+        mainHandler.postDelayed(r, if (displayedControl?.canToggle == false) 200L else 2_000L)
     }
 
     private fun cancelAllowPoll() {
@@ -1364,6 +1344,17 @@ object StatusOverlay {
         autoHide = null
     }
 
+    /** 进入记忆页时，移开上一批操作自动展开的结果卡片。 */
+    internal fun dismissPastActionForMemory() {
+        val svc = DshAccessibilityService.instance ?: return
+        if (!isShown() || !autoExpanded || expandLevel != 1 || stateKind != OverlayState.Kind.WORKING) return
+        if (recording || askShownId != -1L || Handoff.current()?.state == Handoff.State.WAITING) return
+        val task = PhoneTask.shared().snapshot()
+        if (!task.allowed || task.stopped || task.state == PhoneTask.State.PAUSED || task.callsInFlight > 0) return
+        cancelAllowPoll()
+        hide(svc)
+    }
+
     fun hide(svc: AccessibilityService?, force: Boolean = false) {
         cancelAutoHide()
         // 有提问在等回答时，整窗必须留在屏幕上 —— 这是用户能看见问题的唯一载体。
@@ -1506,6 +1497,8 @@ object StatusOverlay {
      */
     private fun refreshActionVisibility() {
         val a = actionText ?: return
+        root?.findViewById<View>(R.id.overlayStop)?.visibility = if (expandLevel >= 1 && working && allowOn && !PhoneTask.shared().isStopped() && PhoneTask.shared().snapshot().active) View.VISIBLE else View.GONE
+        root?.findViewById<View>(R.id.overlayProgress)?.visibility = if (expandLevel >= 1 && progressTotal > 0 && working && allowOn && askShownId == -1L) View.VISIBLE else View.GONE
         a.visibility =
             if (expandLevel >= 1 && working && a.text.isNotEmpty()) View.VISIBLE else View.GONE
     }
@@ -1562,6 +1555,67 @@ object StatusOverlay {
         }
     }
 
+    private var progressTotal = 0
+
+    private fun clearProgress() {
+        progressTotal = 0
+        root?.findViewById<View>(R.id.overlayProgress)?.visibility = View.GONE
+    }
+
+    fun stepProgress(index: Int, total: Int, type: String) {
+        main {
+            val ctx = appCtx ?: return@main
+            if (askShownId != -1L || !allowOn || PhoneTask.shared().isStopped()) return@main
+            if (index !in 0 until total) return@main
+            working = true
+            if (index == 0 && expandLevel == 0) {
+                autoExpanded = true
+                expandLevel = 1
+                applyExpandLevel()
+            }
+            statusText?.setText(R.string.overlay_state_working)
+            statusText?.setTextColor(color(ctx, R.color.text_primary))
+            progressTotal = total
+            root?.findViewById<android.widget.ProgressBar>(R.id.overlayProgress)?.apply {
+                max = total
+                progress = index
+            }
+            actionText?.text = ctx.getString(R.string.fb_steps, index + 1, total, ctx.getString(ReplayUi.action(type)))
+            refreshActionVisibility()
+            scheduleAutoHide()
+        }
+    }
+
+    internal fun showOutcome(result: app.dsh.mobile.engine.ActionFeedback, ending: Boolean = false) {
+        main {
+            val ctx = appCtx ?: return@main
+            clearProgress()
+            if (askShownId != -1L || !allowOn) return@main
+            val task = PhoneTask.shared()
+            val stopped = task.isStopped()
+            if (stopped && expandLevel >= 1) {
+                renderAllow(ctx, task)
+                scheduleAllowPoll()
+            }
+            val label = if (stopped) R.string.fb_stopped else ReplayUi.outcome(result.decision, result.verified, result.reason)
+            val done = ending && !stopped && result.decision == "ok" && result.verified
+            val kind = when {
+                stopped || result.decision == "refused" -> OverlayState.Kind.IDLE
+                result.decision == "error" -> OverlayState.Kind.ERROR
+                done -> OverlayState.Kind.DONE
+                ending || result.decision == "unknown" -> OverlayState.Kind.IDLE
+                else -> OverlayState.Kind.WORKING
+            }
+            applyState(kind)
+            hintView?.visibility = View.GONE
+            working = true
+            if (kind == OverlayState.Kind.IDLE) statusText?.setText(R.string.fb_ended)
+            actionText?.text = ctx.getString(label)
+            refreshActionVisibility()
+            scheduleIdle(if (ending || kind != OverlayState.Kind.WORKING) 4500L else TASK_IDLE_TIMEOUT_MS + 30_000L)
+        }
+    }
+
     fun setAction(text: String) {
         main {
             cancelIdleReset()
@@ -1600,6 +1654,9 @@ object StatusOverlay {
 
             /** 真正的空闲布局（调用时必须处于 alpha=0 或本来就不需要淡出）。 */
             fun applyIdleNow() {
+                clearProgress()
+                hintView?.visibility = View.GONE
+                stateKind = OverlayState.Kind.IDLE
                 statusText?.text = appCtx?.getString(R.string.overlay_idle) ?: "Idle"
                 statusDot?.background?.setTint(COLOR_IDLE)
                 working = false
@@ -1769,9 +1826,7 @@ object StatusOverlay {
         val tint = OverlayState.colorOf(kind, accent)
         statusDot?.background?.setTint(tint)
         statusText?.text = ctx.getString(labelOf(kind))
-        statusText?.setTextColor(
-            if (kind == OverlayState.Kind.IDLE) color(ctx, R.color.text_primary) else tint
-        )
+        statusText?.setTextColor(color(ctx, R.color.text_primary))
         val hintRes = hintOf(kind)
         hintView?.let { h ->
             if (hintRes == 0) {
@@ -1808,6 +1863,7 @@ object StatusOverlay {
 
     /** 动作刚被放行、还在飞 —— 切「执行中」档（蓝色）。 */
     fun noteActionStarted() {
+        main { clearProgress(); working = true; actionText?.text = ""; refreshActionVisibility() }
         finishedGreen = false   // 又有动作了：绿色收尾状态作废
         main {
             applyState(OverlayState.resolve(

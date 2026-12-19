@@ -485,6 +485,15 @@ R_STR = re.compile(r'(?<!android\.)\bR\.string\.([A-Za-z0-9_]+)')
 
 def check_string_refs():
     base = load_strings(BASE_VALUES) or {}
+    # Android merges string resources from every XML file in res/values.
+    for name in sorted(os.listdir(BASE_VALUES)):
+        if name == "strings.xml" or not name.endswith(".xml"):
+            continue
+        for entry in ET.parse(os.path.join(BASE_VALUES, name)).getroot().findall("string"):
+            key = entry.get("name")
+            if key in base:
+                fail("duplicate string key %s in values/%s" % (key, name))
+            base[key] = entry.text or ""
     refs = {}
     for p in sorted(kotlin_files()):
         # 必须剥注释：注释里写 `R.string.xxx_*` 会被当成真实引用报假阳性。

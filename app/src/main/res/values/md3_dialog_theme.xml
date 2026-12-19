@@ -44,6 +44,14 @@
     <!-- MaterialAlertDialogBuilder 从当前 Activity 主题取这个 overlay -->
     <style name="ThemeOverlay.Dsh.MaterialAlertDialog" parent="ThemeOverlay.Material3Expressive.MaterialAlertDialog">
         <item name="alertDialogStyle">@style/DshMaterialAlertDialog</item>
+        <!-- 与 DshDialog 同一套进退场：进场轻弹，退场原地淡出（不缩小） -->
+        <item name="android:windowAnimationStyle">@style/Animation.Dsh.Dialog</item>
+    </style>
+
+    <!-- 所有弹窗的窗口动画（DshDialog 与剩余的 Material 弹窗共用） -->
+    <style name="Animation.Dsh.Dialog" parent="">
+        <item name="android:windowEnterAnimation">@anim/dsh_dialog_enter</item>
+        <item name="android:windowExitAnimation">@anim/dsh_dialog_exit</item>
     </style>
 
 </resources>

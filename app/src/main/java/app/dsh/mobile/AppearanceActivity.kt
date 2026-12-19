@@ -89,6 +89,12 @@ class AppearanceActivity : ThemedActivity() {
         }
         findViewById<TextView>(R.id.valScale).text = "$pageScale%"
 
+        // —— 显示大小：设置页、对话界面与引导页的文字和控件（与 Flutter 设置同一项）——
+        findViewById<TextView>(R.id.valDisplaySize).text = displaySizeLabel(DisplaySize.get(this))
+        findViewById<LinearLayout>(R.id.rowDisplaySize).setOnClickListener {
+            showDisplaySizeDialog()
+        }
+
         // —— 沉浸式状态栏 / 导航栏（issue #123 拆成两级）——
         //
         // 只有第一级开着的时第二级才有意义：没隐藏状态栏却单独隐藏导航栏，
@@ -151,14 +157,14 @@ class AppearanceActivity : ThemedActivity() {
             )
             // 立刻重写 overlay，让「重启引擎」时用的是新方案
             runCatching { app.dsh.mobile.engine.EngineConfig.ensureAndroidOverlay(this) }
-            md3Dialog()
-                .setTitle(R.string.setting_official_ui)
-                .setMessage(R.string.setting_official_ui_restart_hint)
-                .setPositiveButton(R.string.action_restart_now) { _, _ ->
+            app.dsh.mobile.ui.DshDialog(this@AppearanceActivity)
+                .title(R.string.setting_official_ui)
+                .message(R.string.setting_official_ui_restart_hint)
+                .positive(R.string.action_restart_now) {
                     (application as app.dsh.mobile.DshApp).supervisor.restart()
-                    Toast.makeText(this, getString(R.string.engine_restarting), Toast.LENGTH_SHORT).show()
+                    notice(getString(R.string.engine_restarting))
                 }
-                .setNegativeButton(android.R.string.cancel, null)
+                .negative(R.string.action_cancel)
                 .show()
         }
 
@@ -287,7 +293,7 @@ class AppearanceActivity : ThemedActivity() {
                     Toast.LENGTH_SHORT,
                 ).show()
             }
-            .negative(android.R.string.cancel)
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -295,6 +301,34 @@ class AppearanceActivity : ThemedActivity() {
      * 页面缩放对话框：Material Slider连续拖动（范围 50–150，步长 5），实时显示百分比。
      * 落库后 MainActivity onResume 读取并 reload 生效。
      */
+    private fun displaySizeLabel(size: DisplaySize.Size): String = getString(
+        when (size) {
+            DisplaySize.Size.COMPACT -> R.string.display_size_compact
+            DisplaySize.Size.STANDARD -> R.string.display_size_standard
+            DisplaySize.Size.RELAXED -> R.string.display_size_relaxed
+        },
+    )
+
+    /**
+     * 显示大小三选一，点选即生效：弹窗淡出后本页按新大小重建；
+     * 返回栈里的设置页回到前台时各自重建（见 ThemedActivity.onResume），
+     * 对话界面（Flutter）下次打开时读同一份偏好。
+     */
+    private fun showDisplaySizeDialog() {
+        val sizes = DisplaySize.Size.entries
+        val current = DisplaySize.get(this)
+        var changed = false
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(getString(R.string.setting_display_size))
+            .choices(sizes.map { displaySizeLabel(it) }, sizes.indexOf(current)) { index ->
+                val picked = sizes[index]
+                if (picked != current) changed = DisplaySize.set(this, picked)
+            }
+            .negative(R.string.action_cancel)
+            .onDismiss { if (changed) recreate() }
+            .show()
+    }
+
     private fun showScaleDialog() {
         val value = TextView(this).apply {
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineMedium)
@@ -322,8 +356,8 @@ class AppearanceActivity : ThemedActivity() {
         app.dsh.mobile.ui.DshDialog(this)
             .title(getString(R.string.scale_title))
             .body(box)
-            .negative(android.R.string.cancel)
-            .positive(android.R.string.ok) {
+            .negative(R.string.action_cancel)
+            .positive(R.string.action_apply) {
                 pageScale = bar.value.toInt()
                 getSharedPreferences(PREFS_UI, MODE_PRIVATE)
                     .edit().putInt(KEY_PAGE_SCALE, pageScale).apply()
@@ -344,7 +378,7 @@ class AppearanceActivity : ThemedActivity() {
                 ThemePref.set(this, modes[which])
                 recreate()
             }
-            .negative(android.R.string.cancel)
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -367,7 +401,7 @@ class AppearanceActivity : ThemedActivity() {
                 SettingsLayoutMode.set(this, modes[which])
                 recreate()
             }
-            .negative(android.R.string.cancel)
+            .negative(R.string.action_cancel)
             .show()
     }
 

@@ -95,15 +95,16 @@ object WorkspaceDedupe {
      * path 的比较形态。
      *
      * 上游把这个字段存成 `fs.realpath` 的结果：已经是绝对的、无尾斜杠、无 `..`。
-     * 所以这里只做**字符串级**规整（统一分隔符、去尾斜杠、压缩重复斜杠），
+     * 所以这里只做**字符串级**规整（去掉空段和单点，不折叠可能跨软链的 `..`），
      * **不做** `File.canonicalPath` —— 宿主上这条路径此刻可能根本不存在
      * （比如用户删了目录但注册表还没跟上），canonicalPath 会抛或返回相对量。
      */
     internal fun normPath(p: String): String {
-        var s = p.trim().replace('\\', '/')
-        while (s.length > 1 && s.endsWith("/")) s = s.dropLast(1)
-        while (s.contains("//")) s = s.replace("//", "/")
-        return s
+        // Linux 绝对路径里的反斜杠和尾空格是文件名的一部分。仅兼容旧的相对路径分隔符。
+        val absolute = p.startsWith('/')
+        val path = if (absolute) p else p.replace('\\', '/')
+        return path.split('/').filter { it.isNotEmpty() && it != "." }
+            .joinToString("/", prefix = if (absolute) "/" else "")
     }
 
     /**
@@ -120,12 +121,12 @@ object WorkspaceDedupe {
 
         // 遍历顺序 = 顺序表优先，表里有但顺序表没提到的补在后面。
         // 这样「赢家」永远是顺序表里靠前的那个，不依赖二者的 UUID 大小。
-        val visit = ArrayList<String>(order.size + byId.size)
+        val visit = LinkedHashSet<String>(order.size + byId.size)
         for (id in order) if (id in byId && id !in visit) visit += id
-        for (id in byId.keys) if (id !in visit) visit += id
+        visit.addAll(byId.keys)
 
         val winnerByPath = HashMap<String, String>()      // normPath -> 赢家 id
-        val merged = HashMap<String, Record>()            // 赢家 id -> 合并后的记录
+        val merged = LinkedHashMap<String, Record>()      // 赢家 id -> 合并后的记录
         val merges = ArrayList<Merge>()
         val dropped = LinkedHashSet<String>()             // 被并掉的 id
 
@@ -135,7 +136,7 @@ object WorkspaceDedupe {
             val winner = winnerByPath[key]
             if (winner == null) {
                 winnerByPath[key] = id
-                merged[id] = src.copy(sessionIds = src.sessionIds.filter { it.isNotBlank() })
+                merged[id] = src.copy(sessionIds = src.sessionIds.filter { it.isNotBlank() }.distinct())
                 continue
             }
             val cur = merged[winner] ?: src
@@ -152,18 +153,10 @@ object WorkspaceDedupe {
             dropped += id
         }
 
-        // keep 的顺序沿用原顺序表，表里多出来的按原表顺序追加在后面
-        val keep = ArrayList<Record>(merged.size)
-        for (id in order) {
-            val r = merged[id] ?: continue
-            if (id in dropped) continue
-            keep += r
-            merged.remove(id)
-        }
-        for ((id, r) in merged) keep += r
-
-        val newOrder = order.filter { it !in dropped }
-        return Plan(keep = keep, merges = merges, order = newOrder)
+        // 引擎要求每条保留记录都在顺序表中；原有的未知 id 仍留给调用方处理。
+        val newOrder = order.filter { it !in dropped }.toMutableSet()
+        newOrder.addAll(merged.keys)
+        return Plan(keep = merged.values.toList(), merges = merges, order = newOrder.toList())
     }
 
     /**

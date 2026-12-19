@@ -74,12 +74,12 @@
     <string name="ob_priv_root">Root</string>
     <string name="ob_priv_root_desc">The whole engine starts as root with full-disk access (high risk)</string>
     <string name="ob_cap_root_checking">Checking…</string>
-    <string name="ob_cap_root_present">✔ Root (su) detected</string>
-    <string name="ob_cap_root_absent">⚠ Root (su) not detected — Root mode won\'t be able to elevate the engine</string>
+    <string name="ob_cap_root_present">Root (su) detected</string>
+    <string name="ob_cap_root_absent">Root (su) not detected, so Root mode is unavailable</string>
     <string name="ob_priv_root_gray_hint">No su found, Root mode is unavailable</string>
-    <string name="ob_cap_shizuku_present">✔ Shizuku granted</string>
+    <string name="ob_cap_shizuku_present">Shizuku granted</string>
     <string name="ob_cap_shizuku_request">● Shizuku is running, requesting access… please tap Allow in the dialog</string>
-    <string name="ob_cap_shizuku_absent">⚠ Shizuku isn\'t running — open the Shizuku app and start its service first</string>
+    <string name="ob_cap_shizuku_absent">Shizuku is not running. Open the Shizuku app and start its service if you need it</string>
     <string name="ob_start">Get started</string>
     <string name="ob_priv_root_warn_title">High-risk confirmation (1/2)</string>
     <string name="ob_priv_root_warn">Root mode runs the engine as root. It can damage the current runtime environment and lose session or workspace data.\n\nContinue?</string>
@@ -729,6 +729,10 @@
     <string name="setting_self_check_sub">Diagnose runtime, storage, links, plugins and settings — repairs what it safely can</string>
     <string name="self_check_running">Checking…</string>
     <string name="self_check_ok">All checks passed</string>
+    <string name="self_check_incomplete">Some checks could not be completed</string>
+    <string name="full_repair_recheck">Verification incomplete. Check again once the engine is running.</string>
+    <string name="linux_err_node_version">Node %1$s does not meet the engine requirement (%2$s). Repair Linux dependencies.</string>
+    <string name="linux_err_need_ca">Missing Linux CA certificates. Repair Linux dependencies.</string>
     <string name="self_check_issues">%1$d issue(s) found, %2$d repaired</string>
     <string name="recover_confirm_yes">Recover</string>
     <string name="setting_export_data">Export data</string>
@@ -882,7 +886,7 @@
     <string name="pet_pack_source_sub">index.json URL of the asset repo</string>
     <string name="pet_pack_delete">Delete</string>
     <string name="pet_size">Pet size</string>
-    <string name="pet_size_value">%1$d dp</string>
+    <string name="pet_size_value">%1$d%%</string>
     <string name="pet_size_hint">Larger sizes use more memory; shrinks to fit the screen</string>
     <string name="pet_menu_actions">Actions</string>
     <string name="pet_test_bubble">Test bubble</string>
@@ -1379,8 +1383,12 @@
     <string name="ob_caps_pos_fmt">Group %1$d of %2$d</string>
     <string name="ob_caps_total_fmt">%1$d of %2$d allowed</string>
     <string name="ob_caps_chip_fmt">%1$d/%2$d</string>
-    <string name="ob_caps_recommend">Turn on the 6 recommended</string>
-    <string name="ob_caps_recommend_hint">Recommended: device status, sensors, clipboard, device control, reminders, notifications. Only adds permissions, never resets your choices.</string>
+    <string name="ob_caps_recommend">Turn on 6 recommended capabilities</string>
+    <string name="ob_caps_recommend_hint">• Device status and sensors: battery, network, brightness — read only
+• Clipboard: read and write
+• Device control: switch Wi-Fi, Bluetooth, volume
+• Reminders and notifications: need system permission; you will be asked
+Only adds permissions; nothing you already chose is reset.</string>
     <string name="ob_caps_note">Sensitive capabilities need a separate opt-in; screen recording and installs still ask the system each time. Change any of these later in Settings → Permissions.</string>
     <string name="ob_caps_recommended_toast">The 6 recommended capabilities are on; your other choices were kept</string>
     <string name="ob_caps_domain_env">Device &amp; env</string>
@@ -2131,4 +2139,39 @@ Only the developer can read it. Not public, not indexed, deleted after 30 days.<
     <!-- v1.10 extension center: chip filter row (official ChipSamples single-line pattern) -->
     <string name="ext_filter_show_all">Show all</string>
     <string name="ext_filter_title">Filter by category</string>
+    <!-- 引导完成后的就地等待页（UI 改造） -->
+    <string name="ob_wizard_done">Done</string>
+    <string name="ob_wait_title_starting">Getting ready</string>
+    <string name="ob_wait_title_ready">All set</string>
+    <string name="ob_wait_sub_login">When the engine is ready, sign in to DeepSeek right here.</string>
+    <string name="ob_wait_sub_key">Your API key is written to the engine as it starts, so you can chat right away.</string>
+    <string name="ob_wait_sub_other">When the engine is ready, add your provider right here.</string>
+    <string name="ob_wait_sub_later">You can set up a model later in Settings → Models.</string>
+    <string name="ob_wait_starting">Starting…</string>
+    <string name="ob_wait_enter_now">Go in now, keep starting in the background</string>
+    <string name="ob_wait_failed">The engine did not start. Retry and logs are in Maintenance.</string>
+    <string name="ob_wait_ready">✓ Engine is ready</string>
+    <string name="ob_wait_enter">Start using</string>
+    <string name="ob_wait_signin">Sign in with browser</string>
+    <string name="ob_wait_signin_opening">Opening the sign-in page in your browser. Come back here when you are done.</string>
+    <string name="ob_wait_signed_in">✓ Signed in</string>
+    <string name="ob_wait_key_present">✓ API key saved</string>
+    <string name="ob_wait_connected">✓ Connected to DeepSeek</string>
+    <string name="ob_wait_signin_incomplete">Sign-in is not finished yet.</string>
+    <string name="ob_wait_signin_pending">Waiting for the browser to finish signing in…</string>
+    <string name="ob_wait_signin_unknown">Cannot confirm the sign-in state right now.</string>
+    <string name="ob_wait_signin_again">Open browser again</string>
+    <string name="ob_wait_signin_retry">Check again</string>
+    <string name="ob_wait_add_provider">Add a provider</string>
+    <string name="ob_wait_key_saved">API key saved. It is checked on your first chat.</string>
+    <string name="ob_wait_later_hint">Set up a model any time in Settings → Models.</string>
+    <string name="ob_wait_caps_blocked">%1$s need system permission and were not turned on. Turn them on in Settings → Permissions.</string>
+    <string name="action_apply">Apply</string>
+    <string name="action_save">Save</string>
+    <string name="action_allow">Allow</string>
+    <string name="setting_display_size" formatted="false">Display size</string>
+    <string name="setting_display_size_sub" formatted="false">Text and controls in settings, chat and setup</string>
+    <string name="display_size_compact" formatted="false">Compact · 90%</string>
+    <string name="display_size_standard" formatted="false">Standard · 100%</string>
+    <string name="display_size_relaxed" formatted="false">Relaxed · 110%</string>
 </resources>

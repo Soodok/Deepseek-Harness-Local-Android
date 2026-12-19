@@ -59,6 +59,7 @@ object EngineTriage {
      * 「有原因但没有可点的操作」—— 那比只显示未知还让人困惑。
      */
     enum class Cause(val id: String) {
+        HEALTHY("healthy"),
         /** 3080 被**别的应用**的进程占着（不是我们自己的残留） */
         PORT_FOREIGN("port_foreign"),
 
@@ -211,7 +212,6 @@ object EngineTriage {
     private val PLUGIN_INACTIVE_MARKERS = listOf(
         "required plugins did not activate",
         "required plugin did not activate",
-        "did not activate",
     )
 
     /**
@@ -308,6 +308,30 @@ object EngineTriage {
         }
     }
 
+    /** Only a terminal failure warrants boot-log and port attribution. */
+    internal fun forState(state: EngineSupervisor.State, collect: () -> Facts): Diagnosis {
+        if (state is EngineSupervisor.State.Failed) return state.diagnosis ?: diagnose(collect())
+        val ready = state is EngineSupervisor.State.Healthy || state is EngineSupervisor.State.SafeMode
+        val problems = state.pluginWarnings()?.findings.orEmpty()
+        val cause = when {
+            !ready -> Cause.UNKNOWN
+            problems.isNotEmpty() -> Cause.PLUGIN_INACTIVE
+            state.coldEntrySnapshot().hasLoadableUrl -> Cause.HEALTHY
+            else -> Cause.UNKNOWN
+        }
+        return Diagnosis(
+            cause = cause,
+            evidence = problems,
+            fixes = buildList {
+                add(Fix(Fix.Kind.RUN_SELF_CHECK))
+                if (state == EngineSupervisor.State.Idle || state == EngineSupervisor.State.Stopped ||
+                    (ready && cause == Cause.UNKNOWN)
+                ) add(Fix(Fix.Kind.RESTART_ENGINE))
+            },
+            summary = "Engine: ${state.diagnosticState()}; ${cause.id}",
+        )
+    }
+
     private fun diagnoseInternal(facts: Facts): Diagnosis {
         val log = facts.logTail.lowercase()
 
@@ -400,7 +424,7 @@ object EngineTriage {
                 add("log reports required plugin(s) did not activate")
                 // 把那一行原文带上（截断），这是用户最需要的信息
                 facts.logTail.lineSequence()
-                    .firstOrNull { it.contains("did not activate", ignoreCase = true) }
+                    .firstOrNull { line -> PLUGIN_INACTIVE_MARKERS.any { line.contains(it, ignoreCase = true) } }
                     ?.let { add(it.trim().take(200)) }
                 if (facts.hasLastGoodProfile) add("a last-good profile snapshot exists")
             }
@@ -493,10 +517,14 @@ object EngineTriage {
             if (bad.isNotEmpty()) {
                 // 按体检项的 id 前缀反推最贴近的 cause，让界面上的修复按钮对得上
                 val ids = bad.map { it.id }
+                val failed = bad.filter { it.status == SelfCheck.Item.Status.FAIL }.map { it.id }
+                val runtimeBroken = failed.any { it in setOf("runtime.entry", "runtime.node", "runtime.libs", "runtime.sharp") }
                 val cause = when {
-                    ids.any { it.startsWith("runtime") } -> Cause.RUNTIME_MISSING
-                    ids.any { it.startsWith("storage") } -> Cause.STORAGE_DENIED
-                    ids.any { it.startsWith("profile") } -> Cause.PROFILE_CORRUPT
+                    "runtime.arch" in failed -> Cause.RUNTIME_ARCH
+                    runtimeBroken -> Cause.RUNTIME_MISSING
+                    "storage.home" in failed -> Cause.STORAGE_DENIED
+                    "profile" in failed -> Cause.PROFILE_CORRUPT
+                    ids.any { it == "plugins.live" || it == "profile.bundles" } -> Cause.PLUGIN_INACTIVE
                     ids.any { it == "install.residue" } -> Cause.RUNTIME_MISSING
                     else -> Cause.UNKNOWN
                 }
@@ -510,10 +538,10 @@ object EngineTriage {
                         if (ids.any { it == "install.residue" }) {
                             add(Fix(Fix.Kind.CLEAN_INSTALL_RESIDUE, needsConfirm = true))
                         }
-                        if (ids.any { it.startsWith("storage") } && ids.any { it.contains("owner") }) {
+                        if ("storage.home" in failed) {
                             add(Fix(Fix.Kind.FIX_OWNERSHIP, needsConfirm = true))
                         }
-                        if (facts.hasLastGoodProfile) {
+                        if (facts.hasLastGoodProfile && cause == Cause.PROFILE_CORRUPT) {
                             add(Fix(Fix.Kind.ROLLBACK_PROFILE, needsConfirm = true))
                         }
                         // ★2026-11-30 反馈 8d4ebc518fc4：自检说运行时缺文件时必须**也**给出
@@ -521,7 +549,7 @@ object EngineTriage {
                         //   同一个坏运行时 —— 用户点到手酸也修不好，看到的正是
                         //   「拉起引擎后反复进程异常退出」。事实驱动的 runtime_missing 分支
                         //   早就带这一项，这里补齐同类路径。
-                        if (ids.any { it.startsWith("runtime") }) {
+                        if (runtimeBroken && cause != Cause.RUNTIME_ARCH) {
                             add(Fix(Fix.Kind.REINSTALL_RUNTIME, needsConfirm = true))
                         }
                         add(Fix(Fix.Kind.RESTART_ENGINE))

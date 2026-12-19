@@ -62,6 +62,85 @@ void main() {
     expect(checks, 2);
   });
 
+  testWidgets('missing results do not look like a passed health check', (tester) async {
+    respond = (_) => {'items': [], 'issues': 0};
+    await open(tester, '健康体检');
+    expect(find.text('未发现问题'), findsNothing);
+    expect(find.text('体检未完成'), findsOneWidget);
+  });
+
+  testWidgets('plugin warning is separate from engine availability', (tester) async {
+    respond = (_) => {
+      'issues': 0,
+      'items': [
+        {'id': 'plugins.live', 'status': 'warn', 'detail': 'example-plugin'},
+      ],
+      'engineState': 'Degraded',
+    };
+    await open(tester, '健康体检');
+    expect(find.text('发现 1 项问题'), findsOneWidget);
+    expect(find.text('引擎运行中，部分插件异常'), findsOneWidget);
+    expect(find.text('example-plugin'), findsOneWidget);
+  });
+
+  testWidgets('a stopped engine is not a clean bill of health', (tester) async {
+    respond = (_) => {
+      'engineState': 'Stopped',
+      'items': [
+        {'id': 'plugins.live', 'status': 'unverified'},
+      ],
+    };
+    await open(tester, '健康体检');
+    expect(find.text('体检未完成'), findsOneWidget);
+    expect(find.text('本机引擎已停止'), findsOneWidget);
+    expect(find.text('未验证'), findsOneWidget);
+    expect(find.text('未发现问题'), findsNothing);
+  });
+
+  testWidgets('Linux download is opt-in and recheck exposes remaining issues', (tester) async {
+    respond = (_) => {
+      'restartRequested': true,
+      'verified': false,
+      'afterIssues': 0,
+      'after': {
+        'items': [
+          {'id': 'linux.node', 'status': 'warn', 'detail': 'Node 22'},
+          {'id': 'plugins.live', 'status': 'unverified'},
+        ],
+      },
+    };
+    await open(tester, '一键修复');
+    await tester.tap(find.text('开始修复'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('允许联网修复 Linux 依赖'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认修复'));
+    await tester.pumpAndSettle();
+    expect(calls.single.arguments, {'confirm': true, 'repairLinux': true});
+    expect(find.textContaining('修复后 0 项问题'), findsNothing);
+    expect(find.textContaining('复检未完成'), findsOneWidget);
+    expect(find.text('Node 22'), findsOneWidget);
+  });
+
+  testWidgets('a completed restart uses the final report, not the request', (tester) async {
+    respond = (_) => {
+      'restartRequested': true,
+      'verified': true,
+      'after': {
+        'engineState': 'Healthy',
+        'verified': true,
+        'items': [{'id': 'plugins.live', 'status': 'ok'}],
+      },
+    };
+    await open(tester, '一键修复');
+    await tester.tap(find.text('开始修复'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认修复'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('正在重启'), findsNothing);
+    expect(find.text('引擎运行正常'), findsOneWidget);
+  });
+
   testWidgets('startup preserves step order and shows failure and log detail', (
     tester,
   ) async {

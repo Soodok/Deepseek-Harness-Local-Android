@@ -534,6 +534,53 @@ for (const opts of [{ flat: true }, { unknown: true }, {}]) {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
+// ── E. 自保护：引擎有硬契约时，legacyHook 绝不改 effort ──────────────────
+//
+// 审查指出的真实缺口：新守卫此前没有任何覆盖。它真正挡住的是「有硬契约但探不到
+// agent.model」——那时 fastSelectHook 回退到 legacyHook，而引擎在 prepareRequest
+// 里对「pre-step 定死的 selection」与「request 瀑布改出来的配置」做严格相等断言，
+// 于是每步都 throw、整轮对话失败。
+//
+// 做法：把 legacyHook 的实现片段在 vm 里跑起来，替换掉它依赖的几个纯函数，
+// 断言「有契约 → 原样返回」「无契约 → 仍然关掉思考」。
+
+{
+  const legacyStart = SRC.indexOf("const legacyHook = async");
+  const legacyEnd = SRC.indexOf("/**", legacyStart + 10);
+  const legacySrc = SRC.slice(legacyStart, legacyEnd);
+  check("E0 能截取到 legacyHook 实现片段", legacySrc.length > 100, "len=" + legacySrc.length);
+
+  const vm = await import("node:vm");
+  const runLegacy = async (hasContract) => {
+    const code = [
+      "const state = { hasContract: " + (hasContract ? "true" : "false") + ", warned: 0 };",
+      "const isFast = () => true;",
+      "const supportsOff = async () => true;",
+      "const warnLegacyOnContractOnce = () => { state.warned += 1; };",
+      "const hasHardContract = () => state.hasContract;",
+      legacySrc.replace("const legacyHook =", "globalThis.__legacy ="),
+      "globalThis.__state = state;",
+    ].join("\n");
+    const sandbox = { console };
+    vm.runInNewContext(code, sandbox);
+    return { fn: sandbox.__legacy, state: sandbox.__state };
+  };
+
+  const proposed = { provider: "deepseek", model: "deepseek-v4", reasoningEffort: "extra_high" };
+  const a = await runLegacy(true);
+  const outA = await a.fn(proposed, async () => proposed);
+  check("E1 有硬契约：legacyHook 原样返回（不改 effort）",
+        outA.reasoningEffort === "extra_high", JSON.stringify(outA));
+  check("E2 有硬契约：只警告一次（不是每步都刷日志）", a.state.warned === 1,
+        "warned=" + a.state.warned);
+
+  const b = await runLegacy(false);
+  const outB = await b.fn(proposed, async () => proposed);
+  check("E3 无硬契约（真老引擎）：仍关掉思考（保护没把功能修没）",
+        outB.reasoningEffort === "off", JSON.stringify(outB));
+  check("E4 无硬契约：不该打「契约」警告", b.state.warned === 0, "warned=" + b.state.warned);
+}
+
 console.log("\n" + "-".repeat(44));
 console.log(`通过 ${pass} / 失败 ${fail}`);
 process.exit(fail ? 1 : 0);

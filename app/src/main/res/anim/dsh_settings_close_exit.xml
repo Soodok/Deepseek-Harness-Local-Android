@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 返回：当前页向右滑出 6% 并淡出；退出用加速曲线、时长为进入的 0.7 倍。 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:interpolator/accelerate_cubic"
+    android:shareInterpolator="true">
+    <alpha
+        android:duration="210"
+        android:fromAlpha="1.0"
+        android:toAlpha="0.0" />
+    <translate
+        android:duration="210"
+        android:fromXDelta="0"
+        android:toXDelta="6%" />
+</set>

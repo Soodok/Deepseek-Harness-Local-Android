@@ -18,6 +18,7 @@
         app:titleTextColor="?attr/colorOnSurface" />
 
     <com.google.android.material.card.MaterialCardView
+        android:id="@+id/memOverview"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="@dimen/md3_page_padding"
@@ -78,7 +79,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
                         android:gravity="center_horizontal"
-                        android:text="@string/mem_stat_hit_rate"
+                    android:text="@string/fb_hits"
                         android:textAppearance="?attr/textAppearanceLabelSmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
@@ -130,6 +131,36 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="@dimen/md3_page_padding"
+        android:layout_marginTop="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <EditText
+            android:id="@+id/memSearch"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="48dp"
+            android:paddingHorizontal="12dp"
+            android:background="@drawable/bg_search_field"
+            android:drawableStart="@drawable/ic_search"
+            android:drawablePadding="8dp"
+            android:drawableTint="?attr/colorOnSurfaceVariant"
+            android:inputType="textFilter"
+            android:imeOptions="actionSearch"
+            android:singleLine="true"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:hint="@string/fb_search" />
+        <Spinner
+            android:id="@+id/memFilter"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:entries="@array/fb_filters" />
+    </LinearLayout>
+
     <TextView
         android:id="@+id/txtMemPullHint"
         android:layout_width="match_parent"
@@ -146,7 +177,7 @@
         android:layout_height="wrap_content"
         android:gravity="center"
         android:paddingHorizontal="@dimen/md3_page_padding"
-        android:paddingVertical="28dp"
+        android:paddingVertical="24dp"
         android:text="@string/mem_empty"
         android:textAppearance="?attr/textAppearanceBodyMedium"
         android:textColor="?attr/colorOnSurfaceVariant"

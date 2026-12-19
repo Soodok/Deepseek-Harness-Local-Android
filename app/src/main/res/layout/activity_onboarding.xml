@@ -117,6 +117,11 @@
                 android:requiresFadingEdge="vertical">
 
                 <!-- fillViewport 把这一列撑满一屏，gravity=center 让封面内容在屏幕中部。 -->
+                <!-- 一屏放不下时整体缩小（最多到 80%），余下再滚动：见 FitScaleLayout -->
+                <app.dsh.mobile.ui.FitScaleLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -138,12 +143,12 @@
 
                         <ImageView
                             android:id="@+id/obCoverLogo"
-                            android:layout_width="136dp"
-                            android:layout_height="136dp"
+                            android:layout_width="144dp"
+                            android:layout_height="144dp"
                             android:layout_gravity="center"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_launcher_foreground"
-                            android:tint="@color/onboarding_logo_tint" />
+                            android:tint="?attr/colorPrimary" />
                     </FrameLayout>
 
                     <TextView
@@ -167,7 +172,7 @@
                     <com.google.android.material.card.MaterialCardView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="28dp"
+                        android:layout_marginTop="24dp"
                         app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
                         app:cardCornerRadius="?attr/dshCardRadius"
                         app:cardElevation="0dp"
@@ -191,6 +196,8 @@
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/dshTextMuted" />
                 </LinearLayout>
+
+                </app.dsh.mobile.ui.FitScaleLayout>
             </ScrollView>
 
             <!-- 1. 权限：运行模式 + 推荐能力 -->
@@ -202,6 +209,11 @@
                 android:fillViewport="true"
                 android:requiresFadingEdge="vertical"
                 android:visibility="gone">
+
+                <!-- 一屏放不下时整体缩小（最多到 80%），余下再滚动：见 FitScaleLayout -->
+                <app.dsh.mobile.ui.FitScaleLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -217,14 +229,14 @@
                         android:background="@drawable/bg_ob_hero_gradient"
                         android:elevation="6dp"
                         android:importantForAccessibility="no"
-                        android:padding="14dp"
+                        android:padding="16dp"
                         android:src="@drawable/ic_shield"
                         android:tint="?attr/colorOnPrimary" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="20dp"
+                        android:layout_marginTop="16dp"
                         android:accessibilityHeading="true"
                         android:text="@string/ob_perm_title"
                         android:textAppearance="?attr/textAppearanceHeadlineSmall"
@@ -243,7 +255,7 @@
                         android:id="@+id/privContainer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="20dp"
+                        android:layout_marginTop="16dp"
                         android:orientation="vertical" />
 
                     <!-- 前置条件：Root 是否可用、Shizuku 是否在跑（后台探测后填入） -->
@@ -322,7 +334,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="4dp"
                                     android:text="@string/ob_caps_recommend_hint"
-                                    android:textAppearance="?attr/textAppearanceBodySmall"
+                                    android:textAppearance="?attr/textAppearanceBodyMedium"
                                     android:textColor="?attr/dshTextSecondary" />
                             </LinearLayout>
 
@@ -342,6 +354,8 @@
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/dshTextMuted" />
                 </LinearLayout>
+
+                </app.dsh.mobile.ui.FitScaleLayout>
             </ScrollView>
 
             <!-- 2. 模型与 API：只记下「完成后去配置 / 以后再说」 -->
@@ -353,6 +367,11 @@
                 android:fillViewport="true"
                 android:requiresFadingEdge="vertical"
                 android:visibility="gone">
+
+                <!-- 一屏放不下时整体缩小（最多到 80%），余下再滚动：见 FitScaleLayout -->
+                <app.dsh.mobile.ui.FitScaleLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -368,14 +387,14 @@
                         android:background="@drawable/bg_ob_hero_gradient"
                         android:elevation="6dp"
                         android:importantForAccessibility="no"
-                        android:padding="14dp"
+                        android:padding="16dp"
                         android:src="@drawable/ic_key"
                         android:tint="?attr/colorOnPrimary" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="20dp"
+                        android:layout_marginTop="16dp"
                         android:accessibilityHeading="true"
                         android:text="@string/ob_model_title"
                         android:textAppearance="?attr/textAppearanceHeadlineSmall"
@@ -394,9 +413,11 @@
                         android:id="@+id/modelContainer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="20dp"
+                        android:layout_marginTop="16dp"
                         android:orientation="vertical" />
                 </LinearLayout>
+
+                </app.dsh.mobile.ui.FitScaleLayout>
             </ScrollView>
 
             <!-- 3. 选择界面并完成：两种界面 + 运行环境状态卡 -->
@@ -408,6 +429,11 @@
                 android:fillViewport="true"
                 android:requiresFadingEdge="vertical"
                 android:visibility="gone">
+
+                <!-- 一屏放不下时整体缩小（最多到 80%），余下再滚动：见 FitScaleLayout -->
+                <app.dsh.mobile.ui.FitScaleLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -423,14 +449,14 @@
                         android:background="@drawable/bg_ob_hero_gradient"
                         android:elevation="6dp"
                         android:importantForAccessibility="no"
-                        android:padding="14dp"
+                        android:padding="16dp"
                         android:src="@drawable/ic_display"
                         android:tint="?attr/colorOnPrimary" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="20dp"
+                        android:layout_marginTop="16dp"
                         android:accessibilityHeading="true"
                         android:text="@string/ob_ui_title"
                         android:textAppearance="?attr/textAppearanceHeadlineSmall"
@@ -449,7 +475,7 @@
                         android:id="@+id/uiContainer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="20dp"
+                        android:layout_marginTop="16dp"
                         android:orientation="vertical" />
 
                     <!-- 运行环境状态卡：四态唯一权威来源（文案由代码给） -->
@@ -506,6 +532,8 @@
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/dshTextMuted" />
                 </LinearLayout>
+
+                </app.dsh.mobile.ui.FitScaleLayout>
             </ScrollView>
         </FrameLayout>
 
@@ -537,11 +565,10 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:elevation="4dp"
                 android:minHeight="56dp"
                 android:text="@string/ob_wizard_next"
                 android:textAllCaps="false"
-                android:textAppearance="?attr/textAppearanceTitleMedium"
+                android:textAppearance="?attr/textAppearanceLabelLarge"
                 app:cornerRadius="?attr/dshButtonRadius" />
         </LinearLayout>
     </app.dsh.mobile.MaxWidthLinearLayout>
@@ -563,17 +590,37 @@
             android:background="@drawable/bg_ob_backdrop"
             android:importantForAccessibility="no" />
 
+        <!-- 等待页：内容区与底部按钮分区排布。按钮区在垂直方向占住自己的高度
+             （weight=0），内容区只量剩余空间；这样 FitScaleLayout 再缩小也不会把
+             末尾内容压到底部按钮下面，缩到下限后由 ScrollView 滚动。 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fillViewport="true"
+            android:overScrollMode="ifContentScrolls">
+
+        <app.dsh.mobile.ui.FitScaleLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:gravity="center_horizontal"
             android:orientation="vertical"
-            android:paddingHorizontal="32dp">
+            android:paddingHorizontal="24dp"
+            android:paddingBottom="24dp">
 
             <FrameLayout
-                android:layout_width="220dp"
-                android:layout_height="220dp">
+                android:layout_width="224dp"
+                android:layout_height="224dp">
 
                 <View
                     android:id="@+id/obDoneGlow"
@@ -588,7 +635,7 @@
                     android:layout_gravity="center"
                     android:importantForAccessibility="no"
                     android:src="@drawable/ic_launcher_foreground"
-                    android:tint="@color/onboarding_logo_tint" />
+                    android:tint="?attr/colorPrimary" />
             </FrameLayout>
 
             <TextView
@@ -616,6 +663,90 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp" />
+
+            <!-- 就地等待引擎启动（不再跳到主界面的启动遮罩）：进度、阶段、
+                 与所选接入方式对应的一个动作（如「去浏览器登录」）、补充说明。 -->
+            <com.google.android.material.progressindicator.LinearProgressIndicator
+                android:id="@+id/obDoneProgress"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:indeterminate="true"
+                android:visibility="gone"
+                app:trackCornerRadius="2dp" />
+
+            <TextView
+                android:id="@+id/obDoneStage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:accessibilityLiveRegion="polite"
+                android:gravity="center"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:textColor="?attr/dshTextSecondary"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/obDoneAction"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:minHeight="48dp"
+                android:textAllCaps="false"
+                android:textAppearance="?attr/textAppearanceLabelLarge"
+                android:visibility="gone"
+                app:cornerRadius="?attr/dshButtonRadius" />
+
+            <TextView
+                android:id="@+id/obDoneNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:accessibilityLiveRegion="polite"
+                android:gravity="center"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:textColor="?attr/dshTextSecondary"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        </app.dsh.mobile.ui.FitScaleLayout>
+        </ScrollView>
+
+        <!-- 底部：主按钮（引擎就绪后可点），以及超时/失败时才出现的「先进入」。
+             它不在 FitScaleLayout 里，也不与内容重叠：内容区的高度已被它让出。 -->
+        <LinearLayout
+            android:id="@+id/obDoneFooter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="24dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="24dp"
+            android:visibility="gone">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/obDoneEnter"
+                style="@style/Widget.Material3.Button"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:enabled="false"
+                android:minHeight="56dp"
+                android:text="@string/ob_wait_starting"
+                android:textAllCaps="false"
+                android:textAppearance="?attr/textAppearanceLabelLarge"
+                app:cornerRadius="?attr/dshButtonRadius" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/obDoneLater"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/ob_wait_enter_now"
+                android:textAllCaps="false"
+                android:visibility="gone" />
+        </LinearLayout>
         </LinearLayout>
     </FrameLayout>
 </FrameLayout>

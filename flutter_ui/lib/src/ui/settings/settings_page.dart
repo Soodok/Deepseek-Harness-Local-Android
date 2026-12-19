@@ -8,91 +8,9 @@ import '../../theme/dsh_theme.dart';
 import '../../theme/dsh_tokens.dart';
 import '../glass_panel.dart';
 import 'settings_background.dart';
+import 'settings_ui.dart';
 
-class SettingsDialogSurface extends StatelessWidget {
-  const SettingsDialogSurface({
-    super.key,
-    required this.title,
-    required this.child,
-    this.actions = const [],
-  });
-
-  final String title;
-  final Widget child;
-  final List<Widget> actions;
-
-  @override
-  Widget build(BuildContext context) => Dialog(
-    backgroundColor: Colors.transparent,
-    surfaceTintColor: Colors.transparent,
-    elevation: 0,
-    insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-    child: GlassPanel(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: DshTokens.of(context).text.panelTitle,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 10),
-            child,
-            if (actions.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 4,
-                children: actions,
-              ),
-            ],
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
-class SettingsConfirmDialog extends StatelessWidget {
-  const SettingsConfirmDialog({
-    super.key,
-    required this.title,
-    required this.message,
-    required this.confirmKey,
-    required this.confirmLabel,
-  });
-
-  final String title;
-  final String message;
-  final Key confirmKey;
-  final String confirmLabel;
-
-  @override
-  Widget build(BuildContext context) => SettingsDialogSurface(
-    title: title,
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(false),
-        child: const Text('取消'),
-      ),
-      FilledButton(
-        key: confirmKey,
-        onPressed: () => Navigator.of(context).pop(true),
-        child: Text(confirmLabel),
-      ),
-    ],
-    child: Text(
-      message,
-      style: TextStyle(fontSize: DshTokens.of(context).text.body, height: 1.45),
-    ),
-  );
-}
+export 'settings_ui.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
@@ -135,6 +53,11 @@ class _SettingsPageState extends State<SettingsPage> {
   final _expandedGroups = <String>{};
 
   bool get _blocked => widget.busy || widget.loading || _refreshing;
+
+  /// Opening a settings page never waits for the account or usage read (a
+  /// slow engine used to grey out the whole directory while it refreshed);
+  /// only an account change in flight holds the rows.
+  bool get _directoryBlocked => widget.busy;
 
   @override
   void didUpdateWidget(covariant SettingsPage oldWidget) {
@@ -190,54 +113,70 @@ class _SettingsPageState extends State<SettingsPage> {
         child: SafeArea(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final inset = constraints.maxWidth < 400 ? 16.0 : 24.0;
+              final inset = constraints.maxWidth < 600
+                  ? SettingsSpace.page
+                  : SettingsSpace.xl;
               return Align(
                 alignment: Alignment.topCenter,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 760),
+                  constraints: const BoxConstraints(
+                    maxWidth: SettingsSpace.maxWidth,
+                  ),
                   child: SingleChildScrollView(
                     key: const PageStorageKey('settings-scroll'),
-                    padding: EdgeInsets.fromLTRB(inset, 6, inset, 28),
+                    padding: EdgeInsets.fromLTRB(
+                      inset,
+                      SettingsSpace.xs,
+                      inset,
+                      SettingsSpace.xxl,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: _action(
-                            key: const ValueKey('settings-back'),
-                            label: '返回',
-                            onTap: () {
-                              Navigator.of(context).maybePop();
-                            },
-                            child: Icon(
-                              Icons.arrow_back_rounded,
-                              color: colors.ink,
-                            ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(4, 2, 4, 14),
-                          child: Semantics(
-                            header: true,
-                            child: Text(
-                              '设置',
-                              style: TextStyle(
-                                color: colors.ink,
-                                fontSize: DshTokens.of(context).text.display,
-                                height: 1.15,
-                                fontWeight: FontWeight.w700,
+                        SizedBox(
+                          height: 56,
+                          child: Row(
+                            children: [
+                              _action(
+                                key: const ValueKey('settings-back'),
+                                label: '返回',
+                                onTap: () {
+                                  Navigator.of(context).maybePop();
+                                },
+                                child: Icon(
+                                  Icons.arrow_back_rounded,
+                                  color: colors.ink,
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: SettingsSpace.xs),
+                              Semantics(
+                                header: true,
+                                child: Text(
+                                  '设置',
+                                  style: Theme.of(context).textTheme.titleLarge
+                                      ?.copyWith(
+                                        color: colors.ink,
+                                        fontSize: SettingsType.title,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
+                        const SizedBox(height: SettingsSpace.s),
                         _searchField(colors),
-                        const SizedBox(height: 14),
-                        _profileSection(colors),
-                        const SizedBox(height: 10),
-                        _usageSection(colors),
+                        // While searching, the results come first: the
+                        // account and usage cards step aside.
+                        if (query.isEmpty) ...[
+                          const SizedBox(height: SettingsSpace.l),
+                          _profileSection(colors),
+                        ],
                         if (matches.isEmpty)
                           Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 32),
+                            padding: const EdgeInsets.symmetric(
+                              vertical: SettingsSpace.xxl,
+                            ),
                             child: Semantics(
                               liveRegion: true,
                               child: Text(
@@ -255,6 +194,32 @@ class _SettingsPageState extends State<SettingsPage> {
                               colors,
                               searching: query.isNotEmpty,
                             ),
+                        // The token record used to sit above the directory
+                        // and push the first setting to y≈610; it now closes
+                        // the page as its own section, after every setting.
+                        if (query.isEmpty) ...[
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              SettingsSpace.xs,
+                              SettingsSpace.xl,
+                              SettingsSpace.xs,
+                              SettingsSpace.s,
+                            ),
+                            child: Semantics(
+                              header: true,
+                              child: Text(
+                                '用量',
+                                style: TextStyle(
+                                  color: colors.inkSoft,
+                                  fontSize: SettingsType.section,
+                                  fontWeight: FontWeight.w600,
+                                  height: SettingsType.lineHeight,
+                                ),
+                              ),
+                            ),
+                          ),
+                          _usageSection(colors),
+                        ],
                       ],
                     ),
                   ),
@@ -293,7 +258,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
       filled: true,
       fillColor: colors.surfaceRaised,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
         borderSide: BorderSide.none,
@@ -340,7 +305,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         size: 16,
                         color: colors.inkSoft,
                       ),
-                      const SizedBox(width: 3),
+                      const SizedBox(width: 4),
                       Text(
                         '退出',
                         style: TextStyle(
@@ -353,7 +318,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               );
         final identity = Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -374,7 +339,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 4),
                     Text(
                       subtitle,
                       maxLines: 1,
@@ -396,7 +361,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   size: 22,
                 ),
               ] else ...[
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 logout!,
               ],
             ],
@@ -504,7 +469,7 @@ class _SettingsPageState extends State<SettingsPage> {
         side: BorderSide(color: colors.line.withValues(alpha: .34)),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -541,7 +506,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           size: 18,
                           color: colors.inkSoft,
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 8),
                         Text(
                           _refreshing || widget.loading ? '刷新中' : '刷新',
                           style: TextStyle(
@@ -599,7 +564,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 height: 1.5,
               ),
             ),
-            const SizedBox(height: 5),
+            const SizedBox(height: 4),
             if (entries.isNotEmpty) ...[
               Text(
                 _number(total),
@@ -641,7 +606,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
             if (available) ...[
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               _usageGrid(colors, entries, start, peak),
               const SizedBox(height: 4),
               _usageDetail(colors, selected, record),
@@ -824,7 +789,7 @@ class _SettingsPageState extends State<SettingsPage> {
             fontWeight: FontWeight.w600,
           ),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 12),
         Expanded(
           child: record == null
               ? Text(
@@ -887,7 +852,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       ),
-      const SizedBox(width: 5),
+      const SizedBox(width: 4),
       Text(
         label,
         style: TextStyle(
@@ -912,12 +877,13 @@ class _SettingsPageState extends State<SettingsPage> {
       group.title,
       style: TextStyle(
         color: colors.inkSoft,
-        fontSize: DshTokens.of(context).text.meta,
+        fontSize: SettingsType.section,
         fontWeight: FontWeight.w600,
+        height: SettingsType.lineHeight,
       ),
     );
     return Padding(
-      padding: const EdgeInsets.only(top: 18),
+      padding: const EdgeInsets.only(top: SettingsSpace.xl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -949,7 +915,12 @@ class _SettingsPageState extends State<SettingsPage> {
             )
           else
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+              padding: const EdgeInsets.fromLTRB(
+                SettingsSpace.xs,
+                0,
+                SettingsSpace.xs,
+                SettingsSpace.s,
+              ),
               child: Semantics(header: true, child: title),
             ),
           if (expanded)
@@ -973,8 +944,9 @@ class _SettingsPageState extends State<SettingsPage> {
       Material(
         color: colors.surface,
         clipBehavior: Clip.antiAlias,
-        shape: DshPanelShape.row.copyWith(
-          side: BorderSide(color: colors.line.withValues(alpha: .34)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(SettingsRadius.l),
+          side: BorderSide(color: colors.line.withValues(alpha: .42)),
         ),
         child: Column(
           children: [
@@ -982,8 +954,14 @@ class _SettingsPageState extends State<SettingsPage> {
               _destination(rows[index], colors),
               if (index + 1 < rows.length)
                 Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 54),
-                  child: Divider(height: 1, thickness: 0.5, color: colors.line),
+                  // 16 margin + 40 icon chip + 16 gap: the line starts
+                  // under the row title, not under the icon.
+                  padding: const EdgeInsetsDirectional.only(start: 72),
+                  child: Divider(
+                    height: 1,
+                    thickness: 0.5,
+                    color: colors.line.withValues(alpha: .7),
+                  ),
                 ),
             ],
           ],
@@ -997,11 +975,9 @@ class _SettingsPageState extends State<SettingsPage> {
           : Material(
               color: colors.surface,
               clipBehavior: Clip.antiAlias,
-              shape: RoundedSuperellipseBorder(
-                borderRadius: BorderRadius.circular(
-                  DshTokens.of(context).radius.sm,
-                ),
-                side: BorderSide(color: colors.line.withValues(alpha: .34)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(SettingsRadius.l),
+                side: BorderSide(color: colors.line.withValues(alpha: .42)),
               ),
               child: _destination(rows[index], colors, compact: true),
             ),
@@ -1009,14 +985,18 @@ class _SettingsPageState extends State<SettingsPage> {
     return Column(
       children: [
         for (var index = 0; index < rows.length; index += 2) ...[
-          if (index > 0) const SizedBox(height: 8),
+          if (index > 0) const SizedBox(height: SettingsSpace.s),
           IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 cell(index),
-                const SizedBox(width: 8),
-                cell(index + 1),
+                // An odd last item takes the whole row instead of leaving
+                // half of it empty.
+                if (index + 1 < rows.length) ...[
+                  const SizedBox(width: SettingsSpace.s),
+                  cell(index + 1),
+                ],
               ],
             ),
           ),
@@ -1035,49 +1015,44 @@ class _SettingsPageState extends State<SettingsPage> {
       SettingsDestination.plugins => (Icons.extension_rounded, colors.thought),
       SettingsDestination.extensions => (Icons.code_rounded, colors.edit),
       SettingsDestination.containers => (Icons.layers_rounded, colors.warn),
-      SettingsDestination.connections => (Icons.cable_rounded, colors.terminal),
+      SettingsDestination.connections => (Icons.cable_rounded, colors.ice),
       SettingsDestination.language => (Icons.language_rounded, colors.terminal),
       SettingsDestination.appearance => (Icons.palette_rounded, colors.thought),
       SettingsDestination.instructions => (Icons.edit_note, colors.edit),
-      SettingsDestination.pet => (Icons.pets_rounded, colors.thought),
+      SettingsDestination.pet => (Icons.pets_rounded, colors.warn),
       SettingsDestination.permissions => (Icons.shield_outlined, colors.good),
-      SettingsDestination.diagnostics => (
-        Icons.monitor_heart_outlined,
-        colors.edit,
-      ),
+      SettingsDestination.diagnostics => (Icons.monitor_heart_outlined, colors.terminal),
       SettingsDestination.backup => (Icons.backup_outlined, colors.warn),
       SettingsDestination.update => (Icons.system_update_outlined, colors.good),
-      SettingsDestination.feedback => (
-        Icons.feedback_outlined,
-        colors.terminal,
-      ),
+      SettingsDestination.feedback => (Icons.feedback_outlined, colors.thought),
       SettingsDestination.about => (Icons.info_outline_rounded, colors.inkSoft),
     };
     return _action(
       key: ValueKey('settings-destination-${destination.name}'),
       label: '${destination.title}，${destination.subtitle}',
-      enabled: !_blocked,
+      enabled: !_directoryBlocked,
       onTap: () {
-        if (!_blocked) widget.onOpen(destination);
+        if (!_directoryBlocked) widget.onOpen(destination);
       },
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 56),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          // The destination row is a fixed 56 dp row: the 40 dp icon chip
+          // and the two-line title block sit centred inside it, so the row
+          // scales with the display-size canvas instead of growing with padding.
+          padding: const EdgeInsets.symmetric(horizontal: SettingsSpace.l),
           child: Row(
             children: [
               Container(
-                width: 30,
-                height: 30,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
                   color: tint.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(
-                    DshTokens.of(context).radius.sm,
-                  ),
+                  borderRadius: BorderRadius.circular(SettingsRadius.m),
                 ),
-                child: Icon(icon, size: 18, color: tint),
+                child: Icon(icon, size: 22, color: tint),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: SettingsSpace.l),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1086,19 +1061,19 @@ class _SettingsPageState extends State<SettingsPage> {
                       destination.title,
                       style: TextStyle(
                         color: colors.ink,
-                        fontSize: DshTokens.of(context).text.body,
-                        height: 1.3,
+                        fontSize: SettingsType.body,
+                        height: SettingsType.lineHeight,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
                     if (!compact) ...[
-                      const SizedBox(height: 1),
+                      const SizedBox(height: 2),
                       Text(
                         destination.subtitle,
                         style: TextStyle(
                           color: colors.inkSoft,
-                          fontSize: DshTokens.of(context).text.meta,
-                          height: 1.4,
+                          fontSize: SettingsType.supporting,
+                          height: SettingsType.lineHeight,
                         ),
                       ),
                     ],
@@ -1106,10 +1081,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
               if (!compact) ...[
-                const SizedBox(width: 8),
+                const SizedBox(width: SettingsSpace.s),
                 Icon(
                   Icons.chevron_right_rounded,
-                  size: 18,
+                  size: 24,
                   color: colors.inkSoft,
                 ),
               ],
@@ -1196,7 +1171,7 @@ String _settingsSearchText(SettingsDestination destination) {
     SettingsDestination.extensions => '扩展编译环境 编译器 SDK JDK Git Python',
     SettingsDestination.containers => '容器环境选择 容器 Linux Ubuntu Alpine 运行环境',
     SettingsDestination.connections =>
-      '连接与远程 SSH Windows Linux 主机 本机引擎 局域网 配对 下载代理',
+      '连接与远程 Remote Hub 远程控制 远程工作区 电脑 设备 账号 信任 SSH Windows Linux 主机 本机引擎 局域网 配对 下载代理',
     SettingsDestination.language => '语言 中文 English 应用显示语言',
     SettingsDestination.appearance => '个性化主题 外观 显示大小 深浅模式 配色 主题 设置目录 布局 网格 折叠',
     SettingsDestination.instructions => '自定义指令 用户提示词 对话偏好',

@@ -45,7 +45,9 @@ void main() {
   ) async {
     const text = '交付 [报告](docs/report.pdf) 和 [图片](dsh-resource://file/42)';
     await tester.pumpWidget(_app(text));
-    expect(find.text(text), findsOneWidget);
+    expect(find.text('交付 报告 和 图片'), findsOneWidget);
+    expect(find.textContaining('docs/report.pdf'), findsNothing);
+    expect(find.byIcon(Icons.picture_as_pdf_outlined), findsOneWidget);
     expect(find.byType(FileDeliveryCard), findsNWidgets(2));
     expect(find.text('报告'), findsOneWidget);
     expect(find.text('图片'), findsOneWidget);

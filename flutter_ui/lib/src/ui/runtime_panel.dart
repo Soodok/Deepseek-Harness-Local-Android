@@ -4,7 +4,6 @@ import '../bridge/host_bridge.dart';
 import '../theme/dsh_theme.dart';
 import 'glass_panel.dart';
 import 'interaction_haptics.dart';
-import 'manual_ssh_page.dart';
 import 'settings/settings_detail_pages.dart';
 import 'settings/system_permissions_page.dart';
 import 'design/dsh_confirm.dart';
@@ -15,6 +14,7 @@ Future<void> showRuntimePanel(
   BuildContext context, {
   required HostInfo? hostInfo,
   required bool isFixture,
+  VoidCallback? onSwitchDevice,
   bool Function()? isConversationBusy,
   VoidCallback? onOpenWebFallback,
 }) => showDshBottomPanel<void>(
@@ -22,6 +22,7 @@ Future<void> showRuntimePanel(
   builder: (context) => _RuntimePanel(
     host: hostInfo ?? HostInfo.preview,
     isFixture: isFixture,
+    onSwitchDevice: onSwitchDevice,
     isConversationBusy: isConversationBusy,
     onOpenWebFallback: onOpenWebFallback,
   ),
@@ -31,11 +32,13 @@ class _RuntimePanel extends StatefulWidget {
   const _RuntimePanel({
     required this.host,
     required this.isFixture,
+    this.onSwitchDevice,
     this.isConversationBusy,
     this.onOpenWebFallback,
   });
   final HostInfo host;
   final bool isFixture;
+  final VoidCallback? onSwitchDevice;
   final bool Function()? isConversationBusy;
   final VoidCallback? onOpenWebFallback;
   @override
@@ -258,14 +261,6 @@ class _RuntimePanelState extends State<_RuntimePanel> {
     };
   }
 
-  void _openSsh(String platform) {
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (context) => ManualSshPage(platform: platform),
-      ),
-    );
-  }
-
   /// 面板里显示的当前模式名。回读值还没拿到（unknown / 空）时退回宿主给的名字，
   /// 不要自己猜一个。
   ///
@@ -443,22 +438,28 @@ class _RuntimePanelState extends State<_RuntimePanel> {
                       label: const Text('管理 Linux 容器'),
                     ),
                   ),
-                  const _Section('远程 SSH'),
+                  const _Section('远程'),
+                  if (widget.onSwitchDevice != null)
+                    _entry(
+                      'runtime-switch-device',
+                      Icons.swap_horiz_rounded,
+                      '切换设备',
+                      '选择已有设备或连接新设备',
+                      false,
+                      () {
+                        Navigator.of(context).pop();
+                        widget.onSwitchDevice!();
+                      },
+                    ),
                   _entry(
-                    'runtime-ssh-windows',
-                    Icons.desktop_windows_rounded,
-                    'Windows 主机',
-                    '验证主机公钥 · 密码连接',
-                    known && host.runtimeMode == 'ssh_windows',
-                    () => _openSsh('Windows'),
-                  ),
-                  _entry(
-                    'runtime-ssh-linux',
-                    Icons.dns_outlined,
-                    'Linux 主机',
-                    '验证主机公钥 · 密码连接',
-                    known && host.runtimeMode == 'ssh_linux',
-                    () => _openSsh('Linux'),
+                    'runtime-connections',
+                    Icons.devices_rounded,
+                    '连接与远程',
+                    'Remote Hub、设备配对与手动 SSH',
+                    false,
+                    () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(builder: (_) => const ConnectionsPage()),
+                    ),
                   ),
                   if (_feedback != null)
                     Padding(

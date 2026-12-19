@@ -265,16 +265,20 @@ void main() {
     );
     await tester.pump();
 
-    // No brand line: the drawer opens on the list's own heading, with the
-    // search box and the new-session button right under it.
+    // No brand line: the drawer opens on 新建会话, then the list's own line
+    // with its search icon beside the heading.
     expect(find.text('Chat Mobile'), findsNothing);
+    final create = tester.getRect(
+      find.byKey(const ValueKey('drawer-new-session')),
+    );
     final heading = tester.getRect(
       find.byKey(const ValueKey('sessions-heading')),
     );
     final search = tester.getRect(
-      find.byKey(const ValueKey('sessions-search')),
+      find.byKey(const ValueKey('sessions-search-open')),
     );
-    expect(heading.bottom, lessThanOrEqualTo(search.top));
+    expect(create.bottom, lessThanOrEqualTo(heading.top));
+    expect((search.center.dy - heading.center.dy).abs(), lessThan(1));
     final row = find.byKey(const ValueKey('session-row-0'));
     final rowTitle = tester.widget<OverflowTitle>(
       find.descendant(of: row, matching: find.byType(OverflowTitle)),
@@ -287,11 +291,8 @@ void main() {
     expect(find.text('会话来自本机引擎'), findsNothing);
     final drawer = tester.getRect(find.byType(Drawer));
     expect(drawer.bottom - footer.bottom, lessThanOrEqualTo(4));
-    final newButton = tester.getRect(find.widgetWithText(TextButton, '新建会话'));
-    // The new-session button shares the search line, and the rows start
-    // right below it.
-    expect((newButton.center.dy - search.center.dy).abs(), lessThan(1));
-    expect(list.top - newButton.bottom, inInclusiveRange(0, 12));
+    // The rows start right below the list's own line.
+    expect(list.top - search.bottom, inInclusiveRange(0, 12));
     expect(tester.takeException(), isNull);
   });
 

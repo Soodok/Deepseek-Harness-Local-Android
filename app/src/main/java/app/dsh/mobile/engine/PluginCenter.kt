@@ -6,6 +6,9 @@ import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.util.concurrent.TimeUnit
 
 /**
@@ -1283,9 +1286,21 @@ object PluginCenter {
      * @return 是否真的改写了文件
      */
     fun healPnpmWorkspace(ctx: Context): Boolean = runCatching {
-        val f = policyFile(ctx)
-        if (!f.isFile) return@runCatching false
-        val text = f.readText()
+        repairPnpmWorkspace(ctx)
+    }.getOrDefault(false)
+
+    /** 修复中心需要区分无需改写和读写失败；冷启及安装保留 [healPnpmWorkspace] 的降级行为。 */
+    fun repairPnpmWorkspace(ctx: Context): Boolean {
+        val changed = repairPnpmWorkspace(policyFile(ctx))
+        if (changed) Log.i(TAG, "repairPnpmWorkspace: dropped obsolete build keys")
+        return changed
+    }
+
+    internal fun repairPnpmWorkspace(f: File): Boolean {
+        val path = f.toPath()
+        if (Files.notExists(path, NOFOLLOW_LINKS)) return false
+        if (!Files.isRegularFile(path, NOFOLLOW_LINKS)) throw IOException("Cannot read policy file: $f")
+        val text = Files.newBufferedReader(path, Charsets.UTF_8).use { it.readText() }
         val obsolete = listOf(
             "onlyBuiltDependencies",
             "neverBuiltDependencies",
@@ -1315,15 +1330,16 @@ object PluginCenter {
             }
             i++
         }
-        if (!changed) return@runCatching false
+        if (!changed) return false
         // 顶层裸键形式也可能出现：把 .npmrc 的 `key=value` 语法误抄进 yaml
         val kept = lines.filterIndexed { idx, _ -> idx !in drop }
         val merged = kept.joinToString("\n")
-        if (merged == text) return@runCatching false
-        val ok = writePolicyAtomic(f, if (merged.endsWith("\n")) merged else merged + "\n")
-        if (ok) Log.i(TAG, "healPnpmWorkspace: dropped obsolete build keys from " + f.absolutePath)
-        ok
-    }.getOrDefault(false)
+        if (merged == text) return false
+        replacePluginFileAtomically(f) { temp ->
+            temp.writeText(if (merged.endsWith("\n")) merged else merged + "\n")
+        }
+        return true
+    }
 
     /**
      * 把 npm 镜像写进 `profiles/web/.npmrc`（v1.4.69）。

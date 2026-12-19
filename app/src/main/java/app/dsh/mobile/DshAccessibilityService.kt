@@ -13,6 +13,9 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import app.dsh.mobile.engine.CloudAsr
+import app.dsh.mobile.engine.BatchContract
+import app.dsh.mobile.engine.ScreenDiffBaseline
+import app.dsh.mobile.engine.TouchLedger
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -608,10 +611,8 @@ class DshAccessibilityService : AccessibilityService() {
         eventSeq.incrementAndGet()
         when (e.eventType) {
             AccessibilityEvent.TYPE_TOUCH_INTERACTION_START -> {
-                // 记录「有人碰了屏幕」。无法区分是 AI 的注入手势还是真手指
-                // （注入的手势同样产生触摸事件），故只记录时间戳与计数，
-                // 由调用方结合「AI 自己刚派发了几次手势」来扣除自身动作。
                 lastTouchAt = System.currentTimeMillis()
+                touches.touch(lastTouchAt)
                 touchCount++
             }
             AccessibilityEvent.TYPE_TOUCH_INTERACTION_END -> {
@@ -795,22 +796,6 @@ class DshAccessibilityService : AccessibilityService() {
     )
 
     /**
-     * 判断自 [since] 以来是否有外部干预（**只看触摸，不看窗口变化**）。
-     *
-     * ⚠️ v1.2.56 修复（用户实测假阳性）：旧实现把 `lastWindowChangeAt` 也算作
-     * 干预信号，但应用自己启动/弹联想下拉/切页都会触发 window change ——
-     * 实测启动 Edge、弹下拉时 `interfered:true` 但 `touchCount:0`、`lastTouchAt:0`，
-     * 属误判。**「人是否接管」的唯一可靠信号是触摸**，窗口变化只反映界面在动。
-     *
-     * ⚠️ 自身手势的排除（时序问题）：注入手势产生的 TOUCH_INTERACTION_START 事件
-     * 到达时间**晚于** markSelfAction() 打的标记，用时间戳排除会漏掉这批事件、
-     * 把自己的动作误判成用户干预。改用**计数**：AI 每派发一次手势就
-     * `expectSelfTouch()` 登记一个带时间戳的 credit，判定时从总触摸数里扣除（见 selfTouchCredits）。
-     *
-     * @param since 起始时间戳（毫秒）；该时刻之前的触摸不计
-     * @param ignoreUntil 兼容保留（时间窗下界），当前实现以计数扣除为主
-     */
-    /**
      * 事件驱动变化摘要（v1.2.113）：返回「自上次调用以来屏幕发生了什么」并清空。
      * 只记「文本出现/更新 + 窗口切换」，毫秒级累积，AI 问变化时零 dump 成本。
      * 返回即消费（清空），避免重复汇报。
@@ -826,35 +811,8 @@ class DshAccessibilityService : AccessibilityService() {
         return items.reversed().joinToString("\n")
     }
 
-    fun interferedSince(since: Long, ignoreUntil: Long): Boolean {
-        // 只看触摸：窗口变化是应用自身行为，不能作为「人接管」的证据
-        if (lastTouchAt <= since) return false
-        // 扣除 AI 自身手势：只核销**本次观察窗口内**（since 之后）登记的那些。
-        // ⚠️ 旧实现只要 credit>0 就无条件核销并返回 false，问题是 credit 是全局的、
-        // 可能来自窗口开始之前（例如上一轮的手势、或 AI 连发两次 tap 但事件只到了一条），
-        // 于是它会「偷走」用户的真实触摸 → 真干预被误判成自带动作（假阴性）；
-        // 反过来若 AI 的 credit 晚于用户触摸登记，又会把用户触摸算成自己的。
-        // 现在每个 credit 带登记时间戳，只有落在 (since, now] 内的才算本窗口的自身手势。
-        val now = System.currentTimeMillis()
-        var consumed = false
-        synchronized(selfTouchCredits) {
-            val it = selfTouchCredits.iterator()
-            while (it.hasNext()) {
-                val at = it.next()
-                if (at <= since) {
-                    // 窗口开始前遗留的 credit 已过期：直接丢弃，不参与本次判断
-                    it.remove()
-                } else if (!consumed && at <= now) {
-                    it.remove()
-                    consumed = true
-                }
-            }
-        }
-        if (consumed) return false
-        // 时间窗兜底：标记之后极短时间内（<250ms）的触摸视为自身手势回声
-        if (lastSelfActionAt > ignoreUntil && lastTouchAt - lastSelfActionAt < 250L) return false
-        return true
-    }
+    @Suppress("UNUSED_PARAMETER")
+    fun interferedSince(since: Long, ignoreUntil: Long): Boolean = touches.interfered(since)
 
     /** AI 自己刚派发过动作 → 记下时刻 */
     @Volatile private var lastSelfActionAt: Long = 0L
@@ -863,27 +821,9 @@ class DshAccessibilityService : AccessibilityService() {
     }
     fun lastSelfAction(): Long = lastSelfActionAt
 
-    /**
-     * AI 预期自己会产生一次触摸事件（派发手势前调用）。
-     * 用**计数**而非时间戳排除自身手势 —— 注入手势的事件到达晚于标记时间，
-     * 时间窗会漏掉它们（v1.2.56 修复）。
-     *
-     * 每个 credit 记录登记时刻：判定时只核销观察窗口内（since 之后）登记的那些，
-     * 窗口前的残留 credit 直接丢弃（见 interferedSince 的说明）。
-     */
-    private val selfTouchCredits = java.util.ArrayList<Long>()
-    fun expectSelfTouch() {
-        val now = System.currentTimeMillis()
-        synchronized(selfTouchCredits) {
-            // 防御性上限：正常流程下这里只有个位数；异常泄漏（派发失败没核销）时
-            // 不能让列表无限增长，保留最近 64 条足够覆盖任何并发窗口。
-            if (selfTouchCredits.size >= 64) selfTouchCredits.removeAt(0)
-            selfTouchCredits.add(now)
-        }
-    }
-
-    /** 当前待核销的自身触摸数（诊断用） */
-    fun pendingSelfTouches(): Int = synchronized(selfTouchCredits) { selfTouchCredits.size }
+    private val touches = TouchLedger()
+    fun expectSelfTouch() = touches.expect(System.currentTimeMillis())
+    fun pendingSelfTouches(): Int = touches.count()
 
     // ==================== 读屏 ====================
 
@@ -1491,19 +1431,19 @@ class DshAccessibilityService : AccessibilityService() {
     /** 截图串行锁（见 [screenshotBase64] 第 3 条）。 */
     private val shotLock = Any()
 
-    /** 屏幕上是否存在文本/描述包含 q 的节点（/wait 的服务端判定） */
-    fun screenContains(q: String): Boolean {
+    fun screenContains(q: String): Boolean = observeText(q) == true
+
+    internal fun observeText(q: String): Boolean? {
         val query = q.trim()
-        val root = rootInActiveWindow ?: return false
+        if (query.isEmpty()) return null
+        val root = rootInActiveWindow ?: return null
         var found = false
         fun walk(node: AccessibilityNodeInfo?) {
             if (found || node == null) return
+            if (runCatching { node.isPassword }.getOrDefault(false)) return
             val t = node.text?.toString()?.trim().orEmpty()
             val d = node.contentDescription?.toString()?.trim().orEmpty()
-            if (t.contains(query, true) || d.contains(query, true)) {
-                found = true
-                return
-            }
+            if (t.contains(query, true) || d.contains(query, true)) { found = true; return }
             for (i in 0 until node.childCount) walk(node.getChild(i))
         }
         walk(root)
@@ -2189,10 +2129,9 @@ class DshAccessibilityService : AccessibilityService() {
             .addStroke(GestureDescription.StrokeDescription(path2, 0, 320))
             .build()
         markSelfAction()
-        expectSelfTouch()
         // 两指一起画（v1.6.29）：缩放是两个动作，只画一个点看不出在缩放。
         runCatching { PointMarker.showPinch(this, cx, cy, startGap, endGap, 320L) }
-        return dispatchGesture(gesture, null, null)
+        return touches.dispatch(System.currentTimeMillis()) { dispatchGesture(gesture, null, null) }
     }
 
     /**
@@ -2413,12 +2352,11 @@ class DshAccessibilityService : AccessibilityService() {
         // 不打标记的话下一轮干预检测会把自己的动作误判成用户接管。
         // 同时**预期**一次触摸事件（计数核销比时间戳可靠：事件到达晚于标记）
         markSelfAction()
-        expectSelfTouch()
         // 把真正落点画出来（v1.6.27）：用户得知道 AI 到底点了哪里。
         // 画 jx/jy（抖动与钳制后的实际坐标）而不是原始 x/y。
         // 放在 dispatchGesture 之前：手势异步派发，等它回来再画就晚了。
         runCatching { PointMarker.show(this, jx, jy) }
-        return dispatchGesture(gesture, null, null)
+        return touches.dispatch(System.currentTimeMillis()) { dispatchGesture(gesture, null, null) }
     }
 
     /**
@@ -2464,12 +2402,11 @@ class DshAccessibilityService : AccessibilityService() {
         // TYPE_TOUCH_INTERACTION_START 但无 credit 可核销 → batch 的
         // abortOnInterference 误判"用户接管"、/batch 响应误报 userInterference。
         markSelfAction()
-        expectSelfTouch()
         // 把整条轨迹画出来（v1.6.29）：滑动只有「从哪到哪」说得清，
         // 画个点等于没说。画的是**实际采样点**（v1.6.31），弧线也如实呈现，
         // 不能画成直线 —— 用户看到的必须就是手指真走过的路。
         runCatching { PointMarker.showSwipe(this, SwipePath.flatten(pts), dur) }
-        return dispatchGesture(gesture, null, null)
+        return touches.dispatch(System.currentTimeMillis()) { dispatchGesture(gesture, null, null) }
     }
 
     /**
@@ -2529,10 +2466,9 @@ class DshAccessibilityService : AccessibilityService() {
             .addStroke(GestureDescription.StrokeDescription(path, dwell, dur))
             .build()
         markSelfAction()
-        expectSelfTouch()
         // 画真实轨迹（含弧线与抖动）：画成直线就与手势对不上了。
         runCatching { PointMarker.showSwipe(this, SwipePath.flatten(pts), dur) }
-        return dispatchGesture(gesture, null, null)
+        return touches.dispatch(System.currentTimeMillis()) { dispatchGesture(gesture, null, null) }
     }
 
     /** 长按（单点长时长 stroke） */
@@ -2543,10 +2479,9 @@ class DshAccessibilityService : AccessibilityService() {
             .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
             .build()
         markSelfAction()
-        expectSelfTouch()
         // 长按画「向内收的环」，与点击的扩散环区分开（v1.6.29）。
         runCatching { PointMarker.showHold(this, x, y, durationMs) }
-        return dispatchGesture(gesture, null, null)
+        return touches.dispatch(System.currentTimeMillis()) { dispatchGesture(gesture, null, null) }
     }
 
     /** 全局动作（back/home/recents/notifications/quick_settings/lock/screenshot/
@@ -2623,6 +2558,7 @@ class DshAccessibilityService : AccessibilityService() {
         append: Boolean = false,
         targetText: String? = null,
         displayId: Int? = null,
+        guard: () -> Unit = {},
     ): Boolean {
         val root = rootForDisplay(displayId) ?: return false
 
@@ -2637,6 +2573,7 @@ class DshAccessibilityService : AccessibilityService() {
 
         // 未聚焦时先请求焦点（否则 SET_TEXT 可能作用不到）
         if (!node.isFocused) {
+            guard()
             node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         }
 
@@ -2650,16 +2587,20 @@ class DshAccessibilityService : AccessibilityService() {
         val args = android.os.Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, finalText)
         }
+        guard()
         if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return true
 
         // ② 剪贴板 + 粘贴（SET_TEXT 不被支持时的回退）
-        return runCatching {
-            val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                as android.content.ClipboardManager
+        val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+            as? android.content.ClipboardManager ?: return false
+        try {
+            guard()
             cm.setPrimaryClip(android.content.ClipData.newPlainText("dsh", finalText))
-            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-            node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-        }.getOrDefault(false)
+        } catch (_: SecurityException) { return false }
+        guard()
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        guard()
+        return node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
     }
 
     /** 按文本/描述找到可编辑节点（输入框常以 hint 文本暴露） */
@@ -2713,7 +2654,7 @@ class DshAccessibilityService : AccessibilityService() {
      * @param forward true = 向下/向前滚动，false = 向上/向后
      * @return 找到时返回节点屏幕矩形；未找到返回 null
      */
-    fun scrollToFind(query: String, maxSwipes: Int = 8, forward: Boolean = true): Rect? {
+    fun scrollToFind(query: String, maxSwipes: Int = 8, forward: Boolean = true, guard: () -> Unit = {}): Rect? {
         val q = query.trim()
         if (q.isEmpty()) return null
 
@@ -2734,6 +2675,8 @@ class DshAccessibilityService : AccessibilityService() {
         val nearY = (vis.top + vis.height() * 0.78f).coerceIn(80f, (screenSize().second - 80).toFloat())
         val farY = (vis.top + vis.height() * 0.25f).coerceIn(80f, (screenSize().second - 80).toFloat())
         repeat(maxSwipes.coerceIn(1, 30)) {
+            if (Thread.currentThread().isInterrupted) return null
+            guard()
             // 时长传 0 = 按距离自动（v1.6.32），固定值是最容易被抓的指纹之一
             val ok = if (forward) dispatchSwipeHuman(cx, nearY, cx, farY, 0L)
             else dispatchSwipeHuman(cx, farY, cx, nearY, 0L)
@@ -2811,12 +2754,14 @@ class DshAccessibilityService : AccessibilityService() {
         quietMs: Long = 60L,
         stableReads: Int = 2,
         knownSignature: String? = null,
+        checkStop: () -> Unit = {},
     ): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         var last = knownSignature ?: ""
         var sameCount = if (knownSignature != null) 1 else 0
         var emptyReads = 0
         while (System.currentTimeMillis() < deadline) {
+            checkStop()
             val sig = treeSignature()
             if (sig.isEmpty()) {
                 // 节点树不可用（WebView 不暴露节点 / 自绘界面）：签名恒空，
@@ -3063,6 +3008,17 @@ class DshAccessibilityService : AccessibilityService() {
         val retries: Int = 0,
         /** 断言结果：null = 该步没配 assert；true/false = 断言通过/失败（v1.2.82） */
         val asserted: Boolean? = null,
+        /**
+         * 这一步是否**真的派发过**（v1.6.35）。
+         *
+         * 批次可能在中途被叫停：用户按了停止、或（abortOnInterference）他发现真人
+         * 接手屏幕。那种「还没走到这一步就中止」的记录也在结果列表里（便于定位
+         * 停在哪一步），但它**没有**产生过任何副作用 —— 桥接层把
+         * `executed` 计成「真正派发过的步数」而不是「列表长度」，正是靠这个字段。
+         */
+        val attempted: Boolean = true,
+        /** 本步的停止原因（v1.6.35）：中止/断言失败等；null = 正常跑完且成功。 */
+        val stopReason: String? = null,
     )
 
     /**
@@ -3096,237 +3052,54 @@ class DshAccessibilityService : AccessibilityService() {
          * 而不是跑完再报」。默认关闭，避免影响现有调用方。
          */
         abortOnInterference: Boolean = false,
-    ): List<StepResult> {
-        val results = mutableListOf<StepResult>()
-        var interferenceMark = System.currentTimeMillis()
-        steps.forEachIndexed { i, step ->
-            // v1.6.34：用户叫停/关掉允许后，正在跑的批次也必须立刻停 ——
-            // 原来只有桥的入口闸门挡新请求，批次里剩下的步骤照跑不误。
-            PhoneTask.shared().interruptReason()?.let { reason ->
-                results.add(StepResult(i, (step["type"] as? String).orEmpty(), false, "aborted: $reason"))
-                return results
+        since: Long = System.currentTimeMillis(),
+        deadline: Long = Long.MAX_VALUE,
+    ): List<StepResult> = app.dsh.mobile.engine.BatchRunner.run(
+        steps, stopOnError, deadline,
+        stop = {
+            when {
+                PhoneTask.shared().interruptReason() != null -> "aborted"
+                PhoneTask.shared().isPaused() -> "paused"
+                abortOnInterference && touches.interfered(since) -> "user_interference"
+                else -> null
             }
-            // v1.6.33：批次里每步之前也来一段不均匀停顿，与 /loop 保持一致 ——
-            // 整齐的固定间隔是比轨迹更便宜的一类机器特征。
-            HumanPace.pause(HumanPace.stepPauseMs())
-            val type = (step["type"] as? String).orEmpty()
-            val optional = step["optional"] == true
-            var ok = false
-            var detail = ""
-            var retries = 0
-            var asserted: Boolean? = null
-
-            // P2-5：执行**之前**就检查用户是否接管了屏幕（而不是跑完才报）
-            if (abortOnInterference && i > 0) {
-                val snap = interferenceSnapshot()
-                if (interferedSince(interferenceMark, snap.lastTouchAt)) {
-                    results.add(StepResult(i, type, false, "aborted: user touched the screen before this step"))
-                    return results
-                }
+        },
+        blocked = { step ->
+            val expected = step["expectPkg"] as? String
+            when {
+                expected != null && rootInActiveWindow?.packageName?.toString() != expected -> "foreground_changed"
+                step["type"] !in setOf("wait", "sleep", "idle") &&
+                    ProtectedPages.isProtectedFast(foregroundPackage(), titleBlob()) -> "protected_page"
+                else -> null
             }
-            interferenceMark = System.currentTimeMillis()
+        },
+        before = { HumanPace.pause(HumanPace.stepPauseMs()) },
+        progress = StatusOverlay::stepProgress,
+        after = { onAfterStep?.invoke(it) },
+        settle = { waitForIdle(settleMs, checkStop = it) },
+        verify = ::waitForText,
+        execute = { step, stop, guard -> executeStep(step, step["type"] as String, settleMs, stop, guard) },
+    )
 
-            // ── 重试与断言（v1.2.82，无障碍提案 P0-1）────────────────────────
-            // 提案原文：批次失败**不回滚** —— step 0 已产生副作用、step 1 失败中止后，
-            // 若盲目重跑会**执行两次**（转账/提交订单场景直接出事）。
-            //
-            // 因此：
-            //  · **非幂等步骤默认禁止重试**（tap/input/key/long_press 都可能产生副作用）；
-            //    要重试必须显式 `"idempotent": true` 声明它安全。
-            //  · `retry: {"times":N, "backoffMs":M}` 才启用重试；且**断言失败也重试**前
-            //    会先检查幂等性，避免"以为没生效其实已生效"导致重复提交。
-            //  · `assert: {"text":"已提交","gone":false,"timeoutMs":3000}` ——
-            //    跑完必须出现（或消失）指定文本才算成功，而不是"手势已派发"。
-            val idempotent = step["idempotent"] == true
-            val retryCfg = step["retry"] as? Map<*, *>
-            val maxRetries = if (retryCfg != null && idempotent) {
-                ((retryCfg["times"] as? Number)?.toInt() ?: 0).coerceIn(0, 5)
-            } else 0
-            val backoffMs = ((retryCfg?.get("backoffMs") as? Number)?.toLong() ?: 400L)
-                .coerceIn(0L, 5_000L)
-            val assertCfg = step["assert"] as? Map<*, *>
-
-            try {
-                ok = when (type) {
-                    "tap" -> {
-                        val text = step["text"] as? String
-                        val desc = step["desc"] as? String
-                        when {
-                            !desc.isNullOrBlank() -> tapDesc(desc)
-                            !text.isNullOrBlank() -> tapText(text)
-                            else -> {
-                                val x = (step["x"] as? Number)?.toFloat()
-                                val y = (step["y"] as? Number)?.toFloat()
-                                if (x != null && y != null) dispatchTap(x, y) else false
-                            }
-                        }
-                    }
-                    "long_press" -> {
-                        val x = (step["x"] as? Number)?.toFloat()
-                        val y = (step["y"] as? Number)?.toFloat()
-                        val ms = (step["durationMs"] as? Number)?.toLong() ?: 600L
-                        if (x != null && y != null) dispatchLongPress(x, y, ms) else false
-                    }
-                    "swipe" -> {
-                        val x1 = (step["x1"] as? Number)?.toFloat()
-                        val y1 = (step["y1"] as? Number)?.toFloat()
-                        val x2 = (step["x2"] as? Number)?.toFloat()
-                        val y2 = (step["y2"] as? Number)?.toFloat()
-                        val ms = (step["durationMs"] as? Number)?.toLong() ?: 300L
-                        if (x1 != null && y1 != null && x2 != null && y2 != null) {
-                            dispatchSwipe(x1, y1, x2, y2, ms)
-                        } else false
-                    }
-                    "input" -> {
-                        val t = step["text"] as? String ?: ""
-                        inputText(t, step["append"] == true, step["target"] as? String)
-                    }
-                    // ⚠️ v1.2.57：字段名**两种都接受**。用户实测踩坑：
-                    // 单条命令是 `scr key home`，照此写成 {"type":"key","key":"home"}
-                    // → 字段名不匹配 → ok:false → **整条 batch 中断**。
-                    // 宽进严出：key/action 任给其一即可，避免这类「文档没写清」的翻车。
-                    "key" -> performGlobalActionByName(
-                        ((step["action"] ?: step["key"]) as? String).orEmpty(),
-                    )
-                    "scroll_find" -> {
-                        // 字段名宽容：text/query 都接受（同类踩坑预防）
-                        val t = ((step["text"] ?: step["query"]) as? String) ?: ""
-                        val forward = step["back"] != true
-                        val maxSwipes = ((step["maxSwipes"] ?: step["max"]) as? Number)?.toInt() ?: 8
-                        val hit = scrollToFind(t, maxSwipes, forward)
-                        if (hit != null) {
-                            detail = "found at ${hit.centerX()},${hit.centerY()}"
-                            if (step["tap"] == true) dispatchTapRect(hit) else true
-                        } else false
-                    }
-                    "wait" -> {
-                        val t = ((step["text"] ?: step["query"]) as? String) ?: ""
-                        val gone = step["gone"] == true
-                        val timeout = (step["timeoutMs"] as? Number)?.toLong() ?: 5_000L
-                        if (t.isBlank()) { detail = "wait needs \"text\""; false }
-                        else waitForText(t, gone, timeout)
-                    }
-                    "idle" -> {
-                        val timeout = (step["timeoutMs"] as? Number)?.toLong() ?: settleMs
-                        waitForIdle(timeout)
-                    }
-                    "sleep" -> {
-                        Thread.sleep(((step["ms"] as? Number)?.toLong() ?: 500L).coerceIn(0L, 10_000L))
-                        true
-                    }
-                    else -> {
-                        // 未知步骤类型：把**收到的字段名**回给调用方，
-                        // 让 AI 一眼看出是拼写问题还是字段名不对（同类踩坑预防）
-                        detail = "unknown step type \"$type\"; fields=${step.keys.joinToString(",")}"
-                        false
-                    }
-                }
-            } catch (e: Exception) {
-                ok = false
-                detail = e.message.orEmpty()
-            }
-
-            // ── 断言校验（v1.2.82）：跑完必须满足条件才算成功 ────────────────
-            // 提案原文：「加 assert：跑完必须出现指定文本才算成功，而非'手势已派发'」。
-            // 手势派发成功 ≠ 界面真的响应了（这正是 ok:true 最误导人的地方）。
-            if (assertCfg != null) {
-                val aText = (assertCfg["text"] ?: assertCfg["query"]) as? String
-                if (!aText.isNullOrBlank()) {
-                    val aGone = assertCfg["gone"] == true
-                    val aTimeout = ((assertCfg["timeoutMs"] as? Number)?.toLong() ?: 3_000L)
-                        .coerceIn(200L, 15_000L)
-                    val passed = waitForText(aText, aGone, aTimeout)
-                    asserted = passed
-                    if (!passed && ok) {
-                        ok = false
-                        detail = "assert failed: text \"$aText\" ${if (aGone) "still present" else "not found"} within ${aTimeout}ms"
-                    } else if (passed && ok) {
-                        detail = "asserted: \"$aText\" ${if (aGone) "gone" else "present"}"
-                    } else if (passed && !ok) {
-                        // 断言通过、但步骤本身没成功（未知 type、点击找不到目标等）。
-                        // 旧实现此处不写任何说明，结果里就出现 `ok:false` 与 `asserted:true`
-                        // 并存且 detail 只有 "unknown step type"，读起来像自相矛盾。
-                        // 这里显式说明：asserted 描述的是**断言条件**，不代表该步执行成功。
-                        detail = "asserted: \"$aText\" ${if (aGone) "gone" else "present"}" +
-                            " (but this step did not succeed: ${detail.ifEmpty { "step failed" }})"
-                    }
-                }
-            }
-
-            // ── 重试（v1.2.82）：只对**幂等**步骤生效 ──────────────────────
-            // ⚠️ 这是 P0-1 的核心防线：非幂等步骤（tap 可能已提交订单、input 可能已发送）
-            // 若因"断言失败"就重跑，会**执行两次**。所以默认不重试，
-            // 必须显式 `"idempotent": true` 声明安全后才允许。
-            var attempt = 0
-            while (!ok && attempt < maxRetries) {
-                attempt++
-                retries = attempt
-                Thread.sleep(backoffMs)
-                // 重试前重新执行同一步（仅限幂等步骤）
-                ok = runCatching { executeStep(step, type, settleMs) }
-                    .getOrElse { detail = it.message.orEmpty(); false }
-                if (ok && assertCfg != null) {
-                    val aText = (assertCfg["text"] ?: assertCfg["query"]) as? String
-                    if (!aText.isNullOrBlank()) {
-                        val aGone = assertCfg["gone"] == true
-                        val aTimeout = ((assertCfg["timeoutMs"] as? Number)?.toLong() ?: 3_000L)
-                            .coerceIn(200L, 15_000L)
-                        val passed = waitForText(aText, aGone, aTimeout)
-                        asserted = passed
-                        if (!passed) { ok = false; detail = "assert failed after retry #$attempt" }
-                    }
-                }
-            }
-
-            // 失败但没有具体原因时，补一条通用提示（避免只有 ok:false 无法定位）
-            if (!ok && detail.isEmpty()) {
-                detail = when (type) {
-                    "tap" -> "no matching node (check the dump: exact label? still on screen?)"
-                    "input" -> "no editable field focused (tap the field first, or pass \"target\")"
-                    "key" -> "unknown action; use back|home|recents|notifications|quick_settings"
-                    "scroll_find" -> "not found after scrolling"
-                    else -> "step failed"
-                }
-            }
-            // 非幂等 + 配了重试意图 → 明确告知为何没重试（避免 AI 误以为已重试过）
-            if (!ok && retryCfg != null && !idempotent) {
-                detail += " | retry skipped: step is not marked \"idempotent\" (would risk running twice)"
-            }
-
-            results.add(StepResult(i, type, ok, detail, retries, asserted))
-
-            if (!ok && !optional) {
-                if (stopOnError) return results
-            }
-            // ⚡ 稳定等待只对「会改变界面」的步骤做（v1.2.58）：
-            //  · wait/idle/sleep 本身就是同步语义，自己已经等过了
-            //  · key（返回/主页）与 scroll_find 已经内置了等待或自带目标判定
-            //  · 非首步的 input 往往紧跟在同一界面，无需再等
-            // 只有 tap / long_press / swipe / input 需要「等它安静下来」。
-            // 这一步省掉后，10 步 batch 的固定开销约减半（~3.6s → ~1.8s）。
-            val needsSettle = ok && type in setOf("tap", "long_press", "swipe", "input")
-            if (needsSettle) {
-                // 稳定判定放宽到 2 轮 × 60ms（配合快路径，静止场景约 50ms 返回）
-                waitForIdle(settleMs, quietMs = 60L, stableReads = 2)
-            }
-            // 每步截图回调（放在稳定等待之后 = 截到「这一步做完后的界面」）
-            runCatching { onAfterStep?.invoke(i) }
-        }
-        return results
-    }
-
-    /**
-     * 执行单个批量步骤（v1.2.82 抽出，供重试复用）。
-     * 逻辑与 runBatch 内的 when(type) 一致；重试时直接再调它。
-     */
-    private fun executeStep(step: Map<String, Any?>, type: String, settleMs: Long): Boolean {
+    private fun executeStep(step: Map<String, Any?>, type: String, settleMs: Long, checkStop: () -> Unit, guard: () -> Unit): Boolean {
         return when (type) {
             "tap" -> {
                 val text = step["text"] as? String
                 val desc = step["desc"] as? String
+                val rid = step["rid"] as? String
                 when {
-                    !desc.isNullOrBlank() -> tapDesc(desc)
-                    !text.isNullOrBlank() -> tapText(text)
+                    rid != null || !desc.isNullOrBlank() || !text.isNullOrBlank() -> {
+                        val node = when {
+                            rid != null -> findNodeById(rid, exact = true)
+                            !desc.isNullOrBlank() -> findNodeByText(desc, byDesc = true)
+                            else -> findNodeByText(text!!)
+                        } ?: return false
+                        if (rid != null && (!node.isVisibleToUser || !node.isEnabled || node.isPassword ||
+                                (text != null && !node.text?.toString().equals(text, true)) ||
+                                (desc != null && !node.contentDescription?.toString().equals(desc, true)))) return false
+                        guard()
+                        tapNode(node)
+                    }
                     else -> {
                         val x = (step["x"] as? Number)?.toFloat()
                         val y = (step["y"] as? Number)?.toFloat()
@@ -3352,7 +3125,7 @@ class DshAccessibilityService : AccessibilityService() {
             }
             "input" -> {
                 val t = step["text"] as? String ?: ""
-                inputText(t, step["append"] == true, step["target"] as? String)
+                inputText(t, step["append"] == true, step["target"] as? String, guard = guard)
             }
             "key" -> performGlobalActionByName(
                 ((step["action"] ?: step["key"]) as? String).orEmpty(),
@@ -3361,19 +3134,19 @@ class DshAccessibilityService : AccessibilityService() {
                 val t = ((step["text"] ?: step["query"]) as? String) ?: ""
                 val forward = step["back"] != true
                 val maxSwipes = ((step["maxSwipes"] ?: step["max"]) as? Number)?.toInt() ?: 8
-                val hit = scrollToFind(t, maxSwipes, forward)
+                val hit = scrollToFind(t, maxSwipes, forward, guard)
                 if (hit != null) {
-                    if (step["tap"] == true) dispatchTapRect(hit) else true
+                    if (step["tap"] == true) { guard(); dispatchTapRect(hit) } else true
                 } else false
             }
             "wait" -> {
                 val t = ((step["text"] ?: step["query"]) as? String) ?: ""
                 if (t.isBlank()) false else waitForText(t, step["gone"] == true,
-                    (step["timeoutMs"] as? Number)?.toLong() ?: 5_000L)
+                    (step["timeoutMs"] as? Number)?.toLong() ?: 5_000L, checkStop)
             }
-            "idle" -> waitForIdle((step["timeoutMs"] as? Number)?.toLong() ?: settleMs)
+            "idle" -> waitForIdle((step["timeoutMs"] as? Number)?.toLong() ?: settleMs, checkStop = checkStop)
             "sleep" -> {
-                Thread.sleep(((step["ms"] as? Number)?.toLong() ?: 500L).coerceIn(0L, 10_000L))
+                app.dsh.mobile.engine.BatchRunner.batchPause(((step["ms"] as? Number)?.toLong() ?: 500L).coerceIn(0L, 10_000L), checkStop)
                 true
             }
             else -> false
@@ -3418,13 +3191,13 @@ class DshAccessibilityService : AccessibilityService() {
      *
      * 实现：保存上次的「标签@坐标」集合，本次对比后只回新增/消失的节点。
      */
-    private var lastDiffSnapshot: Set<String>? = null
+    private val diffBaseline = ScreenDiffBaseline()
 
     /** 当前屏的节点签名集合（供 diff 用） */
     private fun snapshot(): Set<String> {
         val out = HashSet<String>()
         fun walk(node: AccessibilityNodeInfo?) {
-            if (node == null || out.size >= MAX_NODES) return
+            if (node == null || node.isPassword || out.size >= MAX_NODES) return
             val r = Rect().also { node.getBoundsInScreen(it) }
             val t = node.text?.toString()?.trim().orEmpty()
             val d = node.contentDescription?.toString()?.trim().orEmpty()
@@ -3434,7 +3207,7 @@ class DshAccessibilityService : AccessibilityService() {
             }
             for (i in 0 until node.childCount) walk(node.getChild(i))
         }
-        walk(rootInActiveWindow)
+        walk(checkNotNull(rootInActiveWindow) { "no active window" })
         return out
     }
 
@@ -3442,26 +3215,21 @@ class DshAccessibilityService : AccessibilityService() {
      * 与上次快照对比，只返回变化。
      * @param reset true = 重新建立基线（首次调用）
      */
+    @Synchronized
     fun diffScreen(reset: Boolean = false): Pair<Set<String>, Set<String>> {
         val now = snapshot()
-        if (reset || lastDiffSnapshot == null) {
-            lastDiffSnapshot = now
-            return emptySet<String>() to emptySet()
-        }
-        val prev = lastDiffSnapshot!!
-        lastDiffSnapshot = now
-        val added = now - prev
-        val removed = prev - now
-        return added to removed
+        check(!Thread.currentThread().isInterrupted) { "diff cancelled" }
+        return diffBaseline.update(now, reset)
     }
 
     /** 等待文本出现/消失（批量步骤与 /wait 共用） */
-    fun waitForText(text: String, gone: Boolean, timeoutMs: Long): Boolean {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            val found = screenContains(text)
-            if (found != gone) return true
-            Thread.sleep(150)
+    fun waitForText(text: String, gone: Boolean, timeoutMs: Long, checkStop: () -> Unit = {}): Boolean {
+        val deadline = System.nanoTime() + timeoutMs.coerceIn(0, 60_000) * 1_000_000L
+        while (System.nanoTime() < deadline) {
+            checkStop()
+            val found = observeText(text)
+            if (BatchContract.matches(found, gone) && System.nanoTime() <= deadline) return true
+            Thread.sleep(100)
         }
         return false
     }

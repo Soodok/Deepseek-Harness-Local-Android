@@ -103,7 +103,13 @@ class MemoryDetailActivity : ThemedActivity() {
         findViewById<View>(R.id.btnMemLabel).setOnClickListener { showLabelDialog() }
         findViewById<View>(R.id.btnMemDelete).setOnClickListener { confirmDelete() }
         btnToggle.setOnClickListener { toggleState() }
-        btnTry.setOnClickListener { tryRun() }
+        btnTry.setOnClickListener {
+            app.dsh.mobile.ui.DshDialog(this@MemoryDetailActivity)
+                .message(R.string.fb_confirm_run)
+                .negative(R.string.action_cancel)
+                .positive(R.string.mem_btn_try) { tryRun() }
+                .show()
+        }
 
         if (memId.isBlank()) {
             // 正常入口不会走到这里；留个明确的出口而不是白屏。
@@ -112,6 +118,11 @@ class MemoryDetailActivity : ThemedActivity() {
             return
         }
         load()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        StatusOverlay.dismissPastActionForMemory()
     }
 
     override fun onDestroy() {
@@ -199,10 +210,10 @@ class MemoryDetailActivity : ThemedActivity() {
             }
             addView(iv)
         }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.mem_shots_title)
-            .setView(view)
-            .setPositiveButton(android.R.string.ok, null)
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.mem_shots_title)
+            .body(view)
+            .positive(R.string.ob_got_it)
             .show()
     }
 
@@ -223,7 +234,22 @@ class MemoryDetailActivity : ThemedActivity() {
         val arr = o.optJSONArray("steps")
         steps = arr?.length() ?: 0
         txtTitle.text = o.optString("title").ifBlank { intentText }
-        txtSub.text = getString(R.string.mem_item_sub, pkg, steps, hits, misses)
+        txtSub.text = buildString {
+            append(pkg).appendLine().append(ReplayUi.stats(this@MemoryDetailActivity, steps, hits))
+            val last = o.optLong("lastUsed")
+            if (last > 0) appendLine().append(getString(R.string.fb_last, ReplayUi.relativeTime(this@MemoryDetailActivity, last)))
+            val failure = o.optString("lastFailure")
+            if (failure.isNotEmpty()) {
+                appendLine().append(getString(ReplayUi.reason(failure)))
+                val at = o.optLong("lastFailureAt")
+                if (at > 0) append(" · ").append(ReplayUi.relativeTime(this@MemoryDetailActivity, at))
+            }
+        }
+        btnTry.isEnabled = !running && steps > 0 && state != MemoryEntryAdapter.STATE_DISABLED
+        val versions = o.optJSONArray("versions")
+        val history = findViewById<TextView>(R.id.btnMemRestore)
+        history.visibility = if (versions != null && versions.length() > 0) View.VISIBLE else View.GONE
+        history.setOnClickListener { if (versions != null) showHistory(versions) }
         MemoryEntryAdapter.applyBadge(this, txtState, state, pending)
         btnToggle.text = getString(
             if (state == MemoryEntryAdapter.STATE_DISABLED) R.string.mem_btn_enable
@@ -241,8 +267,55 @@ class MemoryDetailActivity : ThemedActivity() {
             val target = s.optString("targetText").ifBlank {
                 getString(R.string.mem_step_no_target)
             }
-            val line = action + " · " + target
-            boxSteps.addView(stepLine(getString(R.string.mem_step_line, i + 1, line), true))
+            val line = getString(ReplayUi.action(action)) + " · " + target
+            val row = stepLine(getString(R.string.mem_step_line, i + 1, line), true)
+            if (action in setOf("tap", "tap_text") && s.optString("targetViewId").isBlank() && s.optString("targetText").isNotBlank()) {
+                row.minHeight = dp(48)
+                row.gravity = android.view.Gravity.CENTER_VERTICAL
+                row.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, android.R.drawable.ic_menu_edit, 0)
+                row.setOnClickListener { editTarget(i, target) }
+            }
+            boxSteps.addView(row)
+        }
+    }
+
+    private fun editTarget(index: Int, current: String) {
+        val input = EditText(this).apply { setSingleLine(); setText(current); selectAll() }
+        app.dsh.mobile.ui.DshDialog(this@MemoryDetailActivity)
+            .title(R.string.fb_edit)
+            .body(input)
+            .negative(R.string.action_cancel)
+            .positive(R.string.action_save) {
+                val text = input.text.toString().trim()
+                if (text.isNotBlank() && text != current) changePath("patch", JSONObject().put("step", index).put("targetText", text))
+            }
+            .show()
+    }
+
+    private fun showHistory(versions: org.json.JSONArray) {
+        val items = (versions.length() - 1 downTo 0).mapNotNull { versions.optJSONObject(it) }.distinctBy { it.optInt("rev") }
+        val labels = items.map { "v" + it.optInt("rev") + " · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.optLong("at"))) }
+        app.dsh.mobile.ui.DshDialog(this@MemoryDetailActivity)
+            .title(R.string.fb_rollback)
+            .choices(labels, -1) { pos ->
+                val rev = items[pos].optInt("rev")
+                app.dsh.mobile.ui.DshDialog(this@MemoryDetailActivity)
+                    .message(getString(R.string.fb_confirm_restore, rev))
+                    .negative(R.string.action_cancel)
+                    .positive(R.string.fb_rollback) { changePath("rollback", JSONObject().put("rev", rev)) }
+                    .show()
+            }
+            .show()
+    }
+
+    private fun changePath(op: String, body: JSONObject) {
+        if (running) return
+        submit {
+            val reply = MemoryBridge.post("/memory/v2/" + op, body.put("id", memId).toString())
+            ui.post {
+                if (reply.ok) { txtRun.visibility = View.GONE; load() }
+                else toast(getString(R.string.fb_save_fail))
+            }
         }
     }
 
@@ -275,10 +348,10 @@ class MemoryDetailActivity : ThemedActivity() {
             setPadding(dp(24), dp(12), dp(24), dp(4))
             addView(input)
         }
-        md3Dialog()
-            .setTitle(R.string.mem_btn_label)
-            .setView(box)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+        app.dsh.mobile.ui.DshDialog(this@MemoryDetailActivity)
+            .title(R.string.mem_btn_label)
+            .body(box)
+            .positive(R.string.action_save) {
                 val next = input.text.toString().trim()
                 if (next.isBlank()) {
                     toast(getString(R.string.mem_label_empty))
@@ -286,7 +359,7 @@ class MemoryDetailActivity : ThemedActivity() {
                     commitLabel(next)
                 }
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -313,11 +386,11 @@ class MemoryDetailActivity : ThemedActivity() {
 
     private fun confirmDelete() {
         val name = txtTitle.text.toString()
-        md3Dialog()
-            .setTitle(R.string.mem_delete_title)
-            .setMessage(getString(R.string.mem_delete_msg, name))
-            .setPositiveButton(R.string.mem_btn_delete) { _, _ -> deleteNow() }
-            .setNegativeButton(android.R.string.cancel, null)
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.mem_delete_title)
+            .message(getString(R.string.mem_delete_msg, name))
+            .positive(R.string.mem_btn_delete, destructive = true) { deleteNow() }
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -380,14 +453,17 @@ class MemoryDetailActivity : ThemedActivity() {
         if (running) return
         running = true
         txtRun.visibility = View.VISIBLE
-        txtRun.text = getString(R.string.mem_btn_try)
+        btnTry.isEnabled = false
+        txtRun.setOnClickListener(null)
+        txtRun.text = getString(R.string.fb_running)
         submit {
             // 重放要逐步点击 + 每步后置校验，几十秒是正常量级，读超时给足。
             val body = JSONObject().put("id", memId).toString()
             val r = MemoryBridge.post("/memory/run", body, 120_000)
             ui.post {
                 running = false
-                txtRun.text = describeRun(r)
+                btnTry.isEnabled = state != MemoryEntryAdapter.STATE_DISABLED
+                showRun(r)
                 txtRun.visibility = View.VISIBLE
                 // 命中/失败计数被重放改写过，重新读一次才与统计口径一致。
                 load()
@@ -395,34 +471,37 @@ class MemoryDetailActivity : ThemedActivity() {
         }
     }
 
-    private fun describeRun(r: MemoryBridge.Reply): String {
-        if (r.unreachable) return getString(R.string.mem_offline)
-        if (r.code == 503) return getString(R.string.mem_run_no_service)
-        val o = r.json ?: return getString(
-            R.string.mem_run_failed,
-            r.body.take(120).ifBlank { r.code.toString() },
-        )
-        // 不给 id 之外的判定：桥回 fallback=true 表示档位不够，拒绝执行是有意为之。
-        if (!o.optBoolean("ok", false) && o.optBoolean("fallback", false)) {
-            return getString(R.string.mem_run_failed, o.optString("reason"))
+    private fun showRun(r: MemoryBridge.Reply) {
+        val o = r.json
+        val message = when {
+            r.unreachable -> R.string.fb_unknown
+            r.code == 503 -> R.string.mem_run_no_service
+            r.code == 409 -> R.string.fb_busy
+            r.code !in 200..299 -> R.string.fb_failed
+            o == null -> R.string.fb_unknown
+            else -> ReplayUi.summary(o)
         }
-        val arr = o.optJSONArray("steps")
-        val n = arr?.length() ?: 0
-        val sb = StringBuilder(getString(R.string.mem_run_title))
-        var okCount = 0
-        for (i in 0 until n) {
-            val s = arr?.optJSONObject(i) ?: continue
-            val target = s.optString("target").ifBlank {
-                getString(R.string.mem_step_no_target)
+        val failed = o?.optInt("failedAt", -1) ?: -1
+        val summary = if (failed >= 0) getString(R.string.fb_failure_at, failed + 1, getString(message)) else getString(message)
+        txtRun.text = summary
+        val results = o?.optJSONArray("steps") ?: return
+        if (results.length() == 0) return
+        val details = (0 until results.length()).mapNotNull { i ->
+            val step = results.optJSONObject(i) ?: return@mapNotNull null
+            val status = when (step.optString("status")) {
+                "ok" -> R.string.fb_done
+                "skipped" -> R.string.fb_skip
+                "blocked" -> R.string.fb_not_run
+                else -> ReplayUi.reason(step.optString("status"))
             }
-            val status = s.optString("status")
-            if (status == "ok") okCount++
-            sb.append('\n')
-            sb.append(getString(R.string.mem_run_line, i + 1, target, status))
+            getString(R.string.mem_run_line, i + 1, getString(ReplayUi.action(step.optString("action"))), getString(status))
         }
-        sb.append('\n')
-        sb.append(getString(R.string.mem_run_summary, okCount, n))
-        return sb.toString()
+        txtRun.text = summary + " · " + getString(R.string.fb_detail) + " ›"
+        txtRun.setOnClickListener { app.dsh.mobile.ui.DshDialog(this@MemoryDetailActivity)
+            .title(summary)
+            .message(details.joinToString("\n"))
+            .positive(R.string.ob_got_it)
+            .show() }
     }
 
     // ==================== 小工具 ====================
@@ -437,7 +516,7 @@ class MemoryDetailActivity : ThemedActivity() {
         runCatching { io.execute(task) }
     }
 
-    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    private fun toast(s: String) = notice(s)
 
     companion object {
         /** 记忆 id（GET /memory/v2/list 的 entries[].id）。 */

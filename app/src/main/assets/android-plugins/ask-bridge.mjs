@@ -12,14 +12,10 @@
  * 拿到答案后直接作为这次工具调用的结果返回 —— 对话流里既没有卡片也没有等待。
  *
  * ## 边界
- * 只在「允许 AI 操作」开着**且悬浮面板真的挂在屏幕上**时才接管（GET /task/allow、
- * GET /overlay/available）。无障碍服务没开 / 窗口被用户收起时面板压根不会画出来，
- * 此时接管等于把问题吞掉：用户什么都看不到，模型却白等 5 分钟。这两种情况一律
- * 立刻交回原生卡片。
+ * 只有用户允许操作、任务正在运行且悬浮窗服务可用时接管。窗口可以处于收起状态。
  *
  * ## 失败即让路
- * 拿不到 token / 桥不可达 / 用户超时没答 / 题目为空 —— 任何一步出问题都直接
- * `next()` 交回原生实现。接管是优化，**绝不能**变成「提问彻底不可用」。
+ * 桥不可达或题目为空时交回原生卡片。已展示的问题超时或被跳过时不重复提问。
  *
  * @module dsh-android-ask-bridge
  */
@@ -38,11 +34,54 @@ const ASK_TOOL = "ask_user_question";
 /** 轮询间隔：悬浮窗是人手点，250ms 足够快又不会把桥打满。 */
 const POLL_MS = 250;
 
-/** 等用户回答的上限。超过就交回原生实现，不把 agent 永久挂住。 */
+/**
+ * 兜底等待上限（毫秒）：只在拿不到可用 deadline 时用。
+ *
+ * 正常路径下每个调用的等待时长由引擎传进来的 `timeout`（秒）决定，
+ * 见 [deadlineFor]。这个常量只保证「绝不把 agent 永久挂住」这条底线。
+ */
 const WAIT_MS = 5 * 60 * 1000;
+
+/**
+ * 面板一侧的下限/上限（毫秒），与 PhoneAsk 的 coerceIn 保持一致。
+ *
+ * `PhoneAsk.kt:115` 把 deadline 夹在 [5_000, 30min]，所以从这里传进去的
+ * 值超出范围也不会照收 —— 夹在插件这一侧只是让「两边看到同一个数」这件事
+ * 在日志/诊断里可核对，而不是各算各的。
+ */
+const PANEL_MIN_MS = 5_000;
+const PANEL_MAX_MS = 30 * 60 * 1000;
+
+/** 超过面板 deadline 后还给面板留的余量：等它把 TIMEOUT 落定再取结果。 */
+const TIMEOUT_GRACE_MS = 1_500;
+
+/**
+ * 连续多少次读不到 /ask 就认定桥不可用。
+ *
+ * 桥是本地 127.0.0.1，抖一下不值得立刻放弃；但一直读不到还硬等下去，
+ * 就是把用户晾在那儿。3 次（约 750ms）足够区分「一时抖」与「真挂了」。
+ */
+const BRIDGE_MISS_LIMIT = 3;
+
+/** 引擎 `ask_user_question` 的「必须答」标记（秒）。 */
+const REQUIRED_TIMEOUT = -1;
 
 /** 回给模型的答案前缀：让模型一眼看出这是悬浮窗里答的。 */
 const ANSWER_PREFIX = "[用户通过悬浮窗回答] ";
+
+/** 超时（pending）时回给模型的说明前缀。 */
+const PENDING_PREFIX =
+  "[问题已投到悬浮窗，等待超时] 用户还没回答。问题仍可作答，请不要再重复提问同一内容。";
+
+/**
+ * 诊断日志。反馈 6cd379f931ee 里最关键的一句是「本次定位难的主因是全程无日志」，
+ * 所以接管链路的每个分叉都要留一行 —— 只写事件名与几个数，不写用户内容。
+ *
+ * @param {string} msg - 单行诊断信息。
+ */
+function diag(msg) {
+  try { console.log("[ask-bridge] " + msg); } catch { /* 宿主 console 不可用不影响提问 */ }
+}
 
 function token() {
   return process.env.DSH_BRIDGE_TOKEN || "";
@@ -81,16 +120,78 @@ async function allowedOn(signal) {
 }
 
 /**
- * 悬浮面板此刻能不能被拉起来。
+ * 此刻是否真的有任务在跑（GET /task 的 active）。
  *
- * 只看 `available`（无障碍服务在跑），**不能**要求窗口已经挂着：窗口平时是收起的，
- * 正是这次提问才要把它显示出来（POST /ask 会 resetHidden + show + 展开抽屉）。
- * 若在这里要求 `shown`，窗口不存在就永不接管 → 提问永远走不出悬浮层，
- * 两条规则会锁死（beta.124 实测踩到这个死锁）。
+ * ## 为什么还要这一道门（2026-12-13 反馈 6cd379f931ee，OPPO PLE110）
+ *
+ * 用户的症状：开着「允许 AI 操作」，在**普通对话**里提问，聊天里只有
+ * 「提问·等待回答」，没有选项卡片；等约 120 秒卡片才自己冒出来。
+ *
+ * 原判据只有 /task/allow。可那个开关是**粘性**的 —— 只要用过任意一次设备工具
+ * （点一下、截个图）就会被置 true 并一直留着。于是「允许过 AI 操作」被当成了
+ * 「现在正在让 AI 操作」，普通文字对话也被接管。
+ *
+ * 真正该问的是：「这一刻有没有任务在跑」。没有任务就没有悬浮窗的面板语境，
+ * 提问应该走原生卡片（那样也更快、更不容易丢）。
+ *
+ * @param {AbortSignal|undefined} signal - 调用方的取消信号。
+ * @returns {Promise<boolean>} true = 有在跑的任务。
+ */
+async function taskActive(signal) {
+  const r = await call("GET", "/task", undefined, signal);
+  return r.status === 200 && r.json && r.json.ok === true && r.json.active === true;
+}
+
+/**
+ * 把引擎的 `timeout`（秒）换算成面板的 `timeoutMs`（毫秒）。
+ *
+ * 引擎侧字段名就是 `timeout`，单位是**秒**，取值 -1 表示「必须答完再继续」
+ * （见 dsh-tool-ask-user 的 TIMED_WAIT_PARAMETER）。旧实现压根没读它，
+ * 面板于是永远吃 PhoneAsk 的默认 120 s —— 用户看到的就是「等两分钟才出现」。
+ *
+ * @param {object} args - 工具入参。
+ * @returns {{panelMs: number|undefined, waitMs: number}} 面板超时与插件等待上限。
+ */
+function deadlineFor(args) {
+  const raw = args && args.timeout;
+  if (raw === REQUIRED_TIMEOUT) {
+    // 「必须答」：不给面板设短 deadline，顶到面板允许的最大值。
+    return { panelMs: PANEL_MAX_MS, waitMs: PANEL_MAX_MS + TIMEOUT_GRACE_MS };
+  }
+  const secs = typeof raw === "number" && Number.isFinite(raw) ? raw : 0;
+  if (secs <= 0) {
+    // 没传或非法：按面板默认（PhoneAsk 的 120 s），插件多等一点余量。
+    return { panelMs: undefined, waitMs: WAIT_MS };
+  }
+  const panelMs = Math.min(Math.max(secs * 1000, PANEL_MIN_MS), PANEL_MAX_MS);
+  return { panelMs, waitMs: panelMs + TIMEOUT_GRACE_MS };
+}
+
+/**
+ * 悬浮窗此刻**能不能显示**。
+ *
+ * ## 为什么必须在接管前问这一句（2026-12-08 反馈，红魔 10 Air / beta.36）
+ *
+ * 用户的症状是「触发限时提问后，提问框和选项都不会弹出」。原来的判据只有
+ * `/task/allow`：开关开着就接管。可是开关开着**不等于**悬浮窗在 ——
+ * 无障碍服务可能被系统杀掉、被用户关掉、或从未授权。那种时候 POST /ask 照样
+ * 返 200、问题落进一个谁都看不见的 PhoneAsk，插件于是把这次提问接管走了，
+ * 原生卡片被 `next()` 跳过 —— 用户端看到的就是「点了没反应、什么都不弹」。
+ *
+ * 这比不接管更糟：既没看到悬浮窗，又丢了本来能用的卡片。
+ *
+ * 探法：POST /overlay 且 **op 为空**。真桥（AgentBridge.kt 的 overlay()）对空 op
+ * 不执行任何动作，只回 `available`（= StatusOverlay.isAvailable()，即无障碍服务
+ * 在不在），所以这条是纯查询、无副作用 —— 不会像 "show"/"expand" 那样动窗口。
+ *
+ * 读不到/答非 200 时一律当**不可用**：接管是锦上添花，宁可回落到原生卡片。
+ *
+ * @param {AbortSignal|undefined} signal - 调用方的取消信号。
+ * @returns {Promise<boolean>} true = 悬浮窗可用。
  */
 async function overlayReady(signal) {
-  const r = await call("GET", "/overlay/available", undefined, signal);
-  return r.status === 200 && r.json && r.json.ok === true && r.json.available === true;
+  const r = await call("POST", "/overlay", {}, signal);
+  return r.status === 200 && r.json && r.json.available === true;
 }
 
 /**
@@ -102,37 +203,60 @@ async function overlayReady(signal) {
  *
  * @returns {Promise<{answer: string, fromOption: boolean}|null>} 没答成返回 null。
  */
-async function askOne(question, signal) {
+async function askOne(question, signal, deadline) {
   const text = String((question && question.question) || "").trim();
   if (!text) return null;
   const rawOptions = Array.isArray(question && question.options) ? question.options : [];
   const options = rawOptions
     .map((o) => String((o && o.label) || o || "").trim())
     .filter((s) => s.length > 0);
-  const started = await call("POST", "/ask", { text, options, freeText: true }, signal);
+  // ★ 把面板超时一起送过去（2026-12-13 修复）：
+  // 不传的话面板固定 120 s，而插件自己等 300 s —— 两边对不上，
+  // 用户看到的就是「等两分钟卡片才自己冒出来」。
+  const askBody = { text, options, freeText: true };
+  if (typeof deadline.panelMs === "number") askBody.timeoutMs = deadline.panelMs;
+  const started = await call("POST", "/ask", askBody, signal);
   if (started.status !== 200 || !started.json || started.json.ok !== true) return null;
   // 提问已经挂上了 → 主动把悬浮窗抬到能看见它的档位（2026-11-26 反馈 65261bd4）。
   // 这一步是**兜底**：App 侧现在折叠态也轮询 /ask，本该自己升档；
   // 但万一轮询被系统掐掉（悬浮窗被隐藏/服务刚重连），让 bridge 也推一把，
   // 用户就不必自己猜「要点一下那颗球」。失败不致命，忽略即可。
   try { await call("POST", "/overlay", { op: "expand" }, signal); } catch { /* 拉起失败不影响提问本身 */ }
-  const deadline = Date.now() + WAIT_MS;
-  while (Date.now() < deadline) {
-    if (signal && signal.aborted) return null;
+  const until = Date.now() + deadline.waitMs;
+  let missed = 0;
+  while (Date.now() < until) {
+    if (signal && signal.aborted) return { kind: "cancelled" };
     await sleep(POLL_MS);
     const st = await call("GET", "/ask", undefined, signal);
-    if (!st.json || st.json.ok !== true) continue;
+    if (!st.json || st.json.ok !== true) {
+      // 桥自己坏了（非 200 / 非 JSON / ok:false）—— 这不是「用户没答」。
+      // 连续几次都读不到就认定桥不可用，交回原生实现，
+      // 绝不能让模型收到一个假的「正在等待」而实际谁也答不了。
+      missed++;
+      if (missed >= BRIDGE_MISS_LIMIT) return { kind: "error" };
+      continue;
+    }
     if (st.json.pending === true) continue;
-    // 已经不 pending 了：取一次答案。取到就是回答，取不到就是超时/取消。
+    // 已经不 pending 了：取一次答案。
     const res = await call("POST", "/ask/result", {}, signal);
-    const answer = res.json && typeof res.json.answer === "string" ? res.json.answer.trim() : "";
-    if (answer.length === 0) return null;
+    if (res.status !== 200 || !res.json || res.json.ok !== true) {
+      // 取答案这一步失败 = 桥坏了，同样不是「用户没答」。
+      return { kind: "error" };
+    }
+    const answer = typeof res.json.answer === "string" ? res.json.answer.trim() : "";
+    if (answer.length === 0) {
+      // 拿不到答案：要么用户没答（面板超时），要么用户选择了「不答」。
+      // 这两种都**不是**「桥挂了」，绝不能交回原生实现重问一遍
+      // —— 那正是 2026-12-13 反馈里「同一问题被问两次」的来源。
+      const st2 = res.json && res.json.state;
+      return { kind: st2 === "CANCELLED" ? "skipped" : "timeout" };
+    }
     // 桥上 fromOption=true 表示「点了选项胶囊」，false 表示「手打的字」。
     // 旧实现一律当字符串收，把这个区分丢掉了。
     const fromOption = res.json && res.json.fromOption === true;
-    return { answer, fromOption };
+    return { kind: "answered", answer, fromOption };
   }
-  return null;
+  return { kind: "timeout" };
 }
 
 /**
@@ -144,22 +268,78 @@ async function intercept(exec, next) {
     if (!exec || exec.name !== ASK_TOOL) return next();
     if (!token()) return next();
     if (!(await allowedOn(exec.signal))) return next();
-    if (!(await overlayReady(exec.signal))) return next();
+    // ★ 第二道门（2026-12-13 新增）：必须**此刻有任务在跑**。
+    //
+    // /task/allow 是粘性开关（用过任一设备工具就置 true 并留着），
+    // 拿它当「正在操作手机」会把普通对话一起接管 —— 那正是
+    // 反馈 6cd379f931ee 里「普通对话提问不出卡片」的根因。
+    if (!(await taskActive(exec.signal))) {
+      diag("task-idle: not intercepting");
+      return next();
+    }
+    // 悬浮窗不在就**不要**接管：否则问题会落进一个谁也看不见的面板，
+    // 而原生卡片被我们白白跳过（2026-12-08 反馈）。
+    if (!(await overlayReady(exec.signal))) {
+      diag("overlay-unavailable: not intercepting");
+      return next();
+    }
     const args = exec.arguments || {};
     const questions = Array.isArray(args.questions) ? args.questions : [];
     if (questions.length === 0) return next();
+    const deadline = deadlineFor(args);
+    diag("intercept: questions=" + questions.length +
+         " panelMs=" + (typeof deadline.panelMs === "number" ? deadline.panelMs : "default") +
+         " waitMs=" + deadline.waitMs);
     const pairs = [];
+    let timedOut = null;
     for (const q of questions) {
-      const got = await askOne(q, exec.signal);
-      // 只要有一题没答成，就整体交回原生实现：
-      // 半答半问会让模型拿到残缺答案，比不问更糟。
-      if (got === null) return next();
+      const got = await askOne(q, exec.signal, deadline);
+      if (got.kind === "answered") {
+        pairs.push({
+          id: String((q && q.id) || "").trim(),
+          question: String((q && q.question) || "").trim(),
+          answer: got.answer,
+          fromOption: got.fromOption,
+        });
+        continue;
+      }
+      // ★ 没答成时**不再** return next()（2026-12-13 修复）：
+      //
+      // 旧行为是交回原生实现，而原生实现会把同一个问题再问一遍 ——
+      // 用户看到「卡片等两分钟自己冒出来」且被问两次。
+      //
+      // 原生 output schema 本来就留了 `{pending:true, callId, message}` 这个分支
+      // （见 dsh-tool-ask-user 的 output.schema.oneOf[0]），专门表示
+      // 「前台等待到期，但问题仍然可以答，这不是 skip」。超时就该走它。
+      if (got.kind === "timeout") {
+        timedOut = timedOut || q;
+        break;
+      }
+      // ★ 桥坏了（error）：交回原生实现。这是 2026-12-08 那条教训的另一半 ——
+      // 接管失败绝不能变成「问不了」，哪怕面板里还留着一个已过期的提问。
+      if (got.kind === "error") return next();
+      // skipped（用户主动不答）与 cancelled（调用被取消）：这两种不是超时。
+      // 前者按 schema 语义是「用户完成了这一批、只是跳过了这一题」，
+      // 后者让路给原生（调用都已取消，重问没有意义）。
+      if (got.kind === "cancelled") return next();
       pairs.push({
         id: String((q && q.id) || "").trim(),
         question: String((q && q.question) || "").trim(),
-        answer: got.answer,
-        fromOption: got.fromOption,
+        answer: "",
+        fromOption: false,
       });
+    }
+    if (timedOut !== null) {
+      // 前台等待到期：问题仍可答，按原生手册的 pending 分支返回，不重问。
+      return {
+        isError: false,
+        value: {
+          pending: true,
+          callId: String(exec.callId || ""),
+          message: "等待用户回答超时；问题仍可在悬浮窗里作答，请勿重复提问同一内容。",
+        },
+        content: [{ type: "text", text: PENDING_PREFIX }],
+      };
     }
     const text = pairs
       .map((p) => "问：" + p.question + "\n答：" + p.answer)

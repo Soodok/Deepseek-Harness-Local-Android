@@ -7,13 +7,14 @@ void main() {
     expect(DshDisplaySize.compact.factor, 0.9);
     expect(DshDisplaySize.standard.factor, 1);
     expect(DshDisplaySize.relaxed.factor, 1.1);
-    expect(DshDisplaySize.fallback, DshDisplaySize.standard);
+    expect(DshDisplaySize.fallback, DshDisplaySize.compact);
   });
 
-  test('unknown and missing stored values fall back to standard', () {
+  test('missing sizes start compact, explicit settings keep their scale', () {
     expect(DshDisplaySize.fromWire('compact'), DshDisplaySize.compact);
     expect(DshDisplaySize.fromWire('relaxed'), DshDisplaySize.relaxed);
-    expect(DshDisplaySize.fromWire(null), DshDisplaySize.standard);
+    expect(DshDisplaySize.fromWire(null), DshDisplaySize.compact);
+    expect(DshDisplaySize.fromWire('standard'), DshDisplaySize.standard);
     expect(DshDisplaySize.fromWire(''), DshDisplaySize.standard);
     expect(DshDisplaySize.fromWire('huge'), DshDisplaySize.standard);
     // Old persisted values from the previous beta are not reinterpreted.

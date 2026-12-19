@@ -8,6 +8,7 @@ import '../chat_strings.dart';
 import 'accessibility_settings_pages.dart';
 import 'settings_background.dart';
 import 'settings_detail_pages.dart';
+import 'settings_ui.dart';
 
 const _channel = MethodChannel('app.dsh.mobile/native_chat');
 
@@ -48,7 +49,7 @@ class _SystemPermissionsPageState extends State<SystemPermissionsPage> {
 
   Future<void> _push(Widget page, {bool refreshOnReturn = false}) async {
     await Navigator.of(context)
-        .push<void>(MaterialPageRoute(builder: (_) => page));
+        .push<void>(SettingsPageRoute(builder: (_) => page));
     if (mounted && refreshOnReturn) await _model.refresh();
   }
 
@@ -210,6 +211,7 @@ class _SystemPermissionsPageState extends State<SystemPermissionsPage> {
       final proceed = await _confirm(
         context,
         id: 'root-continue',
+        danger: true,
         title: _text(context, '使用 Root 运行引擎', 'Run the engine as Root'),
         body: _text(
           context,
@@ -222,6 +224,7 @@ class _SystemPermissionsPageState extends State<SystemPermissionsPage> {
       final accepted = await _confirm(
         context,
         id: 'root-confirm',
+        danger: true,
         title: _text(context, '切换引擎运行身份', 'Change engine identity'),
         body: _text(
           context,
@@ -560,6 +563,7 @@ class _DeclaredPermissionsPageState extends State<_DeclaredPermissionsPage> {
     final accepted = await _confirm(
       context,
       id: 'declared-confirm',
+      danger: !granted,
       title: granted
           ? _text(context, '授予权限', 'Grant permission')
           : _text(context, '撤销权限', 'Revoke permission'),
@@ -799,7 +803,12 @@ class _PermissionView extends StatelessWidget {
             : Column(
                 children: [
                   if (model.busy) const LinearProgressIndicator(),
-                  Expanded(child: ListView(children: rows(data))),
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.only(bottom: SettingsSpace.xxl),
+                      children: groupSettingsRows(rows(data)),
+                    ),
+                  ),
                 ],
               ),
       );
@@ -840,9 +849,16 @@ class _PermissionScaffold extends StatelessWidget {
         child: SafeArea(
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
+              constraints: const BoxConstraints(
+                maxWidth: SettingsSpace.maxWidth,
+              ),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                padding: const EdgeInsets.fromLTRB(
+                  SettingsSpace.page,
+                  SettingsSpace.s,
+                  SettingsSpace.page,
+                  0,
+                ),
                 child: child,
               ),
             ),
@@ -936,27 +952,16 @@ Future<bool> _confirm(
   required String title,
   required String body,
   required String action,
-}) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: Text(title),
-        content: Text(body),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(_text(context, '取消', 'Cancel')),
-          ),
-          FilledButton(
-            key: _key(id),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(action),
-          ),
-        ],
-      ),
-    ) ??
-    false;
+  bool danger = false,
+}) => showSettingsConfirm(
+  context,
+  title: title,
+  message: body,
+  confirmLabel: action,
+  confirmKey: _key(id),
+  cancelLabel: _text(context, '取消', 'Cancel'),
+  danger: danger,
+);
 
 String _modeLabel(BuildContext context, Object? mode) => switch (mode) {
   'root' => 'Root',

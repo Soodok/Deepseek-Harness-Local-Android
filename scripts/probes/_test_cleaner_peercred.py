@@ -62,7 +62,7 @@ if body:
 # ---- C. 校验必须在 read 请求体之前 ----
 m_accept = re.search(r"SYS_accept4", nc)
 m_check = re.search(r"SYS_getsockopt", nc)
-m_read = re.search(r"SYS_read\s*,\s*cfd", nc)
+m_read = re.search(r"SYS_(?:read|recvmsg)\s*,\s*cfd", nc)
 ok("C1 accept / 校验 / read 三者顺序正确",
    bool(m_accept and m_check and m_read
         and m_accept.start() < m_check.start() < m_read.start()))

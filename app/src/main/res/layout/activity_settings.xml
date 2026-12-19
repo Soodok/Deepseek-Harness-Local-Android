@@ -51,7 +51,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="16dp"
                 android:layout_marginBottom="8dp"
                 android:paddingHorizontal="4dp"
                 android:text="@string/settings_section_personalization"
@@ -82,12 +82,12 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_theme"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -141,12 +141,12 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_native_chat"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -192,7 +192,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="16dp"
                 android:layout_marginBottom="8dp"
                 android:paddingHorizontal="4dp"
                 android:text="@string/settings_section_extension"
@@ -223,12 +223,12 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_package"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -288,12 +288,12 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_ext_android_tools"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -355,12 +355,12 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_puzzle"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -406,7 +406,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="16dp"
                 android:layout_marginBottom="8dp"
                 android:paddingHorizontal="4dp"
                 android:text="@string/settings_section_permission"
@@ -437,14 +437,14 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground"
                     android:clickable="true"
                     android:focusable="true">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_touch"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -492,12 +492,12 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_key"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -541,12 +541,12 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_touch"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -591,7 +591,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="16dp"
                 android:layout_marginBottom="8dp"
                 android:paddingHorizontal="4dp"
                 android:text="@string/settings_section_data"
@@ -622,12 +622,12 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_note"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -679,12 +679,12 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_restore"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -736,14 +736,14 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground"
                     android:clickable="true"
                     android:focusable="true">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_lan"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -790,12 +790,12 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_folder"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -846,7 +846,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="16dp"
                 android:layout_marginBottom="8dp"
                 android:paddingHorizontal="4dp"
                 android:text="@string/settings_section_network"
@@ -869,6 +869,20 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
+                <TextView
+                    android:id="@+id/rowRemoteHub"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/md3_item_two_line"
+                    android:paddingHorizontal="@dimen/md3_item_padding_h"
+                    android:gravity="center_vertical"
+                    android:background="?attr/selectableItemBackground"
+                    android:drawableStart="@drawable/ic_lan"
+                    android:drawableTint="?attr/colorOnSurfaceVariant"
+                    android:drawablePadding="@dimen/md3_item_gap"
+                    android:text="@string/remote_hub_title"
+                    android:textAppearance="?attr/textAppearanceBodyLarge"
+                    android:textColor="?attr/colorOnSurface" />
                 <LinearLayout
                     android:id="@+id/rowLanWeb"
                     android:layout_width="match_parent"
@@ -877,12 +891,12 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_lan"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -933,12 +947,12 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_terminal"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -983,7 +997,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="16dp"
                 android:layout_marginBottom="8dp"
                 android:paddingHorizontal="4dp"
                 android:text="@string/settings_section_system"
@@ -1014,12 +1028,12 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_export"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -1072,12 +1086,12 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_settings"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -1129,12 +1143,12 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_language"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -1174,8 +1188,8 @@
                         android:contentDescription="@null"
                         android:tint="?attr/dshIslandText" />
                 </LinearLayout>
-                <LinearLayout android:id="@+id/rowDeveloperOptions" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:minHeight="@dimen/md3_item_two_line" android:paddingHorizontal="@dimen/md3_item_padding_h" android:paddingVertical="14dp" android:layout_marginTop="1dp" android:background="?attr/selectableItemBackground" android:visibility="gone" android:clickable="true" android:focusable="true">
-                    <ImageView android:layout_width="@dimen/md3_icon_chip" android:layout_height="@dimen/md3_icon_chip" android:src="@drawable/ic_settings" android:contentDescription="@null" android:background="@drawable/bg_md3_icon_chip" android:padding="9dp" android:tint="?attr/colorPrimary"/>
+                <LinearLayout android:id="@+id/rowDeveloperOptions" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:minHeight="@dimen/md3_item_two_line" android:paddingHorizontal="@dimen/md3_item_padding_h" android:paddingVertical="16dp" android:layout_marginTop="1dp" android:background="?attr/selectableItemBackground" android:visibility="gone" android:clickable="true" android:focusable="true">
+                    <ImageView android:layout_width="@dimen/md3_icon_chip" android:layout_height="@dimen/md3_icon_chip" android:src="@drawable/ic_settings" android:contentDescription="@null" android:background="@drawable/bg_md3_icon_chip" android:padding="8dp" android:tint="?attr/colorPrimary"/>
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="@dimen/md3_item_gap" android:orientation="vertical">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/developer_options_title" android:textAppearance="?attr/textAppearanceBodyLarge" android:textColor="?attr/colorOnSurface"/>
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="@string/developer_options_sub" android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="?attr/colorOnSurfaceVariant"/>
@@ -1195,12 +1209,12 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_info"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
@@ -1245,12 +1259,12 @@
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/md3_item_two_line"
                     android:paddingHorizontal="@dimen/md3_item_padding_h"
-                    android:paddingVertical="14dp"
+                    android:paddingVertical="16dp"
                     android:background="?attr/selectableItemBackground">
                     <com.google.android.material.imageview.ShapeableImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_info"
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"

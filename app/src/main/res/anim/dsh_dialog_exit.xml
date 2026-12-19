@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  弹窗退场：原地溶解，不缩小、不回弹。
+  系统默认退场是「缩到 90% + 淡出」，前段几乎不透明、最后一两帧才消失，
+  看起来像突然没了；与新弹出的面板还会一缩一放地叠在一起。
+  这里只淡出，先快后慢，最后几帧已接近透明，不留「啪」的一下。
+-->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="200"
+    android:fromAlpha="1.0"
+    android:toAlpha="0.0"
+    android:interpolator="@android:interpolator/decelerate_cubic" />

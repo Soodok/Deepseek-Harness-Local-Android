@@ -86,12 +86,15 @@ class HostInfo {
         distro.toLowerCase().contains('alpine') ? 'DSH Alpine' : 'DSH Linux',
       'ssh_windows' => 'SSH Windows',
       'ssh_linux' => 'SSH Linux',
+      'remote' => runtimeReason,
       _ => '未知环境',
     };
   }
 
   String get runtimeDetail => runtimeMode == 'native_fallback'
       ? '兼容模式 · ' + runtimeReason
+      : runtimeMode == 'remote'
+      ? 'Remote Hub · $state'
       : (runtimeMode == 'linux' ? '本机 Linux 容器' : '本机 Android');
 }
 
@@ -201,6 +204,22 @@ class HostBridge {
                 'avatarUrl': profile.avatarUrl?.toString() ?? '',
               },
       );
+
+  static Future<bool> readModelPartnersAdDismissed() async {
+    try {
+      final raw = await _channel.invokeMethod<Object?>(
+        'readModelPartnersAdDismissed',
+      );
+      return raw is Map && raw['dismissed'] == true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  static Future<bool> writeModelPartnersAdDismissed(bool dismissed) =>
+      _open('writeModelPartnersAdDismissed', {'dismissed': dismissed});
 
   static Future<Map<Object?, Object?>?> consumeInitialSettings() async {
     try {
@@ -341,7 +360,9 @@ class HostBridge {
 
   static Future<String?> readSettingsIndexLayout() async {
     try {
-      final raw = await _channel.invokeMethod<Object?>('readSettingsIndexLayout');
+      final raw = await _channel.invokeMethod<Object?>(
+        'readSettingsIndexLayout',
+      );
       return raw is String ? raw : null;
     } on MissingPluginException {
       return null;
@@ -392,6 +413,19 @@ class HostBridge {
     } on PlatformException {
       return null;
     }
+  }
+
+  static Future<Map<String, String>> readHubDevices() async {
+    try {
+      return await _channel.invokeMapMethod<String, String>('readHubDevices') ??
+          {};
+    } on Object {
+      return {};
+    }
+  }
+
+  static Future<void> saveHubDevices(Map<String, String> devices) async {
+    await _open('saveHubDevices', {'devices': devices});
   }
 
   static Future<String?> readSessionDraft(String id) async {
@@ -614,7 +648,8 @@ class HostBridge {
   static Future<({String id, bool preferred})?> readInitialSessionId() async {
     try {
       final raw = await _channel.invokeMethod<Object?>('initialSession');
-      if (raw is String && raw.trim().isNotEmpty) return (id: raw, preferred: false);
+      if (raw is String && raw.trim().isNotEmpty)
+        return (id: raw, preferred: false);
       if (raw case {'preferred': String id} when id.trim().isNotEmpty) {
         return (id: id, preferred: true);
       }
@@ -634,8 +669,12 @@ class HostBridge {
     final report = ++_sessionReport;
     sharedFilesFor.value = null;
     try {
-      final raw = await _channel.invokeMethod<Object?>('setSession', {'sessionId': sessionId});
-      if (report == _sessionReport && raw is Map && raw['sharedFiles'] == sessionId) {
+      final raw = await _channel.invokeMethod<Object?>('setSession', {
+        'sessionId': sessionId,
+      });
+      if (report == _sessionReport &&
+          raw is Map &&
+          raw['sharedFiles'] == sessionId) {
         sharedFilesFor.value = sessionId;
       }
       return raw == true || raw is Map;

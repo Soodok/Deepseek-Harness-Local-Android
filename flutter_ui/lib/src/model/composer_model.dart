@@ -12,6 +12,17 @@ enum ComposerPermission {
   final String description;
 }
 
+enum OfficialModelSource {
+  account('deepseek-account', 'DeepSeek 账号'),
+  apiKey('deepseek-official', 'DeepSeek API Key');
+
+  const OfficialModelSource(this.id, this.label);
+  final String id, label;
+
+  static OfficialModelSource? fromId(String id) =>
+      values.where((source) => source.id == id).firstOrNull;
+}
+
 class ComposerModel {
   const ComposerModel(
     this.id,
@@ -19,6 +30,7 @@ class ComposerModel {
     this.description, {
     this.efforts = const [],
     this.group,
+    this.providerId,
     this.defaultEffort,
   });
   final String id;
@@ -29,6 +41,7 @@ class ComposerModel {
   /// The provider group the engine lists this model under, when it groups
   /// its catalog.
   final String? group;
+  final String? providerId;
 
   /// The effort the engine uses when none is chosen.
   final String? defaultEffort;

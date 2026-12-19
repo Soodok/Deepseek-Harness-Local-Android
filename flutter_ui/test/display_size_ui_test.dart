@@ -121,6 +121,16 @@ Size _paintedSize(WidgetTester tester, Finder finder) {
 }
 
 void main() {
+  testWidgets('first launch uses compact without overwriting a later preference', (tester) async {
+    final harness = _Harness(saved: null);
+    harness.install(tester);
+    await tester.pumpWidget(const DshApp(preview: true));
+    await _settle(tester);
+    expect(_scope(tester).factor, 0.9);
+    expect(harness.writes, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('a stored compact size is applied to the whole app on start', (
     tester,
   ) async {
@@ -153,14 +163,14 @@ void main() {
     harness.install(tester);
     await tester.pumpWidget(const DshApp(preview: true));
     await _settle(tester);
-    // The user picks compact while the stored read is still in flight.
-    _scope(tester).onChanged!(DshDisplaySize.compact);
+    // Pick standard while the stored read is still in flight.
+    _scope(tester).onChanged!(DshDisplaySize.standard);
     await tester.pump();
-    expect(_scope(tester).size, DshDisplaySize.compact);
+    expect(_scope(tester).size, DshDisplaySize.standard);
     gate.complete();
     await _settle(tester);
-    expect(_scope(tester).size, DshDisplaySize.compact);
-    expect(harness.writes, ['compact']);
+    expect(_scope(tester).size, DshDisplaySize.standard);
+    expect(harness.writes, ['standard']);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

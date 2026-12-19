@@ -74,12 +74,12 @@
     <string name="ob_priv_root">Root</string>
     <string name="ob_priv_root_desc">引擎整体以 root 启动，可全盘操作（高危）</string>
     <string name="ob_cap_root_checking">检测中…</string>
-    <string name="ob_cap_root_present">✔ 检测到 Root（su）</string>
-    <string name="ob_cap_root_absent">⚠ 未检测到 Root（su）——Root 模式将无法提升引擎</string>
+    <string name="ob_cap_root_present">已检测到 Root（su）</string>
+    <string name="ob_cap_root_absent">未检测到 Root（su），Root 模式暂不可选</string>
     <string name="ob_priv_root_gray_hint">未检测到 su，无法启用 Root 模式</string>
-    <string name="ob_cap_shizuku_present">✔ Shizuku 已授权</string>
+    <string name="ob_cap_shizuku_present">Shizuku 已授权</string>
     <string name="ob_cap_shizuku_request">● Shizuku 运行中，正在请求授权…请在弹窗中允许</string>
-    <string name="ob_cap_shizuku_absent">⚠ Shizuku 未运行——请先打开 Shizuku 应用启动服务</string>
+    <string name="ob_cap_shizuku_absent">Shizuku 未运行：需要时先打开 Shizuku 应用启动服务</string>
     <string name="ob_start">开始使用</string>
     <string name="ob_priv_root_warn_title">高危确认（1/2）</string>
     <string name="ob_priv_root_warn">Root 模式会让引擎以 root 身份运行，可能破坏当前运行环境、丢失会话或工作区数据。\n\n是否继续？</string>
@@ -646,7 +646,7 @@
     <string name="overlay_ask_send">发送</string>
     <string name="overlay_ask_dismiss">不答</string>
     <string name="splash_preparing">正在准备运行环境…</string>
-    <string name="splash_tagline">DeepSeek Harness now in your pocket</string>
+    <string name="splash_tagline">DeepSeek Harness，就在你的口袋里</string>
     <string name="splash_starting">正在启动引擎…</string>
     <string name="splash_loading">正在加载界面…</string>
     <string name="splash_hint">请稍等几秒…</string>
@@ -728,6 +728,10 @@
     <string name="setting_self_check_sub">检查运行时、存储、软链、插件与配置，能修的自动修好</string>
     <string name="self_check_running">正在检查…</string>
     <string name="self_check_ok">全部检查通过</string>
+    <string name="self_check_incomplete">部分检查未完成</string>
+    <string name="full_repair_recheck">复检未完成，请在引擎启动后重新体检</string>
+    <string name="linux_err_node_version">Node %1$s 不满足引擎要求（%2$s），请修复 Linux 依赖。</string>
+    <string name="linux_err_need_ca">Linux 缺少 CA 证书，请修复 Linux 依赖。</string>
     <string name="self_check_issues">发现 %1$d 个问题，已修复 %2$d 个</string>
     <string name="recover_confirm_yes">恢复</string>
     <string name="setting_export_data">导出数据</string>
@@ -881,7 +885,7 @@
     <string name="pet_pack_source_sub">资源仓库 index.json 地址</string>
     <string name="pet_pack_delete">删除</string>
     <string name="pet_size">桌宠大小</string>
-    <string name="pet_size_value">%1$d dp</string>
+    <string name="pet_size_value">%1$d%%</string>
     <string name="pet_size_hint">大档位更吃内存；超出屏幕时按屏幕收缩</string>
     <string name="pet_menu_actions">动作</string>
     <string name="pet_test_bubble">测试气泡</string>
@@ -1378,8 +1382,12 @@
     <string name="ob_caps_pos_fmt">第 %1$d / %2$d 组</string>
     <string name="ob_caps_total_fmt">已允许 %1$d / %2$d 项</string>
     <string name="ob_caps_chip_fmt">已允许 %1$d/%2$d</string>
-    <string name="ob_caps_recommend">开启推荐的 6 项</string>
-    <string name="ob_caps_recommend_hint">推荐只开：设备状态、传感器、剪贴板、设备控制、定时提醒、发送通知。只新增允许，不重置你已选的。</string>
+    <string name="ob_caps_recommend">开启推荐的 6 项能力</string>
+    <string name="ob_caps_recommend_hint">· 设备状态、传感器：电量、网络、亮度等，只读
+· 剪贴板：读取与写入
+· 设备控制：切换 Wi-Fi、蓝牙、音量
+· 定时提醒、发送通知：需要系统授权，会弹出授权框
+只新增允许，不会重置你已经选过的。</string>
     <string name="ob_caps_note">敏感能力需单独开启；录屏、安装等个别操作还要系统确认。以后可在「设置 → 权限」逐项修改。</string>
     <string name="ob_caps_recommended_toast">已开启推荐的 6 项，其他选择保持不变</string>
     <string name="ob_caps_domain_env">设备环境</string>
@@ -2134,4 +2142,39 @@
     <string name="ext_filter_show_all">显示全部</string>
     <string name="ext_filter_title">按分类筛选</string>
     <string name="native_session_handoff_failed">未能打开该会话，请从会话列表选择。</string>
+    <!-- 引导完成后的就地等待页（UI 改造） -->
+    <string name="ob_wizard_done">完成</string>
+    <string name="ob_wait_title_starting">正在准备</string>
+    <string name="ob_wait_title_ready">准备就绪</string>
+    <string name="ob_wait_sub_login">引擎就绪后，直接在这里登录 DeepSeek 账号。</string>
+    <string name="ob_wait_sub_key">API key 会在引擎启动时写入，完成后即可开始对话。</string>
+    <string name="ob_wait_sub_other">引擎就绪后，可以直接在这里添加其他服务商。</string>
+    <string name="ob_wait_sub_later">模型可以稍后在 设置 → 模型 中配置。</string>
+    <string name="ob_wait_starting">正在启动…</string>
+    <string name="ob_wait_enter_now">先进入，后台继续启动</string>
+    <string name="ob_wait_failed">引擎没有启动成功，可在维护中重试并查看日志。</string>
+    <string name="ob_wait_ready">✓ 引擎已就绪</string>
+    <string name="ob_wait_enter">开始使用</string>
+    <string name="ob_wait_signin">去浏览器登录</string>
+    <string name="ob_wait_signin_opening">正在打开浏览器登录页，完成后回到这里。</string>
+    <string name="ob_wait_signed_in">✓ 已登录</string>
+    <string name="ob_wait_key_present">✓ 已保存 API key</string>
+    <string name="ob_wait_connected">✓ 已连接 DeepSeek</string>
+    <string name="ob_wait_signin_incomplete">还没有完成登录。</string>
+    <string name="ob_wait_signin_pending">正在等待浏览器完成登录…</string>
+    <string name="ob_wait_signin_unknown">暂时无法确认登录状态。</string>
+    <string name="ob_wait_signin_again">重新打开浏览器</string>
+    <string name="ob_wait_signin_retry">重新确认</string>
+    <string name="ob_wait_add_provider">去添加服务商</string>
+    <string name="ob_wait_key_saved">API key 已保存，首次对话时验证。</string>
+    <string name="ob_wait_later_hint">之后可在 设置 → 模型 中配置。</string>
+    <string name="ob_wait_caps_blocked">%1$s 需要系统授权，暂未开启，可在 设置 → 权限 中开启。</string>
+    <string name="action_apply">应用</string>
+    <string name="action_save">保存</string>
+    <string name="action_allow">允许</string>
+    <string name="setting_display_size" formatted="false">显示大小</string>
+    <string name="setting_display_size_sub" formatted="false">设置页、对话界面和引导页的文字与控件大小</string>
+    <string name="display_size_compact" formatted="false">紧凑 · 90%</string>
+    <string name="display_size_standard" formatted="false">标准 · 100%</string>
+    <string name="display_size_relaxed" formatted="false">宽松 · 110%</string>
 </resources>

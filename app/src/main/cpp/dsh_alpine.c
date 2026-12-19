@@ -88,6 +88,8 @@
 #ifndef PATH_MAX
 #define PATH_MAX 4096
 #endif
+static void cache_drop(void);   // R60：符号链接解析缓存失效（定义在文件后部）
+static int  rcache_off(void);   // R60：DSH_RCACHE=0 时绕过缓存（A/B 对照）
 
 // ============================================================================
 // 架构抽象层（原作者只支持 aarch64；为在 x86_64 模拟器上验证而抽象）
@@ -131,9 +133,8 @@
 
 static void find_stub(void);
 static long loader_probe(const char *gpath);
-static int guest_abs_path(long dfd, const char *path, char *out);
-static int ldr_rel_target(const char *linkpath_in, const char *target, char *out);
 static long resolve_in_rootfs(const char *in, char *out);
+static int guest_abs_path(long dfd, const char *path, char *out);
 static int guest_resolve_follow(const char *in, char *out, int follow_last);
 // open 的 O_NOFOLLOW 与 struct stat::st_mode 偏移是架构相关的（asm-generic vs x86_64）
 #if defined(DSH_ARCH_AARCH64)
@@ -143,6 +144,7 @@ static int guest_resolve_follow(const char *in, char *out, int follow_last);
 #define LDR_O_NOFOLLOW  0x20000     /* 0400000 */
 #define LDR_ST_MODE_OFF 24          /* st_dev, st_ino, st_nlink(8), st_mode */
 #endif
+
 static int is_proc_self_exe(const char *p);
 long loader_preload(const char *gpath, char **gargv, char **genvp, int full);
 
@@ -211,6 +213,7 @@ static void ldr_log1(const char *tag, long v, int base) {
     b[k++] = (char)10;
     raw6(SYS_write, 2, (long)b, k, 0, 0, 0);
 }
+static int g_dbg; /* tentative definition；真正的赋值在 ldr_main 里 */
 static void ldr_log2(const char *tag, long v1, const char *mid, long v2) {
     char b[160]; int k = 0;
     while (*tag && k < 60) b[k++] = *tag++;
@@ -277,39 +280,37 @@ static int ldr_sigaction_sigsys(void (*h)(int, void *, void *)) {
     return (int)raw6(SYS_rt_sigaction /*SYS_rt_sigaction*/, 31 /*SIGSYS*/, (long)sa, 0, 8, 0, 0);
 }
 
-// ★启动时把信号状态复位成 Linux 进程的干净默认。
+// ★忽略 TTY 作业控制类信号（v0.1.23）。
 //
-// Android 的 zygote 给 App 进程装了一套非默认信号状态：实测 App 的
-// SigBlk=0000000080001204（SIGQUIT/SIGUSR1/SIGPIPE 被阻塞）、SigIgn=1001
-// （SIGHUP/SIGPIPE 被忽略）。这些状态被容器里的 guest 原样继承 ——
-//   · python 的 SIGUSR1 处理器装上了却永远不触发（信号在掩码里）；
-//   · bash 的 `trap ... USR1` 同样收不到；
-//   · 写已关闭管道不会按默认动作终止（SIGPIPE 被忽略 → 变成 EPIPE 报错）；
-//   · 对后台进程 kill -HUP 不会让它退出。
-// 对「非常规操作」（信号驱动调度、nohup、守护进程、管道工具）都是真实缺陷。
-// 这里在 ldr_entry 最早处清空掩码并把 1..64（除 SIGKILL/SIGSTOP/SIGSYS）
-// 处置复位为 SIG_DFL；SIGSYS 留给我们自己的 handler，后续再安装。
-static void ldr_setpgid_self(void) {
-    // ★容器 loader 必须有自己的进程组：进程组由 App 主进程 fork 而来时与宿主共享
-    // （实测 app pid 1655 的 pgrp=390、sid=0，即 init 的会话），guest 一个
-    //   kill(0, SIGTERM) / kill(-pgrp) 就会波及宿主 App 整组。
-    // 放到首次启动最前面（filter 装上前），之后 fork 的子进程继承该 pgrp。
-    raw6(SYS_setpgid, 0, 0, 0, 0, 0, 0);
-}
-
+// 症状：交互终端里执行任何外部命令后出现 `[1]+ Stopped`，此后输入只回显不执行。
+//
+// 取证（模拟器 x86_64 最终包）：被停进程 /proc/<pid>/syscall 是
+//   16(ioctl) 0x5410(TIOCSPGRP)，/proc/<pid>/wchan 是 do_signal_stop
+//   → 作业在把前台进程组交还 shell 时收到 SIGTTOU 而停止。
+//   ps 里 shell 是 S<s+、作业是 T<；同一会话 `set +m` 后连续 18 条外部命令
+//   0 次 Stopped（但 bash 的 -i 会重新打开 monitor，profile 里设不住）。
+//
+// 为什么在 loader 里做、而不是只改 PTY 启动处：bash 会为作业重置信号处置，
+//   只设一次不足以覆盖后续 fork；这里同时做两件事 ——
+//   (1) loader 启动时把这三个信号设成 SIG_IGN（忽略态由 fork/exec 继承）；
+//   (2) 拦住 guest 对这三个信号的 rt_sigaction，直接回 0，不让它改回默认。
+// 与 SIGSYS 的处理方式同源（见 rt_sigaction 分支里的说明）。
+// 代价：Ctrl-Z 不再挂起作业。本 runtime 没有真正的终端前台语义，
+//   用户要停就关终端，这个交换是值得的。
+// 信号号在 x86_64 与 aarch64 上一致：TSTP=20 TTIN=21 TTOU=22。
 static void ldr_reset_signals(void) {
     unsigned long empty = 0;
-    raw6(SYS_rt_sigprocmask /*SIG_SETMASK*/, 2, (long)&empty, 0, 8, 0, 0);
+    raw6(SYS_rt_sigprocmask, 2 /*SIG_SETMASK*/, (long)&empty, 0, 8, 0, 0);
     char sa[256];
     for (long sig = 1; sig <= 64; sig++) {
-        if (sig == 9 /*SIGKILL*/ || sig == 19 /*SIGSTOP*/ || sig == 31 /*SIGSYS*/) continue;
+        if (sig == 9 || sig == 19 || sig == 31) continue;
         ldr_memset(sa, 0, sizeof(sa));
         raw6(SYS_rt_sigaction, sig, (long)sa, 0, 8, 0, 0);
     }
-    // ★TSTP/TTIN/TTOU 必须忽略（与 dsh-linux-runtime v0.1.23 同源）：
-    //   本运行器没有真正的前台进程组语义；交互 shell 执行外部命令后，bash
-    //   把前台进程组交还会触发 SIGTTOU，整个作业立刻 Stopped。
-    //   忽略态由 fork/exec 继承；rt_sigaction 分支也会静默拒绝 guest 改回。
+}
+
+static void ldr_ignore_job_signals(void) {
+    char sa[256];
     ldr_memset(sa, 0, sizeof(sa));
     *(unsigned long *)(sa + 0) = 1UL;   // SIG_IGN
     raw6(SYS_rt_sigaction, 20 /*SIGTSTP*/, (long)sa, 0, 8, 0, 0);
@@ -337,6 +338,8 @@ static void ensure_rootfs_fd(void);  // fwd decl
 static volatile long g_hits, g_execs;
 // [prof] 按 syscall 号分桶计数（仅用于性能分析，编译后在退出时打印）
 static volatile long g_nr_cnt[512];
+// R44：落到 default 分支（未写 case，直接透传）的 syscall 计数 —— 这才是「缺口」
+static volatile long g_pthru_nr[512];
 // 守卫命中统计：重入守卫把某个 syscall 直接判成 -EPERM 的次数。
 // 正常情况恒为 0 —— 一旦非 0，说明外层 seccomp 拦了我们重发的某个
 // syscall（历史上依次是 poll(7)、select(23)、fork(57)，都已在上面
@@ -515,6 +518,193 @@ static int cleaner_probe_and_adopt(const char *pname, int plen) {
     return 0;
 }
 
+// ★freestanding 环境没有 strncmp/strchr（本文件只自带 memcpy/memset/strlen），
+//   这一小段协议代码自己实现，避免为两个函数引入 libc 依赖。
+static int cp_ncmp(const char *a, const char *b, int n) {
+    for (int i = 0; i < n; i++) {
+        if ((unsigned char)a[i] != (unsigned char)b[i]) return 1;
+        if (!a[i] || !b[i]) return 0;
+    }
+    return 0;
+}
+static const char *cp_chr(const char *s, int c) {
+    for (;; s++) {
+        if (*s == (char)c) return s;
+        if (!*s) return 0;
+    }
+}
+
+// ================= cleaner 协议：把 fd 送过 cleaner 边界（SCM_RIGHTS） =================
+//
+// ★为什么必须做（R8 根因，2026-12-08 定案）：
+//   bionic 程序由 cleaner 代跑（loader 自己的 seccomp filter 会让 linker64 死在第一个
+//   trap）。而 cleaner 是 loader **启动时就 fork 出来的兄弟进程**，调用方在 exec 前
+//   打开的 fd（init 注入的 ANDROID_SOCKET_tombstoned / _crash / _intercept 等）
+//   **从来没到过 cleaner**。
+//
+//   实测：桩进程建了 fd 9 并 setenv("ANDROID_SOCKET_tombstoned","9")，桩自己 exec 成
+//   toybox 时 /proc/self/fd 里 fd 9 还在；同一变量交给 tombstoned（bionic）后，
+//   它认的 fd 9 在 cleaner 里根本不存在 → android_get_control_socket 返回 -1
+//   → `failed to get socket from init` → SIGABRT。
+//
+// ★为什么不能靠「继承」：POSIX 的 fd 只在 fork/exec 的**父子**链上继承。cleaner 与
+//   请求方是兄弟，兄弟之间没有任何 fd 关系。要把 fd 给兄弟，只能用 SCM_RIGHTS。
+//
+// ★为什么不动文本协议：文本段（path/argv/env）保持原样，fd 走 control 数据。
+//   cleaner 侧要往哪个号上装 fd，由它自己扫同一个 env 数组得出（与发送侧同一套
+//   规则、同一个顺序），因此协议里不需要额外记 FDNUM。
+
+#define CP_MAX_FDS 16
+
+struct cp_iovec { void *base; unsigned long len; };
+struct cp_msghdr {
+    void *name; unsigned long namelen;
+    struct cp_iovec *iov; unsigned long iovlen;
+    void *control; unsigned long controllen;
+    int flags;
+};
+struct cp_cmsghdr { unsigned long len; int level; int type; };
+
+// 扫 env 得到「要装到哪些 fd 号」。发送侧与接收侧**必须用同一套规则与顺序**。
+//   ANDROID_SOCKET_<name>=<fd>   —— 与 Android init 的约定一致
+//   DSH_PASS_FDS=<n>[,<n>...]    —— 显式扩展（非 socket 的 fd）
+// validate=1 时额外确认 fd 在本进程里有效（发送侧用；接收侧还没有这些 fd，不能查）。
+static int cp_scan_wanted(char **env, int *out, int max) {
+    int n = 0;
+    if (!env) return 0;
+    for (int i = 0; env[i] && n < max; i++) {
+        const char *e = env[i];
+        const char *v = cp_chr(e, '=');
+        if (!v) continue;
+        if (cp_ncmp(e, "ANDROID_SOCKET_", 15) && cp_ncmp(e, "DSH_PASS_FDS", 12)) continue;
+        v++;
+        while (*v) {
+            while (*v == ',' || *v == ' ') v++;
+            if (*v < '0' || *v > '9') break;
+            int num = 0;
+            while (*v >= '0' && *v <= '9') { num = num * 10 + (*v - '0'); v++; if (num > 4096) break; }
+            if (num > 4096) continue;
+            int dup = 0;
+            for (int k = 0; k < n; k++) if (out[k] == num) dup = 1;
+            // ★内层也必须查边界：for 的 n<max 只在进入时判一次，
+            //   一条 ANDROID_SOCKET_x=9,10,11,... 能塞进远多于 max 个号，
+            //   越界写会踩坏调用方栈上的数组（实测 CLEANER_SEND_FDS n=30，上限 16）。
+            if (!dup && n < max) out[n++] = num;
+            if (*v != ',' && *v != ' ') break;
+        }
+    }
+    return n;
+}
+
+// 发送侧：只保留确实有效的 fd（已 close 的号不要传，否则 cleaner 侧 dup2 到垃圾）
+static int cp_collect_valid(char **env, int *out, int max) {
+    int cand[CP_MAX_FDS]; int nc = cp_scan_wanted(env, cand, CP_MAX_FDS);
+    int n = 0;
+    for (int i = 0; i < nc && n < max; i++) {
+        long okfd = raw6(SYS_fcntl /*fcntl*/, cand[i], 1 /*F_GETFD*/, 0, 0, 0, 0);
+        if (okfd < 0) continue;
+        out[n++] = cand[i];
+    }
+    return n;
+}
+
+// ================= 协议 v2：显式长度头部 =================
+//
+// 旧协议靠「末尾连续两个 NUL」判断消息完整。这个自描述方式有两个死穴：
+//   1) 无法安全追加新段 —— 追加的段落在第二个 NUL 之后，接收侧认为已完整
+//      就不再读，剩下的字节留在 socket，下一次 recvmsg 拿到空 -> 卡死。
+//   2) 容量边界不可判 —— 消息恰好截断在 NUL 上时无法区分完整与缺后半。
+//
+// 新协议：固定 8 字节头部 + 确定长度负载。
+//   byte 0..1 : magic 0x44 0x41 (D A)
+//   byte 2    : version = 2
+//   byte 3    : flags (保留 0)
+//   byte 4..7 : payload_len 无符号小端
+#define CP_HDR_LEN 8
+#define CP_TAG_WANT "WANTFD="
+#define CP_TAG_WANT_LEN 7
+
+static void cp_hdr_write(char *m, unsigned long payload_len) {
+    m[0] = 0x44; m[1] = 0x41; m[2] = 2; m[3] = 0;
+    m[4] = (char)(payload_len & 0xff);
+    m[5] = (char)((payload_len >> 8) & 0xff);
+    m[6] = (char)((payload_len >> 16) & 0xff);
+    m[7] = (char)((payload_len >> 24) & 0xff);
+}
+
+static long cp_hdr_payload_len(const char *m) {
+    if (m[0] != 0x44 || m[1] != 0x41 || m[2] != 2) return -1;
+    // ★必须强转 unsigned char 再移位：char 在 x86_64 上是有符号的，
+    //   直接 (long)m[4] 会做符号扩展 —— 低字节 0x8E 被当成 -114，
+    //   整个长度算出来是负数（实测 payload_len=2190 读成 -122）。
+    //   这是本轮「三 fd 场景失败、单 fd 正常」的真因：单 fd 的消息短，
+    //   低字节 < 0x80 不触发符号扩展，恰好蒙对。
+    unsigned char b4 = (unsigned char)m[4];
+    unsigned char b5 = (unsigned char)m[5];
+    unsigned char b6 = (unsigned char)m[6];
+    unsigned char b7 = (unsigned char)m[7];
+    return (long)b4 | ((long)b5 << 8) | ((long)b6 << 16) | ((long)b7 << 24);
+}
+
+// 从消息内找 DSHFDWANT 行：期望格式 <path>\0...\0DSHFDWANT=<n>[,<n>]\0...
+// 返回解析出的个数；找不到返回 -1（调用方退回扫 env）。
+//
+// ★为什么要显式带：cleaner 看到的是它**自己**的环境变量，不是请求方的。
+//   让两侧各自扫 env 来对齐 fd 号码，前提就错了（实测发送侧 5、接收侧 23）。
+static int cp_want_from_msg(char *buf, long n, int *out, int max) {
+    const char *tag = CP_TAG_WANT;
+    long tl = CP_TAG_WANT_LEN;
+    for (long i = 0; i + tl < n; i++) {
+        int hit = 1;
+        for (long k = 0; k < tl; k++) if (buf[i + k] != tag[k]) { hit = 0; break; }
+        if (!hit) continue;
+        // 必须是行首（buf 起点或前一个字节是 NUL）
+        if (i != 0 && buf[i - 1] != 0) continue;
+        const char *v = buf + i + tl;
+        int cnt = 0;
+        while (v < buf + n) {
+            while (*v == ',' || *v == ' ') v++;
+            if (*v < '0' || *v > '9') break;
+            int num = 0;
+            while (*v >= '0' && *v <= '9') { num = num * 10 + (*v - '0'); v++; if (num > 4096) break; }
+            if (num > 4096) continue;
+            if (cnt < max) out[cnt++] = num;
+            if (*v != ',' && *v != ' ') break;
+        }
+        return cnt;
+    }
+    return -1;
+}
+
+// 接收侧：把收到的 fds 装到 want[] 指定的号上。返回装好的个数。
+static int cp_place_fds(int *want, int nwant, int *got, int ngot) {
+    int placed = 0;
+    for (int i = 0; i < ngot && i < nwant; i++) {
+        if (got[i] < 0) continue;
+        int target = want[i];
+        if (got[i] != target) {
+#ifdef SYS_dup2
+            long r = raw6(SYS_dup2 /*dup2*/, got[i], target, 0, 0, 0, 0);
+#else
+            /* aarch64 通用 ABI 没有 dup2（只有 dup3）；此处保证 got[i] != target，
+               dup3(old,new,0) 与 dup2 等价（不设 O_CLOEXEC）。 */
+            long r = raw6(SYS_dup3, got[i], target, 0, 0, 0, 0);
+#endif
+            if (r < 0) { raw6(SYS_close, got[i], 0, 0, 0, 0, 0); continue; }
+            raw6(SYS_close, got[i], 0, 0, 0, 0, 0);
+        }
+        // ★SCM_RIGHTS 收到的 fd 一律带 FD_CLOEXEC（Linux 规定），必须显式清掉
+        //   否则 execve 那一刻被内核自动关闭，bionic 程序拿到的号是空的 ——
+        //   症状就是 fcntl(fd,F_GETFD) 返回 -1（实测 SOCKPROBE_FDVALID rc=-1）。
+        //   ★注意：dup2(oldfd, oldfd) 是 no-op，POSIX 明确不改变任何标志，
+        //   所以当 got[i] == want[i] 时必须靠 F_SETFD 清，不能指望 dup2。
+        raw6(SYS_fcntl /*fcntl*/, target, 2 /*F_SETFD*/, 0, 0, 0, 0);
+        placed++;
+    }
+    for (int i = nwant; i < ngot; i++) if (got[i] >= 0) raw6(SYS_close, got[i], 0, 0, 0, 0, 0);
+    return placed;
+}
+
 // cleaner 侧：只服务**一次**请求然后退出。
 //   ★为什么不做常驻循环：cleaner 若常驻，它必然在整个容器生命周期里持有某些
 //   fd（哪怕只是 accept 用的 listen fd 或残留的 stdio 副本），adb shell 的管道
@@ -577,30 +767,59 @@ static void cleaner_loop(long lfd, int socklen) {
             }
         }
 
-        // 循环读到「协议完整」为止：消息形态是 path\0argv[1..]\0\0ENV[1..]\0\0，
-        // 结束标志是连续两个 NUL 之后的那个 NUL（即末尾的 "\0\0" 已收全）。
-        // 简化判据：收到至少两个连续 NUL 且读到的最后一个字节是 NUL 就认为完整。
+        // 协议 v2：先读 8 字节头部拿到 payload_len，再读满负载。
+        // 旧协议的「末尾连续两个 NUL」判据已废弃（无法安全追加新段，见上面的注释）。
         long n = 0;
-        int done = 0, nulrun = 0;
+        int done = 0;
+        // fd 只能通过 control 数据（SCM_RIGHTS）传过来，所以必须用 recvmsg。
+        int gotfds[CP_MAX_FDS]; int ngot = 0;
+        static unsigned char ctrl[4096];
+        int wantfds[CP_MAX_FDS]; int nwant = 0;
+        long need_total = -1;
         while (!done && n < (long)sizeof(buf) - 1) {
-            long r = raw6(SYS_read /*read*/, cfd, (long)(buf + n), sizeof(buf) - 1 - n, 0, 0, 0);
+            struct cp_iovec iov; iov.base = buf + n; iov.len = sizeof(buf) - 1 - n;
+            struct cp_msghdr mh; mh.name = 0; mh.namelen = 0; mh.iov = &iov; mh.iovlen = 1;
+            mh.control = ctrl; mh.controllen = sizeof(ctrl); mh.flags = 0;
+            long r = raw6(SYS_recvmsg /*recvmsg*/, cfd, (long)&mh, 0, 0, 0, 0);
             if (r <= 0) break;
-            for (long k = n; k < n + r; k++) {
-                if (buf[k] == 0) { if (++nulrun >= 2 && k == n + r - 1) done = 1; }
-                else nulrun = 0;
+            if (ngot == 0 && mh.controllen > 0) {
+                unsigned long off = 0;
+                while (off + sizeof(struct cp_cmsghdr) <= mh.controllen) {
+                    struct cp_cmsghdr *ch = (struct cp_cmsghdr *)(ctrl + off);
+                    if (ch->len < sizeof(struct cp_cmsghdr) || off + ch->len > mh.controllen) break;
+                    if (ch->level == 1 && ch->type == 1) {
+                        int cnt = (int)((ch->len - sizeof(struct cp_cmsghdr)) / sizeof(int));
+                        int *fp = (int *)(ctrl + off + sizeof(struct cp_cmsghdr));
+                        for (int q = 0; q < cnt && ngot < CP_MAX_FDS; q++) gotfds[ngot++] = fp[q];
+                    }
+                    off += (ch->len + sizeof(long) - 1) & ~(unsigned long)(sizeof(long) - 1);
+                }
             }
             n += r;
+            if (need_total < 0 && n >= CP_HDR_LEN) {
+                long pl = cp_hdr_payload_len(buf);
+                if (pl < 0) {
+                    // 头部非法：当作空请求（探活连接会走到这里，不打印避免刷屏）
+                    done = 1; n = 0; break;
+                }
+                need_total = CP_HDR_LEN + pl;
+                if (need_total > (long)sizeof(buf) - 1) { done = 1; n = 0; break; }
+            }
+            if (need_total >= 0 && n >= need_total) done = 1;
         }
-        // ★空请求（客户端 connect 后立刻 close，例如探活连接）**绝不能退出**。
-        //
-        // 旧实现这里是 `close(cfd); exit_group(0)` —— 一个探活连接就能把常驻
-        // cleaner 杀掉，之后同一条命令里的第二个 bionic 程序必然
-        // `BIONIC: cleaner_exec FAIL`。这与「常驻循环」的设计直接矛盾。
-        // 实测：cleaner_exec 里的探活（connect 后立即 close）会把 cleaner 打死，
-        // 于是本该正常的请求紧接着失败 —— 我为此白查了十几轮。
+        // 空请求（客户端 connect 后立刻 close 的探活连接）绝不能退出。
+        // 旧实现这里 exit_group(0)，一个探活连接就能把常驻 cleaner 杀掉。
+        // 前向声明：CLOOP 日志受 DSH_ALPINE_DEBUG 控制（见 ldr_main 里的 g_dbg 赋值）。
+        // 默认静默——每跑一次 guest 都往 stderr 打这行，会污染调用方的脚本输出。
+        if (g_dbg) ldr_log2("CLOOP_RECV n=", n, " ngot=", ngot);
         if (n <= 0) { raw6(SYS_close /*close*/, cfd, 0, 0, 0, 0, 0); continue; }
-        buf[n] = 0;
-        char *path = buf;
+        // 去掉头部，把 buf 指向负载，后面按旧分段规则解析
+        long plen2 = cp_hdr_payload_len(buf);
+        ldr_log1("CLOOP_HDR payload_len=", plen2, 10);
+        if (plen2 < 0) { raw6(SYS_close /*close*/, cfd, 0, 0, 0, 0, 0); continue; }
+        for (long k = 0; k < plen2; k++) buf[k] = buf[CP_HDR_LEN + k];
+        n = plen2;
+        buf[n] = 0;        char *path = buf;
         long plen = 0; while (path[plen]) plen++;
         char *p = buf + plen + 1;
         char *av[ARGV_MAX + 1]; int ac = 0;
@@ -650,6 +869,29 @@ static void cleaner_loop(long lfd, int socklen) {
         }
         // 请求方没带环境（老协议/空环境）就退回启动快照，保持兼容
         char **use_env = (ec > 0) ? ev : g_envp_for_cleaner;
+        // ★把 SCM_RIGHTS 收到的 fd 装到请求方指定的号上（ANDROID_SOCKET_* / DSH_PASS_FDS）。
+        //   必须在 exec 之前完成：exec 只保留 exec 那一刻已经在目标号上的 fd，
+        //   之后 dup2 就没机会了。这里也必须在 fork 之前对**cleaner 自己**先装好，
+        //   孙进程 exec 时直接继承。
+        // ★目标号由**发送侧显式带过来**，不再靠双方各自扫 env 推断。
+        //   为什么必须改：两侧扫描同一条环境，结果竟然不同（实测发送侧要装 fd 5、
+        //   接收侧算出 23）——因为 cleaner 看到的是它**自己**的 env（含它自己的
+        //   ANDROID_SOCKET_* 条目），不是请求方的。靠「扫同一个 env」来对齐号码
+        //   这个前提本身就是错的。
+        //   新做法：消息里带一行 DSHFDWANT=<n>[,...]，接收侧直接照它装。
+        //   没有这一行（老协议）时退回扫 env，保持向后兼容。
+        nwant = cp_want_from_msg(buf, n, wantfds, CP_MAX_FDS);
+        ldr_log2("CLEANER_MSG n=", n, " msgwant=", nwant);
+        if (nwant < 0) nwant = cp_scan_wanted(use_env, wantfds, CP_MAX_FDS);
+        if (ngot > 0) {
+            for (int q = 0; q < ngot; q++) ldr_log2("CLEANER_GOT fd=", gotfds[q], " want=", (q < nwant) ? wantfds[q] : -1);
+            int placed = cp_place_fds(wantfds, nwant, gotfds, ngot);
+            for (int q = 0; q < nwant; q++) ldr_log2("CLEANER_AFTER fd=", wantfds[q], " getfd=", (int)raw6(SYS_fcntl, wantfds[q], 1, 0, 0, 0, 0));
+            ldr_log2("CLEANER_FDS got=", ngot, " placed=", placed);
+        } else if (nwant > 0) {
+            // 请求要 fd 但一个都没收到：这是「协议两端都没升级」或「发送侧 fcntl 失败」。
+            ldr_log2("CLEANER_FDS WARN want=", nwant, " got=0", 0);
+        }
         // ★不能在 cleaner 自己身上 exec：cleaner 与请求方是兄弟进程（同父 = 最初的
         //   loader，现已变成 sh），请求方无法 wait4 一个兄弟 → ECHILD(-10)。
         //   正确做法：cleaner fork 出孙进程去 exec（孙进程继承 cleaner 的无 filter
@@ -727,6 +969,43 @@ static void cleaner_start(void) {
 // 请 cleaner 代跑一个宿主真实路径的 bionic 程序，返回它的退出码
 // ★cleaner 原地 execve，PID 不变，所以这里直接 wait4(g_cleaner_pid) 就是目标程序的
 //   真实退出状态 —— 无需回执管道，也不会因为 close_fds / 高位 fd 被回收而失效。
+// ===== 用户态 binder 代理的自动注入 =====
+// 为什么放在这里：bionic 二进制走 cleaner_exec 直通内核（不经我们的装载），
+// 所以 shim 只能靠环境变量 LD_PRELOAD 让 bionic 的 linker64 自己加载。
+// 触发条件：容器环境里有 DSH_BINDER_SHIM=<宿主路径>，且用户没有自己设 LD_PRELOAD。
+// 失败的代价：shim 加载失败时 bionic 会打一行 warning，其余行为不变。
+static void scopy_(char *d, const char *s);   // 定义在文件后部，这里先用
+
+static char  g_shim_env[PATH_MAX + 32];
+static char *g_envp_preload[160];
+
+static int starts_with_(const char *s, const char *p) {
+    while (*p) { if (*s++ != *p++) return 0; }
+    return 1;
+}
+
+static char **envp_with_binder_shim(char **genvp) {
+    if (!genvp) return genvp;
+    const char *shim = 0;
+    int n = 0;
+    for (; genvp[n]; n++) {
+        const char *e = genvp[n];
+        if (starts_with_(e, "LD_PRELOAD=")) return genvp;      // 尊重用户显式设置
+        if (starts_with_(e, "DSH_BINDER_SHIM=")) shim = e + 17;
+        if (n >= 150) return genvp;
+    }
+    if (!shim || !shim[0]) return genvp;
+    int k = 0;
+    for (; k < n; k++) g_envp_preload[k] = genvp[k];
+    scopy_(g_shim_env, "LD_PRELOAD=");
+    char *d = g_shim_env + 11;
+    for (const char *s = shim; *s && d < g_shim_env + sizeof(g_shim_env) - 1; ) *d++ = *s++;
+    *d = 0;
+    g_envp_preload[k++] = g_shim_env;
+    g_envp_preload[k] = 0;
+    return g_envp_preload;
+}
+
 static int cleaner_exec(const char *hostpath, char **gargv, char **genv_cur) {
     // ★状态无效时**现找**，不直接 return -1。
     //
@@ -770,7 +1049,8 @@ static int cleaner_exec(const char *hostpath, char **gargv, char **genv_cur) {
     // 尾巴的变量 —— npm/pip/构建脚本读到错误的配置值却没有任何提示。
     // 这与 #63 的「短写」是同一类病：**容量边界处必须报错，不能悄悄截断**。
     static char msg[65536];
-    long n = 0;
+    // ★协议 v2：前 8 字节是头部，payload 从 CP_HDR_LEN 开始，最后回填长度。
+    long n = CP_HDR_LEN;
     int trunc = 0;
     for (const char *q = hostpath; *q; q++) { if (n >= (long)sizeof(msg) - 2) { trunc = 1; break; } msg[n++] = *q; }
     msg[n++] = 0;
@@ -818,6 +1098,25 @@ static int cleaner_exec(const char *hostpath, char **gargv, char **genv_cur) {
         return -1;
     }
     msg[n++] = 0;
+    // ★协议 v2 尾部：把目标 fd 号显式带给 cleaner。
+    //   为什么必须显式：cleaner 看到的是它**自己**的环境变量，不是请求方的；
+    //   让两侧各自扫 env 来对齐号码，前提就错了（实测发送侧要装 5、接收侧算成 23）。
+    int passfds[CP_MAX_FDS];
+    int npass = cp_collect_valid(genv_cur, passfds, CP_MAX_FDS);
+    if (npass > 0) {
+        for (int q = 0; q < CP_TAG_WANT_LEN; q++) msg[n++] = CP_TAG_WANT[q];
+        for (int q = 0; q < npass; q++) {
+            if (q) msg[n++] = ',';
+            char nm[8]; int k = 0; int v2 = passfds[q];
+            if (v2 == 0) nm[k++] = '0';
+            while (v2) { nm[k++] = (char)('0' + (v2 % 10)); v2 /= 10; }
+            while (k) msg[n++] = nm[--k];
+        }
+        msg[n++] = 0;
+        msg[n++] = 0;   // payload 终止
+    }
+    // 回填头部长度（payload 从 CP_HDR_LEN 到 n）
+    cp_hdr_write(msg, (unsigned long)(n - CP_HDR_LEN));
     // cleaner 是**一次性进程**（服务一次就 exit），因此它继承的 stdout/stderr
     // 会随它退出而释放，不需要 SCM_RIGHTS 传递，也不需要主动断开：
     //   - 若 cleaner 常驻且持有 shell 的 stdout，adb shell 永不返回（实测 124 超时）
@@ -827,7 +1126,30 @@ static int cleaner_exec(const char *hostpath, char **gargv, char **genv_cur) {
     //   原代码 `if (wr != n) return -1` 在消息变大后立刻变成静默失败：
     //   容器里 180 个环境变量拼进 8KB 时必现，症状是莫须有的
     //   `BIONIC: cleaner_exec FAIL`，且返回点在写之后、任何日志都打不出来。
-    long wr = raw6(SYS_write /*write*/, fd, (long)msg, n, 0, 0, 0);
+    // ★fd 必须随消息一起发（SCM_RIGHTS）：cleaner 是兄弟进程，继承链上根本没有它们。
+    //   实测代价：一次 sendmsg 与 write 同量级（都是单次内核调用），不需要额外往返。
+    static unsigned char ctrl[4096];
+    unsigned long ctllen = 0;
+    if (npass > 0) {
+        struct cp_cmsghdr *ch = (struct cp_cmsghdr *)ctrl;
+        ch->len = sizeof(struct cp_cmsghdr) + (unsigned long)npass * sizeof(int);
+        ch->level = 1 /*SOL_SOCKET*/;
+        ch->type = 1 /*SCM_RIGHTS*/;
+        int *fp = (int *)(ctrl + sizeof(struct cp_cmsghdr));
+        for (int q = 0; q < npass; q++) fp[q] = passfds[q];
+        ctllen = (ch->len + sizeof(long) - 1) & ~(unsigned long)(sizeof(long) - 1);
+        // ★用 ldr_log1 而不是 ldr_log2：ldr_log2(tag, v1, "", 0) 会把 v2 的 "0" 也拼上，
+        //   npass=3 打成 "30"，看起来像「上限 16 却传了 30 个」，误导了一轮排查。
+        ldr_log1("CLEANER_SEND_FDS n=", npass, 10);
+    } else {
+        ctllen = 0;
+    }
+    ldr_log2("CLEANER_SENDLEN n=", n, " npass=", npass);
+    struct cp_iovec iov; iov.base = msg; iov.len = n;
+    struct cp_msghdr mh; mh.name = 0; mh.namelen = 0; mh.iov = &iov; mh.iovlen = 1;
+    mh.control = (npass > 0) ? ctrl : 0; mh.controllen = ctllen; mh.flags = 0;
+    long wr = raw6(SYS_sendmsg /*sendmsg*/, fd, (long)&mh, 0, 0, 0, 0);
+    // 短写兜底：剩余字节走普通 write（fd 只在第一段跟着走，不需要重复发）
     while (wr >= 0 && wr < n) {
         long w2 = raw6(SYS_write, fd, (long)(msg + wr), n - wr, 0, 0, 0);
         if (w2 <= 0) break;
@@ -836,14 +1158,26 @@ static int cleaner_exec(const char *hostpath, char **gargv, char **genv_cur) {
     // ★这里绝不能 close：还要在本 fd 上读回执。曾在此处 close，导致下面 read
     //   拿 EBADF(-9)，于是误判失败并返回 ENOENT → sh 报 "not found"、RC=127，
     //   而实际上 bionic 程序已经跑完、GPU 输出全都拿到了。
-    if (wr != n) { raw6(SYS_close, fd, 0, 0, 0, 0, 0); return -1; }
+    if (wr != n) {
+        ldr_log2("CLEANER_SEND_SHORT wr=", wr, " n=", n);
+        raw6(SYS_close, fd, 0, 0, 0, 0, 0);
+        return -1;
+    }
     // 读回执（阻塞直到 cleaner 的孙进程结束）
     unsigned char st = 126;
     for (;;) {
         long r = raw6(SYS_read /*read*/, fd, (long)&st, 1, 0, 0, 0);
         if (r == 1) break;
-        if (r < 0 && r != -4 /*EINTR*/) { raw6(SYS_close, fd, 0, 0, 0, 0, 0); return -1; }
-        if (r == 0) { raw6(SYS_close, fd, 0, 0, 0, 0, 0); return -1; }
+        if (r < 0 && r != -4 /*EINTR*/) {
+            ldr_log2("CLEANER_ACK_FAIL rc=", r, " npass=", npass);
+            raw6(SYS_close, fd, 0, 0, 0, 0, 0);
+            return -1;
+        }
+        if (r == 0) {
+            ldr_log1("CLEANER_ACK_EOF npass=", npass, 10);
+            raw6(SYS_close, fd, 0, 0, 0, 0, 0);
+            return -1;
+        }
     }
     raw6(SYS_close /*close*/, fd, 0, 0, 0, 0, 0);
     return (int)st;
@@ -886,7 +1220,14 @@ static int  g_force_container_path;
 // PATH 一律替换成这里的默认值 —— 早先这 4 处硬编码都不含 /eng/bin，于是
 // `dev linux exec` 的容器里 `echo $PATH` 只有发行版目录、`scr` / `dev` 全部
 // not found（真机实测：/eng/bin 里 87 个门脚本都在，就是 PATH 指不到）。
-#define DSH_DEFAULT_PATH "/eng/linux-bin:/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+// ★/usr/games 必须在默认 PATH 里（v0.1.24）。
+//   Debian/Ubuntu 把 sl、cowsay、fortune、bsdgames 这类命令装进 /usr/games，
+//   但**不**把它加进默认 PATH。用户 `pkg install cowsay` 之后敲 cowsay 得到
+//   command not found，看起来像没装上 —— 实测就是这个原因。
+//   注意：App 侧 GuestRuntime.env 里也加过 /usr/games，但**在这里不生效** ——
+//   ldr_main 一开始就把 g_force_container_path 置 1，首次 exec 时无条件用本宏
+//   覆盖掉 App 传来的 PATH（见 loader_preload 里 need_def_path 分支）。
+#define DSH_DEFAULT_PATH "/eng/linux-bin:/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games"
 
 /**
  * 判断一个 PATH 值是不是「Android 宿主那套」。
@@ -1016,9 +1357,16 @@ static int env_drop_host(const char *e) {
     //   （`activeRoots` 返回的是宿主 File）—— `looks_like_host_path()` 正好命中。
     //   这样既堵住泄漏，又保留「容器内自己设的照常传下去」，与 LD_* 同一套语义。
     {
+        // ★ANDROID_* 也走「按值判断」：宿主的 ANDROID_ROOT=/system 这种值在容器里
+        //   恰恰是我们要的（我们把 /system 挂进来），一刀切丢掉会让 guest 环境里
+        //   完全没有 ANDROID_ROOT/ANDROID_DATA —— R41 实测就是这么发现根因的。
         static const char *ld[] = { "LD_LIBRARY_PATH", "LD_PRELOAD",
-                                    "PYTHONHOME", "PYTHONPATH" };
-        for (unsigned i = 0; i < 4; i++) {
+                                    "PYTHONHOME", "PYTHONPATH",
+                                    "ANDROID_DATA", "ANDROID_ROOT", "ANDROID_STORAGE",
+                                    "ANDROID_ART_ROOT", "ANDROID_I18N_ROOT",
+                                    "ANDROID_TZDATA_ROOT", "ANDROID_RUNTIME_ROOT",
+                                    "ANDROID_ASSETS" };
+        for (unsigned i = 0; i < (unsigned)(sizeof(ld) / sizeof(ld[0])); i++) {
             const char *b = ld[i];
             unsigned k = 0;
             while (b[k] && e[k] == b[k]) k++;
@@ -1029,9 +1377,6 @@ static int env_drop_host(const char *e) {
     static const char *bad[] = {
         "PREFIX", "SHELL",
         "BOOTCLASSPATH", "ASEC_MOUNTPOINT", "EXTERNAL_STORAGE",
-        "ANDROID_DATA", "ANDROID_ROOT", "ANDROID_STORAGE", "ANDROID_ART_ROOT",
-        "ANDROID_I18N_ROOT", "ANDROID_TZDATA_ROOT", "ANDROID_RUNTIME_ROOT",
-        "ANDROID_ASSETS",
         // TMPDIR / TMP / TEMP：宿主的临时目录在容器里不存在（实测宿主 TMPDIR=
         // /data/local/tmp 泄漏进容器后，@deepseek-ai/dsh-spill-local 的
         // mkdtemp(join(tmpdir(), ...)) 直接 ENOENT，插件 activate 失败、
@@ -1224,6 +1569,12 @@ static void env_fill_defaults(void) {
     // 实测：宿主 TMPDIR 泄漏进来时一跑就 ENOENT（见 env_drop_host 的注释）。
     if (!env_has_("TMPDIR") && g_env_count < 127)
         scopy_(g_env_store[g_env_count++], "TMPDIR=/tmp");
+    // R41：Android 语义的根目录。传进来的宿主值已在 env_drop_host 里按值判断，
+    // 这里兜底填容器自己的默认值（与 -m /system:/system、-m /data:/data 对应）。
+    if (!env_has_("ANDROID_ROOT") && g_env_count < 127)
+        scopy_(g_env_store[g_env_count++], "ANDROID_ROOT=/system");
+    if (!env_has_("ANDROID_DATA") && g_env_count < 127)
+        scopy_(g_env_store[g_env_count++], "ANDROID_DATA=/data");
 }
 
 static int scmp_(const char *a, const char *b) {
@@ -1654,6 +2005,9 @@ static int host_to_guest(char *buf, int rv) {
     return -1;
 }
 
+// ★拼出「宿主机绝对路径」：g_rootfs_host + guest 路径。
+//   仅用于不走 *at 接口的老式系统调用（statfs / fstatfs 这类没有 dirfd 参数的）。
+//   有 *at 版本的一律用 g_rootfs_fd 相对解析，避免字符串拼接带来的竞态。
 // ============================================================================
 // 路径规范化与宿主隔离（2026-12-15，模拟器实测补）
 // ============================================================================
@@ -2128,57 +2482,7 @@ static int guest_abs_path(long dfd, const char *path, char *out) {
     return path_prepare_guest(comb, out);
 }
 
-// 绝对符号链接目标 → 相对目标（按 guest 路径语义），避免内核按宿主根解析。
-static int ldr_rel_target(const char *linkpath_in, const char *target, char *out) {
-    if (!linkpath_in || !target || target[0] != (char)47) return 0;
-    char lp[PATH_MAX];
-    int pr = guest_abs_path(-100, linkpath_in, lp);
-    if (pr != 0) return 0;
-    char tmp[PATH_MAX];
-    if (bind_map(lp, tmp)) return 0;
-    char tgt[PATH_MAX];
-    // 目标只需词法归一（不经过 /proc 门卫，避免把 host pid 目标原样保留成绝对）
-    if (guest_norm_path(target, tgt) < 0) return 0;
-    if (bind_map(tgt, tmp)) return 0;
-    int dir_end = 1;
-    for (int i = 1; lp[i]; i++) if (lp[i] == (char)47) dir_end = i;
-    int li = 1, ti = 1;
-    while (li < dir_end && tgt[ti]) {
-        int ll = 0, tl = 0;
-        while (lp[li + ll] && lp[li + ll] != (char)47) ll++;
-        while (tgt[ti + tl] && tgt[ti + tl] != (char)47) tl++;
-        if (ll == 0 || ll != tl) break;
-        int same = 1;
-        for (int k = 0; k < ll; k++) if (lp[li + k] != tgt[ti + k]) { same = 0; break; }
-        if (!same) break;
-        li += ll; ti += tl;
-        if (li < dir_end && lp[li] == (char)47) li++;
-        if (tgt[ti] == (char)47) ti++;
-    }
-    int o = 0;
-    while (li < dir_end) {
-        int ll = 0;
-        while (lp[li + ll] && lp[li + ll] != (char)47) ll++;
-        if (ll <= 0) { li++; continue; }
-        if (o + 3 >= PATH_MAX) return 0;
-        out[o++] = (char)46; out[o++] = (char)46;
-        li += ll;
-        if (li < dir_end && lp[li] == (char)47) li++;
-        if (o + 1 < PATH_MAX) out[o++] = (char)47;
-    }
-    while (tgt[ti]) {
-        if (o + 1 >= PATH_MAX) return 0;
-        out[o++] = tgt[ti++];
-    }
-    while (o > 0 && out[o - 1] == (char)47) o--;
-    if (o == 0) return 0;
-    out[o] = 0;
-    return 1;
-}
 
-// ★拼出「宿主机绝对路径」：g_rootfs_host + guest 路径。
-//   仅用于不走 *at 接口的老式系统调用（statfs / fstatfs 这类没有 dirfd 参数的）。
-//   有 *at 版本的一律用 g_rootfs_fd 相对解析，避免字符串拼接带来的竞态。
 static void make_host(char *buf, const char *path) {
     char *d = buf;
     const char *s = g_rootfs_host;
@@ -2247,6 +2551,127 @@ static long guest_open(const char *path, long flags) {
 // 缓冲 4KB：本函数在 SIGSYS handler 内被调用，handler 跑在 64KB altstack 上，
 // 再叠 4KB 是实测可接受的上限（旧注释记过：多开两个 PATH_MAX 会把 rg 的并发
 // 崩溃率从 3/15 放大到 10/15）。
+// ★把绝对软链接目标改写成相对目标（v0.1.22，模拟器 2026-12-05 取证）。
+//
+// 背景：guest 里 symlink("/var/cache/apt/archives/x.deb", "/tmp/d/0-x.deb") 写进
+//   inode 的是**原样字符串**。内核解析软链接时按**宿主根**去找那个绝对路径，
+//   而 rootfs 之外根本没有 /var/cache/... —— 于是 ENOENT。
+//
+//   受害者不是个别程序：apt 把每个待装的 deb **软链**进
+//   /tmp/apt-dpkg-install-XXXX/N-name.deb 再让 dpkg --recursive 处理，dpkg 一 stat
+//   就报
+//     dpkg: error: cannot stat pathname '/tmp/apt-dpkg-install-XXXX/0-...deb':
+//       No such file or directory
+//   → **Ubuntu 下任何包都装不上**（apt-get install 全部失败）。
+//   这也是「乌班图基本用不了」的直接原因之一：没有 curl/python3/gcc，什么也做不了。
+//
+//   单变量对照（同机、同 app、同目录、同 deb、同 dpkg 命令，只改目标写法）：
+//     目标绝对 → head/cat 报 ENOENT，dpkg --unpack 报 cannot stat
+//     目标相对 → head 读出 "!<ar"，dpkg --unpack 成功
+//
+// 做法：建链时若目标是绝对路径，就按「链接所在目录」换成相对路径再写进 inode。
+//   guest 用 readlink 会看到相对形式（proot/Termux 同样是这个取舍：容器内的
+//   绝对路径不属于宿主命名空间，只能改写）。rootfs 解包时 RootfsStore 早已
+//   用同样的相对化策略处理 tar 里的绝对软链接，这里补上运行时的那一半。
+//
+// 仅在「链接与目标都不落在 bind 挂载点/伪文件系统」时改写：命中之一时相对化
+// 会算错基准目录，宁可保持原行为。
+static int dev_passthrough(const char *p);   // 定义在后面（伪文件系统透传）
+
+static int ldr_rel_target(const char *linkpath_in, const char *target, char *out) {
+    if (!linkpath_in || !target) return 0;
+    if (target[0] != (char)47) return 0;
+    // ★相对 linkpath 必须先补全成 guest 绝对路径（v0.1.25）。
+    //
+    // 早先这里直接 `if (linkpath[0] != '/') return 0;` 放弃处理，后果是
+    // **用相对链接名建链时绝对目标完全不相对化**，内核按宿主根解析：
+    //   cd /tmp && ln -sf /etc/passwd p   ->  readlink p = /etc/passwd
+    //   head -c 12 p                      ->  system_ucent（宿主的 /etc/passwd）
+    // 而 dpkg / apt / update-alternatives 大量使用「cwd + 相对链接名」的写法，
+    // 于是容器里的软链接会静默指向宿主文件系统 —— 比 ENOENT 更隐蔽。
+    // 实测（真机 PLZ110）：绝对链接名 /tmp/pabs 得 ../etc/passwd（正确），
+    // 相对链接名 p 得 /etc/passwd（错误），两个分支行为不一致即本缺陷。
+    //
+    // 补全方式：真实 getcwd 是宿主路径（/data/.../rootfs/ubuntu/tmp），裁掉
+    // rootfs 父目录前缀即得 guest 视角的绝对路径。不做这一步就无从算 ../。
+    char linkbuf[PATH_MAX];
+    const char *linkpath = linkpath_in;
+    if (linkpath_in[0] != (char)47) {
+        char cwdbuf[PATH_MAX];
+        long cn = raw6(SYS_getcwd, (long)cwdbuf, PATH_MAX - 1, 0, 0, 0, 0);
+        if (cn <= 0) return 0;
+        cwdbuf[cn] = 0;
+        int o = 0;
+        if (g_rootfs_host_len > 0 && cn >= g_rootfs_host_len) {
+            int same = 1;
+            for (int k = 0; k < g_rootfs_host_len; k++) {
+                if (cwdbuf[k] != g_rootfs_host[k]) { same = 0; break; }
+            }
+            if (same) {
+                const char *rest = cwdbuf + g_rootfs_host_len;
+                if (*rest == 0) { linkbuf[o++] = (char)47; }
+                else { while (*rest && o < PATH_MAX - 2) linkbuf[o++] = *rest++; }
+            }
+        }
+        if (o == 0) return 0;      // 不在 rootfs 内 → 交给调用方保持原样
+        if (linkbuf[o - 1] != (char)47) linkbuf[o++] = (char)47;
+        const char *rp = linkpath_in;
+        while (*rp == (char)46 && rp[1] == (char)47) rp += 2;
+        while (*rp && o < PATH_MAX - 2) linkbuf[o++] = *rp++;
+        linkbuf[o] = 0;
+        linkpath = linkbuf;
+        if (linkpath[0] != (char)47) return 0;
+    }
+    if (bind_map(target, out)) return 0;          // 目标在 bind 挂载点下 → 不改
+    if (bind_map(linkpath, out)) return 0;        // 链接在 bind 挂载点下 → 不改
+    if (dev_passthrough(target) || dev_passthrough(linkpath)) return 0;
+
+    // 链接父目录范围：最后一个 '/' 之前（根目录时任为 "/"）
+    int dir_end = 1;
+    for (int i = 1; linkpath[i]; i++) {
+        if (linkpath[i] == (char)47) dir_end = i;
+    }
+
+    // 逐段消掉公共前缀
+    int li = 1, ti = 1;
+    while (li < dir_end && target[ti]) {
+        int ll = 0, tl = 0;
+        while (linkpath[li + ll] && linkpath[li + ll] != (char)47) ll++;
+        while (target[ti + tl] && target[ti + tl] != (char)47) tl++;
+        if (ll == 0 || ll != tl) break;
+        int same = 1;
+        for (int k = 0; k < ll; k++) {
+            if (linkpath[li + k] != target[ti + k]) { same = 0; break; }
+        }
+        if (!same) break;
+        li += ll;
+        ti += tl;
+        if (li < dir_end && linkpath[li] == (char)47) li++;
+        if (target[ti] == (char)47) ti++;
+    }
+
+    // 目录里剩下的每一段换成 ".."（只写 out，不多占 altstack）
+    int o = 0;
+    while (li < dir_end) {
+        int ll = 0;
+        while (linkpath[li + ll] && linkpath[li + ll] != (char)47) ll++;
+        if (ll <= 0) { li++; continue; }
+        if (o + 3 >= PATH_MAX) return 0;
+        out[o++] = '.'; out[o++] = '.';
+        li += ll;
+        if (li < dir_end && linkpath[li] == (char)47) li++;
+        if (o + 1 < PATH_MAX) out[o++] = (char)47;
+    }
+    while (target[ti]) {
+        if (o + 1 >= PATH_MAX) return 0;
+        out[o++] = target[ti++];
+    }
+    while (o > 0 && out[o - 1] == (char)47) o--;   // 去掉尾部 '/'
+    if (o == 0) return 0;                          // 相对化为空 → 保持原样
+    out[o] = 0;
+    return 1;
+}
+
 static int ldr_link_denied(long rc) {
     // EPERM(1) / EACCES(13) / EOPNOTSUPP(95) / EROFS(30)
     return rc == -1 || rc == -13 || rc == -95 || rc == -30;
@@ -2323,7 +2748,12 @@ static int is_host_passthrough(const char *p) {
     for (int i = 0; i < (int)(sizeof(prefix)/sizeof(prefix[0])); i++) {
         const char *a = prefix[i]; const char *b = p;
         while (*a && *a == *b) { a++; b++; }
-        if (*a == 0) return 1;   // 前缀匹配成功
+        // 必须落在路径边界上（v1.8.x，2026-12-07 实测定位）。
+        //   早期只做裸前缀比较，于是 /sys 命中 /system —— guest 里的 /system 被静默
+        //   当成宿主 /system 透传：ls /system 能看到宿主目录、touch 返回 EROFS，
+        //   看起来"很对"，但 bionic 的 guest_is_bionic() 走 rootfs 解析找不到
+        //   /system/bin/* ，exec 一律 127。这个假象骗过一次判据（R38）。
+        if (*a == 0 && (*b == 0 || *b == (char)47)) return 1;
     }
     return 0;
 }
@@ -3133,50 +3563,35 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
     }
     long a0 = (long)(int)(unsigned int)r[0];
     unsigned long long a1 = r[1], a2 = r[2], a3 = r[3], a4 = r[4], a5 = r[5];
-    // ★进程隔离（kill / ptrace / pidfd / process_vm / sigqueue）：只允许
-    // 自身与同一容器执行内的 guest 进程（DSH_EXEC_ID 标记、自身后代或线程），
-    // 宿主 app/node 一律 -EPERM。实测漏洞：ptrace(PTRACE_SEIZE, 宿主 node)=0、
-    // kill -0 宿主 node rc=0、kill -TERM 可发。全部是真实跨进程能力泄露。
+    // ★进程隔离：kill/ptrace/pidfd/process_vm/sigqueue 只允许容器 guest 进程
+    //（自身、自身线程/后代、或带 DSH_EXEC_ID 标记的容器 guest）；宿主 pid 一律 -EPERM。
+    // 实测旧行为：ptrace(PTRACE_SEIZE, 宿主 node)=0、kill -0/TERM 宿主成功、
+    // 可读宿主 /proc/<pid>/environ 拿 DSH_BRIDGE_TOKEN。
     {
         int iso_reject = 0;
         long iso_pid = -1;
         int has_pid = 0;
         if (nr == SYS_process_vm_readv || nr == SYS_process_vm_writev) {
-            iso_pid = (long)(int)(unsigned int)a0;
-            has_pid = 1;
+            iso_pid = (long)(int)(unsigned int)a0; has_pid = 1;
         } else if (nr == SYS_kill || nr == SYS_tkill || nr == SYS_tgkill) {
-            iso_pid = (long)(int)(unsigned int)a0;
-            has_pid = 1;
+            iso_pid = (long)(int)(unsigned int)a0; has_pid = 1;
         } else if (nr == SYS_pidfd_send_signal) {
-            iso_pid = pidfd_to_pid((long)(int)(unsigned int)a0);
-            has_pid = 1;
+            iso_pid = pidfd_to_pid((long)(int)(unsigned int)a0); has_pid = 1;
             if (iso_pid < 0) iso_reject = 1;
         } else if (nr == SYS_pidfd_open) {
-            iso_pid = (long)(int)(unsigned int)a0;
-            has_pid = 1;
+            iso_pid = (long)(int)(unsigned int)a0; has_pid = 1;
         } else if (nr == SYS_pidfd_getfd) {
-            iso_pid = pidfd_to_pid((long)(int)(unsigned int)a0);
-            has_pid = 1;
+            iso_pid = pidfd_to_pid((long)(int)(unsigned int)a0); has_pid = 1;
             if (iso_pid < 0) iso_reject = 1;
         } else if (nr == SYS_ptrace) {
-            iso_pid = (long)(int)(unsigned int)a1;
-            has_pid = 1;
+            iso_pid = (long)(int)(unsigned int)a1; has_pid = 1;
         } else if (nr == SYS_rt_sigqueueinfo || nr == SYS_rt_tgsigqueueinfo) {
-            iso_pid = (long)(int)(unsigned int)a0;
-            has_pid = 1;
+            iso_pid = (long)(int)(unsigned int)a0; has_pid = 1;
         }
         if (has_pid) {
-            if (iso_pid <= 0) {
-                // 0 = 同组所有进程；负 = 指定进程组/全部。宿主与 guest 可能共享或邻近
-                // 进程组（实测 app pgrp=390），一律拒绝，避免波及宿主。
-                iso_reject = 1;
-            } else if (!guest_pid_allowed(iso_pid)) {
-                iso_reject = 1;
-            }
-            if (iso_reject) {
-                r[0] = (unsigned long long)(long)-EPERM;
-                return;
-            }
+            if (iso_pid <= 0) iso_reject = 1;
+            else if (!guest_pid_allowed(iso_pid)) iso_reject = 1;
+            if (iso_reject) { r[0] = (unsigned long long)(long)-EPERM; return; }
         }
     }
     // ★自愈：guest 可能用 pthread_sigmask 把 SIGSYS 阻塞掉（nginx/postgres 这类
@@ -3203,6 +3618,21 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
     if (nr == SYS_execve || nr == SYS_execveat) ensure_rootfs_fd();
     g_hits++;
     if (nr < 512) g_nr_cnt[nr]++;
+    // R60：任何会改动目录结构的调用都可能让缓存里的「不是链接」失效
+    //   （最典型：先 open 到一个不存在的路径 → 随后 mkdir 建出来 → 再 open）。
+    //   宁可整体清空：这些调用本来就比 open/stat 少几个数量级。
+    if (nr == SYS_unlinkat || nr == SYS_renameat ||
+        nr == SYS_renameat2 || nr == SYS_mkdirat ||
+        nr == SYS_linkat || nr == SYS_symlinkat || nr == SYS_mknodat
+#if defined(DSH_ARCH_X86_64)
+        /* aarch64 通用 ABI 没有这批老式系统调用号（musl 那边走 *at 形态），
+           只在 x86_64 上编译，否则 SYS_unlink 等标识符根本不存在。 */
+        || nr == SYS_unlink || nr == SYS_rename || nr == SYS_mkdir || nr == SYS_rmdir ||
+        nr == SYS_link || nr == SYS_symlink || nr == SYS_mknod
+#endif
+    ) {
+        cache_drop();
+    }
 
     // ★vfork 降级：只对带 CLONE_VFORK 的 clone 生效（BPF 已过滤）。
     //   清掉 CLONE_VM|CLONE_VFORK，把 vfork 变成普通 fork；然后 PC -= 4 让 guest
@@ -3245,7 +3675,7 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
             // SIGSYS handler，第一个被 TRAP 的 syscall 会直接杀掉它。
             // 交给 filter-free 的 cleaner 代跑，拿回退出码后本进程以同码退出。
 
-            int rc2 = cleaner_exec(hp, gargv, genvp);
+            int rc2 = cleaner_exec(hp, gargv, envp_with_binder_shim(genvp));
             if (rc2 >= 0) raw6(SYS_exit_group /*exit_group*/, rc2, 0, 0, 0, 0, 0);
             ldr_puts("BIONIC: cleaner_exec FAIL");
             r[0] = (unsigned long long)(-ENOENT);
@@ -3339,6 +3769,48 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
             //   —— 实测容器内 `export PATH=...` 对子进程完全无效，ccache 永远不生效。
             static char **gve;
             gve = genvp;
+            // ★R44：把 trap 统计在**重执行点**打出来（自我重执行模式下不会走 fork/wait，
+            //   原来挂在等待路径上的输出永远不会触发）。DSH_TRAP_PROFILE=1 才输出。
+            if (trap_profile_on()) {
+                char tb[128];
+                long tot = 0;
+                for (int i = 0; i < 512; i++) tot += g_nr_cnt[i];
+                int tm = 0;
+                const char *tpfx = "[TRAPCNT] total=";
+                while (*tpfx) tb[tm++] = *tpfx++;
+                tm += utoa_(tb + tm, (unsigned long)tot);
+                tb[tm++] = 10;
+                raw6(SYS_write, 2, (long)tb, tm, 0, 0, 0);
+                for (int i = 0; i < 512; i++) {
+                    if (!g_nr_cnt[i]) continue;
+                    int nm = 0;
+                    nm += utoa_(tb + nm, (unsigned long)i);
+                    tb[nm++] = 32;
+                    nm += utoa_(tb + nm, (unsigned long)g_nr_cnt[i]);
+                    tb[nm++] = 10;
+                    raw6(SYS_write, 2, (long)tb, nm, 0, 0, 0);
+                }
+            }
+            if (trap_profile_on()) {
+                char pb[128];
+                long ptot = 0;
+                for (int i = 0; i < 512; i++) ptot += g_pthru_nr[i];
+                int pm = 0;
+                const char *ppfx = "[PASSTHRU] total=";
+                while (*ppfx) pb[pm++] = *ppfx++;
+                pm += utoa_(pb + pm, (unsigned long)ptot);
+                pb[pm++] = 10;
+                raw6(SYS_write, 2, (long)pb, pm, 0, 0, 0);
+                for (int i = 0; i < 512; i++) {
+                    if (!g_pthru_nr[i]) continue;
+                    int nm = 0;
+                    nm += utoa_(pb + nm, (unsigned long)i);
+                    pb[nm++] = 32;
+                    nm += utoa_(pb + nm, (unsigned long)g_pthru_nr[i]);
+                    pb[nm++] = 10;
+                    raw6(SYS_write, 2, (long)pb, nm, 0, 0, 0);
+                }
+            }
             long exr = raw6(SYS_execveat, self, (long)"", (long)fullargv, (long)gve, 0x1000, 0);
             // ★execveat 被外层 seccomp 拦时应退回 execve（v1.7.x）。
             //
@@ -3454,12 +3926,12 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
     //   看起来"更糟了"，实际是因为终于被拦到了，只差这一支分派）。
     case SYS_lchown: case SYS_utimes: case SYS_mknod: {
         const char *lp = (const char *)r[0];
+        char rbuf[PATH_MAX];   // R230: 绝对符号链接解析结果（跟随类操作）
         char g_legacy_lp[PATH_MAX];
         if (lp) {
             int lg = guest_abs_path(-100, lp, g_legacy_lp);
-            if (lg == 2) { r[0] = (unsigned long long)(long)-EACCES; return; }
+            if (lg == 2 || lg < 0) { r[0] = (unsigned long long)(long)-EACCES; return; }
             if (lg == 0) lp = g_legacy_lp;
-            else if (lg < 0) { r[0] = (unsigned long long)(long)-EACCES; return; }
         }
         if (!lp || lp[0] != '/') {
             // 相对路径（由内核按 cwd 解析）——**不能原样重发老式号**。
@@ -3478,6 +3950,29 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
             if (legacy_path_to_at(nr, -100, lp, a1, a2, &r[0], a3)) return;
             r[0] = (unsigned long long)raw6(nr, (long)lp, a1, a2, a3, a4, a5);
             return;
+        }
+        // ★绝对符号链接兜底（R230，2026-12-07）：rootfs 里的**绝对**链接
+        //   （/bin/cat -> /bin/busybox、/usr/bin/dotnet -> /usr/lib/dotnet/dotnet）
+        //   除非我们先按 guest 语义解析，否则内核会按**宿主根**去找目标 → ENOENT。
+        //   只对「跟随链接」的操作生效；lstat/readlink/lchown 这类必须看链接本身，跳过。
+        {
+            // ★逐段 rootfs 内解析符号链接（绝对目标按 guest 根、相对按链接目录、
+            //   .. 夹到根），防止绝对/相对链接逃出 rootfs。
+            int follow_last = 1;
+            // ★SYS_lstat 必须在这里（2026-12-16 补）：漏掉时末段符号链接先被解析成
+            //   目标，随后的 lstat 看到的是目标 —— lstat 退化成 stat。x86_64 musl 的
+            //   lstat 走的正是这条老式号，实测症状：`test -L` 永远假、`ls -l` 不显示
+            //   链接、悬空链接 `ls -ld` / `rm` 报 No such file。
+            if (nr == SYS_unlink || nr == SYS_rmdir || nr == SYS_mkdir ||
+                nr == SYS_mknod || nr == SYS_lchown || nr == SYS_readlink ||
+                nr == SYS_lstat)
+                follow_last = 0;
+            // 末尾 / 要求跟随（规范化会去掉 /，所以看 guest 传进来的原始指针）
+            if (nr == SYS_lstat && ldr_trailing_slash((const char *)r[0])) follow_last = 1;
+            if (nr == SYS_open && ((long)a1 & LDR_O_NOFOLLOW)) follow_last = 0;   // 同 openat
+            int rr = guest_resolve_follow(lp, rbuf, follow_last);
+            if (rr == 0) lp = rbuf;
+            else if (rr == -2) { r[0] = (unsigned long long)(long)-ELOOP; return; }
         }
         // ★ /proc/self/exe 必须在 dev_passthrough **之前**处理。
         //
@@ -3572,53 +4067,16 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
         }
         char lbuf[PATH_MAX];
         long lfd = -100;
-        int probe = 0;
-        if (bind_map(lp, lbuf)) {
-            lfd = -100;
-        } else {
-            int follow_last = 1;
-            // ★SYS_lstat 必须在这里（2026-12-16 补）：漏掉时末段符号链接先被解析成
-            //   目标，随后的 fstatat(NOFOLLOW) 看到的是目标 —— lstat 退化成 stat。
-            //   x86_64 musl 的 lstat 走的正是这条老式号，实测症状：`test -L` 永远假、
-            //   `ls -l` 不显示链接、悬空链接 `ls -ld` / `rm` 报 No such file。
-            if (nr == SYS_unlink || nr == SYS_rmdir || nr == SYS_mkdir ||
-                nr == SYS_mknod || nr == SYS_lchown || nr == SYS_readlink ||
-                nr == SYS_lstat)
-                follow_last = 0;
-            // 规范化（guest_abs_path）会去掉末尾的 /，所以看 guest 传进来的原始指针
-            if (nr == SYS_lstat && ldr_trailing_slash((const char *)r[0])) follow_last = 1;
-            if (nr == SYS_open && ((long)a1 & LDR_O_NOFOLLOW)) follow_last = 0;   // 同 openat
-            // probe（见 ldr_probe_reresolve）：x86_64 musl 的 stat()/open() 也走老式号
-            if (nr == SYS_stat || (nr == SYS_open && follow_last && !((long)a1 & 0x200000 /*O_PATH*/)))
-                probe = 1;
-            char rlb[PATH_MAX];
-            int rr = guest_resolve_follow(lp, rlb, probe ? 0 : follow_last);
-            if (rr == 0) make_rel(lbuf, rlb);
-            else if (rr == -2) { r[0] = (unsigned long long)(long)-ELOOP; return; }
-            else make_rel(lbuf, lp);
-            lfd = g_rootfs_fd;
-        }
+        if (!bind_map(lp, lbuf)) { make_rel(lbuf, lp); lfd = g_rootfs_fd; }
         switch (nr) {
-        case SYS_open: {
-            long rv = raw6(SYS_openat, lfd, (long)lbuf,
-                           (long)a1 | (probe ? LDR_O_NOFOLLOW : 0), (long)a2, 0, 0);
-            if (probe && ldr_open_probe_hit(rv)) {
-                rv = ldr_probe_reresolve(lp, lbuf);
-                if (rv == 0) rv = raw6(SYS_openat, lfd, (long)lbuf, (long)a1, (long)a2, 0, 0);
-            }
-            r[0] = (unsigned long long)rv;
+        case SYS_open:
+            r[0] = (unsigned long long)raw6(SYS_openat, lfd, (long)lbuf,
+                                            (long)a1, (long)a2, 0, 0);
             return;
-        }
-        case SYS_stat: {
-            long rv = raw6(SYS_newfstatat, lfd, (long)lbuf,
-                           (long)a1, probe ? 0x100 /*AT_SYMLINK_NOFOLLOW*/ : 0, 0, 0);
-            if (probe && rv == 0 && ldr_stat_is_link((const void *)a1)) {
-                rv = ldr_probe_reresolve(lp, lbuf);
-                if (rv == 0) rv = raw6(SYS_newfstatat, lfd, (long)lbuf, (long)a1, 0, 0, 0);
-            }
-            r[0] = (unsigned long long)rv;
+        case SYS_stat:
+            r[0] = (unsigned long long)raw6(SYS_newfstatat, lfd, (long)lbuf,
+                                            (long)a1, 0, 0, 0);
             return;
-        }
         case SYS_lstat:
             r[0] = (unsigned long long)raw6(SYS_newfstatat, lfd, (long)lbuf,
                                             (long)a1, 0x100 /*AT_SYMLINK_NOFOLLOW*/, 0, 0);
@@ -3760,13 +4218,15 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
     case SYS_symlink: {
         const char *tp = (const char *)r[0];
         const char *np = (const char *)r[1];
+        char nb[PATH_MAX], tb[PATH_MAX];
         char g_sym_np[PATH_MAX];
         if (np) {
             int g = guest_abs_path(-100, np, g_sym_np);
-            if (g == 2) { r[0] = (unsigned long long)(long)-EACCES; return; }
+            if (g == 2 || g < 0) { r[0] = (unsigned long long)(long)-EACCES; return; }
             if (g == 0) np = g_sym_np;
-            else if (g < 0) { r[0] = (unsigned long long)(long)-EACCES; return; }
         }
+        // 绝对目标相对化（见 ldr_rel_target），否则落在宿主根上 ENOENT。
+        if (ldr_rel_target(np, tp, tb)) tp = tb;
         // linkpath 必须是绝对的才需要翻译；相对 linkpath 由内核按 cwd 解析。
         if (!np || np[0] != '/') {
             // 同上：relative linkpath 也必须走 symlinkat，老式 symlink(88)
@@ -3774,21 +4234,17 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
             r[0] = (unsigned long long)raw6(SYS_symlinkat, (long)tp, -100, (long)np, 0, 0, 0);
             return;
         }
-        char nb[PATH_MAX];
         long nfd = -100;
         if (!bind_map(np, nb)) { make_rel(nb, np); nfd = g_rootfs_fd; }
-        // ★绝对目标相对化（见 SYS_symlinkat），不再原样传给内核按宿主根解析
-        char tpb[PATH_MAX];
-        const char *tuse = tp;
-        if (ldr_rel_target(np, tp, tpb)) tuse = tpb;
-        r[0] = (unsigned long long)raw6(SYS_symlinkat, (long)tuse, nfd, (long)nb, 0, 0, 0);
+        // target 已是 guest 相对形式，不再翻译、不 bind
+        r[0] = (unsigned long long)raw6(SYS_symlinkat, (long)tp, nfd, (long)nb, 0, 0, 0);
         return;
     }
     default: break;
     }
 #endif
 
-    // ---- fchdir（隔离）：仅允许 fd 指向 guest rootfs 内目录；/proc 或宿主目录拒绝 ----
+    // ---- fchdir（隔离）：拒绝指向 /proc /dev /sys 或 rootfs 外的 fd ----
     if (nr == SYS_fchdir) {
         int fd = (int)(unsigned int)a0;
         char lk[64]; int n = 0;
@@ -3805,7 +4261,6 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
                 return;
             }
             if (host_to_guest(tgt, (int)tr) < 0) {
-                // fd 指向 rootfs 之外且非 bind 映射 → 可能把内核 cwd 带出 guest
                 r[0] = (unsigned long long)(long)-EACCES;
                 return;
             }
@@ -3823,14 +4278,12 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
     switch (nr) {
     case SYS_chdir: {
         // chdir 只有 1 个参数（path）。先 openat(O_PATH|O_DIRECTORY) 拿 fd 再 fchdir。
-        // ★先按 guest 语义规范化（相对路径按 g_guest_cwd、.. 夹到 /）并拦 /proc 宿主 pid。
-        //   实测旧实现：cd /proc && cat ../etc/hosts 读到宿主文件。
+        // ★先 guest 规范化 + /proc 宿主 pid 隔离（实测 cd /proc 后 ../etc/hosts 读到宿主文件）。
         const char *p0 = (const char *)r[0];
         char g_chdir_buf[PATH_MAX];
         if (p0) {
             int cg = guest_abs_path(-100, p0, g_chdir_buf);
-            if (cg == 2) { r[0] = (unsigned long long)(long)-EACCES; return; }
-            if (cg < 0) { r[0] = (unsigned long long)(long)-EACCES; return; }
+            if (cg == 2 || cg < 0) { r[0] = (unsigned long long)(long)-EACCES; return; }
             if (cg == 0) p0 = g_chdir_buf;
         }
         if (p0 && p0[0] == '/') {
@@ -3856,7 +4309,7 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
             if (dfd < 0 && dfd > -4096) { r[0] = (unsigned long long)dfd; return; }
             long rv = raw6(SYS_fchdir, dfd, 0, 0, 0, 0, 0);
             raw6(SYS_close, dfd, 0, 0, 0, 0, 0);
-            if (rv == 0 && p0) {
+            if (rv == 0) {
                 int i = 0;
                 while (p0[i] && i < PATH_MAX - 1) { g_guest_cwd[i] = p0[i]; i++; }
                 g_guest_cwd[i] = 0; g_guest_cwd_ok = 1;
@@ -4006,17 +4459,12 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
                     if (2 + i >= salen - 1) { pb[i + 1] = 0; break; }
                 }
                 pb[sizeof(pb) - 1] = 0;
-                // ★绝对路径先过 guest 规范化 + /proc 门卫（相对 sun_path 由内核按
-                //   guest cwd 解析；抽象命名空间首字节 0 不处理）。
+                // ★绝对路径过 guest 规范化 + /proc 门卫
                 char gb[PATH_MAX];
                 if (pb[0] == (char)47) {
                     int bg = guest_abs_path(-100, pb, gb);
-                    if (bg == 2) { r[0] = (unsigned long long)(long)-EACCES; return; }
-                    if (bg < 0) { r[0] = (unsigned long long)(long)-EACCES; return; }
-                    if (bg == 0) {
-                        int i = 0; while (gb[i] && i < (int)sizeof(pb) - 1) { pb[i] = gb[i]; i++; }
-                        pb[i] = 0;
-                    }
+                    if (bg == 2 || bg < 0) { r[0] = (unsigned long long)(long)-EACCES; return; }
+                    if (bg == 0) { int i = 0; while (gb[i] && i < (int)sizeof(pb) - 1) { pb[i] = gb[i]; i++; } pb[i] = 0; }
                 }
                 if (pb[0] == (char)47) {
                     // ★必须自己拼完整的 sockaddr_un，不能只把「路径字符串」当
@@ -4083,16 +4531,12 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
                         if (2 + i >= clen - 1) { pb[i + 1] = 0; break; }
                     }
                     pb[sizeof(pb) - 1] = 0;
-                    // ★绝对路径先过 guest 规范化 + /proc 门卫（同 bind）
+                    // ★绝对路径过 guest 规范化 + /proc 门卫
                     char gc[PATH_MAX];
                     if (pb[0] == (char)47) {
                         int cg = guest_abs_path(-100, pb, gc);
-                        if (cg == 2) { r[0] = (unsigned long long)(long)-EACCES; return; }
-                        if (cg < 0) { r[0] = (unsigned long long)(long)-EACCES; return; }
-                        if (cg == 0) {
-                            int ci = 0; while (gc[ci] && ci < (int)sizeof(pb) - 1) { pb[ci] = gc[ci]; ci++; }
-                            pb[ci] = 0;
-                        }
+                        if (cg == 2 || cg < 0) { r[0] = (unsigned long long)(long)-EACCES; return; }
+                        if (cg == 0) { int ci = 0; while (gc[ci] && ci < (int)sizeof(pb) - 1) { pb[ci] = gc[ci]; ci++; } pb[ci] = 0; }
                     }
                     if (pb[0] == (char)47) {
                         char hb[PATH_MAX];
@@ -4249,8 +4693,7 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
         char g_st_sp[PATH_MAX];
         if (sp) {
             int sg = guest_abs_path(-100, sp, g_st_sp);
-            if (sg == 2) { r[0] = (unsigned long long)(long)-EACCES; return; }
-            if (sg < 0) { r[0] = (unsigned long long)(long)-EACCES; return; }
+            if (sg == 2 || sg < 0) { r[0] = (unsigned long long)(long)-EACCES; return; }
             if (sg == 0) sp = g_st_sp;
         }
         if (sp && sp[0] == (char)47) {
@@ -4290,8 +4733,7 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
         char g_in_sp[PATH_MAX];
         if (ip) {
             int ig = guest_abs_path(-100, ip, g_in_sp);
-            if (ig == 2) { r[0] = (unsigned long long)(long)-EACCES; return; }
-            if (ig < 0) { r[0] = (unsigned long long)(long)-EACCES; return; }
+            if (ig == 2 || ig < 0) { r[0] = (unsigned long long)(long)-EACCES; return; }
             if (ig == 0) ip = g_in_sp;
         }
         if (ip && ip[0] == (char)47 && !is_host_passthrough(ip)) {
@@ -4308,52 +4750,51 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
         return;
     }
 
-    // ★faccessat2(439) / openat2(437)：Android 给 App 装的那层 zygote seccomp
-    //   只按号拦、不认 loader 的 IP 白名单 —— 同号重发必定再 SIGSYS，被重入守卫
-    //   一律判成 -EPERM。实测（模拟器 x86_64/Android 14，app 域 vs run-as 对照）：
-    //     app 域：faccessat2=-1/EPERM openat2=-1/EPERM   ← 外壳 seccomp 按号拦
-    //     run-as（Seccomp=0）：faccessat2=0 openat2=0   ← loader 逻辑本身没问题
-    //   后果极隐蔽：glibc 2.39 的 faccessat() 走 439，EPERM 不回退，于是容器里
-    //   dash/bash 的 [ -x ] [ -r ] [ -w ] 全假、which python3/node rc=1、
-    //   shm_w=no 假报警。旧分支还把路径直接 make_rel 给 439，连 bind 映射也漏了。
-    //   修法：翻译成被放行的老号再走同一条 *at 路径翻译（含 dev 透传 / bind / EBADF
-    //   重试）。翻译不了的语义如实回 ENOSYS，让 glibc 走自己的回退路径，不撒谎。
     case SYS_faccessat2: {
-        // 语义同 faccessat2(dirfd, path, mode, flags)：flags 只有 0 与 AT_EACCESS(0x200)
-        // 能用 faccessat(269) 等价表达；AT_SYMLINK_NOFOLLOW(0x100) 等其余组合不翻译。
-        if ((a3 & ~0x200L) != 0) {
-            r[0] = (unsigned long long)(long)-ENOSYS;
-            return;
+        long dirfd = (long)a0;
+        const char *path = (const char *)a1;
+        char translated[PATH_MAX];
+        if (dirfd == -100 && path && path[0] == '/' && !is_host_passthrough(path)) {
+            if (bind_map(path, translated)) {
+                path = translated;
+            } else {
+                make_rel(translated, path);
+                dirfd = g_rootfs_fd;
+                path = translated;
+            }
         }
-        nr = SYS_faccessat;
-        a3 = 0;
-        break;   // 落到下方「单路径 *at 类」统一处理（nr 已换成 faccessat）
+        long result = raw6(SYS_faccessat2, dirfd, (long)path, (long)a2, (long)a3, 0, 0);
+        // On Android the outer filter can reject faccessat2. With matching IDs,
+        // AT_EACCESS and ordinary faccessat check the same Android permissions.
+        if (result == -1 /* EPERM */ || result == -38 /* ENOSYS */) {
+            long flags = (long)a3;
+            if (!flags || (flags == 0x200 /* AT_EACCESS */ &&
+                raw6(SYS_getuid, 0, 0, 0, 0, 0, 0) == raw6(SYS_geteuid, 0, 0, 0, 0, 0, 0) &&
+                raw6(SYS_getgid, 0, 0, 0, 0, 0, 0) == raw6(SYS_getegid, 0, 0, 0, 0, 0, 0))) {
+                result = raw6(SYS_faccessat, dirfd, (long)path, (long)a2, 0, 0, 0);
+            }
+        }
+        r[0] = (unsigned long long)result;
+        return;
     }
     case SYS_openat2: {
-        // openat2(dirfd, path, how, size)：how = {u64 flags; u64 mode; u64 resolve}。
-        // resolve 非 0（RESOLVE_BENEATH/NO_SYMLINKS/…）无法用 openat 等价表达，回 ENOSYS。
-        const unsigned long long *how = (const unsigned long long *)(unsigned long long)a2;
-        if (!how || a3 < 24) {
-            r[0] = (unsigned long long)(long)-EINVAL;
+        const char *p2 = (const char *)a1;
+        if (a0 == -100 && p2 && p2[0] == '/') {
+            char b3[PATH_MAX]; make_rel(b3, p2);
+            r[0] = (unsigned long long)raw6(SYS_openat2, g_rootfs_fd, (long)b3, (long)a2, (long)a3, (long)a4, (long)a5);
             return;
         }
-        if (how[2] != 0) {
-            r[0] = (unsigned long long)(long)-ENOSYS;
-            return;
-        }
-        nr = SYS_openat;
-        a2 = (long)how[0];   // flags
-        a3 = (long)how[1];   // mode
-        break;   // 落到下方「单路径 *at 类」统一处理（nr 已换成 openat）
+        r[0] = (unsigned long long)raw6(SYS_openat2, a0, (long)a1, (long)a2, (long)a3, (long)a4, (long)a5);
+        return;
     }
     // ★关键防护：guest（nginx/postgres 等）会用 sigaction 把 SIGSYS 重置成
     //   SIG_DFL/SIG_IGN，一旦重置，第一个被 TRAP 的 syscall 就直接以默认动作
     //   终止进程（exit 159 Bad system call），我的 handler 再也不会被调用。
     //   同样严禁把 SIGSYS 加入阻塞掩码（TRAP 遇阻塞 SIGSYS 同样是 kill）。
     case SYS_rt_sigaction: {
-        // ★TSTP/TTIN/TTOU 一律静默拒绝（同 dsh-linux-runtime）：
-        //   否则 bash 作业收尾的 tcsetpgrp 会被 SIGTTOU 停住，
-        //   终端在第一条外部命令之后就废了。
+        // ★TSTP/TTIN/TTOU 一律静默拒绝（见 ldr_ignore_job_signals）。
+        //   guest 以为设置成功，实际处置一直是 SIG_IGN —— 否则 bash 作业收尾时
+        //   的 tcsetpgrp 会被 SIGTTOU 停住，终端在第一条外部命令之后就废了。
         if (a0 == 20 || a0 == 21 || a0 == 22) { r[0] = 0; return; }
         long signo = (long)(int)(unsigned int)a0;
         if (signo == SIGSYS) {
@@ -4421,10 +4862,7 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
     case SYS_openat: case SYS_newfstatat: case SYS_faccessat: case SYS_readlinkat:
     case SYS_statx: case SYS_unlinkat: case SYS_mkdirat: case SYS_fchmodat:
     case SYS_fchownat: case SYS_utimensat: case SYS_mknodat: {
-        // ★先做 guest 语义规范化（相对路径按 g_guest_cwd、. / .. 永不越过 /，
-        //   dirfd 反查后映射回 guest），并拦 /proc/<宿主 pid>（实测可读宿主
-        //   node 的 environ 拿 DSH_BRIDGE_TOKEN）。规范化后一律变成绝对 guest
-        //   路径，再用 AT_FDCWD 交给下面的 bind/rootfs 翻译。
+        // ★guest 语义规范化 + /proc 宿主 pid 隔离（同 dsh-android）。
         // ★dirfd 相对路径先试快速路径（条件与安全论证见 ldr_dirfd_fast）
         if (a0 >= 0 && path && path[0] && path[0] != (char)47) {
             long frv;
@@ -4441,8 +4879,6 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
         else if (g_at_res < 0 && path &&
                  !(nr == SYS_readlinkat && a0 == -100 &&
                    (is_proc_self_fd(path) || is_proc_self_exe(path)))) {
-            // 规范化失败（路径过长或 dirfd 不在 guest 视图内）→ 拒绝，绝不把
-            // 相对路径原样交给内核按宿主 cwd 解析。
             r[0] = (unsigned long long)(long)-EACCES;
             return;
         }
@@ -4492,17 +4928,14 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
                 r[0] = (unsigned long long)rvb;
                 return;
             }
-            // ★逐段在 rootfs 内解析符号链接：绝对目标按 guest 根、相对目标按
-            //   链接所在目录、.. 夹到 /，绝不交给内核按宿主根解析。
-            //   （实测旧实现：ln -sf /etc/hosts /tmp/ex 后 cat /tmp/ex 读到宿主文件；
-            //     ln -sf /proc/<node>/environ /tmp/env 直接拿到 DSH_BRIDGE_TOKEN。）
-            //   NOFOLLOW 语义：lstat/readlink/unlink/mkdir/mknod 不跟随最后一段。
+            // ★逐段在 rootfs 内解析符号链接（绝对目标按 guest 根、相对按链接目录、
+            //   .. 夹到根），堵住绝对/相对链接逃出 rootfs（实测可读宿主 /proc token）。
             {
                 int follow_last = 1;
                 if (nr == SYS_readlinkat || nr == SYS_unlinkat || nr == SYS_mkdirat ||
                     nr == SYS_mknodat) follow_last = 0;
-                if (nr == SYS_newfstatat) follow_last = !((long)a3 & 0x100 /*AT_SYMLINK_NOFOLLOW*/) || ldr_trailing_slash((const char *)a1);
-                if (nr == SYS_statx)      follow_last = !((long)a2 & 0x100 /*AT_SYMLINK_NOFOLLOW*/) || ldr_trailing_slash((const char *)a1);
+                if (nr == SYS_newfstatat) follow_last = !((long)a3 & 0x100) || ldr_trailing_slash((const char *)a1);
+                if (nr == SYS_statx)      follow_last = !((long)a2 & 0x100) || ldr_trailing_slash((const char *)a1);
                 if (nr == SYS_fchmodat)   follow_last = !((long)a3 & 0x100);
                 if (nr == SYS_fchownat)   follow_last = !((long)a4 & 0x100);
                 if (nr == SYS_utimensat)  follow_last = !((long)a3 & 0x100);
@@ -4518,18 +4951,12 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
                 } else if (follow_last && nr == SYS_openat && !(oa2 & 0x200000 /*O_PATH*/)) {
                     probe = 1; a2 = oa2 | LDR_O_NOFOLLOW;
                 }
-                char rbufB[PATH_MAX];
-                int rr = guest_resolve_follow(path, rbufB, probe ? 0 : follow_last);
-                if (rr == 0) {
-                    make_rel(buf, rbufB);
-                } else if (rr == -2) {
-                    r[0] = (unsigned long long)(long)-ELOOP;
-                    return;
-                } else {
-                    make_rel(buf, path);
-                }
+                char rbufA[PATH_MAX];
+                int rr = guest_resolve_follow(path, rbufA, probe ? 0 : follow_last);
+                if (rr == 0) make_rel(buf, rbufA);
+                else if (rr == -2) { r[0] = (unsigned long long)(long)-ELOOP; return; }
+                else make_rel(buf, path);
             }
-        at_resolved: ;
             long rv;
             switch (nr) {
             case SYS_openat:     rv = raw6(SYS_openat, g_rootfs_fd, (long)buf, (long)a2, (long)a3, (long)a4, (long)a5); break;
@@ -4585,32 +5012,33 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
     // symlinkat(target, newdirfd, linkpath)  —— target 是「链接内容」，不翻译；linkpath 要翻译
     case SYS_symlinkat: {
         const char *newp = (const char *)a2;
-        // ★nb 必须在 case 作用域：之前放在 if 内层块里、newp 指向它出了块还在用，
-        //   后续函数调用覆盖该栈区 → 内核收到垃圾路径，实测 ENAMETOOLONG。
-        char b[PATH_MAX], hb[PATH_MAX], tp_buf[PATH_MAX], nb[PATH_MAX];
+        char b[PATH_MAX], hb[PATH_MAX], tb[PATH_MAX];   // 独立缓冲，见下方说明
         const char *tp = (const char *)r[0];
-        // ★绝对目标必须相对化：否则内核按宿主根解析，实测
-        //   ln -sf /etc/hosts /tmp/ex; cat /tmp/ex 读到宿主 /etc/hosts；
-        //   ln -sf /proc/<node>/environ /tmp/env 直接拿到 DSH_BRIDGE_TOKEN。
-        // linkpath 一律先按 guest 语义规范化（含非 AT_FDCWD 的 dirfd 反查）；
-        // 规范化失败即拒，不把相对路径交给内核按宿主 cwd 解析。
+        char g_abs_new[PATH_MAX];
         if (!newp) { r[0] = (unsigned long long)(long)-EFAULT; return; }
         {
-            int ng = guest_abs_path((long)(int)(unsigned int)a1, newp, nb);
+            int ng = guest_abs_path((long)(int)(unsigned int)a1, newp, g_abs_new);
             if (ng != 0) { r[0] = (unsigned long long)(long)-EACCES; return; }
-            if (ldr_rel_target(nb, tp, tp_buf)) tp = tp_buf;
-            newp = nb; a1 = -100;
+            newp = g_abs_new; a1 = -100;
         }
-        if (dev_passthrough(newp)) {
-            r[0] = (unsigned long long)raw6(SYS_symlinkat, (long)tp, -100, (long)newp, 0, 0, 0);
+        if (ldr_rel_target(newp, tp, tb)) tp = tb;
+        if ((long)(int)(unsigned int)a1 == -100 && newp && newp[0] == '/') {
+            // 同样必须先查 bind（否则往 /dsh 等映射目录建链会落到 rootfs 里）
+            // 伪文件系统（/proc /dev /sys）原样透传，见 SYS_linkat 处说明。
+            if (dev_passthrough(newp)) {
+                r[0] = (unsigned long long)raw6(SYS_symlinkat, (long)tp, -100, (long)newp, 0, 0, 0);
+                return;
+            }
+            if (bind_map(newp, hb)) {
+                r[0] = (unsigned long long)raw6(SYS_symlinkat, (long)tp, -100, (long)hb, 0, 0, 0);
+                return;
+            }
+            make_rel(b, newp);
+            r[0] = (unsigned long long)raw6(SYS_symlinkat, (long)tp, g_rootfs_fd, (long)b, 0, 0, 0);
             return;
         }
-        if (bind_map(newp, hb)) {
-            r[0] = (unsigned long long)raw6(SYS_symlinkat, (long)tp, -100, (long)hb, 0, 0, 0);
-            return;
-        }
-        make_rel(b, newp);
-        r[0] = (unsigned long long)raw6(SYS_symlinkat, (long)tp, g_rootfs_fd, (long)b, 0, 0, 0);
+        // 已规范化：newp 是 guest 绝对路径（a1=-100）；绝不能再传原始 a2。
+        r[0] = (unsigned long long)raw6(SYS_symlinkat, (long)tp, (long)a1, (long)newp, (long)a3, (long)a4, (long)a5);
         return;
     }
     // linkat(olddirfd, oldpath, newdirfd, newpath, flags)
@@ -4618,8 +5046,6 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
         const char *op = (const char *)a1;
         const char *np = (const char *)a3;
         int nf = (long)(int)(unsigned int)a2;
-        // ★两个路径都按 guest 语义规范化（BTW dirfd 允许非 AT_FDCWD），
-        //   否则相对路径 ../ 能逃出 rootfs。空路径 + AT_EMPTY_PATH 保留原样。
         char g_lk_op[PATH_MAX], g_lk_np[PATH_MAX];
         if (op && op[0]) {
             int g = guest_abs_path(a0, op, g_lk_op);
@@ -4728,7 +5154,6 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
         const char *op = (const char *)a1;
         const char *np = (const char *)a3;
         int nf = (long)(int)(unsigned int)a2;
-        // ★两条路径都按 guest 语义规范化，堵相对路径/ dirfd 逃逸。
         char g_rn_op[PATH_MAX], g_rn_np[PATH_MAX];
         if (op && op[0]) {
             int g = guest_abs_path(a0, op, g_rn_op);
@@ -4800,6 +5225,7 @@ static void sigsys_impl(siginfo_t *info, void *uc, unsigned long long *r) {
         //
         //   这里透明转发：既然我们不知道该怎么处理，就不要妨碍它。
         //   代价是这类 syscall 不再受路径翻译保护，但比"功能直接报废"好得多。
+        if (nr >= 0 && nr < 512) g_pthru_nr[nr]++;
         r[0] = (unsigned long long)raw6(nr, a0, a1, a2, a3, a4, a5);
         return;
     }
@@ -4909,6 +5335,9 @@ static void install_filter(void) {
     static const struct sock_filter f[] = {
         // ★★★ 以下 cBPF 树由 tools/gen_bpf_tree.py 生成，勿手改。
         //  验证：python tools/verify_bpf_semantics.py <tree> <arch>
+        //  ★2026-12-16：序言不再读 instruction_pointer，loader 桩的 IP 豁免挪到 TRAP 出口
+        //  （见 gen_bpf_tree.py 注释）。判决逐条不变（bpf_equiv_check.py 穷举 8192 组合 0 差异），
+        //  但未登记号从此可进内核 seccomp 位图缓存，不再每次执行 BPF。
         //  aarch64 那份与原实现逐字节一致（153 条；生成器报 161 = 153 +
         //  PRO 序言 8 条，本注释里的数字都是「树体」条数，两者差 8 属正常）。
         //  x86_64 是 249 条：拦截的 syscall 从 33 个增到 57 个，多出 24 个
@@ -4922,9 +5351,6 @@ static void install_filter(void) {
         //      epoll_create(213)→epoll_create1(291)、eventfd(284)→eventfd2(290)、
         //      inotify_init(253)→inotify_init1(294)、signalfd(282)→signalfd4(289)。
         //  这些号的「等价翻译」逐条写在 handler 里，每条都附实测证据。
-        //  ★2026-12-16：序言不再读 instruction_pointer，loader 桩的 IP 豁免挪到 TRAP 出口
-        //  （见 gen_bpf_tree.py 注释）。判决逐条不变（bpf_equiv_check.py 穷举 8192 组合 0 差异），
-        //  但未登记号从此可进内核 seccomp 位图缓存，不再每次执行 BPF。
 #if defined(DSH_ARCH_AARCH64)
         BPF_STMT(BPF_LD|BPF_W|BPF_ABS, (unsigned)offsetof(struct seccomp_data, arch)),
         BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K, AUDIT_ARCH_AARCH64, 1, 0),
@@ -5505,7 +5931,84 @@ long loader_preload(const char *gpath, char **gargv, char **genvp, int full);
 // 这是 execve 的关键：/bin/cat -> /bin/busybox 若交给内核解析，内核会按宿主真实根去找。
 // 返回 0 = 路径存在（普通文件或已解析完链接），-2 = 不存在。
 // 这样 full=0 的存在性检查就不用再单独 openat 一次（省一次 syscall 往返）。
+static long resolve_in_rootfs_slow(const char *in, char *out);
+
+// ★R60：符号链接解析结果缓存（方向：只缓存「不是链接」的常见情形）。
+//
+// 为什么要：resolve_in_rootfs 对**每一次**跟随类系统调用都要发一次 readlinkat，
+// 普通文件立刻返回 -EINVAL，等于每个 open/stat 白多一次 syscall。
+// 实测（模拟器 x86_64，5000 次 open）：
+//   宿主 native     1.86us/次
+//   容器同路径      4.23us/次
+//   容器每次新路径  6.53us/次      ← 差出的 2.3us 就是每路径一次 readlinkat
+//
+// 缓存只用于「首跳 readlinkat 返回 <=0（不是链接）」的结果，链接链不进缓存 ——
+// 链接是会变的，普通文件不会在同一进程生命周期里突然变成链接。
+// 任何创建/删除/改名/建链接的调用都会整体清空缓存（见 cache_drop）。
+#define RCACHE_N 64
+#define RCACHE_KEY 512
+static char g_rc_key[RCACHE_N][RCACHE_KEY];
+static char g_rc_out[RCACHE_N][PATH_MAX];
+static long g_rc_rc[RCACHE_N];
+static unsigned char g_rc_used[RCACHE_N];
+
+static void cache_drop(void) {
+    for (int i = 0; i < RCACHE_N; i++) g_rc_used[i] = 0;
+}
+
+static unsigned rcache_hash(const char *p) {
+    unsigned long h = 0;
+    for (int i = 0; p[i] && i < RCACHE_KEY; i++) h = h * 131u + (unsigned char)p[i];
+    return (unsigned)(h % RCACHE_N);
+}
+
 static long resolve_in_rootfs(const char *in, char *out) {
+    // 缓存命中：输入完全相同且曾判定「不是链接」
+    if (rcache_off()) return resolve_in_rootfs_slow(in, out);
+    unsigned k = rcache_hash(in);
+    if (g_rc_used[k]) {
+        const char *a = g_rc_key[k]; const char *b = in;
+        while (*a && *a == *b) { a++; b++; }
+        if (!*a && !*b && g_rc_rc[k] == 0) {
+            const char *src = g_rc_out[k]; char *d = out; int lim = PATH_MAX - 1;
+            while (*src && lim-- > 0) *d++ = *src++; *d = 0;
+            return 0;
+        }
+    }
+    long rc = resolve_in_rootfs_slow(in, out);
+    // 只为「不是链接」的输入建缓存（链接链短命且易变，不缓存）
+    if (rc == 0) {
+        int il = 0; while (in[il] && il < RCACHE_KEY - 1) il++;
+        if (!in[il]) {
+            int j = 0;
+            for (; j < il; j++) g_rc_key[k][j] = in[j];
+            g_rc_key[k][j] = 0;
+            int ol = 0; while (out[ol] && ol < PATH_MAX - 1) { g_rc_out[k][ol] = out[ol]; ol++; }
+            g_rc_out[k][ol] = 0;
+            g_rc_rc[k] = 0;
+            g_rc_used[k] = 1;
+        }
+    }
+    return rc;
+}
+
+// R60 的 A/B 开关：DSH_RCACHE=0 时完全绕过缓存（用于同一二进制内对照测量）。
+static int rcache_off(void) {
+    static int off = -1;
+    if (off >= 0) return off;
+    off = 0;
+    // 用 loader 自己的环境存储（freestanding 没有 environ 符号）
+    for (int i = 0; i < g_env_count; i++) {
+        const char *e = g_env_store[i];
+        const char *k = "DSH_RCACHE=0";
+        int j = 0;
+        while (k[j] && e[j] == k[j]) j++;
+        if (!k[j]) { off = 1; break; }
+    }
+    return off;
+}
+
+static long resolve_in_rootfs_slow(const char *in, char *out) {
     char cur[PATH_MAX];
     { const char *p = in; char *d = cur; int lim = PATH_MAX - 1;
       while (*p && lim-- > 0) *d++ = *p++; *d = 0; }
@@ -5851,6 +6354,7 @@ load_images:
     // ★interp 零拷贝：首次把 musl ld 直接 mmap 进固定区（只读、PRIVATE），
     //   fork 出的子进程继承该映射，省掉每次 exec 的 723KB memcpy（实测占单次
     //   exec 固定开销的 70%，1.1ms/9.8ms）。
+    ldr_stage("preload-interp-map");
     if (!g_interp_filemap_ok) {
         int ifd = (int)raw6(SYS_openat, -100, (long)g_interp_path, 0 /*O_RDONLY*/, 0, 0, 0);
         if (ifd < 0) {
@@ -5882,6 +6386,7 @@ load_images:
         long f = guest_open(g_interp_path, 0);
         if (f >= 0) g_interp_fd = (int)f;
     }
+    if (g_dbg) ldr_log2("preload: interp_fd=", (long)g_interp_fd, " guest_fd=", (long)g_guest_fd);
     {
         if (g_guest_fd >= 0) { raw6(SYS_close, g_guest_fd, 0,0,0,0,0); g_guest_fd = -1; }
         long f = guest_open(g_guest_path, 0);
@@ -5889,12 +6394,29 @@ load_images:
     }
 
     if (g_guest_buf) { raw6(SYS_munmap, (long)g_guest_buf, (long)g_guest_cap, 0,0,0,0); g_guest_buf = 0; g_guest_cap = 0; }
+    ldr_stage("preload-guest-map");
     {
         unsigned long glen2 = 0;
         unsigned char *gm = map_file(g_guest_path, &glen2);
         if (gm) { g_guest_buf = gm; g_guest_len = glen2; g_guest_cap = glen2; }
-        else if (read_into(g_guest_path, &g_guest_buf, &g_guest_cap, &g_guest_len) != 0) return -1;
+        else if (read_into(g_guest_path, &g_guest_buf, &g_guest_cap, &g_guest_len) != 0) {
+            if (g_dbg) {
+                ldr_puts("preload: guest path=");
+                ldr_puts(g_guest_path);
+                ldr_puts("\n");
+                long f = guest_open(g_guest_path, 0);
+                ldr_log2("preload: guest_open=", f, " rootfs_fd=", (long)g_rootfs_fd);
+                if (f >= 0) {
+                    unsigned char stbuf[256];
+                    ldr_log2("preload: fstat=", (long)raw6(SYS_fstat, f, (long)stbuf, 0,0,0,0),
+                             " size=", (long)*(unsigned long *)(stbuf + 48));
+                    raw6(SYS_close, f, 0, 0, 0, 0, 0);
+                }
+            }
+            return -1;
+        }
     }
+    ldr_stage("preload-done");
     return 0;
 }
 
@@ -5922,6 +6444,7 @@ int ldr_main(int argc, char **argv, char **envp) {
     //   「开了 DEBUG 一个字节都没有」的直接原因。
     g_dbg = envp_has_(envp, "DSH_ALPINE_DEBUG");
     if (g_dbg) ldr_install_crash_handlers();
+    ldr_ignore_job_signals();
     g_force_container_path = 1;
     const char *rootfs = argv[base];
     scopy_(g_interp_path, argv[base + 1]);
@@ -6026,6 +6549,7 @@ static int ldr_streq(const char *a, const char *b) {
 }
 
 // 由 _start 调用：argc / argv / envp 都来自内核给的初始栈
+static int ldr_streq(const char *a, const char *b);
 void ldr_entry(long argc, char **argv, char **envp) {
     extern void ldr_child_jump_never_used(void);
     (void)ldr_child_jump_never_used;
@@ -6056,7 +6580,7 @@ void ldr_entry(long argc, char **argv, char **envp) {
         }
     }
 
-    // ---- 捕获 DSH_EXEC_ID（进程隔离依据；从初始 envp 拿，guest 之后清 env 也不丢）----
+    // ---- 捕获 DSH_EXEC_ID（进程隔离依据；从初始 envp 拿，guest 清 env 也不丢）----
     if (envp) {
         static const char EX[] = "DSH_EXEC_ID=";
         for (int i = 0; envp[i]; i++) {
@@ -6073,13 +6597,13 @@ void ldr_entry(long argc, char **argv, char **envp) {
         }
     }
 
+    // ---- 首次启动复位宿主传来的信号掩码/忽略处置；重执行保留 guest 自己设的 ----
     if (!(argc > 1 && ldr_streq(argv[1], LDR_MAGIC))) {
-        ldr_setpgid_self();
+        raw6(SYS_setpgid, 0, 0, 0, 0, 0, 0);
         ldr_reset_signals();
+        ldr_ignore_job_signals();
     }
-    // ---- 第二件事：仅首次启动复位宿主传来的信号掩码/忽略处置；再装 SIGSYS handler ----
-    // 自我重执行（--dsh-reexec-v1）必须保留 guest 自己设置的信号掩码/忽略态：
-    // 否则 guest 的 pthread_sigmask / SIG_IGN 每次 exec 都被抹掉（POSIX 要求跨 exec 保留）。
+    // ---- 第二件事：重装 SIGSYS handler（内核 exec 后已被重置）----
     ldr_sigaction_sigsys((void (*)(int, void *, void *))sigsys);
 
     // ---- altstack（handler 内可能 unmap guest 旧栈）----

@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter, TileMode;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/host_bridge.dart';
+import '../../theme/dsh_tokens.dart';
 import 'settings_scope.dart';
 
 class SettingsBackgroundController extends ChangeNotifier {
@@ -43,6 +44,15 @@ class SettingsBackgroundController extends ChangeNotifier {
   }
 }
 
+/// Blur radius of the settings photo for a stored blur percentage (0–75).
+/// The same curve as Android (`CustomVisualPref.blurStrengthOf` → `ImageFx`):
+/// percent × 24 / 100 = strength, strength / 3 = sigma, so 50% is σ 4 on
+/// both platforms instead of σ 8.3 here and σ 4 there.
+double settingsBlurSigma(int percent) => percent.clamp(0, 100) * 24 / 100 / 3;
+
+/// The blur presets both platforms offer (Android `BG_BLUR_PRESETS`).
+const settingsBlurPresets = [0, 25, 50, 75];
+
 class SettingsBackdrop extends StatelessWidget {
   const SettingsBackdrop({super.key, required this.child});
 
@@ -64,7 +74,9 @@ class SettingsBackdrop extends StatelessWidget {
                 child: SettingsBackgroundImage(
                   key: const ValueKey('settings-background-layer'),
                   background: background,
-                  alpha: background.alpha / 100 * .24,
+                  // Same meaning as the Android settings: 100 = the photo
+                  // fully opaque (it used to top out at 24% here).
+                  alpha: background.alpha / 100,
                 ),
               ),
             ),
@@ -75,6 +87,10 @@ class SettingsBackdrop extends StatelessWidget {
   }
 }
 
+/// The settings background photo. Strength, blur and the photo itself
+/// change smoothly: the opacity and blur radius tween (240 ms) instead of
+/// jumping, the blur filter stays in the tree at every radius (swapping it in
+/// and out remounted the image and flashed), and a new photo cross-fades in.
 class SettingsBackgroundImage extends StatelessWidget {
   const SettingsBackgroundImage({
     super.key,
@@ -87,26 +103,43 @@ class SettingsBackgroundImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final image = Image.memory(
-      background.photo!,
-      fit: BoxFit.cover,
-      excludeFromSemantics: true,
-      errorBuilder: (_, _, _) => const SizedBox.shrink(),
-    );
-    final sigma = background.blur / 6;
+    final motion = DshTokens.of(context).motion;
+    final duration = motion.base;
+    final photo = background.photo!;
     return ClipRect(
-      child: Opacity(
-        opacity: alpha,
-        child: sigma == 0
-            ? image
-            : ImageFiltered(
-                imageFilter: ImageFilter.blur(
-                  sigmaX: sigma,
-                  sigmaY: sigma,
-                  tileMode: TileMode.clamp,
-                ),
-                child: image,
-              ),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: alpha),
+        duration: duration,
+        curve: motion.enter,
+        builder: (context, opacity, child) =>
+            Opacity(opacity: opacity.clamp(0.0, 1.0), child: child),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(end: settingsBlurSigma(background.blur)),
+          duration: duration,
+          curve: motion.enter,
+          builder: (context, sigma, child) => ImageFiltered(
+            enabled: sigma > 0.01,
+            imageFilter: ImageFilter.blur(
+              sigmaX: sigma,
+              sigmaY: sigma,
+              tileMode: TileMode.clamp,
+            ),
+            child: child,
+          ),
+          child: AnimatedSwitcher(
+            duration: duration,
+            child: Image.memory(
+              photo,
+              key: ValueKey(identityHashCode(photo)),
+              fit: BoxFit.cover,
+              width: double.infinity,
+              height: double.infinity,
+              excludeFromSemantics: true,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            ),
+          ),
+        ),
       ),
     );
   }

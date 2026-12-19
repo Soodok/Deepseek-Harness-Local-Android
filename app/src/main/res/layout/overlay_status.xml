@@ -57,7 +57,7 @@
             android:textSize="13sp"
             android:textStyle="bold"
             android:letterSpacing="0.01"
-            android:textColor="@color/text_primary"
+            android:textColor="?attr/dshTextPrimary"
             android:maxLines="1"
             android:ellipsize="end"
             android:text="DSH" />
@@ -66,14 +66,25 @@
         <!-- 播放/暂停：绿底=允许操作（点它叫停），红底=已停（点它放行） -->
         <ImageView
             android:id="@+id/overlayPlayPause"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:layout_marginStart="8dp"
-            android:padding="7dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="4dp"
+            android:padding="13dp"
             android:background="@drawable/bg_overlay_pb_green"
             android:src="@drawable/ic_pause_white"
             android:scaleType="fitCenter"
             android:contentDescription="@string/overlay_allow_ai_on" />
+
+        <ImageButton
+            android:id="@+id/overlayStop"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:padding="12dp"
+            android:contentDescription="@string/fb_stop"
+            android:src="@drawable/ic_overlay_stop"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_overlay_pb_red"
+            android:visibility="gone" />
 
         <!-- 语音输入按钮：点击开始/停止录音识别 -->
         <ImageView
@@ -125,6 +136,14 @@
         android:paddingBottom="10dp"
         android:visibility="gone" />
 
+    <ProgressBar
+        android:id="@+id/overlayProgress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="5dp"
+        android:layout_marginHorizontal="12dp"
+        android:visibility="gone" />
+
     <!-- ============ 底部动作行 ============ -->
     <TextView
         android:id="@+id/overlayAction"
@@ -134,8 +153,8 @@
         android:paddingEnd="11dp"
         android:paddingTop="7dp"
         android:paddingBottom="7dp"
-        android:textSize="9.5sp"
-        android:textColor="@color/text_muted"
+        android:textSize="12sp"
+        android:textColor="?attr/dshTextPrimary"
         android:maxLines="2"
         android:ellipsize="end"
         android:visibility="gone"

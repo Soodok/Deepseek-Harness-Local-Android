@@ -172,12 +172,28 @@ if heal:
 restore = fn_body(ppp, "fun restoreMissingStaged(")
 check("staging：有重建暂存 tgz 的入口", restore != "")
 if restore:
-    check("staging：只为已缺失的文件重建",
-          "staged.isFile" in restore and "return@runCatching" in restore,
-          "无条件覆盖会把正在用的 tgz 换成半份文件")
-    check("staging：重建内容过 sha256 校验", "sha256" in restore,
-          "不校验等于相信同名即同内容，半个文件会让 pnpm 解包失败")
-    check("staging：校验不过就删掉，不留坏文件", "staged.delete()" in restore)
+    check("staging：冷启只补缺包，不散列已有的包",
+          "StagedArchive.restore(" in restore and "verifyExisting = false" in restore)
+    check("staging：补包失败不能删掉原文件或直接向它写入",
+          "staged.delete()" not in restore and "staged.outputStream()" not in restore)
+
+repair = fn_body(ppp, "fun repairStaged(ctx: Context): Int") + fn_body(ppp, "fun repairStaged(stagingDir:")
+check("staging：修复中心独立校验，不走静默降级的冷启入口",
+      "repairStaged(ctx: Context): Int" in repair and "verifyExisting = true" in repair
+      and "restoreMissingStaged(" not in repair and "getOrDefault(" not in repair)
+check("staging：显式修复不会安装、启用插件或应用待办",
+      repair and all(call not in repair for call in (
+          "install(", "ensureAll(", "ensureBundleEntry(", "applyPending(", "requestEnabled(")))
+check("staging：安装也不能先删掉或直接覆写暂存包",
+      "staged.delete()" not in fn_body(ppp, "private fun install(").split("try {")[0]
+      and "staged.outputStream()" not in strip_comments(ppp))
+
+policy_repair = fn_body(src, "fun repairPnpmWorkspace(ctx: Context): Boolean") + fn_body(
+    src, "fun repairPnpmWorkspace(f: File)")
+check("pnpm：修复中心入口不把读写异常折算成未改写",
+      "repairPnpmWorkspace(ctx: Context): Boolean" in policy_repair
+      and "replacePluginFileAtomically(" in policy_repair
+      and "healPnpmWorkspace(" not in policy_repair and "getOrDefault(" not in policy_repair)
 
 ensure_all = fn_body(ppp, "fun ensureAll(")
 check("staging：开机就补回丢失的暂存 tgz",

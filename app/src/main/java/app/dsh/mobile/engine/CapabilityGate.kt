@@ -279,7 +279,7 @@ object CapabilityGate {
      * 抛 `Illegal object in JSONStringer`，直接 put(Map) 会让 /dev/ping 变成 500，
      * 三层链路「看起来通、实际全废」。
      */
-    fun snapshot(ctx: Context): JSONObject = JSONObject()
+    fun snapshot(ctx: Context, shizukuState: String = ChannelState.current(ctx)): JSONObject = JSONObject()
         .put(STATUS, can(ctx, STATUS))
         .put(SENSOR, can(ctx, SENSOR))
         .put(NOTIFY, can(ctx, NOTIFY))
@@ -303,7 +303,7 @@ object CapabilityGate {
         .put(APPDATA, can(ctx, APPDATA))
         .put(INPUTWATCH, can(ctx, INPUTWATCH))
         .put(KEYWATCH, can(ctx, KEYWATCH))
-        .put(SHIZUKU, can(ctx, SHIZUKU))
+        .put(SHIZUKU, shizukuState == "ready")
         .put(VSCREEN, can(ctx, VSCREEN))
         .put(LOCATION, can(ctx, LOCATION))
         .put(PACKAGES, can(ctx, PACKAGES))
