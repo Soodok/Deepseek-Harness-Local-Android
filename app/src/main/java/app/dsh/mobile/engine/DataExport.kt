@@ -317,6 +317,7 @@ object DataExport {
                     val name = e.name.replace('\\', '/')
                     val dest = resolveInside(home, name)
                     if (dest == null) { skipped += name; continue }
+                    BackupSessionFormat.checkEntry(zf, e, dest.normalize().relativeTo(home).invariantSeparatorsPath)
                     if (e.size > MAX_ENTRY_BYTES) {
                         throw ImportException("entry too large: $name (${e.size} bytes)")
                     }

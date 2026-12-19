@@ -166,6 +166,7 @@
     <string name="setting_import_data_sub">กู้คืนไฟล์ zip สำรอง - ผสานรวมและไม่ต้องเขียนทับ</string>
     <string name="import_err_not_zip">ไฟล์นี้ไม่ใช่ .zip สำรองที่ถูกต้อง รองรับเฉพาะ .zip เท่านั้น</string>
     <string name="import_err_encrypted">ไม่รองรับไฟล์สำรองที่เข้ารหัส กรุณาแตกไฟล์และสร้างใหม่โดยไม่มีรหัสผ่าน</string>
+    <string name="import_err_session_format">รูปแบบบันทึกเซสชันไม่รองรับ ยังไม่ได้นำเข้าข้อมูลใด ๆ โปรดเก็บไฟล์สำรองเดิมไว้และส่งออกใหม่โดยใช้บันทึก Zstd (.jsonl.zstd)</string>
     <string name="import_preparing">กำลังอ่านข้อมูลสำรอง...</string>
     <string name="import_progress">กำลังกู้คืนไฟล์ %1$d / %2$d...</string>
     <string name="import_done">กู้คืนการสนทนา %1$d ไฟล์พื้นที่ทำงาน %2$d (%3$d เก็บไว้อยู่แล้ว)</string>

@@ -810,6 +810,7 @@
     <string name="setting_import_data_sub">Restaure um backup .zip (somente zip) — mescla os dados, nunca substitui os existentes</string>
     <string name="import_err_not_zip">Este arquivo não é um backup .zip válido. Somente arquivos .zip são aceitos.</string>
     <string name="import_err_encrypted">Arquivos compactados criptografados não são aceitos. Extraia o backup e compacte-o novamente sem senha.</string>
+    <string name="import_err_session_format">Registros de sessão incompatíveis. Nada foi importado. Guarde o backup e exporte um novo com registros em Zstd (.jsonl.zstd).</string>
     <string name="import_preparing">Lendo backup…</string>
     <string name="import_progress">Restaurando %1$d / %2$d arquivos…</string>
     <string name="import_done">%1$d conversas e %2$d arquivos de espaço de trabalho restaurados (%3$d existentes mantidos)</string>

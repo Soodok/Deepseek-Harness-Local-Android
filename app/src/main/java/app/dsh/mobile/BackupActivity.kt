@@ -304,6 +304,7 @@ class BackupActivity : ThemedActivity() {
                     val text = when (msg) {
                         "not_a_zip" -> getString(R.string.import_err_not_zip)
                         "encrypted_zip" -> getString(R.string.import_err_encrypted)
+                        app.dsh.mobile.engine.BackupSessionFormat.ERROR -> getString(R.string.import_err_session_format)
                         else -> msg.ifBlank { e.javaClass.simpleName }
                     }
                     importSub?.text = getString(R.string.import_failed, text)
