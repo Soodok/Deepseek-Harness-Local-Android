@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'settings_detail_pages.dart' show SettingsDetailPage, SettingsGroup;
+import 'settings_ui.dart';
 
 const _channel = MethodChannel('app.dsh.mobile/native_chat');
 
@@ -39,23 +40,14 @@ class _UserInstructionsPageState extends State<UserInstructionsPage> {
     if (_confirming) return false;
     _confirming = true;
     try {
-      return await showDialog<bool>(
-            context: context,
-            builder: (dialog) => AlertDialog(
-              title: const Text('舍弃未保存的修改？'),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialog).pop(false),
-                  child: const Text('继续编辑'),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.of(dialog).pop(true),
-                  child: const Text('舍弃'),
-                ),
-              ],
-            ),
-          ) ??
-          false;
+      return await showSettingsConfirm(
+        context,
+        title: '舍弃未保存的修改？',
+        message: '离开后，这次编辑的内容不会保存。',
+        cancelLabel: '继续编辑',
+        confirmLabel: '舍弃',
+        danger: true,
+      );
     } finally {
       _confirming = false;
     }
@@ -233,7 +225,7 @@ class _FeedbackSettingsPageState extends State<FeedbackSettingsPage> {
         installId: installId,
       );
       await Navigator.of(context)
-          .push<void>(MaterialPageRoute(builder: (_) => preview));
+          .push<void>(SettingsPageRoute(builder: (_) => preview));
     } catch (_) {
       if (mounted) setState(() => _error = '无法生成反馈预览，请重试');
     } finally {
@@ -384,7 +376,7 @@ class _FeedbackPreviewPageState extends State<_FeedbackPreviewPage> {
       children: [
         const Text('收件方：soodok.online'),
         Text('安装 ID：${widget.installId}'),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         if (_sending) const LinearProgressIndicator(),
         if (_receipt case final receipt?)
           Semantics(

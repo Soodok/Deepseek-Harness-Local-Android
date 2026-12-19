@@ -104,6 +104,16 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('manual check remains available with a cached update', (tester) async {
+    app['phase'] = 'available';
+    app['info'] = full;
+    preferences['autoCheck'] = false;
+    await open(tester);
+    await tester.tap(find.byTooltip('重新检查应用更新'));
+    await tester.pumpAndSettle();
+    expect(actions().single.method, 'updateCheck');
+  });
+
   testWidgets('manual check exposes both native package choices', (
     tester,
   ) async {
@@ -245,7 +255,8 @@ void main() {
     await tester.tap(find.byTooltip('清除忽略'));
     await tester.pumpAndSettle();
     expect(actions().single.method, 'updateClearIgnored');
-    expect(find.text('未忽略版本'), findsOneWidget);
+    // Nothing is ignored any more, so the row (and its clear action) is gone.
+    expect(find.text('已忽略的版本'), findsNothing);
   });
 
   testWidgets('an unavailable snapshot offers an in-page retry', (

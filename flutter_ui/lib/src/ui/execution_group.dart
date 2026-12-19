@@ -64,6 +64,15 @@ class ExecutionGroupHeader extends StatelessWidget {
       hasCommand = hasCommand || tool.content?.command != null;
       hasEdits = hasEdits || (tool.content?.edits.isNotEmpty ?? false);
     }
+    // One call reads by its own name, in the same capsule as a group.
+    if (tools.length == 1) {
+      final tool = tools.single;
+      return [
+        if (failed > 0) '失败',
+        if (cancelled > 0) '已取消',
+        tool.name,
+      ].join(' · ');
+    }
     final parts = <String>[running ? '正在调用工具' : '已调用工具'];
     if (hasCommand) parts.add('已运行命令');
     if (hasEdits) parts.add('已修改文件');
@@ -82,6 +91,7 @@ class ExecutionGroupHeader extends StatelessWidget {
     for (final tool in tools) {
       total += tool.elapsedMs ?? 0;
     }
+    if (tools.length == 1) return total > 0 ? formatRunTime(total) : '';
     final count = '${tools.length} 步';
     // A zero total means no tool reported real time, not an instant run.
     return total > 0 ? '$count · ${formatRunTime(total)}' : count;
@@ -91,6 +101,8 @@ class ExecutionGroupHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = DshPalette.of(context);
     final running = tools.any((tool) => tool.status == ToolStatus.running);
+    final cancelled = tools.length == 1 && tools.single.status == ToolStatus.cancelled;
+    final steps = _steps;
     final tier = executionToneOf(tools);
     final tone = switch (tier) {
       ExecutionTone.done => palette.inkSoft,
@@ -106,6 +118,8 @@ class ExecutionGroupHeader extends StatelessWidget {
               color: palette.sendBlue,
             ),
           )
+        : cancelled
+        ? Icon(Icons.stop_rounded, size: 15, color: palette.inkFaint)
         : Icon(
             switch (tier) {
               ExecutionTone.done => Icons.check_rounded,
@@ -154,7 +168,7 @@ class ExecutionGroupHeader extends StatelessWidget {
                       : DshTokens.of(context).motion.base,
                   child: KeyedSubtree(
                     key: ValueKey(
-                      running ? 'running' : tier.name,
+                      running ? 'running' : cancelled ? 'cancelled' : tier.name,
                     ),
                     child: status,
                   ),
@@ -172,15 +186,15 @@ class ExecutionGroupHeader extends StatelessWidget {
                     ),
                   ),
                 ),
-                Text(
+                if (steps.isNotEmpty) Text(
                   ' · ',
                   style: TextStyle(
                     fontSize: DshTokens.of(context).text.meta,
                     color: palette.inkFaint,
                   ),
                 ),
-                Text(
-                  _steps,
+                if (steps.isNotEmpty) Text(
+                  steps,
                   key: ValueKey('execution-steps-' + groupId),
                   maxLines: 1,
                   style: TextStyle(

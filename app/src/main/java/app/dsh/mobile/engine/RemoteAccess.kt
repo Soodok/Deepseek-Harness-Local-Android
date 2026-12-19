@@ -132,7 +132,9 @@ object RemoteAccess {
     }
 
     /** 重置：换新密钥并清空配对列表。用于「怀疑泄露」场景。 */
+    @Synchronized
     fun resetSecret(ctx: Context) {
+        closePairWindow(ctx)
         prefs(ctx).edit().remove(KEY_SECRET).remove(KEY_PAIRS).apply()
         ensureSecret(ctx)
         Log.w(TAG, "device secret reset; all paired devices revoked")
@@ -158,9 +160,11 @@ object RemoteAccess {
      *
      * @return 6 位配对码；`null` 表示总开关没开（先开开关才能配对）
      */
+    @Synchronized
     fun openPairWindow(ctx: Context): String? {
-        if (!isEnabled(ctx)) return null
-        val code = "%06d".format(SecureRandom().nextInt(1_000_000))
+        if (!isEnabled(ctx) || !RemoteAccessServer.isRunning() || pairs(ctx).size >= MAX_PAIRS) return null
+        val code = "%06d".format(java.util.Locale.ROOT, SecureRandom().nextInt(1_000_000))
+        RemoteAccessServer.resetPairAttempts()
         prefs(ctx).edit()
             .putString(KEY_PAIR_CODE, code)
             .putLong(KEY_WINDOW_UNTIL, android.os.SystemClock.elapsedRealtime() + PAIR_WINDOW_MS)
@@ -177,9 +181,10 @@ object RemoteAccess {
         val until = prefs(ctx).getLong(KEY_WINDOW_UNTIL, 0L)
         if (until <= 0L) return 0
         val left = until - android.os.SystemClock.elapsedRealtime()
-        return if (left <= 0L) 0 else (left / 1000).toInt()
+        return if (left <= 0L) 0 else ((left + 999) / 1000).toInt()
     }
 
+    @Synchronized
     fun closePairWindow(ctx: Context) {
         prefs(ctx).edit().remove(KEY_PAIR_CODE).putLong(KEY_WINDOW_UNTIL, 0L).apply()
     }
@@ -194,8 +199,9 @@ object RemoteAccess {
      * @param name 该设备的标签，空则自动生成
      * @return 新密钥；失败返回 null
      */
+    @Synchronized
     fun redeemPairCode(ctx: Context, code: String, name: String): Pair? {
-        if (!pairWindowOpen(ctx)) return null
+        if (!isEnabled(ctx) || !pairWindowOpen(ctx)) return null
         val expect = prefs(ctx).getString(KEY_PAIR_CODE, null) ?: return null
         // 常量时间比较：这里虽然只有 6 位，但没有理由给它留计时侧信道
         val same = MessageDigest.isEqual(
@@ -250,6 +256,7 @@ object RemoteAccess {
     }
 
     /** 撤销一台已配对设备。撤销后它的密钥立刻失效。 */
+    @Synchronized
     fun revokePair(ctx: Context, key: String) {
         val left = pairs(ctx).filterNot { it.key == key }
         savePairs(ctx, left)

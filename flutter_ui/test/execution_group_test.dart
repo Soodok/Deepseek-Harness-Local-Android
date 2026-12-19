@@ -118,8 +118,7 @@ void main() {
     'tool updates preserve manual expansion and show failure in collapsed summary',
     (tester) async {
       final c = _Controller();
-      // Two tools are what makes a trace collapsible at all: a single tool now
-      // renders its own row instead of hiding behind a group disclosure.
+      // Use a multi-step trace to check failure counts in the group summary.
       c.publish([
         const ToolRun(
           id: 'thought',

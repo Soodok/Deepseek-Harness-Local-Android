@@ -1,5 +1,6 @@
 package app.dsh.mobile.pet
 
+import app.dsh.mobile.dshColor
 import android.app.Activity
 import app.dsh.mobile.ThemedActivity
 import android.content.Intent
@@ -188,7 +189,7 @@ class PetSettingsActivity : ThemedActivity() {
         // 状态/错误
         status.lastError?.let { error ->
             card().also { c ->
-                c.addView(rowText(error, getColor(R.color.warning)))
+                c.addView(rowText(error, dshColor(R.attr.dshWarning, R.color.warning)))
                 content.addView(c)
             }
         }
@@ -205,9 +206,9 @@ class PetSettingsActivity : ThemedActivity() {
                 else -> getString(R.string.pet_status_running)
             }
             val statusColor = when {
-                !running -> getColor(R.color.text_secondary)
-                bridgeBlocked -> getColor(R.color.warning)
-                else -> getColor(R.color.success)
+                !running -> dshColor(R.attr.dshTextSecondary, R.color.text_secondary)
+                bridgeBlocked -> dshColor(R.attr.dshWarning, R.color.warning)
+                else -> dshColor(R.attr.dshSuccess, R.color.success)
             }
             c.addView(
                 row(
@@ -224,7 +225,7 @@ class PetSettingsActivity : ThemedActivity() {
                     getString(R.string.pet_permission),
                     getString(R.string.pet_permission_sub),
                     getString(if (canDraw) R.string.pet_permission_granted else R.string.pet_permission_denied),
-                    if (canDraw) getColor(R.color.success) else getColor(R.color.warning),
+                    if (canDraw) dshColor(R.attr.dshSuccess, R.color.success) else dshColor(R.attr.dshWarning, R.color.warning),
                     action = if (canDraw) null else getString(R.string.action_go_enable),
                 ) {
                     openOverlaySettings()
@@ -242,7 +243,7 @@ class PetSettingsActivity : ThemedActivity() {
                 plugin.webPetInstalled -> getString(R.string.pet_plugin_web_only)
                 else -> getString(R.string.pet_plugin_missing)
             }
-            val pluginColor = if (plugin.bridgeReady) getColor(R.color.success) else getColor(R.color.warning)
+            val pluginColor = if (plugin.bridgeReady) dshColor(R.attr.dshSuccess, R.color.success) else dshColor(R.attr.dshWarning, R.color.warning)
             val pluginAction = when {
                 plugin.bridgeInstalled && !plugin.bridgeVersionOk -> getString(R.string.pet_action_upgrade)
                 plugin.bridgeInstalled && !plugin.bridgeEnabled -> getString(R.string.pet_action_restart)
@@ -273,7 +274,7 @@ class PetSettingsActivity : ThemedActivity() {
                         getString(R.string.pet_status_bridge_missing),
                         getString(R.string.pet_bridge_missing_hint),
                         getString(R.string.pet_plugin),
-                        getColor(R.color.warning),
+                        dshColor(R.attr.dshWarning, R.color.warning),
                         action = getString(R.string.pet_gate_install),
                     ) { openPluginStore() },
                 )
@@ -288,7 +289,7 @@ class PetSettingsActivity : ThemedActivity() {
                         getString(R.string.pet_plugin_restart),
                         getString(R.string.pet_plugin_restart_hint),
                         "",
-                        getColor(R.color.text_secondary),
+                        dshColor(R.attr.dshTextSecondary, R.color.text_secondary),
                         action = getString(R.string.pet_action_restart),
                     ) { restartEngine() },
                 )
@@ -305,8 +306,8 @@ class PetSettingsActivity : ThemedActivity() {
                 row(
                     getString(R.string.pet_size),
                     getString(R.string.pet_size_hint),
-                    getString(R.string.pet_size_value, PetPrefs.sizeDp(this)),
-                    getColor(R.color.text_secondary),
+                    getString(R.string.pet_size_value, PetPrefs.sizeDp(this) * 100 / PET_SIZE_BASE_DP),
+                    dshColor(R.attr.dshTextSecondary, R.color.text_secondary),
                     action = getString(R.string.pet_action_adjust),
                 ) { chooseSize() },
             )
@@ -316,7 +317,7 @@ class PetSettingsActivity : ThemedActivity() {
                     getString(R.string.pet_test_bubble),
                     getString(R.string.pet_test_bubble_text),
                     "",
-                    getColor(R.color.text_secondary),
+                    dshColor(R.attr.dshTextSecondary, R.color.text_secondary),
                     action = getString(R.string.pet_action_try),
                 ) {
                     if (running) {
@@ -356,11 +357,11 @@ class PetSettingsActivity : ThemedActivity() {
         // 硬门禁（2026-10-27 起，用户明确要求不能跳过）：
         // 悬浮窗权限 / 资源包 / 桥插件，三者缺一都不允许开启，弹窗只做引导、没有旁路。
         if (!canDraw) {
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.pet_permission)
-                .setMessage(R.string.pet_permission_rationale)
-                .setPositiveButton(R.string.pet_permission) { _, _ -> openOverlaySettings() }
-                .setNegativeButton(android.R.string.cancel, null)
+            app.dsh.mobile.ui.DshDialog(this)
+                .title(R.string.pet_permission)
+                .message(R.string.pet_permission_rationale)
+                .positive(R.string.pet_permission) { openOverlaySettings() }
+                .negative(R.string.action_cancel)
                 .show()
             render()
             return
@@ -535,7 +536,7 @@ class PetSettingsActivity : ThemedActivity() {
                     getString(R.string.pet_pack_select),
                     current?.name ?: getString(R.string.pet_pack_none_hint),
                     current?.let { summary(it) } ?: getString(R.string.pet_pack_none),
-                    if (current != null) getColor(R.color.success) else null,
+                    if (current != null) dshColor(R.attr.dshSuccess, R.color.success) else null,
                     action = getString(
                         if (packs.isEmpty()) R.string.pet_action_download
                         else if (packListExpanded) R.string.pet_pack_hide_list
@@ -647,16 +648,16 @@ class PetSettingsActivity : ThemedActivity() {
         }
         col.addView(TextView(this).apply {
             text = meta
-            setTextColor(getColor(R.color.text_secondary))
-            textSize = 11f
+            setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
+            textSize = 12f
             setPadding(0, dp(2), 0, 0)
         })
         row.addView(col)
         if (p.current) {
             row.addView(TextView(this).apply {
                 text = getString(R.string.pet_pack_is_current)
-                textSize = 11f
-                setTextColor(getColor(R.color.success))
+                textSize = 12f
+                setTextColor(dshColor(R.attr.dshSuccess, R.color.success))
                 setPadding(dp(8), 0, 0, 0)
             })
         } else {
@@ -679,13 +680,13 @@ class PetSettingsActivity : ThemedActivity() {
         }
         col.addView(TextView(this).apply {
             text = p.name + if (p.resolution.isNullOrBlank()) "" else " · ${p.resolution}"
-            setTextColor(getColor(R.color.text_primary))
+            setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
             textSize = 14f
         })
         col.addView(TextView(this).apply {
             text = getString(R.string.pet_pack_summary, p.animations, sizeOf(p.size))
-            setTextColor(getColor(R.color.text_secondary))
-            textSize = 11f
+            setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
+            textSize = 12f
             setPadding(0, dp(2), 0, 0)
         })
         row.addView(col)
@@ -708,14 +709,13 @@ class PetSettingsActivity : ThemedActivity() {
         val t = installedAtText(p)
         val msg = getString(R.string.pet_pack_clear_confirm, p.name) +
             if (t.isBlank()) "" else "\n$t"
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.pet_pack_clear)
-            .setMessage(msg)
-            .setPositiveButton(android.R.string.ok) { d, _ ->
-                d.dismiss()
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.pet_pack_clear)
+            .message(msg)
+            .positive(R.string.action_delete, destructive = true) {
                 deletePack(p)
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -744,15 +744,14 @@ class PetSettingsActivity : ThemedActivity() {
             setText(PetPrefs.packIndexUrl(this@PetSettingsActivity))
             setSelection(text.length)
         }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.pet_pack_source)
-            .setView(input)
-            .setPositiveButton(android.R.string.ok) { d, _ ->
-                d.dismiss()
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.pet_pack_source)
+            .body(input)
+            .positive(R.string.action_save) {
                 PetPrefs.setPackIndexUrl(this, input.text?.toString()?.trim())
                 render()
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -856,7 +855,7 @@ class PetSettingsActivity : ThemedActivity() {
         }
         val label = TextView(this).apply {
             text = packTaskText(task)
-            textSize = 13f
+            textSize = 14f
             setTextColor(
                 getColor(if (task.phase == PetPackPhase.FAILED) R.color.warning else R.color.text_secondary),
             )
@@ -892,7 +891,7 @@ class PetSettingsActivity : ThemedActivity() {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { topMargin = dp(6) }
+                ).apply { topMargin = dp(8) }
             }
             packTaskBar = bar
             box.addView(bar)
@@ -904,9 +903,9 @@ class PetSettingsActivity : ThemedActivity() {
 
     private fun taskAction(text: String, onClick: () -> Unit): TextView = TextView(this).apply {
         this.text = text
-        textSize = 13f
-        setTextColor(getColor(R.color.accent))
-        setPadding(dp(10), dp(4), 0, dp(4))
+        textSize = 14f
+        setTextColor(dshColor(R.attr.dshAccent, R.color.accent))
+        setPadding(dp(12), dp(4), 0, dp(4))
         isClickable = true
         setOnClickListener { onClick() }
     }
@@ -914,17 +913,16 @@ class PetSettingsActivity : ThemedActivity() {
     private fun chooseSize() {
         val size = PetPrefs.sizeDp(this)
         val values = (PetPrefs.SIZE_LEVELS.toList() + size).distinct().sorted()
-        val labels = values.map { getString(R.string.pet_size_value, it) }.toTypedArray()
+        // 用户看到的是相对默认大小的百分比，不是开发单位 dp
+        val labels = values.map { getString(R.string.pet_size_value, it * 100 / PET_SIZE_BASE_DP) }.toTypedArray()
         val current = values.indexOf(size)
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.pet_size)
-            .setSingleChoiceItems(labels, current) { dlg, which ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.pet_size)
+            .choices(labels.toList(), current) { which ->
                 PetPrefs.setSizeDp(this, values[which])
-                dlg.dismiss()
                 PetOverlayService.reload(this)
                 render()
             }
-            .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
@@ -933,10 +931,10 @@ class PetSettingsActivity : ThemedActivity() {
     private fun section(title: String) {
         content.addView(TextView(this).apply {
             text = title
-            setTextColor(getColor(R.color.accent))
-            textSize = 13f
+            setTextColor(dshColor(R.attr.dshAccent, R.color.accent))
+            textSize = 14f
             setTypeface(typeface, Typeface.BOLD)
-            setPadding(dp(8), dp(18), dp(8), dp(8))
+            setPadding(dp(8), dp(16), dp(8), dp(8))
         })
     }
 
@@ -946,7 +944,7 @@ class PetSettingsActivity : ThemedActivity() {
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { bottomMargin = dp(10) }
+        ).apply { bottomMargin = dp(12) }
     }
 
     private fun divider(): View = View(this).apply {
@@ -954,7 +952,7 @@ class PetSettingsActivity : ThemedActivity() {
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(1).coerceAtLeast(1),
         ).apply { marginStart = dp(52) }
-        setBackgroundColor(getColor(R.color.divider))
+        setBackgroundColor(dshColor(R.attr.dshDivider, R.color.divider))
     }
 
     private fun switchRowView(sw: Switch?): View {
@@ -969,12 +967,12 @@ class PetSettingsActivity : ThemedActivity() {
         }
         col.addView(TextView(this).apply {
             text = getString(R.string.pet_enable)
-            setTextColor(getColor(R.color.text_primary))
+            setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
             textSize = 16f
         })
         col.addView(TextView(this).apply {
             text = getString(R.string.pet_enable_sub)
-            setTextColor(getColor(R.color.text_secondary))
+            setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
             textSize = 12f
             setPadding(0, dp(2), 0, 0)
         })
@@ -1017,13 +1015,13 @@ class PetSettingsActivity : ThemedActivity() {
         }
         col.addView(TextView(this).apply {
             text = title
-            setTextColor(getColor(R.color.text_primary))
-            textSize = 15f
+            setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
+            textSize = 16f
         })
         if (subtitle.isNotBlank()) {
             col.addView(TextView(this).apply {
                 text = subtitle
-                setTextColor(getColor(R.color.text_secondary))
+                setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
                 textSize = 12f
                 setPadding(0, dp(2), 0, 0)
             })
@@ -1059,13 +1057,13 @@ class PetSettingsActivity : ThemedActivity() {
         }
         col.addView(TextView(this).apply {
             text = title
-            setTextColor(getColor(R.color.text_primary))
-            textSize = 15f
+            setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
+            textSize = 16f
         })
         if (subtitle.isNotBlank()) {
             col.addView(TextView(this).apply {
                 text = subtitle
-                setTextColor(getColor(R.color.text_secondary))
+                setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
                 textSize = 12f
                 setPadding(0, dp(2), 0, 0)
             })
@@ -1086,15 +1084,15 @@ class PetSettingsActivity : ThemedActivity() {
         if (color == null) {
             return TextView(this).apply {
                 text = value
-                setTextColor(getColor(R.color.text_secondary))
-                textSize = 13f
-                setPadding(dp(10), 0, 0, 0)
+                setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
+                textSize = 14f
+                setPadding(dp(12), 0, 0, 0)
             }
         }
         val soft = when (color) {
-            getColor(R.color.success) -> R.color.success_soft
-            getColor(R.color.warning) -> R.color.warning_soft
-            getColor(R.color.danger) -> R.color.danger_soft
+            dshColor(R.attr.dshSuccess, R.color.success) -> R.color.success_soft
+            dshColor(R.attr.dshWarning, R.color.warning) -> R.color.warning_soft
+            dshColor(R.attr.dshDanger, R.color.danger) -> R.color.danger_soft
             else -> R.color.surface_alt
         }
         return TextView(this).apply {
@@ -1106,7 +1104,7 @@ class PetSettingsActivity : ThemedActivity() {
             maxWidth = dp(128)
             background = getDrawable(R.drawable.bg_status_chip)
             backgroundTintList = android.content.res.ColorStateList.valueOf(getColor(soft))
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setPadding(dp(12), dp(4), dp(12), dp(4))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1118,10 +1116,10 @@ class PetSettingsActivity : ThemedActivity() {
     private fun actionPill(label: String): TextView = TextView(this).apply {
         text = label
         textSize = 12f
-        setTextColor(getColor(R.color.accent))
+        setTextColor(dshColor(R.attr.dshAccent, R.color.accent))
         background = getDrawable(R.drawable.bg_status_chip)
-        backgroundTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.accent_soft))
-        setPadding(dp(10), dp(5), dp(10), dp(5))
+        backgroundTintList = android.content.res.ColorStateList.valueOf(dshColor(R.attr.dshAccentSoft, R.color.accent_soft))
+        setPadding(dp(12), dp(4), dp(12), dp(4))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1138,7 +1136,7 @@ class PetSettingsActivity : ThemedActivity() {
             backgroundTintList = android.content.res.ColorStateList.valueOf(
                 getColor(if (danger) R.color.danger_soft else R.color.accent_soft),
             )
-            setPadding(dp(10), dp(5), dp(10), dp(5))
+            setPadding(dp(12), dp(4), dp(12), dp(4))
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
@@ -1152,11 +1150,11 @@ class PetSettingsActivity : ThemedActivity() {
         this.text = text
         setTextColor(color)
         textSize = 12f
-        setPadding(dp(8), dp(6), dp(8), dp(6))
+        setPadding(dp(8), dp(8), dp(8), dp(8))
     }
 
     private fun toast(text: String) {
-        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+        notice(text)
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -1166,3 +1164,6 @@ class PetSettingsActivity : ThemedActivity() {
         private const val MAX_WIDTH_DP = 680
     }
 }
+
+/** 桌宠的默认尺寸（dp）；尺寸在界面上显示为相对它的百分比。 */
+private const val PET_SIZE_BASE_DP = 150

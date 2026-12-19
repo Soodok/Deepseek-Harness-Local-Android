@@ -14,14 +14,18 @@ import '../../theme/display_scale.dart';
 import '../../theme/dsh_theme.dart';
 import '../chat_strings.dart';
 import '../composer_sheets.dart';
-import '../glass_panel.dart';
 import '../manual_ssh_page.dart';
+import '../model_picker.dart' show effortFor;
+import 'model_partners.dart';
 import 'appearance_extras_page.dart';
 import 'connection_settings_pages.dart';
 import 'settings_background.dart';
 import 'settings_page.dart';
 import 'settings_scope.dart';
 import 'system_permissions_page.dart';
+import 'settings_ui.dart';
+
+part 'official_model_providers.dart';
 
 class PersonalizationPage extends StatelessWidget {
   const PersonalizationPage({super.key});
@@ -44,11 +48,14 @@ class PersonalizationPage extends StatelessWidget {
                 // The canvas paints 52 logical units as 46.8dp at the compact
                 // size, so the row asks for a real 48dp target instead.
                 minTileHeight: DshDisplayScope.atLeastTarget(context, 52),
+                // Unsupported here: the whole group is disabled (38%), not
+                // three tappable rows above a note saying they do nothing.
+                enabled: onSizeChanged != null,
                 title: Text(option.label),
                 subtitle: Text(_displayHint(option)),
                 trailing: Icon(
                   size == option
-                      ? Icons.check_circle_rounded
+                      ? Icons.radio_button_checked_rounded
                       : Icons.radio_button_unchecked_rounded,
                   color: size == option ? colors.ice : colors.inkFaint,
                 ),
@@ -59,7 +66,12 @@ class PersonalizationPage extends StatelessWidget {
           ],
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(6, 10, 6, 0),
+          padding: const EdgeInsets.fromLTRB(
+            SettingsSpace.xs,
+            SettingsSpace.s,
+            SettingsSpace.xs,
+            0,
+          ),
           child: Text(
             // Plain product language: what changes for the reader, not how the
             // canvas is implemented. A disabled group cannot promise a switch
@@ -69,8 +81,8 @@ class PersonalizationPage extends StatelessWidget {
                 : '调整文字和控件大小，不影响系统设置；仍遵循系统字体大小。',
             style: TextStyle(
               color: colors.inkSoft,
-              fontSize: DshTokens.of(context).text.meta,
-              height: 1.5,
+              fontSize: SettingsType.caption,
+              height: SettingsType.lineHeight,
             ),
           ),
         ),
@@ -89,7 +101,7 @@ class PersonalizationPage extends StatelessWidget {
                 }),
                 trailing: Icon(
                   appearance?.mode == mode
-                      ? Icons.check_circle_rounded
+                      ? Icons.radio_button_checked_rounded
                       : Icons.radio_button_unchecked_rounded,
                   color: appearance?.mode == mode
                       ? colors.ice
@@ -112,9 +124,16 @@ class PersonalizationPage extends StatelessWidget {
                 SizedBox(
                   width: (constraints.maxWidth - 12) / 2,
                   child: Material(
-                    color: colors.surfaceRaised,
-                    borderRadius: BorderRadius.circular(
-                      DshTokens.of(context).radius.md,
+                    color: appearance?.mood == mood
+                        ? colors.ice.withValues(alpha: .08)
+                        : colors.surfaceRaised,
+                    // Selected palette: accent outline + check, like every
+                    // other selection on the settings pages.
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(SettingsRadius.l),
+                      side: appearance?.mood == mood
+                          ? BorderSide(color: colors.ice, width: 2)
+                          : BorderSide(color: colors.line.withValues(alpha: .42)),
                     ),
                     child: InkWell(
                       key: ValueKey('settings-mood-' + mood.name),
@@ -125,7 +144,7 @@ class PersonalizationPage extends StatelessWidget {
                           ? null
                           : () => appearance.onMoodChanged?.call(mood),
                       child: Padding(
-                        padding: const EdgeInsets.all(14),
+                        padding: const EdgeInsets.all(SettingsSpace.l),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -148,7 +167,7 @@ class PersonalizationPage extends StatelessWidget {
                                   Container(
                                     width: 24,
                                     height: 24,
-                                    margin: const EdgeInsets.only(right: 6),
+                                    margin: const EdgeInsets.only(right: 8),
                                     decoration: BoxDecoration(
                                       color: color,
                                       shape: BoxShape.circle,
@@ -210,7 +229,7 @@ class PersonalizationPage extends StatelessWidget {
                 subtitle: Text(settings.indexLayout.label),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(builder: (_) => const _IndexLayoutPage()),
+                  SettingsPageRoute(builder: (_) => const _IndexLayoutPage()),
                 ),
               ),
               if (settings.background case final background?)
@@ -220,7 +239,7 @@ class PersonalizationPage extends StatelessWidget {
                   title: const Text('设置背景'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
+                    SettingsPageRoute(
                       builder: (_) => _SettingsBackgroundPage(background),
                     ),
                   ),
@@ -237,7 +256,7 @@ class PersonalizationPage extends StatelessWidget {
               title: const Text('Web 外观'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(
+                SettingsPageRoute(
                   builder: (_) => const WebShellAppearancePage(),
                 ),
               ),
@@ -388,12 +407,33 @@ class _SettingsBackgroundPageState extends State<_SettingsBackgroundPage> {
                 onChangeEnd: (value) =>
                     _change('Set', {'alpha': value.round()}),
               ),
-              SwitchListTile(
-                title: const Text('柔化图片'),
-                value: background.blur > 0,
-                onChanged: background.busy
+              // Blur strength with the same four steps as Android (it was a
+              // switch that wrote 50, so the two apps could not agree).
+              const SizedBox(height: SettingsSpace.s),
+              _SectionTitle('柔化图片'),
+              SegmentedButton<int>(
+                key: const ValueKey('settings-background-blur'),
+                showSelectedIcon: false,
+                segments: [
+                  for (final (value, label) in [
+                    (0, '关'),
+                    (25, '轻'),
+                    (50, '中'),
+                    (75, '强'),
+                  ])
+                    ButtonSegment(value: value, label: Text(label)),
+                ],
+                selected: {
+                  settingsBlurPresets.reduce(
+                    (a, b) => (background.blur - a).abs() <=
+                            (background.blur - b).abs()
+                        ? a
+                        : b,
+                  ),
+                },
+                onSelectionChanged: background.busy
                     ? null
-                    : (enabled) => _change('Set', {'blur': enabled ? 50 : 0}),
+                    : (value) => _change('Set', {'blur': value.first}),
               ),
             ],
           ],
@@ -418,35 +458,23 @@ class ModelConfigurationPage extends StatelessWidget {
       title: '模型配置',
       children: [
         if (controller case final chat?) ...[
-          _SectionTitle(chat.transport.isFixture ? '当前会话 · 演示模型' : '当前会话模型'),
-          _SettingsGroup(
-            children: [
-              for (final model in chat.models)
-                ListTile(
-                  key: ValueKey('settings-model-' + model.id),
-                  minTileHeight: 58,
-                  title: Text(model.label),
-                  subtitle: Text(model.id),
-                  trailing: chat.selectedModelId == model.id
-                      ? Icon(
-                          Icons.check_rounded,
-                          color: DshPalette.of(context).ice,
-                        )
-                      : null,
-                  onTap: () => chat.selectModel(model.id),
-                ),
-              if (chat.models.isEmpty)
-                const ListTile(
-                  title: Text('引擎尚未提供可选择的模型'),
-                  subtitle: Text('模型目录由引擎提供。'),
-                ),
-            ],
-          ),
+          _SectionTitle([
+            chat.transport.isFixture ? '当前会话 · 演示模型' : '当前会话模型',
+            if (chat.models.isNotEmpty) '${chat.models.length} 个可选',
+          ].join(' · ')),
+          _CurrentModel(chat: chat),
           const SizedBox(height: 24),
         ],
-        const _SectionTitle('服务提供商与 API Key'),
+        const _SectionTitle('本机服务提供商'),
+        if (providers case final OfficialKeySettings official
+            when official.supportsOfficialProviders)
+          _OfficialProviders(
+            key: ObjectKey(official),
+            service: official,
+            chat: controller,
+          ),
         if (providers case final service?)
-          _ProviderSettings(service: service)
+          _ProviderSettings(service: service, chat: controller)
         else
           const ListTile(title: Text('当前引擎不提供模型配置接口')),
       ],
@@ -454,9 +482,68 @@ class ModelConfigurationPage extends StatelessWidget {
   );
 }
 
+class _CurrentModel extends StatelessWidget {
+  const _CurrentModel({required this.chat});
+  final ChatController chat;
+
+  @override
+  Widget build(BuildContext context) {
+    final models = chat.models;
+    final active = models
+        .where((m) => m.id == chat.selectedModelId)
+        .firstOrNull;
+    final effort = active == null
+        ? null
+        : effortFor(active, chat.selectedReasoningEffort);
+    final palette = DshPalette.of(context);
+    final text = DshTokens.of(context).text;
+    final details = [
+      ?active?.group,
+      if (effort != null) '推理强度 · ${effort.label}',
+      if (effort == null) '点此切换模型',
+    ];
+    return _SettingsGroup(
+      children: [
+        ListTile(
+          key: ValueKey('settings-model-${active?.id ?? 'unselected'}'),
+          minTileHeight: 84,
+          leading: CircleAvatar(
+            backgroundColor: palette.sendBlue.withValues(alpha: .1),
+            foregroundColor: palette.sendBlue,
+            child: const Icon(Icons.auto_awesome_rounded, size: 21),
+          ),
+          title: Text(
+            active?.label ?? (models.isEmpty ? '暂无可用模型' : '选择模型'),
+            style: TextStyle(
+              color: palette.ink,
+              fontSize: text.cardTitle,
+              fontWeight: text.strong,
+            ),
+          ),
+          subtitle: Text(
+            models.isEmpty ? '登录账号或添加服务商后刷新' : details.join('  ·  '),
+            style: TextStyle(
+              color: palette.inkSoft,
+              fontSize: text.label,
+              height: 1.5,
+            ),
+          ),
+          trailing: Icon(
+            models.isEmpty ? Icons.refresh_rounded : Icons.unfold_more_rounded,
+            color: palette.sendBlue,
+          ),
+          onTap: () =>
+              showModelSelector(context, chat, allowConfiguration: false),
+        ),
+      ],
+    );
+  }
+}
+
 class _ProviderSettings extends StatefulWidget {
-  const _ProviderSettings({required this.service});
+  const _ProviderSettings({required this.service, this.chat});
   final ModelProviderSettings service;
+  final ChatController? chat;
 
   @override
   State<_ProviderSettings> createState() => _ProviderSettingsState();
@@ -485,6 +572,14 @@ class _ProviderSettingsState extends State<_ProviderSettings> {
 
   void _reload() {
     final next = widget.service.loadModelProviders();
+    final chat = widget.chat;
+    unawaited(chat?.loadModelCatalog()?.catchError((Object _) {
+      if (mounted && chat == widget.chat) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('模型目录刷新失败，请稍后重新读取。')),
+        );
+      }
+    }));
     setState(() {
       _snapshot = next;
     });
@@ -494,26 +589,24 @@ class _ProviderSettingsState extends State<_ProviderSettings> {
     ProviderSettingsSnapshot snapshot, [
     ModelProviderProfile? profile,
   ]) async {
-    final changed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _ProviderForm(
-        service: widget.service,
-        snapshot: snapshot,
-        profile: profile,
-      ),
+    final changed = await showProviderForm(
+      context,
+      service: widget.service,
+      snapshot: snapshot,
+      profile: profile,
     );
-    if (mounted && changed == true) _reload();
+    if (mounted && changed) _reload();
   }
 
   Future<void> _remove(ProviderSettingsSnapshot snapshot, String route) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showSettingsDialog<bool>(
       context: context,
       builder: (_) => SettingsConfirmDialog(
         title: '移除服务提供商？',
         message: '将从模型目录移除「' + route + '」，保留已保存的 API Key。',
         confirmKey: const ValueKey('provider-confirm-remove'),
         confirmLabel: '移除',
+        danger: true,
       ),
     );
     if (!mounted || confirmed != true || _removing) return;
@@ -558,63 +651,183 @@ class _ProviderSettingsState extends State<_ProviderSettings> {
       }
       final snapshot = state.data;
       if (snapshot == null) return const ListTile(title: Text('引擎未启用自定义提供商'));
-      return _SettingsGroup(
+      final colors = DshPalette.of(context);
+      final text = DshTokens.of(context).text;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_removeError case final error?)
-            Semantics(liveRegion: true, child: ListTile(title: Text(error))),
-          for (final profile in snapshot.providers)
-            ListTile(
-              key: ValueKey('provider-edit-' + profile.route),
-              title: Text(
-                profile.route,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: profile.models.isEmpty
-                  ? null
-                  : Text(
-                      profile.models.join('、'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+          _SettingsGroup(
+            children: [
+              if (_removeError case final error?)
+                Semantics(
+                  liveRegion: true,
+                  child: ListTile(title: Text(error)),
+                ),
+              if (snapshot.writable)
+                ListTile(
+                  key: const ValueKey('provider-add'),
+                  minTileHeight: 62,
+                  leading: Icon(
+                    Icons.add_circle_outline_rounded,
+                    color: colors.sendBlue,
+                  ),
+                  title: Text(
+                    '添加服务提供商',
+                    style: TextStyle(
+                      color: colors.sendBlue,
+                      fontSize: text.body,
+                      fontWeight: FontWeight.w600,
                     ),
-              onTap: !snapshot.writable || _removing
-                  ? null
-                  : () => _openForm(snapshot, profile),
-              trailing: !snapshot.writable
-                  ? null
-                  : IconButton(
-                      key: ValueKey('provider-remove-' + profile.route),
-                      tooltip: '移除 ' + profile.route,
-                      icon: const Icon(Icons.delete_outline_rounded),
-                      onPressed: _removing
-                          ? null
-                          : () => _remove(snapshot, profile.route),
+                  ),
+                  subtitle: snapshot.providers.isEmpty
+                      ? Text(
+                          '填写 API 地址和密钥，自动发现或手动添加模型',
+                          style: TextStyle(fontSize: text.label),
+                        )
+                      : null,
+                  onTap: _removing ? null : () => _openForm(snapshot),
+                ),
+              for (final profile in snapshot.providers)
+                ListTile(
+                  key: ValueKey('provider-edit-' + profile.route),
+                  contentPadding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                  title: Text(
+                    profile.route,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: text.body,
+                      fontWeight: text.strong,
                     ),
-            ),
-          if (!snapshot.writable)
-            const ListTile(title: Text('引擎配置为只读'))
-          else
-            ListTile(
-              key: const ValueKey('provider-add'),
-              leading: const Icon(Icons.add),
-              title: const Text('添加服务提供商'),
-              onTap: _removing ? null : () => _openForm(snapshot),
-            ),
+                  ),
+                  subtitle: _ProviderSummary(profile: profile),
+                  onTap: !snapshot.writable || _removing
+                      ? null
+                      : () => _openForm(snapshot, profile),
+                  trailing: !snapshot.writable
+                      ? null
+                      : IconButton(
+                          key: ValueKey('provider-remove-' + profile.route),
+                          tooltip: '移除 ' + profile.route,
+                          icon: Icon(
+                            Icons.delete_outline_rounded,
+                            color: colors.inkSoft,
+                            size: 20,
+                          ),
+                          onPressed: _removing
+                              ? null
+                              : () => _remove(snapshot, profile.route),
+                        ),
+                ),
+              if (!snapshot.writable) const ListTile(title: Text('引擎配置为只读')),
+            ],
+          ),
+          if (snapshot.writable && !_removing)
+            ModelPartnersEntry(service: widget.service, onSaved: _reload),
         ],
       );
     },
   );
 }
 
+class _ProviderSummary extends StatelessWidget {
+  const _ProviderSummary({required this.profile});
+  final ModelProviderProfile profile;
+
+  @override
+  Widget build(BuildContext context) {
+    final endpoint = Uri.tryParse(profile.baseUrl);
+    final host = endpoint == null || endpoint.host.isEmpty
+        ? null
+        : '${endpoint.host}${endpoint.hasPort ? ':${endpoint.port}' : ''}';
+    final colors = DshPalette.of(context);
+    final text = DshTokens.of(context).text;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (host != null)
+            Text(
+              host,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: text.label, color: colors.inkSoft),
+            ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                providerProtocolLabel(profile.api),
+                style: TextStyle(color: colors.inkSoft, fontSize: text.meta),
+              ),
+              Text(
+                '${profile.models.length} 个模型',
+                style: TextStyle(color: colors.sendBlue, fontSize: text.meta),
+              ),
+              if (profile.credentialRef != null)
+                Tooltip(
+                  message: '已关联密钥',
+                  child: Icon(
+                    Icons.key_rounded,
+                    color: colors.inkSoft,
+                    size: 16,
+                  ),
+                ),
+            ],
+          ),
+          if (profile.models.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                profile.models.join('、'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: text.meta, color: colors.inkSoft),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+Future<bool> showProviderForm(
+  BuildContext context, {
+  required ModelProviderSettings service,
+  required ProviderSettingsSnapshot snapshot,
+  ModelProviderProfile? profile,
+  ModelProviderProfile? preset,
+}) async =>
+    // A full page, not a dialog: the form outgrows one screen (protocol,
+    // address, key, model discovery, model list) and a dialog could only
+    // scroll inside itself. Back closes it; there is one close path.
+    await Navigator.of(context).push<bool>(
+      SettingsPageRoute<bool>(
+        builder: (_) => _ProviderForm(
+          service: service,
+          snapshot: snapshot,
+          profile: profile,
+          preset: preset,
+        ),
+      ),
+    ) ??
+    false;
+
 class _ProviderForm extends StatefulWidget {
   const _ProviderForm({
     required this.service,
     required this.snapshot,
     this.profile,
+    this.preset,
   });
   final ModelProviderSettings service;
   final ProviderSettingsSnapshot snapshot;
   final ModelProviderProfile? profile;
+  final ModelProviderProfile? preset;
 
   @override
   State<_ProviderForm> createState() => _ProviderFormState();
@@ -645,12 +858,18 @@ class _ProviderFormState extends State<_ProviderForm> {
   @override
   void initState() {
     super.initState();
-    final profile = widget.profile;
+    final profile = widget.profile ?? widget.preset;
     _api = profile?.api ?? ModelProviderProfile.protocols.first;
     if (profile != null) {
       _route.text = profile.route;
+      if (widget.preset != null) {
+        final routes = widget.snapshot.providers.map((p) => p.route).toSet();
+        for (var i = 2; routes.contains(_route.text); i++) {
+          _route.text = '${profile.route}-$i';
+        }
+      }
       _url.text = profile.baseUrl;
-      _models.text = profile.models.join(', ');
+      _models.text = widget.profile?.models.join(', ') ?? '';
     }
   }
 
@@ -741,6 +960,7 @@ class _ProviderFormState extends State<_ProviderForm> {
     final models = _draftModels();
     if (previous == null &&
         (!ModelProviderProfile.routePattern.hasMatch(route) ||
+            OfficialModelSource.fromId(route) != null ||
             widget.snapshot.providers.any((p) => p.route == route) ||
             models.isEmpty)) {
       setState(() => _error = '请输入未使用的小写标识和至少一个模型 ID。');
@@ -814,74 +1034,117 @@ class _ProviderFormState extends State<_ProviderForm> {
     TextEditingController controller, {
     bool secret = false,
     bool locked = false,
+    String? hint,
   }) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.only(bottom: 12),
     child: TextField(
       key: ValueKey('provider-' + id),
       controller: controller,
       enabled: !_busy && !_conflict && !locked && (secret || _savedRef == null),
       obscureText: secret,
-      autocorrect: !secret,
-      enableSuggestions: !secret,
-      decoration: InputDecoration(labelText: label),
+      autocorrect: false,
+      enableSuggestions: false,
+      minLines: id == 'models' ? 2 : 1,
+      maxLines: id == 'models' ? 4 : 1,
+      keyboardType: id == 'models'
+          ? TextInputType.multiline
+          : id == 'url'
+          ? TextInputType.url
+          : TextInputType.text,
+      textInputAction: id == 'models'
+          ? TextInputAction.newline
+          : TextInputAction.next,
+      decoration: _decoration(label, hint),
+    ),
+  );
+
+  InputDecoration _decoration(String label, [String? hint]) => InputDecoration(
+    labelText: label,
+    hintText: hint,
+    hintMaxLines: 1,
+    filled: true,
+    fillColor: DshPalette.of(context).ink.withValues(alpha: .04),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
+      borderSide: BorderSide.none,
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
+      borderSide: BorderSide(color: DshPalette.of(context).sendBlue),
     ),
   );
 
   @override
   Widget build(BuildContext context) {
     final editing = widget.profile != null;
+    final colors = DshPalette.of(context);
+    void close() =>
+        Navigator.of(context).pop(_savedRef != null || _conflict);
     return PopScope(
       canPop: !_saving && _savedRef == null && !_conflict,
-      child: Dialog(
+      onPopInvokedWithResult: (didPop, _) {
+        // System back after a save or conflict still reports the change.
+        if (!didPop && !_saving) close();
+      },
+      child: Scaffold(
         key: const ValueKey('settings-provider-form'),
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        child: GlassPanel(
-          radius: 24,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * .86,
-            ),
+        backgroundColor: colors.paper,
+        appBar: AppBar(
+          // Full-screen form pattern: close at the start, save at the bottom.
+          leading: IconButton(
+            tooltip: '关闭',
+            onPressed: _saving ? null : close,
+            icon: const Icon(Icons.close_rounded),
+          ),
+          title: Text(editing ? '编辑服务提供商' : '添加服务提供商'),
+        ),
+        bottomNavigationBar: SafeArea(
+          minimum: const EdgeInsets.fromLTRB(
+            SettingsSpace.page,
+            SettingsSpace.s,
+            SettingsSpace.page,
+            SettingsSpace.l,
+          ),
+          child: FilledButton(
+            key: const ValueKey('provider-save'),
+            onPressed: _busy || _conflict ? null : _save,
+            child: Text(_saving ? '保存中…' : '保存'),
+          ),
+        ),
+        body: SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: SettingsSpace.maxWidth,
+              ),
             child: SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(
-                20,
-                16,
-                20,
-                12 + MediaQuery.viewInsetsOf(context).bottom,
+              padding: const EdgeInsets.fromLTRB(
+                SettingsSpace.page,
+                SettingsSpace.s,
+                SettingsSpace.page,
+                SettingsSpace.xl,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          editing ? '编辑服务提供商' : '添加服务提供商',
-                          style: TextStyle(
-                            fontSize: DshTokens.of(context).text.panelTitle,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: '关闭',
-                        onPressed: _saving
-                            ? null
-                            : () =>
-                                  Navigator.of(context)
-                                      .pop(_savedRef != null || _conflict),
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                    ],
+                  if (widget.preset != null)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: SettingsSpace.l),
+                      child: Text('来自合作中转站广告。请核对服务地址，再填写该站的 API Key。'),
+                    ),
+                  _field(
+                    'route',
+                    '提供商标识',
+                    _route,
+                    locked: editing,
+                    hint: '小写字母开头，如 my-api',
                   ),
-                  const SizedBox(height: 8),
-                  _field('route', '提供商标识', _route, locked: editing),
                   DropdownButtonFormField<String>(
                     initialValue: _api,
-                    decoration: const InputDecoration(labelText: '接口协议'),
+                    decoration: _decoration('接口协议'),
                     borderRadius: BorderRadius.circular(
                       DshTokens.of(context).radius.md,
                     ),
@@ -891,10 +1154,19 @@ class _ProviderFormState extends State<_ProviderForm> {
                       if (!ModelProviderProfile.protocols.contains(_api))
                         DropdownMenuItem(
                           value: _api,
-                          child: Text(_api.isEmpty ? '引擎默认' : _api),
+                          child: Text(
+                            providerProtocolLabel(_api),
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       for (final api in ModelProviderProfile.protocols)
-                        DropdownMenuItem(value: api, child: Text(api)),
+                        DropdownMenuItem(
+                          value: api,
+                          child: Text(
+                            providerProtocolLabel(api),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                     ],
                     onChanged: _busy || _conflict || _savedRef != null
                         ? null
@@ -902,26 +1174,46 @@ class _ProviderFormState extends State<_ProviderForm> {
                             if (api != null) setState(() => _api = api);
                           },
                   ),
-                  const SizedBox(height: 10),
-                  _field('url', '服务地址', _url),
+                  const SizedBox(height: 12),
+                  _field(
+                    'url',
+                    '服务地址',
+                    _url,
+                    hint: 'https://api.example.com/v1',
+                  ),
                   _field(
                     'key',
                     editing ? '新 API Key（留空保留原值）' : 'API Key（可选）',
                     _key,
                     secret: true,
                   ),
-                  _field('models', '模型 ID（逗号分隔）', _models),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: OutlinedButton.icon(
-                      key: const ValueKey('provider-discover'),
-                      onPressed: _busy || _conflict || _savedRef != null
-                          ? null
-                          : _discover,
-                      icon: const Icon(Icons.search_rounded),
-                      label: Text(_discovering ? '发现中…' : '发现模型'),
-                    ),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    children: [
+                      ValueListenableBuilder(
+                        valueListenable: _models,
+                        builder: (context, _, _) => Text(
+                          '已填 ${_draftModels().length} 个模型',
+                          style: TextStyle(
+                            color: DshPalette.of(context).inkSoft,
+                            fontSize: DshTokens.of(context).text.label,
+                          ),
+                        ),
+                      ),
+                      TextButton.icon(
+                        key: const ValueKey('provider-discover'),
+                        onPressed: _busy || _conflict || _savedRef != null
+                            ? null
+                            : _discover,
+                        icon: const Icon(Icons.search_rounded),
+                        label: Text(_discovering ? '发现中…' : '发现模型'),
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: 4),
+                  _field('models', '模型 ID', _models, hint: '用逗号或换行分隔'),
                   if (_discoveryStatus case final status?)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
@@ -940,28 +1232,9 @@ class _ProviderFormState extends State<_ProviderForm> {
                         ),
                       ),
                     ),
-                  const SizedBox(height: 8),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      TextButton(
-                        onPressed: _saving
-                            ? null
-                            : () =>
-                                  Navigator.of(context)
-                                      .pop(_savedRef != null || _conflict),
-                        child: const Text('关闭'),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        key: const ValueKey('provider-save'),
-                        onPressed: _busy || _conflict ? null : _save,
-                        child: Text(_saving ? '保存中…' : '保存'),
-                      ),
-                    ],
-                  ),
                 ],
               ),
+            ),
             ),
           ),
         ),
@@ -1045,7 +1318,7 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage> {
             ),
             if (controller.permissionWriteError case final error?)
               Padding(
-                padding: const EdgeInsets.fromLTRB(6, 10, 6, 0),
+                padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
                 child: Semantics(
                   key: const ValueKey('settings-session-permission-error'),
                   container: true,
@@ -1072,7 +1345,7 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage> {
                 subtitle: const Text('系统权限、设备能力与引擎权限'),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(
+                  SettingsPageRoute(
                     builder: (_) => const SystemPermissionsPage(),
                   ),
                 ),
@@ -1096,11 +1369,7 @@ class _PermissionsSettingsPageState extends State<PermissionsSettingsPage> {
   }
 }
 
-/// 连接与远程。
-///
-/// 这一页只回答一个问题：现在到底连着什么。它读取宿主报告的引擎信息，
-/// 从不代用户发起连接、不碰任何凭据；没有证据的那一侧一律显示「未连接」，
-/// 失败时说明为什么没打开，而不是先画成一条已经握手的链路。
+/// 本机引擎、Remote Hub 和手机能力共享分别从宿主读取状态。
 class ConnectionsPage extends StatefulWidget {
   const ConnectionsPage({super.key});
   @override
@@ -1110,6 +1379,8 @@ class ConnectionsPage extends StatefulWidget {
 class _ConnectionsPageState extends State<ConnectionsPage> {
   HostInfo? _host;
   bool _read = false;
+  Timer? _hostPoll;
+  int _hostRequest = 0;
 
   @override
   void initState() {
@@ -1117,26 +1388,34 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
     _readHost();
   }
 
-  /// One read on open. A tile that needs a fresh answer reads again itself.
-  Future<void> _readHost() async {
+  @override
+  void dispose() {
+    _hostPoll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _readHost({int attempts = 30}) async {
+    _hostPoll?.cancel();
+    final request = ++_hostRequest;
     final info = await HostBridge.readEngineInfo();
-    if (!mounted) return;
+    if (!mounted || request != _hostRequest) return;
     setState(() {
       _host = info;
       _read = true;
     });
-  }
-
-  void _openSsh(String platform) {
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => ManualSshPage(platform: platform)),
-    );
+    // The bundle change is applied before the restarted engine is healthy.
+    if (attempts > 0 &&
+        const {'Starting', 'Installing', 'Backoff'}.contains(info?.state)) {
+      _hostPoll = Timer(const Duration(seconds: 2), () {
+        unawaited(_readHost(attempts: attempts - 1));
+      });
+    }
   }
 
   String get _engineLine {
     final host = _host;
     if (!_read) return '正在读取引擎报告…';
-    if (host == null) return '未检测到本机引擎报告。当前为 Flutter 预览，连接状态未知。';
+    if (host == null) return '未检测到本机引擎报告，连接状态未知。';
     if (!host.runtimeResolved) {
       return '引擎正在检测运行环境 · 宿主状态：' + host.state;
     }
@@ -1163,8 +1442,11 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
     final target = DshDisplayScope.atLeastTarget(context, 60);
     return _SettingsDetail(
       title: '连接与远程',
+      // 按用户意图分四组（契约要求），各自的开关、地址、密码互不共用：
+      // 连接其他设备的工作区 / 让其他设备连接本机 / 浏览器查看本机 WebUI /
+      // 电脑控制手机；最后是与意图无关的「高级」。
       children: [
-        const _SectionTitle('本机引擎'),
+        const _SectionTitle('连接其他设备的工作区'),
         _SettingsGroup(
           children: [
             ListTile(
@@ -1172,7 +1454,12 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
               minTileHeight: target,
               leading: Icon(Icons.memory_rounded, color: colors.inkSoft),
               title: const Text('本机引擎'),
-              subtitle: Text(_host == null ? '尚未收到引擎报告' : _host!.runtimeLabel),
+              subtitle: Semantics(
+                key: const ValueKey('connections-status'),
+                container: true,
+                liveRegion: true,
+                child: Text(_engineLine),
+              ),
               trailing: IconButton(
                 key: const ValueKey('connections-refresh'),
                 tooltip: '重新读取引擎状态',
@@ -1181,28 +1468,25 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
               ),
               onTap: null,
             ),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(6, 10, 6, 0),
-          child: Semantics(
-            key: const ValueKey('connections-status'),
-            container: true,
-            liveRegion: true,
-            child: Text(
-              _engineLine,
-              style: TextStyle(
-                color: colors.inkSoft,
-                fontSize: DshTokens.of(context).text.label,
-                height: 1.55,
+            ListTile(
+              key: const ValueKey('connections-ssh'),
+              minTileHeight: target,
+              leading: Icon(Icons.terminal_rounded, color: colors.inkSoft),
+              title: const Text('手动 SSH'),
+              subtitle: const Text('验证主机指纹后使用密码连接'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.of(context).push<void>(
+                SettingsPageRoute(builder: (_) => const ManualSshPage()),
               ),
             ),
-          ),
+          ],
         ),
-        const SizedBox(height: 24),
+        SizedBox(height: _SettingsGroup.gapOf(context)),
+        RemoteHubSettingsSection(onEngineChanged: _readHost),
+        SizedBox(height: _SettingsGroup.gapOf(context)),
         const ConnectionSharingSettingsSection(),
-        const SizedBox(height: 24),
-        const _SectionTitle('下载线路'),
+        SizedBox(height: _SettingsGroup.gapOf(context)),
+        const _SectionTitle('高级'),
         _SettingsGroup(
           children: [
             ListTile(
@@ -1210,50 +1494,12 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
               title: const Text('运行时下载代理'),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(
+                SettingsPageRoute(
                   builder: (_) => const RuntimeDownloadSettingsPage(),
                 ),
               ),
             ),
           ],
-        ),
-        const SizedBox(height: 24),
-        const _SectionTitle('远程 SSH'),
-        _SettingsGroup(
-          children: [
-            ListTile(
-              key: const ValueKey('connections-ssh-windows'),
-              minTileHeight: target,
-              leading: Icon(
-                Icons.desktop_windows_outlined,
-                color: colors.inkSoft,
-              ),
-              title: const Text('Windows 主机'),
-              subtitle: const Text('验证主机指纹 · 密码连接'),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => _openSsh('Windows'),
-            ),
-            ListTile(
-              key: const ValueKey('connections-ssh-linux'),
-              minTileHeight: target,
-              leading: Icon(Icons.dns_outlined, color: colors.inkSoft),
-              title: const Text('Linux 主机'),
-              subtitle: const Text('验证主机指纹 · 密码连接'),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => _openSsh('Linux'),
-            ),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(6, 10, 6, 0),
-          child: Text(
-            '未连接任何 SSH 主机',
-            style: TextStyle(
-              color: colors.inkSoft,
-              fontSize: DshTokens.of(context).text.label,
-              height: 1.6,
-            ),
-          ),
         ),
       ],
     );
@@ -1261,7 +1507,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
 }
 
 Future<void> showLinuxSettings(BuildContext context) => Navigator.of(context)
-    .push<void>(MaterialPageRoute(builder: (_) => const LinuxSettingsPage()));
+    .push<void>(SettingsPageRoute(builder: (_) => const LinuxSettingsPage()));
 
 class LanguageSettingsPage extends StatefulWidget {
   const LanguageSettingsPage({super.key});
@@ -1593,7 +1839,12 @@ class _LinuxSettingsPageState extends State<LinuxSettingsPage> {
                                       : Icons.download_rounded,
                                 ),
                                 label: Text(
-                                  '${selected.ready ? '使用' : '安装并使用'} ${selected.name}',
+                                  '${switch (selected.state) {
+                                    _ when selected.ready => '使用',
+                                    'incomplete' => '补全依赖并使用',
+                                    'broken' => '修复并使用',
+                                    _ => '安装并使用',
+                                  }} ${selected.name}',
                                 ),
                               )
                             else if (showStart)
@@ -1630,10 +1881,41 @@ class _LinuxSettingsPageState extends State<LinuxSettingsPage> {
                 ),
               ],
             )
-          else
+          else ...[
+            // What is actually running, apart from what is selected: the
+            // contract's `different` (the engine runs, but not in the chosen
+            // container) used to be invisible.
+            _SettingsGroup(
+              children: [
+                ListTile(
+                  key: const ValueKey('linux-runtime-status'),
+                  leading: Icon(
+                    switch (snapshot.engineState) {
+                      'ready' => Icons.check_circle_outline_rounded,
+                      'failed' => Icons.error_outline_rounded,
+                      'different' => Icons.swap_horiz_rounded,
+                      'starting' => Icons.hourglass_top_rounded,
+                      _ => Icons.pause_circle_outline_rounded,
+                    },
+                    color: switch (snapshot.engineState) {
+                      'ready' => colors.good,
+                      'failed' => colors.bad,
+                      'different' => colors.warn,
+                      _ => colors.inkSoft,
+                    },
+                  ),
+                  title: Text(_runtimeLine(snapshot)),
+                  subtitle: snapshot.restartPending
+                      ? const Text('所选环境将在重启引擎后生效')
+                      : null,
+                ),
+              ],
+            ),
+            const SizedBox(height: SettingsSpace.xl),
+            const _SectionTitle('选择环境'),
             for (final option in snapshot.options)
               Padding(
-                padding: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.only(bottom: SettingsSpace.m),
                 child: _LinuxEnvironmentTile(
                   key: ValueKey('linux-option-${option.id}'),
                   option: option,
@@ -1644,9 +1926,27 @@ class _LinuxSettingsPageState extends State<LinuxSettingsPage> {
                       : null,
                 ),
               ),
+          ],
         ],
       ),
     );
+  }
+
+  String _runtimeLine(LinuxSettingsSnapshot snapshot) {
+    final active = snapshot.options
+        .where((option) => option.id == snapshot.activeId)
+        .firstOrNull
+        ?.name;
+    if (!snapshot.linuxEnabled) return '未启用 Linux 环境';
+    final name = active ?? 'Linux';
+    return switch (snapshot.engineState) {
+      'ready' => '正在运行：$name',
+      'starting' => '正在启动 $name',
+      'failed' => '$name 启动失败',
+      'different' => '引擎可用，但运行的不是所选的 $name',
+      'stopped' => '引擎已停止',
+      _ => '运行状态未知',
+    };
   }
 }
 
@@ -1683,13 +1983,16 @@ class _LinuxEnvironmentTile extends StatelessWidget {
         color: selected ? colors.userWash : colors.surface,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(DshTokens.of(context).radius.sm),
-          side: BorderSide(color: selected ? colors.ice : colors.line),
+          borderRadius: BorderRadius.circular(SettingsRadius.l),
+          side: BorderSide(
+            color: selected ? colors.ice : colors.line,
+            width: selected ? 2 : 1,
+          ),
         ),
         child: InkWell(
           onTap: onSelect,
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(SettingsSpace.l),
             child: Row(
               children: [
                 Icon(
@@ -1698,7 +2001,7 @@ class _LinuxEnvironmentTile extends StatelessWidget {
                       : Icons.landscape_outlined,
                   color: accent,
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: SettingsSpace.l),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1715,17 +2018,29 @@ class _LinuxEnvironmentTile extends StatelessWidget {
                         Text(
                           option.version,
                           style: TextStyle(
-                            fontSize: DshTokens.of(context).text.label,
+                            fontSize: SettingsType.supporting,
                             color: colors.inkSoft,
                           ),
                         ),
                       Text(
                         status,
                         style: TextStyle(
-                          fontSize: DshTokens.of(context).text.label,
+                          fontSize: SettingsType.supporting,
                           color: colors.inkSoft,
                         ),
                       ),
+                      // The dependency problem the host reported, if any.
+                      if (option.reason.trim().isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: SettingsSpace.xs),
+                          child: Text(
+                            option.reason.trim(),
+                            style: TextStyle(
+                              fontSize: SettingsType.caption,
+                              color: colors.warn,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -1746,8 +2061,8 @@ class _LinuxEnvironmentTile extends StatelessWidget {
 }
 
 String _displayHint(DshDisplaySize size) => switch (size) {
-  DshDisplaySize.compact => '90%，信息更密，一屏看到更多',
-  DshDisplaySize.standard => '100%，默认大小',
+  DshDisplaySize.compact => '90%，默认大小，一屏看到更多',
+  DshDisplaySize.standard => '100%，与系统显示大小一致',
   DshDisplaySize.relaxed => '110%，字与控件都更大',
 };
 
@@ -1768,18 +2083,12 @@ class SettingsDetailPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = DshPalette.of(context);
-    final theme = Theme.of(context);
-    return Scaffold(
+    return SettingsTheme(
+      child: Scaffold(
       backgroundColor: colors.paper,
       bottomNavigationBar: bottom,
       appBar: AppBar(
-        title: Text(
-          title,
-          style: theme.textTheme.titleLarge?.copyWith(
-            color: colors.ink,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+        title: Text(title),
         backgroundColor: colors.paper,
         foregroundColor: colors.ink,
         surfaceTintColor: Colors.transparent,
@@ -1792,14 +2101,22 @@ class SettingsDetailPage extends StatelessWidget {
           child: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
+              constraints: const BoxConstraints(
+                maxWidth: SettingsSpace.maxWidth,
+              ),
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                children: children,
+                padding: const EdgeInsets.fromLTRB(
+                  SettingsSpace.page,
+                  SettingsSpace.s,
+                  SettingsSpace.page,
+                  SettingsSpace.xxl,
+                ),
+                children: groupSettingsRows(children),
               ),
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -1814,19 +2131,80 @@ class SettingsSectionTitle extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+    padding: const EdgeInsets.fromLTRB(
+      SettingsSpace.xs,
+      0,
+      SettingsSpace.xs,
+      SettingsSpace.s,
+    ),
     child: Semantics(
       header: true,
       child: Text(
         text,
         style: TextStyle(
           color: DshPalette.of(context).inkSoft,
-          fontSize: DshTokens.of(context).text.label,
+          fontSize: SettingsType.section,
           fontWeight: FontWeight.w600,
+          height: SettingsType.lineHeight,
         ),
       ),
     ),
   );
+}
+
+/// Whether [widget] is a bare settings row (a list tile of any kind).
+bool isSettingsRow(Widget widget) =>
+    widget is ListTile ||
+    widget is SwitchListTile ||
+    widget is CheckboxListTile ||
+    widget is RadioListTile ||
+    widget is ExpansionTile ||
+    (widget is KeyedSubtree && isSettingsRow(widget.child));
+
+/// Lays a flat list of page children out the way every settings page does.
+/// Consecutive bare rows go into one [SettingsGroup] card (deeper pages used
+/// to put them straight on the page background); a [Divider] between rows
+/// starts a new card; anything else (section titles, notes, banners, cards
+/// that are already grouped) stays as it is. Gaps follow the 4/8 grid:
+/// 24 between cards, 8 under a title, 12 around free-standing content.
+List<Widget> groupSettingsRows(List<Widget> children) {
+  final out = <Widget>[];
+  var rows = <Widget>[];
+  var lastWasGroup = false;
+  void gap(double height) {
+    if (out.isNotEmpty) out.add(SizedBox(height: height));
+  }
+
+  void flush() {
+    if (rows.isEmpty) return;
+    gap(lastWasGroup ? SettingsSpace.xl : SettingsSpace.s);
+    out.add(SettingsGroup(children: rows));
+    rows = [];
+    lastWasGroup = true;
+  }
+
+  for (final child in children) {
+    if (child is Divider) {
+      flush();
+    } else if (isSettingsRow(child)) {
+      rows.add(child);
+    } else {
+      flush();
+      if (child is SettingsGroup) {
+        gap(lastWasGroup ? SettingsSpace.xl : SettingsSpace.s);
+        lastWasGroup = true;
+      } else if (child is SizedBox && child.child == null) {
+        // An explicit spacer keeps its own size.
+        lastWasGroup = false;
+      } else {
+        gap(lastWasGroup ? SettingsSpace.m : SettingsSpace.s);
+        lastWasGroup = false;
+      }
+      out.add(child);
+    }
+  }
+  flush();
+  return out;
 }
 
 /// Rows of one section on a rounded surface, divided by inset lines. Every
@@ -1844,7 +2222,7 @@ class SettingsGroup extends StatelessWidget {
     return Material(
       color: colors.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(DshTokens.of(context).radius.md),
+        borderRadius: BorderRadius.circular(SettingsRadius.l),
         side: BorderSide(color: colors.line.withValues(alpha: .42)),
       ),
       clipBehavior: Clip.antiAlias,
@@ -1854,8 +2232,8 @@ class SettingsGroup extends StatelessWidget {
             if (i > 0)
               Divider(
                 height: 1,
-                indent: 20,
-                endIndent: 20,
+                indent: SettingsSpace.l,
+                endIndent: SettingsSpace.l,
                 color: colors.line.withValues(alpha: .5),
               ),
             children[i],

@@ -7,6 +7,7 @@ import '../../theme/dsh_tokens.dart';
 import 'advanced_maintenance_page.dart';
 import 'maintenance_settings_pages.dart';
 import 'settings_detail_pages.dart';
+import 'settings_ui.dart';
 
 const _channel = MethodChannel('app.dsh.mobile/native_chat');
 typedef _Report = Map<Object?, Object?>;
@@ -30,7 +31,7 @@ class DiagnosticsOverviewPage extends StatelessWidget {
   Widget build(BuildContext context) {
     void open(Widget page) =>
         Navigator.of(context)
-            .push<void>(MaterialPageRoute(builder: (_) => page));
+            .push<void>(SettingsPageRoute(builder: (_) => page));
 
     return SettingsDetailPage(
       title: '诊断与日志',
@@ -149,17 +150,84 @@ class _DiagnosticsReadPageState extends State<_DiagnosticsReadPage> {
   }
 }
 
+/// What a health report actually says, read defensively: the issue count is
+/// taken from the rows (warn + fail) as well as the summary, because older
+/// engines sent a zero summary beside failing rows; and a report only counts
+/// as complete when it has rows, none of them is unverified or unknown, the
+/// engine says the check was verified, and the engine is running.
+class _HealthSummary {
+  _HealthSummary(_Report report) {
+    final items = _rows(report['items']).toList();
+    final counted = items
+        .where((item) => item['status'] == 'warn' || item['status'] == 'fail')
+        .length;
+    issues = counted > _count(report['issues'])
+        ? counted
+        : _count(report['issues']);
+    unverified = items
+        .where((item) => !_knownStatuses.contains(item['status']))
+        .length;
+    final state = _text(report['engineState']);
+    engineLine = _engineLines[state];
+    final engineDown = const {'Idle', 'Stopped', 'Failed'}.contains(state);
+    complete =
+        items.isNotEmpty &&
+        unverified == 0 &&
+        report['verified'] != false &&
+        !engineDown;
+  }
+
+  late final int issues;
+  late final int unverified;
+  late final bool complete;
+  late final String? engineLine;
+
+  String get title => issues > 0
+      ? '发现 $issues 项问题'
+      : complete
+      ? '未发现问题'
+      : '体检未完成';
+}
+
+const _knownStatuses = {'ok', 'fixed', 'warn', 'fail'};
+
+const _engineLines = {
+  'Healthy': '引擎运行正常',
+  'Degraded': '引擎运行中，部分插件异常',
+  'SafeMode': '引擎处于安全模式，部分功能受限',
+  'Starting': '引擎正在启动',
+  'Installing': '正在安装运行环境',
+  'Backoff': '引擎启动失败，正在等待重试',
+  'Idle': '本机引擎已停止',
+  'Stopped': '本机引擎已停止',
+  'Failed': '引擎启动失败',
+};
+
 List<Widget> _healthReport(_Report report) {
-  final issues = _count(report['issues']);
+  final summary = _HealthSummary(report);
   final fixed = _count(report['fixed']);
+  final notes = [
+    if (summary.issues > 0 && !summary.complete) '另有检查未完成，结果不代表全部',
+    if (summary.issues == 0 && !summary.complete)
+      summary.unverified > 0
+          ? '${summary.unverified} 项未能验证，结果不代表全部正常'
+          : '没有拿到完整的检查结果，结果不代表全部正常',
+    if (fixed > 0) '已修复 $fixed 项',
+  ];
   return [
     ListTile(
       leading: Icon(
-        issues == 0 ? Icons.check_circle_outline : Icons.warning_amber,
+        summary.issues > 0
+            ? Icons.warning_amber
+            : summary.complete
+            ? Icons.check_circle_outline
+            : Icons.help_outline,
       ),
-      title: Text(issues == 0 ? '未发现问题' : '发现 $issues 项问题'),
-      subtitle: fixed > 0 ? Text('已修复 $fixed 项') : null,
+      title: Text(summary.title),
+      subtitle: notes.isEmpty ? null : Text(notes.join(' · ')),
     ),
+    if (summary.engineLine case final line?)
+      ListTile(leading: const Icon(Icons.memory_outlined), title: Text(line)),
     const Divider(),
     for (final item in _rows(report['items']))
       _Finding(item: item, labels: _healthLabels),
@@ -258,43 +326,43 @@ class _DiagnosticsRepairPageState extends State<_DiagnosticsRepairPage> {
 
   Future<void> _repair() async {
     if (_busy) return;
-    final confirmed = await showDialog<bool>(
+    // null = cancelled; otherwise whether the user also allowed the online
+    // Linux dependency repair (a separate consent, off by default).
+    final repairLinux = await showSettingsDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('执行一键修复？'),
-        content: const Text(
-          '修复前会停止本机引擎，当前对话或任务可能中断。'
-          '修复会调整配置并清理过期日志，不会执行深度重置。'
-          '修复结束后可自行重启引擎。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('确认修复'),
-          ),
-        ],
-      ),
+      builder: (_) => const _RepairConfirmDialog(),
     );
-    if (confirmed != true || !mounted || _busy) return;
+    if (repairLinux == null || !mounted || _busy) return;
     setState(() {
       _repairing = true;
       _report = null;
       _note = null;
     });
     try {
-      final report = await _read('Repair', {'confirm': true});
+      final report = await _read('Repair', {
+        'confirm': true,
+        if (repairLinux) 'repairLinux': true,
+      });
       if (!mounted) return;
+      final recheck = report['after'];
+      final recheckSummary = recheck is _Report ? _HealthSummary(recheck) : null;
+      // The final recheck decides recovery: restartRequested only says the
+      // host accepted a restart, it is not a state to keep showing after a
+      // complete, healthy recheck.
+      final recheckIncomplete =
+          report['verified'] == false ||
+          (recheckSummary != null && !recheckSummary.complete);
       setState(() {
         _report = report;
         _restartOffered =
             _restartOffered ||
             report['restartNeeded'] == true ||
             report['engineStopped'] == true;
-        _note = report['engineStopped'] == true ? '本机引擎已停止，可在方便时重启。' : null;
+        _note = report['engineStopped'] == true
+            ? '本机引擎已停止，可在方便时重启。'
+            : recheckIncomplete && report['restartRequested'] == true
+            ? '已请求重启引擎，复检尚未完成，请稍后重新体检。'
+            : null;
       });
     } on PlatformException catch (error) {
       if (!mounted) return;
@@ -384,17 +452,96 @@ class _DiagnosticsRepairPageState extends State<_DiagnosticsRepairPage> {
               ),
               subtitle: Text(
                 '修复前 ${before is int ? '$before 项问题' : '体检不可用'} · '
-                '修复后 ${after is int ? '$after 项问题' : '体检不可用'}',
+                '${_afterLine(report, after)}',
               ),
             ),
             const Divider(),
             for (final step in _rows(report['steps']))
               _Finding(item: step, labels: _repairLabels),
+            if (report['after'] case final _Report recheck) ...[
+              const SettingsSectionTitle('复检结果'),
+              if (recheck['engineState'] case final state?) ...[
+                if (_engineLines[_text(state)] case final line?)
+                  ListTile(
+                    leading: const Icon(Icons.memory_outlined),
+                    title: Text(line),
+                  ),
+              ],
+              for (final item in _rows(recheck['items']))
+                _Finding(item: item, labels: _healthLabels),
+            ],
           ],
         ],
       ),
     );
   }
+}
+
+/// The "after repair" half of the summary. An unknown or partial recheck is
+/// never reported as "0 problems".
+String _afterLine(_Report report, Object? after) {
+  final recheck = report['after'];
+  final summary = recheck is _Report ? _HealthSummary(recheck) : null;
+  final incomplete =
+      report['verified'] == false || (summary != null && !summary.complete);
+  final remaining = summary?.issues ?? (after is int ? after : 0);
+  if (incomplete) {
+    return remaining > 0 ? '复检未完成，仍有 $remaining 项问题' : '复检未完成';
+  }
+  if (summary != null) return '修复后 ${summary.issues} 项问题';
+  return after is int ? '修复后 $after 项问题' : '修复后体检不可用';
+}
+
+/// Confirms a repair. The online Linux dependency repair is its own
+/// consent: off by default, and cancelling runs nothing.
+class _RepairConfirmDialog extends StatefulWidget {
+  const _RepairConfirmDialog();
+
+  @override
+  State<_RepairConfirmDialog> createState() => _RepairConfirmDialogState();
+}
+
+class _RepairConfirmDialogState extends State<_RepairConfirmDialog> {
+  bool _linux = false;
+
+  @override
+  Widget build(BuildContext context) => SettingsDialogSurface(
+    title: '执行一键修复？',
+    icon: Icons.build_outlined,
+    scrollable: true,
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('取消'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.of(context).pop(_linux),
+        child: const Text('确认修复'),
+      ),
+    ],
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          '修复前会停止本机引擎，当前对话或任务可能中断，之后会尝试恢复。'
+          '修复会调整配置并清理过期日志，不会执行深度重置。',
+        ),
+        const SizedBox(height: SettingsSpace.m),
+        Material(
+          type: MaterialType.transparency,
+          child: CheckboxListTile(
+            value: _linux,
+            onChanged: (value) => setState(() => _linux = value ?? false),
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: const Text('允许联网修复 Linux 依赖'),
+            subtitle: const Text('仅在使用 Linux 环境时需要，会下载缺失的依赖'),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _Finding extends StatelessWidget {
@@ -411,6 +558,7 @@ class _Finding extends StatelessWidget {
       'warn' => ('警告', Icons.warning_amber),
       'fail' || 'failed' => ('失败', Icons.error_outline),
       'skipped' => ('已跳过', Icons.remove_circle_outline),
+      'unverified' => ('未验证', Icons.help_outline),
       _ => ('状态未知', Icons.info_outline),
     };
     final id = _text(item['id']);
@@ -470,6 +618,11 @@ const _healthLabels = {
   'profile': '插件配置',
   'install.residue': '运行时安装',
   'space': '可用存储空间',
+  'runtime.sharp': '图像处理库',
+  'profile.bundles': '内置插件包',
+  'plugins.live': '已加载的插件',
+  'linux.runtime': 'Linux 运行环境',
+  'linux.node': 'Linux 内的 Node',
 };
 
 const _repairLabels = {
@@ -487,4 +640,6 @@ const _repairLabels = {
   'orphans': '残留进程',
   'guardian': '已隔离的内置补丁',
   'kill-switch': '插件应急开关',
+  'ssh-bundle': 'SSH 插件包',
+  'linux-runtime': 'Linux 运行环境',
 };

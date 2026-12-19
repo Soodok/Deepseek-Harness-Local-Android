@@ -40,7 +40,24 @@ object PluginRecovery {
         val missingServices: List<String>,
         val failedEntries: List<FailedEntry>,
         val bundles: List<String>,
-    )
+        val timedOut: Boolean = false,
+        val pendingCount: Int = 0,
+        val disabledCount: Int = 0,
+    ) {
+        val canAutoRecover: Boolean
+            get() = !timedOut && !ok && missingServices.any { it.isNotBlank() } &&
+                failedEntries.any { it.id.isNotBlank() && it.name.isNotBlank() }
+
+        fun degradation(): EngineSupervisor.State.Degraded? {
+            if (ok || timedOut) return null
+            val services = missingServices.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            val failures = failedEntries.mapNotNull {
+                it.name.trim().ifBlank { it.id.trim() }.takeIf(String::isNotBlank)
+            }.distinct()
+            if (services.isEmpty() && failures.isEmpty()) return null
+            return EngineSupervisor.State.Degraded(services, failures)
+        }
+    }
 
     data class Action(
         val packageName: String,
@@ -165,11 +182,19 @@ object PluginRecovery {
                 error = row.optString("error"),
             )
         }
+        val ok = json.opt("ok") as? Boolean ?: return@runCatching null
+        val services = json.optStringArray("missingServices")
+        if (json.optJSONArray("missingServices") == null || json.optJSONArray("failedEntries") == null ||
+            ok != (services.isEmpty() && failed.isEmpty())
+        ) return@runCatching null
         Health(
-            ok = json.optBoolean("ok", false),
-            missingServices = json.optStringArray("missingServices"),
+            ok = ok,
+            missingServices = services,
             failedEntries = failed,
             bundles = json.optStringArray("bundles"),
+            timedOut = json.optBoolean("timedOut", false),
+            pendingCount = json.optJSONArray("pendingEntries")?.length() ?: 0,
+            disabledCount = json.optJSONArray("disabledEntries")?.length() ?: 0,
         )
     }.onFailure {
         Log.w(TAG, "cannot read health marker: ${it.message}")
@@ -180,6 +205,7 @@ object PluginRecovery {
      * 此时由监督器继续普通退避并把完整诊断留在 engine.log，不会盲目删除用户配置。
      */
     fun quarantineOne(ctx: Context, health: Health): Action? {
+        if (health.timedOut) return null
         if (health.ok) {
             clearState(ctx)
             return null
@@ -215,19 +241,11 @@ object PluginRecovery {
             return null
         }
 
-        val candidates = userBundles.filter { bundle ->
-            val rows = readBundleRows(profileDir, bundle)
-            health.failedEntries.any { failed ->
-                rows.any { row ->
-                    (failed.id.isNotBlank() && row.first == failed.id) ||
-                        (failed.name.isNotBlank() && row.second == failed.name)
-                }
-            }
-        }
+        val rows = userBundles.associateWith { readBundleRows(profileDir, it) }
         // 没有失败 entry 与用户 bundle 的精确对应关系时绝不猜测：
         // workspaceRegistry 的持久化故障、内置包损坏等情况不能靠“最后安装的插件”背锅。
         // 这时只保留健康探针和 engine.log 诊断，交给下一层 ProfileGuardian/用户处理。
-        val target = candidates.lastOrNull() ?: run {
+        val target = matchBundle(rows, health.failedEntries) ?: run {
             Log.e(TAG, "degraded boot has no exact third-party bundle attribution; profile was not changed")
             return null
         }
@@ -277,6 +295,16 @@ object PluginRecovery {
         !name.startsWith("@deepseek-ai/") &&
             name != "dsh-base" &&
             name != "dsh-web-app"
+
+    internal fun matchBundle(rows: Map<String, Set<Pair<String, String>>>, failures: List<FailedEntry>): String? =
+        rows.filterValues { entries ->
+            failures.any { failed ->
+                entries.any { (id, name) ->
+                    failed.id.isNotBlank() && failed.id == id &&
+                        failed.name.isNotBlank() && failed.name == name
+                }
+            }
+        }.keys.singleOrNull()
 
     /** 只读取 bundle patch 的 id/name，不执行其中的 JavaScript 表达式。 */
     private fun readBundleRows(profileDir: File, packageName: String): Set<Pair<String, String>> {

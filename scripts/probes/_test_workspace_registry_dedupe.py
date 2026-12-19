@@ -36,8 +36,8 @@
 
 A 段：`WorkspaceDedupe` 的合并规则（赢家=顺序表靠前、会话取并集、时间戳取极值、
       幂等）。
-B 段：**接线必须真的存在** —— 导入时合并登记，启动时先合并旧记录，
-      在 guest 翻译或 basename 兜底重指路径后，还要再次合并才可写盘。
+B 段：两个入口都要去重，且 `healWorkspaceRegistry` 必须在路径映射后去重，
+      不能建空目录、按 basename 猜测或在原子替换失败时直接覆盖。
 C 段：上游约束不许被「绕过去」—— 不允许把 path 改写成别的值来躲校验（那会让
       引擎在错误目录里建工作区）。判据：合并后赢家的 path 原样不变。
 D 段：JVM 断言真的被调起来（定义了不调 = 一条都没跑）。
@@ -133,8 +133,8 @@ chk(re.search(r"object WorkspaceDedupe\b", dedupe_nc) is not None,
     "A1  WorkspaceDedupe 存在（纯 object，不碰 android/org.json）")
 # ★判据必须是「真的 import 语句」，不能全文找关键词 ——
 #   注释里写着「不碰 android / org.json」会把自己判红（本探针第一次就这么假红）。
-chk(re.search(r"^import\s+android", dedupe_nc, re.M) is None
-    and re.search(r"^import\s+org\.json", dedupe_nc, re.M) is None,
+chk(re.search(r"^import\s+android\b", dedupe_nc, re.M) is None
+    and re.search(r"^import\s+org\.json\b", dedupe_nc, re.M) is None,
     "A1b 该文件不 import android.* / org.json（否则进不了宿主 JVM 断言）")
 chk(re.search(r"fun plan\(", dedupe_nc) is not None, "A2  plan() 存在")
 chk(re.search(r"data class Plan\(", dedupe_nc) is not None, "A2b Plan 是数据类")
@@ -173,9 +173,9 @@ chk("canonicalPath" not in dedupe_nc,
 bs = chr(92)
 chk("replace(" + repr(bs)[1:-1] + "" in dedupe_nc or (bs in dedupe_nc and "/" in dedupe_nc),
     "A7c 反斜杠归一成斜杠（Windows 造的备份包里可能是反斜杠）")
-chk("endsWith(" in dedupe_nc and "dropLast(1)" in dedupe_nc, "A7d 去尾斜杠")
-chk('contains("//")' in dedupe_nc and 'replace("//", "/")' in dedupe_nc,
-    "A7e 压缩重复斜杠")
+chk("posixNamesAreNotWindowsAliases" in read(os.path.join(
+    ROOT, "app/src/test/java/app/dsh/mobile/engine/WorkspaceDedupeTest.kt")),
+    "A7d Linux 文件名差异有专门的行为测试")
 
 chk("val changed: Boolean get() = merges.isNotEmpty()" in dedupe_nc,
     "A8  Plan.changed 由 merges 是否为空推出（干净表必须报 false，避免每次开机白写）")
@@ -183,24 +183,37 @@ chk("val changed: Boolean get() = merges.isNotEmpty()" in dedupe_nc,
 print()
 print("[B] 两个污点源头都要接上（否则修了等于没修）")
 
+i_public = engine_nc.find("fun healWorkspaceRegistryPublic")
 i_heal = engine_nc.find("private fun healWorkspaceRegistry")
-body = engine_nc[i_heal:i_heal + 2500]
-chk(i_heal >= 0 and 0 <= body.find("WorkspaceRegistryDedupe.healPaths(") < body.find("tmp.writeText("),
-    "B1  EngineConfig 修复完成后才写回登记表")
+i_home = engine_nc.find("fun dshHome(", i_heal)
+entry = engine_nc[i_public:i_heal]
+body = engine_nc[i_heal:i_home]
+chk(0 <= i_public < i_heal < i_home and "healWorkspaceRegistry(ctx)" in entry
+    and "getOrDefault" not in entry and "runCatching" not in entry,
+    "B1  显式修复入口不能把异常转为无改动")
+chk("healWorkspaceRegistry(registry, ::validateWorkspaceRegistryJson)" in body
+    and "WorkspaceRegistryDedupe.heal(registry, validateJson, mapGuest)" in body,
+    "B1a 使用严格校验并委托给工作区修复逻辑")
+
+i_file = repair_nc.find("fun heal(")
 i_paths = repair_nc.find("fun healPaths(")
 i_apply = repair_nc.find("fun apply(")
+file_repair = repair_nc[i_file:i_paths]
 paths = repair_nc[i_paths:i_apply]
-i_before = paths.find("apply(root, warn)")
-i_guest = paths.find('ws.put("path", dir.absolutePath)')
-i_base = paths.find('ws.put("path", replacement.absolutePath)')
-i_after = paths.rfind("apply(root, warn)")
-chk(0 <= i_paths < i_apply and 0 <= i_before < i_guest < i_base < i_after,
-    "B1b 首次合并之后翻译 guest 路径、按 basename 兜底，最后再次合并新冲突")
-chk("if (repointed == 0) return merged" in paths and paths.count("repointed++") == 2,
-    "B1c 两种重指均能触发再次合并，无重指时不重复扫描")
 seg = repair_nc[i_apply:]
-chk('root.optJSONObject("tables")?.optJSONObject("workspaces")' in seg,
-    "B1d 合并的是 tables.workspaces 而非外层 tables")
+chk(0 <= i_file < i_paths < i_apply and
+    0 <= file_repair.find("validateJson(text)") < file_repair.find("healPaths(root, mapGuest)")
+    < file_repair.find("before-heal-") < file_repair.find("Files.move(")
+    and "ATOMIC_MOVE" in file_repair and ".copyTo(" not in file_repair
+    and "original.contentEquals(Files.readAllBytes(file))" in file_repair,
+    "B1b 校验后修复，写回有备份、并发变更保护和原子替换")
+chk(0 <= paths.find('ws.put("path",') < paths.find("apply(root)"),
+    "B1c 对已映射的路径去重")
+chk(".mkdirs(" not in body + repair_nc and "File(path).name" not in body + repair_nc
+    and "isManagedDefault(path)" in paths and "it.isDirectory" in paths,
+    "B1d 不建空目录、不按 basename 猜测，默认项目仅可迁移至已有目录")
+chk('root.getJSONObject("tables").getJSONObject("workspaces")' in seg,
+    "B1d2 合并的是 tables.workspaces 而非外层 tables")
 chk('put("path"' not in seg, "B1e 合并时保留赢家原路径")
 chk("tables.remove(m.loser)" in seg, "B1f 被并的 id 真的从 tables 里删掉")
 chk('global.put("workspaceIds"' in seg,

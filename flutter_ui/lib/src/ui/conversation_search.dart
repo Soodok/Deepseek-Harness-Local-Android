@@ -305,7 +305,8 @@ class ConversationLatestButton extends StatelessWidget {
     final colors = DshPalette.of(context);
     return Material(
       color: colors.surfaceRaised,
-      elevation: 3,
+      // A small hint, not a button bar: 36 tall, 13pt label, soft lift.
+      elevation: 1,
       shape: StadiumBorder(side: BorderSide(color: colors.line)),
       child: TextButton.icon(
         key: ValueKey(
@@ -315,11 +316,16 @@ class ConversationLatestButton extends StatelessWidget {
         ),
         onPressed: onPressed,
         style: TextButton.styleFrom(
-          minimumSize: const Size(48, 48),
+          minimumSize: const Size(36, 36),
+          tapTargetSize: MaterialTapTargetSize.padded,
           foregroundColor: colors.ink,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+            fontSize: DshTokens.of(context).text.label,
+            fontWeight: FontWeight.w500,
+          ),
         ),
-        icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+        icon: const Icon(Icons.arrow_downward_rounded, size: 16),
         label: Text(hasNewMessages ? '有新消息' : '回到底部'),
       ),
     );

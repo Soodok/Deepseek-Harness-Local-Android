@@ -117,7 +117,10 @@ def main():
     )
     check(
         "B2 配对码单次有效且有过期窗口",
-        "PAIR_WINDOW_MS" in ra and "closePairWindow" in ra,
+        "PAIR_WINDOW_MS" in ra and "closePairWindow" in ra
+        and re.search(r"fun resetSecret\(ctx: Context\)\s*\{\s*closePairWindow\(ctx\)", ra)
+        and "RemoteAccessServer.resetPairAttempts()" in ra
+        and "fun resetPairAttempts()" in ras,
     )
     # v1.7.6（2026-11-11）：关掉远程访问必须连已配对凭据一起作废。
     # 只停监听不够 —— 配对照存在 prefs 里，下次一打开立刻重新有效，

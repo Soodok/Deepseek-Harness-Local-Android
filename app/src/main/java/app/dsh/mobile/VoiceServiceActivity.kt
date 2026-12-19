@@ -88,7 +88,7 @@ class VoiceServiceActivity : ThemedActivity() {
             runCatching {
                 startActivity(Intent(Intent.ACTION_VIEW,
                     android.net.Uri.parse("https://github.com/Soodok/dsh-asr-service/releases")))
-            }.onFailure { Toast.makeText(this, R.string.asr_repo_open, Toast.LENGTH_SHORT).show() }
+            }.onFailure { notice(R.string.asr_repo_open) }
         }
 
         bindLocalAsrCard()
@@ -201,7 +201,7 @@ class VoiceServiceActivity : ThemedActivity() {
             .setPositiveButton(R.string.asrapp_entry) { _, _ ->
                 startActivity(Intent(this, AsrAppActivity::class.java))
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(R.string.action_cancel, null)
             .show()
     }
 
@@ -352,5 +352,5 @@ class VoiceServiceActivity : ThemedActivity() {
         }, "edge-tts-test").apply { isDaemon = true; start() }
     }
 
-    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    private fun toast(msg: String) = notice(msg)
 }

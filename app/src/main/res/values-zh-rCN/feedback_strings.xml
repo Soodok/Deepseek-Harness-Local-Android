@@ -1,0 +1,54 @@
+<resources>
+    <plurals name="fb_reuse_count">
+        <item quantity="one">%1$d 次复用</item>
+        <item quantity="other">%1$d 次复用</item>
+    </plurals>
+    <string name="fb_unknown">结果未知，请核对屏幕</string>
+    <string name="fb_attempt">已执行，效果未验证</string>
+    <string name="fb_verified">目标已验证</string>
+    <string name="fb_anchor">未找到目标控件</string>
+    <string name="fb_stopped">已停止</string>
+    <string name="fb_failed">操作失败</string>
+    <string name="fb_verify_failed">未能确认目标状态</string>
+    <string name="fb_protected">当前页面受保护</string>
+    <string name="fb_changed">前台应用已切换</string>
+    <string name="fb_timeout">已超时，请核对屏幕</string>
+    <string name="fb_busy">其他任务正在执行</string>
+    <string name="fb_not_run">未执行</string>
+    <string name="fb_stop">停止任务</string>
+    <string name="fb_steps">第 %1$d/%2$d 步 · %3$s</string>
+    <string name="fb_failure_at">第 %1$d 步 · %2$s</string>
+    <string name="fb_confirm_run">试跑会实际操作手机，确定继续？</string>
+    <string name="fb_search">搜索任务或应用包名</string>
+    <string name="fb_hits">累计复用</string>
+    <string name="fb_last">最近复用：%1$s</string>
+    <string name="fb_none">没有符合条件的记忆</string>
+    <string name="fb_detail">步骤详情</string>
+    <string name="fb_running">正在试跑…</string>
+    <string name="fb_edit">修改目标控件</string>
+    <string name="fb_rollback">恢复版本</string>
+    <string name="fb_confirm_restore">恢复到第 %1$d 版？</string>
+    <string name="fb_save_fail">未能保存修改</string>
+    <plurals name="fb_step_stats">
+        <item quantity="one">%1$d 步 · %2$s</item>
+        <item quantity="other">%1$d 步 · %2$s</item>
+    </plurals>
+    <string name="fb_just_now">刚刚</string>
+    <string name="fb_stopping">等待上一步结束</string>
+    <string name="fb_wait">等待验证</string>
+    <string name="fb_replay">记忆回放</string>
+    <string name="fb_skip">已跳过</string>
+    <string name="fb_done">已执行</string>
+    <string name="fb_review">待修复</string>
+    <string name="fb_interference">检测到手动操作</string>
+    <string name="fb_ended">任务已结束</string>
+    <string name="fb_pause">暂停操作</string>
+    <string name="fb_resume">允许操作</string>
+    <string-array name="fb_filters">
+        <item>全部</item>
+        <item>常用</item>
+        <item>待确认</item>
+        <item>待修复</item>
+        <item>已停用</item>
+    </string-array>
+</resources>

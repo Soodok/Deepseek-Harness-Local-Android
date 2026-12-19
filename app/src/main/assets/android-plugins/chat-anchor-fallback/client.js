@@ -185,11 +185,119 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * 诊断日志（a9df8321ce1d）：弹层每次打开写一行，**不改任何行为**。
+     *
+     * 新内核上本插件空转，用户反馈「面板跟着滚动 / 一闪而过」时日志里没有任何
+     * 定位数据可查。这里记录：三个上游 CSS 用到的属性各自是否被支持、WebView
+     * 版本、trigger 与弹层的矩形、弹层是否落在视口内。延迟两帧再量，等上游
+     * 的定位样式生效。任何异常都吞掉 —— 诊断绝不能影响弹层本身。
+     *
+     * @param {Element} panel 刚出现的浮层。
+     * @param {string} mode "fallback"（本插件摆位）或 "idle"（上游自己摆）。
+     */
+    function diagnose(panel, mode) {
+      try {
+        requestFrame(function () {
+          requestFrame(function () {
+            try {
+              if (!panel.isConnected) return;
+              var trigger = openTrigger();
+              var vw = window.innerWidth || 0;
+              var vh = window.innerHeight || 0;
+              function rect(el) {
+                if (!el) return null;
+                var r = el.getBoundingClientRect();
+                return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
+              }
+              function sup(decl) {
+                try { return CSS.supports(decl); } catch (e) { return false; }
+              }
+              var pr = panel.getBoundingClientRect();
+              var inView = pr.bottom > 0 && pr.right > 0 && pr.top < vh && pr.left < vw;
+              var m = /(?:Chrome|CriOS)\/([\d.]+)/.exec(navigator.userAgent || "");
+              console.info("[android-anchor-fallback] diag " + JSON.stringify({
+                mode: mode,
+                webview: m ? m[1] : "unknown",
+                supports: {
+                  positionAnchor: sup("position-anchor: --x"),
+                  positionArea: sup("position-area: top"),
+                  positionTryFallbacks: sup("position-try-fallbacks: flip-block"),
+                },
+                viewport: [vw, vh],
+                trigger: rect(trigger),
+                panel: rect(panel),
+                panelInView: inView,
+                panelPosition: window.getComputedStyle(panel).position,
+                scrollY: Math.round(window.scrollY || 0),
+              }));
+            } catch (e) { /* 诊断失败不影响任何行为 */ }
+          });
+        });
+      } catch (e) { /* 同上 */ }
+    }
+
+    /**
+     * 这块浮层是不是「消息流内的本轮用量」？
+     *
+     * 判据只用**结构**，不用文案：引擎给消息尾部用量面板的详情表打了
+     * data-turn-usage-details（见 dsh-client-ui-chat 的 TurnUsagePanel），
+     * 该属性与面板在同一棵子树里。
+     *
+     * 为什么不用 mobile-layout 那套文本关键词：/tok|用量/ 会同时命中会话级胶囊，
+     * 那三个固定在状态带下方是上游有意为之，接管了反而更不对劲。
+     *
+     * @param {Element} node 刚插入 body 的节点。
+     * @returns {boolean} true = 需要本插件摆位。
+     */
+    function isInStreamPanel(node) {
+      try {
+        return node.querySelector("[data-turn-usage-details]") !== null;
+      } catch (e) {
+        return false;
+      }
+    }
+    /**
+     * 新内核路径：默认只观察，但**消息流内的「本轮用量」面板要接管**。
+     *
+     * 为什么新内核里也要管这一个（反馈 a9df8321ce1d）：
+     *
+     * 上游这四个弹层都是 portal 到 body + `position: fixed`，位置却由**滚动内容里**
+     * 的 trigger 用 CSS 锚点算出来（`bottom: calc(anchor(top) + 8px)`）。于是面板
+     * 坐标 = trigger 每帧的视口矩形，trigger 随聊天上滚、面板跟着上滚，最终整块
+     * 滚出视口 —— 用户看到的就是「面板跟着聊天一起滚动、滚出去就没了」。
+     *
+     * 更麻烦的是内置的 mobile-layout 插件会按**文本关键词**（`/tok|用量|usage|上下文`）
+     * 把 `[role="dialog"]` 打上 `data-dshm-stats-dialog`，再用 `!important` 把它拽到
+     * 状态带下方固定。打标发生在 `scheduleLayoutSync`（120ms 节流）之后，所以面板
+     * 先正确出现、随后**跳到屏幕上方**——正是「点图标像没反应 / 一闪而过」。
+     *
+     * 这里的接管范围刻意只有**消息流内那一块**（含 `[data-turn-usage-details]` 的面板）。
+     * 会话级胶囊（Token 用量 / 会话统计 / 上下文）固定到状态带下方是 mobile-layout
+     * 的**有意设计**，不是缺陷，不动它。
+     *
+     * 摆位复用老内核那条已经验证过的路径（`place()` + 滚动重摆），因为它写的是
+     * 内联 `!important`：内联重要声明在层叠里优先级高于样式表里的 `!important`，
+     * 所以能压住 mobile-layout 那条规则，页面上不会出现「先摆对再被拽走」的跳动。
+     *
+     * @returns {Function} 卸载。
+     */
+    function installWatchdog() {
+      // 只把「消息流内的本轮用量」交给摆位路径，其余浮层连碰都不碰。
+      return install(function (node) {
+        if (!isCandidate(node)) return false;
+        var inStream = isInStreamPanel(node);
+        if (!inStream) diagnose(node, "idle");   // 仍然记录：出问题时日志里有坐标
+        return inStream;
+      });
+    }
+
+    /**
      * 安装兜底。返回卸载函数。
      *
      * @returns {Function} 卸载。
      */
-    function install() {
+    function install(shouldAdopt) {
+      var want = shouldAdopt || isCandidate;
       /** 正在跟的浮层与其 trigger。 */
       var current = null;
 
@@ -206,6 +314,9 @@ window.__ModuleLoader__.load({
           stop();
           return;
         }
+        // 用**adopt 时快照下来的** trigger 摆位，不重新取 openTrigger()：
+        // 同一种面板可能同时开两个（会话级胶囊 + 消息内「本轮用量」），
+        // openTrigger() 只给文档里最后一个展开的，重取会摆到别人的按钮旁边。
         place(panel, trigger);
       }
 
@@ -217,16 +328,56 @@ window.__ModuleLoader__.load({
         current = null;
       }
 
+      /**
+       * 在多个「展开中的 dialog trigger」里挑出与这块面板配套的那一个。
+       *
+       * 为什么不能只取最后一个：四种统计弹层用的是同一族 trigger
+       * （`aria-haspopup="dialog"` + `aria-expanded="true"`），同时开两个时
+       * 最后一个展开的未必是这块面板的按钮。
+       *
+       * 判据用**上游自己的锚点几何**：面板在 adopt 这一刻还由 CSS 锚点摆得正确
+       * （mobile-layout 的打标要等 120ms 节流之后才发生），所以「面板底边 ≈
+       * trigger 上沿 − GAP」这个关系能直接认出配套的按钮。几何都不像时退回
+       * 最后一个展开的（保持旧行为，不因为挑不出来就摆错）。
+       *
+       * @param {Element} panel 刚出现的浮层。
+       * @returns {Element|null} 配套的 trigger。
+       */
+      function triggerFor(panel) {
+        var list = document.querySelectorAll('[aria-haspopup="dialog"][aria-expanded="true"]');
+        if (list.length === 0) return null;
+        if (list.length === 1) return list[0];
+        var pr = panel.getBoundingClientRect();
+        var best = null;
+        var bestScore = Infinity;
+        for (var i = 0; i < list.length; i += 1) {
+          var r = list[i].getBoundingClientRect();
+          // 垂直关系权重最高：锚点算出来的面板就贴在 trigger 上沿（或下沿）外侧。
+          var above = Math.abs(pr.bottom - (r.top - GAP));
+          var below = Math.abs(pr.top - (r.bottom + GAP));
+          var vertical = Math.min(above, below);
+          // 水平方向只需要「大致同列」，不要求精确对齐（面板可能被夹到边距内）。
+          var horizontal = Math.abs(pr.left - r.left) / 4;
+          var score = vertical + horizontal;
+          if (score < bestScore) {
+            bestScore = score;
+            best = list[i];
+          }
+        }
+        return best || list[list.length - 1];
+      }
+
       /** 新浮层出现：接管并摆位。 */
       function adopt(node) {
-        if (!isCandidate(node)) return;
-        var trigger = openTrigger();
+        if (!want(node)) return;
+        var trigger = triggerFor(node);
         // 没有展开中的 trigger 说明不是「点了某个按钮弹出来的浮层」，
         // 不动它 —— 乱摆别人的对话框比不摆更糟。
         if (!trigger) return;
         stop();
         current = { panel: node, trigger: trigger };
         place(node, trigger);
+        diagnose(node, "fallback");
         window.addEventListener("scroll", reposition, true);
         window.addEventListener("resize", reposition);
       }
@@ -271,6 +422,21 @@ window.__ModuleLoader__.load({
         if (ctx && typeof ctx.effect === "function") ctx.effect(function () {
           return function () { style.remove(); };
         });
+        // 会话统计沿用上方窄屏样式。消息流内的
+        // 「本轮用量」必须接管 —— 它绑在滚动内容里的 trigger 上，会跟着滚出
+        // 视口，还会被 mobile-layout 的 !important 拽到状态带下方。
+        if (typeof console !== "undefined") {
+          console.info(
+            "[android-anchor-fallback] CSS anchor positioning available; " +
+            "watchdog for in-stream usage panel only",
+          );
+        }
+        var stopWatch = installWatchdog();
+        if (ctx && typeof ctx.effect === "function") {
+          ctx.effect(function () {
+            return stopWatch;
+          });
+        }
         return;
       }
       if (typeof console !== "undefined") {

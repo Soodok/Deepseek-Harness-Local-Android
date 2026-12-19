@@ -7,6 +7,8 @@ import '../../theme/dsh_theme.dart';
 import '../../theme/dsh_tokens.dart';
 import '../chat_strings.dart';
 import 'settings_background.dart';
+import 'settings_detail_pages.dart' show groupSettingsRows;
+import 'settings_ui.dart';
 
 const _channel = MethodChannel('app.dsh.mobile/native_chat');
 const _rates = ['-20%', '-10%', '+0%', '+10%', '+20%', '+30%'];
@@ -263,19 +265,12 @@ class _AccessibilityControlsState extends State<AccessibilityControls> {
             leading: const Icon(Icons.shield_outlined),
             title: Text(_text(context, '安全边界', 'Safety boundaries')),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => showDialog<void>(
-              context: context,
-              builder: (context) => AlertDialog(
-                scrollable: true,
-                title: Text(_text(context, '安全边界', 'Safety boundaries')),
-                content: Text(safety),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: Text(_text(context, '关闭', 'Close')),
-                  ),
-                ],
-              ),
+            onTap: () => showSettingsNotice(
+              context,
+              title: _text(context, '安全边界', 'Safety boundaries'),
+              message: safety,
+              actionLabel: _text(context, '知道了', 'Got it'),
+              icon: Icons.shield_outlined,
             ),
           ),
       ],
@@ -903,15 +898,23 @@ class _TaskView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    backgroundColor: DshPalette.of(context).paper,
     appBar: AppBar(title: Text(title), actions: actions),
     body: SettingsBackdrop(
       child: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
+            constraints: const BoxConstraints(
+              maxWidth: SettingsSpace.maxWidth,
+            ),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-              children: rows,
+              padding: const EdgeInsets.fromLTRB(
+                SettingsSpace.page,
+                SettingsSpace.s,
+                SettingsSpace.page,
+                SettingsSpace.xxl,
+              ),
+              children: groupSettingsRows(rows),
             ),
           ),
         ),
@@ -929,5 +932,5 @@ Widget _refreshButton(BuildContext context, String id, VoidCallback? refresh) =>
     );
 
 void _push(BuildContext context, Widget page) {
-  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+  Navigator.of(context).push(SettingsPageRoute<void>(builder: (_) => page));
 }

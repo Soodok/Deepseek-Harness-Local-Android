@@ -9,12 +9,14 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
-import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import android.provider.Settings
 import app.dsh.mobile.engine.CapabilityGate
-import org.json.JSONArray
+import app.dsh.mobile.engine.ChannelState
+import app.dsh.mobile.engine.Privilege
+import app.dsh.mobile.engine.statusValue
+import app.dsh.mobile.DshAccessibilityService
 import org.json.JSONObject
 
 /** Read-only device status snapshot. */
@@ -33,83 +35,130 @@ object StatusCap {
             return 403 to JSONObject().put("ok", false).put("error", "capability disabled").put("capability", CapabilityGate.STATUS).toString()
         }
         CapabilityGate.audit(ctx, "dev.status")
-        val batteryIntent = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val temp = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)?.div(10.0) ?: 0.0
-        val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        val missing = JSONObject()
+        fun value(key: String, read: () -> Any?) = statusValue(missing, key, read)
+        fun gated(key: String, cap: String, read: () -> Any?): Any {
+            if (!CapabilityGate.enabled(ctx, cap)) {
+                missing.put(key, "disabled")
+                return JSONObject.NULL
+            }
+            return value(key) {
+                if (!CapabilityGate.permissionAvailable(ctx, cap)) throw SecurityException()
+                read()
+            }
+        }
+        val battery = value("battery") {
+            val intent = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return@value null
+            fun extra(key: String) = if (intent.hasExtra(key)) intent.getIntExtra(key, 0) else null
+            val level = extra(BatteryManager.EXTRA_LEVEL)
+            val scale = extra(BatteryManager.EXTRA_SCALE)
+            JSONObject()
+                .put("level", value("battery.level") {
+                    if (scale != null && scale > 0 && level != null && level in 0..scale) level * 100 / scale else null
+                })
+                .put("charging", value("battery.charging") {
+                    when (extra(BatteryManager.EXTRA_STATUS)) {
+                        BatteryManager.BATTERY_STATUS_FULL, BatteryManager.BATTERY_STATUS_CHARGING -> true
+                        BatteryManager.BATTERY_STATUS_DISCHARGING, BatteryManager.BATTERY_STATUS_NOT_CHARGING -> false
+                        else -> null
+                    }
+                })
+                .put("temperature", value("battery.temperature") { extra(BatteryManager.EXTRA_TEMPERATURE)?.div(10.0) })
+                .put("health", batteryHealth(extra(BatteryManager.EXTRA_HEALTH) ?: 0))
+        }
+        val network = value("network") {
+            val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return@value null
+            val active = cm.activeNetwork
+            val caps = active?.let { cm.getNetworkCapabilities(it) ?: return@value null }
+            val type = when {
+                caps == null -> "none"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                else -> "other"
+            }
+            val net = JSONObject().put("type", type).put("connected", active != null)
+                .put("validated", caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
+            if (type == "wifi") net.put("wifi", gated("network.wifi", CapabilityGate.WIFI) {
+                val info = ctx.applicationContext.getSystemService(WifiManager::class.java)?.connectionInfo ?: return@gated null
+                JSONObject()
+                    .put("ssid", value("network.wifi.ssid") { info.ssid?.trim('"')?.takeUnless { it.isBlank() || it == "<unknown ssid>" } })
+                    .put("rssi", value("network.wifi.rssi") { info.rssi.takeIf { it > -127 } })
+                    .put("link_speed_mbps", value("network.wifi.link_speed_mbps") { info.linkSpeed.takeIf { it >= 0 } })
+                    .put("ip", value("network.wifi.ip") {
+                        info.ipAddress.takeIf { it != 0 }?.let { ip -> (0..3).joinToString(".") { ((ip ushr (it * 8)) and 255).toString() } }
+                    })
+            })
+            net
+        }
+        val svc = DshAccessibilityService.instance
+        val foreground = JSONObject().put("source", "accessibility")
+        val pkg = value("foreground.package") { svc?.foregroundPackage()?.takeIf { it.isNotBlank() } }
+        foreground.put("package", pkg).put("available", pkg is String)
+        if (pkg is String) foreground.put("label", value("foreground.label") {
+            ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
+        })
+        val shizukuState = ChannelState.current(ctx)
+        val channels = JSONObject()
+            .put("mode", Privilege.getMode(ctx).name)
+            .put("accessibility_connected", svc != null)
+            .put("root", when {
+                !CapabilityGate.enabled(ctx, CapabilityGate.ROOT) -> "disabled"
+                !CapabilityGate.can(ctx, CapabilityGate.ROOT) -> "not_in_root_mode"
+                else -> "configured_unverified"
+            })
+            .put("shizuku", shizukuState)
         val audio = ctx.getSystemService(AudioManager::class.java)
-        val cm = ctx.getSystemService(ConnectivityManager::class.java)
-        val network = cm?.activeNetwork
-        val caps = network?.let { cm.getNetworkCapabilities(it) }
-        val wifi = ctx.applicationContext.getSystemService(WifiManager::class.java)
-        val wifiInfo = runCatching { wifi?.connectionInfo }.getOrNull()
-        val stat = StatFs(Environment.getDataDirectory().path)
-        val am = ctx.getSystemService(ActivityManager::class.java)
-        val mem = ActivityManager.MemoryInfo().also { am?.getMemoryInfo(it) }
-        val fgPkg = app.dsh.mobile.DshAccessibilityService.instance?.foregroundPackage().orEmpty()
-        val foreground = JSONObject().put("package", fgPkg)
-        if (fgPkg.isNotBlank()) {
-            runCatching { foreground.put("label", ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(fgPkg, 0))) }
+        val ringer = value("audio.ringer_mode") {
+            when (audio?.ringerMode) {
+                AudioManager.RINGER_MODE_SILENT -> "silent"
+                AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+                AudioManager.RINGER_MODE_NORMAL -> "normal"
+                else -> null
+            }
         }
-        val netType = when {
-            caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "wifi"
-            caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "cellular"
-            caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> "ethernet"
-            else -> "none"
-        }
-        val net = JSONObject()
-            .put("type", netType)
-            .put("connected", caps != null)
-            .put("validated", caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
-        if (netType == "wifi") {
-            net.put("wifi", JSONObject()
-                .put("ssid", wifiInfo?.ssid.orEmpty().trim('"'))
-                .put("rssi", wifiInfo?.rssi ?: 0)
-                .put("link_speed_mbps", wifiInfo?.linkSpeed ?: 0)
-                .put("ip", wifiInfo?.ipAddress?.let { ip ->
-                    listOf(ip and 255, ip shr 8 and 255, ip shr 16 and 255, ip shr 24 and 255).joinToString(".")
-                }.orEmpty()))
-        }
+        missing.put("bluetooth.connected", "not_queried")
         return 200 to JSONObject()
             .put("ok", true)
-            .put("battery", JSONObject()
-                .put("level", if (scale > 0) level * 100 / scale else level)
-                .put("charging", charging)
-                .put("temperature", temp)
-                .put("health", batteryHealth(batteryIntent?.getIntExtra(BatteryManager.EXTRA_HEALTH, 0) ?: 0)))
+            .put("channels", channels)
+            .put("battery", battery)
             .put("screen", JSONObject()
-                .put("on", ctx.getSystemService(android.os.PowerManager::class.java)?.isInteractive == true)
-                .put("brightness", runCatching { Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS) }.getOrDefault(0))
-                .put("timeout_ms", Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, 0)))
-            .put("audio", JSONObject()
-                .put("music_volume", audio?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0)
-                .put("music_max", audio?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 0)
-                .put("ringer_mode", when (audio?.ringerMode) {
-                    AudioManager.RINGER_MODE_SILENT -> "silent"
-                    AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
-                    else -> "normal"
+                .put("on", value("screen.on") { ctx.getSystemService(android.os.PowerManager::class.java)?.isInteractive })
+                .put("brightness", value("screen.brightness") { Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS) })
+                .put("timeout_ms", value("screen.timeout_ms") { Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT) })
+                .put("orientation", value("screen.orientation") {
+                    when (ctx.resources.configuration.orientation) {
+                        android.content.res.Configuration.ORIENTATION_LANDSCAPE -> "landscape"
+                        android.content.res.Configuration.ORIENTATION_PORTRAIT -> "portrait"
+                        else -> null
+                    }
                 })
-                // ★曾经是 audio?.ringerMode == RINGER_MODE_SILENT —— 错的：静音铃音 ≠ 勿扰，
-                //   用户手动把铃声调静音时会谎报 dnd=true，而真正的勿扰（zen_mode != 0）
-                //   反而可能没被识别。这里改读真正的 zen_mode。
-                //   Settings.Global 是全局可读的，普通 App 不需要任何权限。
-                .put("dnd", runCatching {
-                    Settings.Global.getInt(ctx.contentResolver, "zen_mode", 0) != 0
-                }.getOrDefault(false))
-                // 铃音模式单独保留：它是有用的独立信息，只是不该拿来推 dnd。
-                .put("ringer_silent", audio?.ringerMode == AudioManager.RINGER_MODE_SILENT))
-            .put("network", net)
-            .put("bluetooth", JSONObject().put("enabled", android.bluetooth.BluetoothAdapter.getDefaultAdapter()?.isEnabled == true).put("connected", JSONArray()))
-            .put("storage", JSONObject()
-                .put("internal_free_mb", stat.availableBytes / 1_000_000)
-                .put("internal_total_mb", stat.totalBytes / 1_000_000))
-            .put("memory", JSONObject()
-                .put("avail_mb", mem.availMem / 1_000_000)
-                .put("total_mb", mem.totalMem / 1_000_000))
+                .put("keyboard_visible", value("screen.keyboard_visible") {
+                    svc?.windows?.takeIf { it.isNotEmpty() }?.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                }))
+            .put("audio", JSONObject()
+                .put("music_volume", value("audio.music_volume") { audio?.getStreamVolume(AudioManager.STREAM_MUSIC) })
+                .put("music_max", value("audio.music_max") { audio?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) })
+                .put("ringer_mode", ringer)
+                .put("dnd", value("audio.dnd") { Settings.Global.getInt(ctx.contentResolver, "zen_mode") != 0 })
+                .put("ringer_silent", value("audio.ringer_silent") { (ringer as? String)?.let { it == "silent" } }))
+            .put("network", network)
+            .put("bluetooth", JSONObject().put("enabled", gated("bluetooth.enabled", CapabilityGate.BT) {
+                android.bluetooth.BluetoothAdapter.getDefaultAdapter()?.isEnabled
+            }).put("connected", JSONObject.NULL))
+            .put("storage", value("storage") {
+                val stat = StatFs(Environment.getDataDirectory().path)
+                JSONObject().put("internal_free_mb", stat.availableBytes / 1_000_000)
+                    .put("internal_total_mb", stat.totalBytes / 1_000_000)
+            })
+            .put("memory", value("memory") {
+                val am = ctx.getSystemService(ActivityManager::class.java) ?: return@value null
+                val mem = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+                JSONObject().put("avail_mb", mem.availMem / 1_000_000).put("total_mb", mem.totalMem / 1_000_000)
+            })
             .put("foreground", foreground)
-            .put("capabilities", CapabilityGate.snapshot(ctx))
+            .put("capabilities", value("capabilities") { CapabilityGate.snapshot(ctx, shizukuState) })
+            .put("unavailable", missing)
             .toString()
     }
 

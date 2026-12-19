@@ -22,7 +22,8 @@ class ProductionWiringTest {
         assertTrue(launch.contains("nativeEntryResults.abandon(code)"))
         val result=src.substringAfter("overridefunonActivityResult(").substringBefore("if(requestCode==REQ_NATIVE_CHAT)")
         assertTrue(result.contains("valdelivered=nativeEntryResults.complete(requestCode)"))
-        assertTrue(result.contains("if(delivered&&resultCode==RESULT_OK){sessionHandoff.enqueue(data?.getStringExtra(NativeChatActivity.EXTRA_SESSION_ID))}"))
+        assertTrue(result.contains("if(delivered&&resultCode==RESULT_OK){if(acceptHubPage(data))return" +
+            "sessionHandoff.enqueue(data?.getStringExtra(NativeChatActivity.EXTRA_SESSION_ID))}"))
         assertFalse(result.contains("getLongExtra")); assertFalse(result.contains("EXTRA_BACKDROP"))
     }
     @Test fun savedStateCarriesRoutesNotDeleteCapabilitiesAndRecreationKeepsProcessRegistry() {

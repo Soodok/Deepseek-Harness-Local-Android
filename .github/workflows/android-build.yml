@@ -64,6 +64,7 @@ env:
   # 已发版本 0.0.0-stage / 1.0.3 / 1.0.3-xiaopb.2~5 / 1.0.4 / 1.1.0）。
   # 也就是说钉死后构建产物与之前一致，只是不再随上游漂移。
   SOLUTION_EXPLORER_VERSION: "1.1.0"
+  REMOTE_HUB_VERSION: "0.5.5"
 
 permissions:
   contents: read   # release 段仍注释；启用时在该 job 内单独提权
@@ -144,6 +145,9 @@ jobs:
           - pkg: "@xiaopb/dsh-solution-explorer"
             asset: solution-explorer
             version_var: SOLUTION_EXPLORER_VERSION
+          - pkg: "@xiaopb/dsh-remote-hub"
+            asset: remote-hub
+            version_var: REMOTE_HUB_VERSION
     steps:
       - uses: actions/checkout@v4
 
@@ -482,6 +486,11 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
+          name: remote-hub-bundle
+          path: remote-hub-dist
+
+      - uses: actions/download-artifact@v4
+        with:
           name: runtime-meta-${{ matrix.abi }}
           path: runtime-meta
 
@@ -496,6 +505,8 @@ jobs:
           test -f hardssh-dist/hardssh/lib/index.js
           test -f hardssh-dist/hardssh/node_modules/ssh2/package.json
           test -f mobile-layout-dist/bundle.json
+          test -f remote-hub-dist/bundle.json
+          test -n "$(ls remote-hub-dist/*.tgz 2>/dev/null)"
           test -n "$(ls mobile-layout-dist/*.tgz 2>/dev/null)"
           test -f runtime-meta/runtime-meta.json
           if [ "${{ matrix.package }}" = "full" ]; then
@@ -612,6 +623,7 @@ jobs:
             -PhardsshDir="${{ github.workspace }}/hardssh-dist/hardssh"
             -PmobileLayoutTgzDir="${{ github.workspace }}/mobile-layout-dist"
             -PsolutionExplorerTgzDir="${{ github.workspace }}/solution-explorer-dist"
+            -PremoteHubTgzDir="${{ github.workspace }}/remote-hub-dist"
             -PruntimeVersion="$RVER"
             -PruntimeBuiltAt="$RBUILT"
             -PruntimeSha256="$RSHA"

@@ -41,6 +41,7 @@ fi
 # 2. **超时硬性 10s**：Shizuku binder 卡住不会自己回来，实测会把桥请求线程一起挂住。
 # 3. **能力开关 cap.shizuku**：与 cap.root 独立授权。有 root 的用户也可能选择
 #    Shizuku（不想让引擎以 uid 0 常驻），反之亦然。
+DSH_HTTP_TIMEOUT="${DSH_HTTP_TIMEOUT:-15}"
 DIR=$(cd "$(dirname "$0")" && pwd)
 if [ -f "$DIR/_dsh_http.sh" ]; then . "$DIR/_dsh_http.sh"; fi
 
@@ -52,6 +53,15 @@ json_escape() {
   s="${s//$'\n'/\\n}"
   s="${s//$'\t'/\\t}"
   printf '%s' "$s"
+}
+
+finish_exec() {
+  echo
+  if [[ $DSH_EXIT_CODE =~ ^(0|[1-9][0-9]{0,2})$ ]] && (( DSH_EXIT_CODE <= 255 )); then
+    exit "$DSH_EXIT_CODE"
+  fi
+  echo 'shz: missing or invalid exit status; verify state before retrying' >&2
+  exit 125
 }
 
 need_http() {
@@ -81,7 +91,7 @@ case "$CMD" in
     [ -n "$cmd" ] || { echo '{"ok":false,"error":"usage: shz exec \"<command>\""}'; exit 64; }
     # 请求体必须自己拼 JSON：命令里可能有引号/换行，用 json_escape 统一处理。
     dsh_http POST /dev/shz "{\"op\":\"exec\",\"cmd\":\"$(json_escape "$cmd")\"}" || exit 2
-    echo
+    finish_exec
     ;;
 
   uidump)
@@ -157,6 +167,6 @@ case "$CMD" in
     need_http
     dsh_http POST /dev/shz \
       "{\"op\":\"exec\",\"cmd\":\"$(json_escape "$CMD $*")\"}" || exit 2
-    echo
+    finish_exec
     ;;
 esac

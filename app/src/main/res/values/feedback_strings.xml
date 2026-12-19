@@ -1,0 +1,54 @@
+<resources>
+    <plurals name="fb_reuse_count">
+        <item quantity="one">%1$d reuse</item>
+        <item quantity="other">%1$d reuses</item>
+    </plurals>
+    <string name="fb_unknown">Result unknown. Check the screen.</string>
+    <string name="fb_attempt">Executed · not verified</string>
+    <string name="fb_verified">Target verified</string>
+    <string name="fb_anchor">Control not found</string>
+    <string name="fb_stopped">Stopped</string>
+    <string name="fb_failed">Action failed</string>
+    <string name="fb_verify_failed">Target not confirmed</string>
+    <string name="fb_protected">Protected screen</string>
+    <string name="fb_changed">Foreground app changed</string>
+    <string name="fb_timeout">Timed out · check the screen</string>
+    <string name="fb_busy">Another task is running</string>
+    <string name="fb_not_run">Not executed</string>
+    <string name="fb_stop">Stop task</string>
+    <string name="fb_steps">Step %1$d/%2$d · %3$s</string>
+    <string name="fb_failure_at">Step %1$d · %2$s</string>
+    <string name="fb_confirm_run">Replay will operate your phone. Continue?</string>
+    <string name="fb_search">Search tasks or packages</string>
+    <string name="fb_hits">Reuses</string>
+    <string name="fb_last">Last reuse: %1$s</string>
+    <string name="fb_none">No matching memories</string>
+    <string name="fb_detail">Step details</string>
+    <string name="fb_running">Replaying…</string>
+    <string name="fb_edit">Edit target</string>
+    <string name="fb_rollback">Restore version</string>
+    <string name="fb_confirm_restore">Restore version %1$d?</string>
+    <string name="fb_save_fail">Could not save changes</string>
+    <plurals name="fb_step_stats">
+        <item quantity="one">%1$d step · %2$s</item>
+        <item quantity="other">%1$d steps · %2$s</item>
+    </plurals>
+    <string name="fb_just_now">just now</string>
+    <string name="fb_stopping">Waiting for the last action to finish</string>
+    <string name="fb_wait">Waiting</string>
+    <string name="fb_replay">Replay</string>
+    <string name="fb_skip">Skipped</string>
+    <string name="fb_done">Executed</string>
+    <string name="fb_review">Needs review</string>
+    <string name="fb_interference">Manual input detected</string>
+    <string name="fb_ended">Task ended</string>
+    <string name="fb_pause">Pause operations</string>
+    <string name="fb_resume">Allow operations</string>
+    <string-array name="fb_filters">
+        <item>All</item>
+        <item>Frequent</item>
+        <item>Pending</item>
+        <item>Review</item>
+        <item>Disabled</item>
+    </string-array>
+</resources>

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import '../model/chat_model.dart';
@@ -17,12 +18,14 @@ import '../transport/native_file_delivery_service.dart';
 import '../transport/native_session_transport.dart';
 import '../transport/turn_changes_service.dart';
 import '../ui/chat_shell.dart';
+import '../ui/device_picker.dart';
 import '../ui/native_workspace_directory_sheet.dart';
 import '../ui/session_drawer.dart';
 import '../ui/settings/settings_home.dart';
 import 'host_bridge.dart';
 import 'native_workspace_directories.dart';
 import 'native_workspace_policy.dart';
+import 'web_panel_shortcuts.dart';
 import '../ui/native_workspace_picker.dart';
 
 /// Android root entry. The caller keeps HostInfo current, including its token URL.
@@ -160,7 +163,8 @@ class EngineSessionService {
 
 /// Owns one Host generation; all routes and live RPCs remain inside this home.
 class EngineHome extends StatefulWidget {
-  const EngineHome({super.key, required this.host, this.createRpc});
+  const EngineHome({super.key, required this.host, this.createRpc, this.login});
+  final HubLogin? login;
   final HostInfo host;
   final DshRpcConnection Function(String webUrl)? createRpc;
   @override
@@ -168,6 +172,8 @@ class EngineHome extends StatefulWidget {
 }
 
 class _EngineHomeState extends State<EngineHome> {
+  final _devices = DeviceDirectory();
+  DeviceConnection? _remote;
   final _peers = <DshRpcConnection>{};
   int _generation = 0;
   DshRpcConnection? _catalogRpc;
@@ -182,6 +188,7 @@ class _EngineHomeState extends State<EngineHome> {
 
   DshRpcConnection _createPeer() {
     final peer =
+        _remote?.device.open() ??
         widget.createRpc?.call(widget.host.webUrl) ??
         DshRpcConnection(webUrl: widget.host.webUrl);
     _peers.add(peer);
@@ -191,11 +198,11 @@ class _EngineHomeState extends State<EngineHome> {
   void _bindHost() {
     _error = null;
     _catalogRpc = null;
-    if (!widget.host.available || widget.host.webUrl.isEmpty) return;
+    if (_remote == null && (!widget.host.available || widget.host.webUrl.isEmpty)) return;
     try {
       _catalogRpc = _createPeer();
     } on Object {
-      _error = '本机引擎连接信息暂不可用，请打开设置或 Web 检查。';
+      _error = _remote == null ? '本机引擎连接信息暂不可用，请打开设置或 Web 检查。' : '无法连接远程设备，请重新登录';
     }
   }
 
@@ -206,9 +213,26 @@ class _EngineHomeState extends State<EngineHome> {
     _peers.clear();
   }
 
+  Future<void> _pickDevice(BuildContext context, ValueListenable<bool> online) async {
+    final generation = _generation;
+    final choice = await showDevicePicker(context,
+      directory: _devices, current: _remote, online: online,
+      login: widget.login, localAvailable: widget.host.available);
+    if (!mounted || generation != _generation || choice == null ||
+        identical(choice.target, _remote)) return;
+    setState(() {
+      ++_generation;
+      _navigator = GlobalKey<NavigatorState>();
+      _closePeers();
+      _remote = choice.target;
+      _bindHost();
+    });
+  }
+
   @override
   void didUpdateWidget(covariant EngineHome oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_remote != null) return;
     if (oldWidget.host.webUrl != widget.host.webUrl ||
         oldWidget.host.available != widget.host.available ||
         oldWidget.host.workspaceDomain != widget.host.workspaceDomain ||
@@ -242,6 +266,8 @@ class _EngineHomeState extends State<EngineHome> {
             key: const ValueKey('engine-home-page'),
             child: _EngineHomeContent(
               host: widget.host,
+              remote: _remote,
+              pickDevice: _pickDevice,
               rpc: _catalogRpc,
               error: _error,
               createPeer: _createPeer,
@@ -258,6 +284,8 @@ class _EngineHomeState extends State<EngineHome> {
 class _EngineHomeContent extends StatefulWidget {
   const _EngineHomeContent({
     required this.host,
+    required this.remote,
+    required this.pickDevice,
     required this.rpc,
     required this.error,
     required this.createPeer,
@@ -265,6 +293,8 @@ class _EngineHomeContent extends StatefulWidget {
     required this.current,
   });
   final HostInfo host;
+  final DeviceConnection? remote;
+  final Future<void> Function(BuildContext, ValueListenable<bool>) pickDevice;
   final DshRpcConnection? rpc;
   final String? error;
   final DshRpcConnection Function() createPeer;
@@ -283,9 +313,13 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
   final _queues = <String, SessionPromptQueue>{};
   final _pendingReceiptIds = Expando<String>();
 
-  final _drafts = SessionDrafts(
-    read: HostBridge.readSessionDraft,
-    write: HostBridge.writeSessionDraft,
+  bool get _remote => widget.remote != null;
+  late final _panelShortcuts = NativeWebPanelShortcuts(
+    isCurrent: () => mounted && widget.current() && !_remote,
+  );
+  late final _drafts = SessionDrafts(
+    read: widget.remote?.readDraft ?? HostBridge.readSessionDraft,
+    write: widget.remote?.writeDraft ?? HostBridge.writeSessionDraft,
     autosave: true,
   );
   ComposerDraft? _draft;
@@ -307,6 +341,14 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
   int _workspaceFeedGeneration = 0;
   String? _workspaceError;
   bool _workspaceOnline = false;
+  final _online = ValueNotifier(false);
+
+  void _syncDeviceState() {
+    final chat = _controller?.state;
+    _online.value = _workspaceOnline &&
+        (chat == null || (!chat.needsResync && chat.generation >= 0 &&
+        chat.status != ChatStatus.error && chat.status != ChatStatus.reconnecting));
+  }
   bool _archivePending = false;
   int _archiveRevision = 0;
   int _pinRevision = 0;
@@ -335,6 +377,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
   bool get _workspaceBusy =>
       _creating || _pickingDirectory || _savingWorkspaceDefault;
   bool get _directoryActionsAvailable =>
+      !_remote &&
       widget.host.available &&
       widget.host.workspaceDomain.isNotEmpty &&
       widget.host.workspaceGeneration.isNotEmpty;
@@ -355,7 +398,10 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
   void initState() {
     super.initState();
     final host = widget.host;
-    _workspacePolicy = NativeWorkspacePolicy(
+    _workspacePolicy = _remote ? (NativeWorkspacePolicy(
+      domain: '', generation: '',
+      read: () async => null, write: (_) async => false, remove: () async => false,
+    )..known = true) : NativeWorkspacePolicy(
       domain: host.workspaceDomain,
       generation: host.workspaceGeneration,
       read: () => HostBridge.readDefaultWorkspace(host),
@@ -363,7 +409,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
           HostBridge.writeDefaultWorkspace(host, target.toWire()),
       remove: () => HostBridge.clearDefaultWorkspace(host),
     );
-    unawaited(_readWorkspacePreference());
+    if (!_remote) unawaited(_readWorkspacePreference());
     final rpc = widget.rpc;
     if (rpc != null) {
       _followWorkspaces(rpc);
@@ -381,6 +427,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
     final drafts = _drafts;
     unawaited(drafts.flushAll().whenComplete(drafts.dispose));
     _closeChatPeer();
+    _online.dispose();
     super.dispose();
   }
 
@@ -413,6 +460,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
   }
 
   void _closeChatPeer() {
+    _controller?.removeListener(_syncDeviceState);
     _actions = null;
     _fileDelivery = null;
     _turnChanges = null;
@@ -437,7 +485,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       // Read the catalogue and handoff together, retaining the original handoff
       // across retries. An unresolved handoff waits; a missing share hint
       // falls back to the catalogue default.
-      final handoff =
+      final handoff = _remote ? Future<({String id, bool preferred})?>.value() :
           (_initialSessionFuture ??= HostBridge.readInitialSessionId()).timeout(
             const Duration(milliseconds: 400),
           );
@@ -450,7 +498,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
         return;
       }
       _catalogRetrySeconds = 1;
-      if (rows.isNotEmpty && !_workspaces.ready) return;
+      if ((_remote || rows.isNotEmpty) && !_workspaces.ready) return;
       final archived = _workspaces.archived;
       if (handedOver != null) {
         final carried = rows
@@ -474,7 +522,11 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
         unawaited(_open(target));
         return;
       }
-      if (_currentCatalog(rpc)) await _createBlank(rpc);
+      if (_remote) {
+        setState(() => _awaitingExplicitCreate = true);
+      } else if (_currentCatalog(rpc)) {
+        await _createBlank(rpc);
+      }
     } on TimeoutException {
       if (_currentCatalog(rpc)) _scheduleCatalogRetry(rpc);
     } finally {
@@ -541,6 +593,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       _workspaceFeed = null;
       setState(() {
         _workspaceOnline = false;
+        _syncDeviceState();
         _workspaceError = '工作区读取失败：' + error.toString();
       });
       _workspaceRetry = Timer(Duration(seconds: _workspaceRetrySeconds), () {
@@ -576,6 +629,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
               .any((id) => !previous.contains(id) && !known.contains(id));
           setState(() {
             _workspaceOnline = true;
+            _syncDeviceState();
             _workspaceError = null;
             _workspaceRetrySeconds = 1;
           });
@@ -630,6 +684,9 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       if (revision == _archiveRevision) {
         _workspaces.accept({'type': 'archived', 'archivedSessionIds': ids});
         _leaveArchivedSession(rpc);
+      }
+      if (_remote && !archived && _controller == null && row.openable) {
+        await _open(row);
       }
     } on Object catch (error) {
       // _currentCatalog already implies mounted; spelled out for the analyzer.
@@ -703,7 +760,12 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       _currentBlankTarget = null;
       _draft = null;
     });
-    unawaited(_createBlank(rpc));
+    if (_remote) {
+      setState(() => _awaitingExplicitCreate = true);
+      _syncDeviceState();
+    } else {
+      unawaited(_createBlank(rpc));
+    }
   }
 
   Future<void> _loadPresets(DshRpcConnection rpc) =>
@@ -769,8 +831,9 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
     _workspaceRetry?.cancel();
     _workspaceRetry = null;
     setState(() => _workspaceOnline = false);
+    _syncDeviceState();
     _followWorkspaces(rpc);
-    await _readWorkspacePreference();
+    if (!_remote) await _readWorkspacePreference();
   }
 
   String? get _displayWorkspaceId {
@@ -791,6 +854,10 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
     final target = row == null
         ? const WorkspaceTarget.home()
         : WorkspaceTarget.workspace(row.id, row.path);
+    if (_remote) {
+      setState(() => _workspacePolicy.defaultTarget = target);
+      return true;
+    }
     setState(() {
       _savingWorkspaceDefault = true;
       if (_controller == null) _awaitingExplicitCreate = true;
@@ -963,8 +1030,10 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       setState(() => _creating = true);
       final resolvedWorkspace = resolution.workspace;
       if (resolvedWorkspace != null) {
-        await NativeWorkspaceDirectories(widget.host)
-            .validateRegistered(resolvedWorkspace.path);
+        if (!_remote) {
+          await NativeWorkspaceDirectories(widget.host)
+              .validateRegistered(resolvedWorkspace.path);
+        }
         if (!_currentCatalog(rpc)) return false;
         _requireCurrentWorkspace(resolvedWorkspace);
       }
@@ -1009,10 +1078,12 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       return _currentCatalog(rpc) && _currentSessionId == row.id;
     } on Object catch (error) {
       if (_currentCatalog(rpc)) {
-        setState(() => _sessionsError = '新建会话失败：' + error.toString());
-        if (mounted && _controller != null) {
+        final message = '新建会话失败：$error';
+        if (_controller == null) {
+          setState(() => _sessionsError = message);
+        } else if (mounted) {
           ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(_sessionsError!)));
+              .showSnackBar(SnackBar(content: Text(message)));
         }
       }
       return false;
@@ -1085,7 +1156,8 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
         rpc: rpc,
         sessionId: row.id,
         pendingReceiptIds: _pendingReceiptIds,
-        enableInteractions: true,
+        enableInteractions: !_remote,
+        supportsAttachments: !_remote,
         activateBlankSession: row.blank,
         onAgentPresetState: (id, started) {
           if (!mounted || !widget.current() || !identical(rpc, _chatRpc))
@@ -1109,13 +1181,19 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
       sessionId: row.id,
       workspaceRoot: workspaceRoot,
     );
-    _turnChanges = NativeTurnChanges(rpc: rpc, sessionId: row.id);
-    final actions = NativeConversationActions(
+    // Remote Hub does not serve the local rewind, changes and feedback plugins.
+    _turnChanges = _remote ? null : NativeTurnChanges(rpc: rpc, sessionId: row.id);
+    final actions = _remote ? null : NativeConversationActions(
       transport: NativeMessageActions(rpc, sessionId: row.id),
       openForkHandler: _openFork,
     );
     setState(() {
       _controller = controller;
+      _awaitingExplicitCreate = false;
+      if (_remote) {
+        controller.addListener(_syncDeviceState);
+        _syncDeviceState();
+      }
       _actions = actions;
       _currentSessionId = row.id;
       _currentBlankTarget = blankTarget;
@@ -1127,7 +1205,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
     });
     // Keep the native side's idea of "the open Session" current, so switching
     // back to the Web shell opens this same Session, not the latest one.
-    unawaited(HostBridge.reportSession(row.id));
+    if (!_remote) unawaited(HostBridge.reportSession(row.id));
     // The row's own title can lag the catalogue after the first turn; refresh
     // so the drawer names the Session the way the Host does.
     if ((row.title ?? '').isEmpty) unawaited(_refreshSessions());
@@ -1192,17 +1270,59 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
   }
 
   void _settings() {
-    unawaited(showSettingsHome(context, _controller));
+    unawaited(showSettingsHome(context, _remote ? null : _controller));
   }
 
   @override
   Widget build(BuildContext context) {
     final rpc = widget.rpc;
     final controller = _controller;
+    void pickDevice() => unawaited(widget.pickDevice(context, _online));
+    final remote = widget.remote;
+    final emptyRemote = _remote && _awaitingExplicitCreate && _sessionsError == null;
+    Widget withSessions(DshRpcConnection peer, Widget child) =>
+        SessionDeviceScope(
+          remoteName: remote?.name,
+          open: pickDevice,
+          child: SessionWorkspaceScope(
+            catalog: _workspaces,
+            online: _workspaceOnline,
+            error: _workspaceError,
+            onSetArchived: _setSessionArchived,
+            onSetPinned: _setSessionPinned,
+            archivePending: _archivePending,
+            onCreate: _workspaceBusy
+                ? null
+                : (workspace) => unawaited(
+                    _createBlank(peer, workspace: workspace, explicitWorkspace: true),
+                  ),
+            child: WebPanelShortcutScope(
+              provider: _remote ? null : _panelShortcuts,
+              child: child,
+            ),
+          ),
+        );
     if (rpc == null || controller == null) {
+      final hasDrawer = _remote && rpc != null && _awaitingExplicitCreate;
       return _withWorkspaceDirectoryActions(
         Scaffold(
-          appBar: AppBar(title: const Text('本机引擎')),
+          drawer: hasDrawer ? withSessions(rpc, SessionDrawer(
+            sessions: _sessions,
+            sessionsLoading: _sessionsLoading,
+            sessionsError: _sessionsError,
+            onOpenSession: (row) => unawaited(_open(row)),
+            onRefreshSessions: () => unawaited(_refreshSessions()),
+            onNewSession: _workspaceBusy ? null : () => _createBlank(rpc),
+            onOpenSettings: _settings,
+          )) : null,
+          appBar: AppBar(title: Text(remote?.name ?? '本机引擎'),
+            leading: hasDrawer ? Builder(builder: (ctx) => IconButton(
+              key: const ValueKey('session-menu'),
+              tooltip: '会话列表',
+              icon: const Icon(Icons.menu_rounded),
+              onPressed: () => Scaffold.of(ctx).openDrawer(),
+            )) : null,
+            actions: [IconButton(tooltip: '切换设备', icon: const Icon(Icons.devices_rounded), onPressed: pickDevice)]),
           body: SafeArea(
             child: Center(
               child: SingleChildScrollView(
@@ -1210,7 +1330,9 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (rpc == null)
+                    if (emptyRemote)
+                      const Icon(Icons.chat_bubble_outline_rounded, size: 40)
+                    else if (rpc == null)
                       const Icon(Icons.hourglass_empty, size: 40)
                     else if (_sessionsError != null)
                       const Icon(Icons.error_outline_rounded, size: 40)
@@ -1224,13 +1346,13 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
                     Text(
                       rpc == null
                           ? (widget.error ?? '等待本机引擎就绪')
-                          : (_sessionsError ?? _workspaceError ?? '正在准备会话…'),
+                          : (_sessionsError ?? _workspaceError ?? (emptyRemote ? '暂无可打开的远程会话' : '正在准备会话…')),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 8),
-                    Text('引擎状态：' + widget.host.state),
+                    Text(remote?.device.origin.origin ?? '引擎状态：${widget.host.state}'),
                     if (rpc != null &&
-                        _sessionsError?.startsWith('新建会话失败：') == true) ...[
+                        (emptyRemote || _sessionsError?.startsWith('新建会话失败：') == true)) ...[
                       const SizedBox(height: 12),
                       FilledButton(
                         key: const ValueKey('engine-bootstrap-retry'),
@@ -1271,9 +1393,9 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
                       key: const ValueKey('engine-settings'),
                       onPressed: _settings,
                       icon: const Icon(Icons.settings_outlined),
-                      label: const Text('设置'),
+                      label: Text(_remote ? '本机设置' : '设置'),
                     ),
-                    TextButton(
+                    if (!_remote) TextButton(
                       key: const ValueKey('engine-web'),
                       onPressed: () => openSettingsWeb(context),
                       child: const Text('打开完整 Web'),
@@ -1295,27 +1417,15 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
               .firstOrNull
               ?.title;
     return _withWorkspaceDirectoryActions(
-      SessionWorkspaceScope(
-        catalog: _workspaces,
-        online: _workspaceOnline,
-        error: _workspaceError,
-        onSetArchived: _setSessionArchived,
-        onSetPinned: _setSessionPinned,
-        archivePending: _archivePending,
-        onCreate: _workspaceBusy
-            ? null
-            : (workspace) => unawaited(
-                _createBlank(
-                  rpc,
-                  workspace: workspace,
-                  explicitWorkspace: true,
-                ),
-              ),
-        child: ChatShell(
+      withSessions(rpc, ChatShell(
           key: ObjectKey(controller),
           controller: controller,
           disposeController: true,
-          hostInfo: widget.host,
+          hostInfo: remote == null ? widget.host : HostInfo(
+            webUrl: '', state: _workspaceOnline ? '已连接' : '连接中断',
+            available: _workspaceOnline, runtimeResolved: true,
+            runtimeMode: 'remote', runtimeReason: remote.name,
+          ),
           sessionTitle: currentTitle,
           currentSessionId: _currentSessionId,
           sessions: _sessions,
@@ -1345,7 +1455,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
           turnChanges: _turnChanges,
           draft: _draft,
           onOpenForkSession: _openFork,
-          onOpenWebFallback: () => openSettingsWeb(context),
+          onOpenWebFallback: _remote ? null : () => openSettingsWeb(context),
         ),
       ),
     );

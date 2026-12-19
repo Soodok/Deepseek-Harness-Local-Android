@@ -88,10 +88,28 @@ class SettingsUiContractTest {
     }
 
     @Test
-    fun settingsMemoryPreviewUsesTheSharedMaterialDialog() {
+    fun legacyLinuxSettingsRowUsesTheFlutterContainerPicker() {
+        val source = readProjectFile("app/src/main/java/app/dsh/mobile/SettingsActivity.kt")
+
+        assertTrue(source.contains("NativeChatActivity.settingsIntent(this, \"containers\")"))
+        assertFalse(source.contains("startActivity(Intent(this, LinuxActivity::class.java))"))
+    }
+
+    @Test
+    fun modelPartnerDismissalIsStoredByTheNativeHost() {
+        val source = readProjectFile("app/src/main/java/app/dsh/mobile/NativeChatActivity.kt")
+        val bridge = source.substringAfter("\"readModelPartnersAdDismissed\"")
+            .substringBefore("\"readLocale\"")
+
+        assertTrue(bridge.contains("\"modelPartnersAdDismissed\""))
+        assertTrue(bridge.contains(".commit()"))
+    }
+
+    @Test
+    fun settingsMemoryPreviewUsesTheSharedDshDialog() {
         val source = readProjectFile("app/src/main/java/app/dsh/mobile/MemoryDetailActivity.kt")
 
-        assertTrue(source.contains("MaterialAlertDialogBuilder(this)"))
+        assertTrue(source.contains("app.dsh.mobile.ui.DshDialog(this@MemoryDetailActivity)"))
         assertFalse(source.contains("android.app.AlertDialog.Builder(this)"))
     }
 

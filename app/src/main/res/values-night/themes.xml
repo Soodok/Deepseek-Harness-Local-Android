@@ -122,5 +122,7 @@
         <item name="dshGridCellRadius">16dp</item>
         <item name="dshDialogRadius">28dp</item>
         <item name="dshDialogBlur">24dp</item>
+        <!-- 与浅色同一套设置转场（values/themes.xml 的 Animation.Dsh.Settings） -->
+        <item name="android:windowAnimationStyle">@style/Animation.Dsh.Settings</item>
     </style>
 </resources>

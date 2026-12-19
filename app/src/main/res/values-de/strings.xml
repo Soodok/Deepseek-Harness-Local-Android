@@ -890,7 +890,7 @@
     <string name="pet_pack_source_sub">index.json-Adresse des Asset-Repos</string>
     <string name="pet_pack_delete">Löschen</string>
     <string name="pet_size">Pet-Größe</string>
-    <string name="pet_size_value">%1$d dp</string>
+    <string name="pet_size_value">%1$d%%</string>
     <string name="pet_size_hint">Größere Stufen brauchen mehr Speicher; wird auf den Bildschirm verkleinert</string>
     <string name="pet_menu_actions">Aktionen</string>
     <string name="pet_test_bubble">Testblase</string>
@@ -2141,4 +2141,42 @@ Nur der Entwickler kann ihn lesen. Nicht öffentlich, nicht indexiert, nach 30 T
     <string name="file_editor_changed">Die Datei wurde auf dem Datenträger geändert. Laden Sie sie vor dem Speichern neu.</string>
     <string name="import_preferences_done">%1$d App-Einstellungen wiederhergestellt. Öffnen Sie die App erneut, damit sie wirksam werden.</string>
     <string name="share_draft_failed">Der geteilte Inhalt konnte nicht importiert werden. Wählen Sie bis zu 5 lesbare Dateien mit insgesamt höchstens 20 MiB.</string>
+    <string name="setting_display_size" formatted="false">Anzeigegröße</string>
+    <string name="setting_display_size_sub" formatted="false">Text und Bedienelemente in Einstellungen, Chat und Einrichtung</string>
+    <string name="display_size_compact" formatted="false">Kompakt · 90 %</string>
+    <string name="display_size_standard" formatted="false">Standard · 100 %</string>
+    <string name="display_size_relaxed" formatted="false">Groß · 110 %</string>
+    <string name="action_allow">Zulassen</string>
+    <string name="action_apply">Anwenden</string>
+    <string name="action_save">Speichern</string>
+    <string name="full_repair_recheck">Prüfung unvollständig. Erneut prüfen, sobald die Engine läuft.</string>
+    <string name="linux_err_need_ca">CA-Zertifikate fehlen. Bitte die Linux-Abhängigkeiten reparieren.</string>
+    <string name="linux_err_node_version">Node %1$s erfüllt die Anforderung der Engine (%2$s) nicht. Bitte die Linux-Abhängigkeiten reparieren.</string>
+    <string name="ob_wait_add_provider">Anbieter hinzufügen</string>
+    <string name="ob_wait_caps_blocked">Ohne Systemberechtigung nicht aktiviert: %1$s. Unter Einstellungen → Berechtigungen aktivieren.</string>
+    <string name="ob_wait_connected">✓ Mit DeepSeek verbunden</string>
+    <string name="ob_wait_enter">Loslegen</string>
+    <string name="ob_wait_enter_now">Jetzt öffnen und im Hintergrund weiter starten</string>
+    <string name="ob_wait_failed">Die Engine konnte nicht starten. Unter Wartung findest du die Protokolle und kannst es erneut versuchen.</string>
+    <string name="ob_wait_key_present">✓ API-Schlüssel gespeichert</string>
+    <string name="ob_wait_key_saved">API-Schlüssel gespeichert. Er wird beim ersten Chat geprüft.</string>
+    <string name="ob_wait_later_hint">Du kannst jederzeit unter Einstellungen → Modelle ein Modell einrichten.</string>
+    <string name="ob_wait_ready">✓ Engine bereit</string>
+    <string name="ob_wait_signed_in">✓ Angemeldet</string>
+    <string name="ob_wait_signin">Im Browser anmelden</string>
+    <string name="ob_wait_signin_again">Browser erneut öffnen</string>
+    <string name="ob_wait_signin_incomplete">Anmeldung noch nicht abgeschlossen.</string>
+    <string name="ob_wait_signin_opening">Die Anmeldung öffnet sich im Browser. Kehre danach hierher zurück.</string>
+    <string name="ob_wait_signin_pending">Warten auf die Anmeldung im Browser…</string>
+    <string name="ob_wait_signin_retry">Erneut prüfen</string>
+    <string name="ob_wait_signin_unknown">Der Anmeldestatus lässt sich momentan nicht bestätigen.</string>
+    <string name="ob_wait_starting">Wird gestartet…</string>
+    <string name="ob_wait_sub_key">Beim Start übernimmt die Engine deinen API-Schlüssel. Danach kannst du sofort chatten.</string>
+    <string name="ob_wait_sub_later">Du kannst das Modell später unter Einstellungen → Modelle einrichten.</string>
+    <string name="ob_wait_sub_login">Sobald die Engine bereit ist, kannst du dich hier bei DeepSeek anmelden.</string>
+    <string name="ob_wait_sub_other">Sobald die Engine bereit ist, kannst du hier deinen Anbieter hinzufügen.</string>
+    <string name="ob_wait_title_ready">Alles bereit</string>
+    <string name="ob_wait_title_starting">Vorbereitung</string>
+    <string name="ob_wizard_done">Fertig</string>
+    <string name="self_check_incomplete">Einige Prüfungen konnten nicht abgeschlossen werden</string>
 </resources>

@@ -256,11 +256,11 @@ class WipeChatsActivity : ThemedActivity() {
         val ids = selectedIds()
         if (ids.isEmpty()) return
         val bytes = rows.filter { it.check.isChecked }.sumOf { it.item.bytes }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.wipe_chats_delete_selected)
-            .setMessage(getString(R.string.wipe_chats_confirm_delete, ids.size, PluginMarket.humanSize(bytes)))
-            .setNegativeButton(R.string.action_cancel, null)
-            .setPositiveButton(R.string.action_delete) { _, _ -> runWipe(ids) }
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.wipe_chats_delete_selected)
+            .message(getString(R.string.wipe_chats_confirm_delete, ids.size, PluginMarket.humanSize(bytes)))
+            .negative(R.string.action_cancel)
+            .positive(R.string.action_delete, destructive = true) { runWipe(ids) }
             .show()
     }
 
@@ -269,11 +269,11 @@ class WipeChatsActivity : ThemedActivity() {
         val count = snap?.items?.size ?: 0
         if (count == 0) return
         val bytes = snap?.totalBytes ?: 0L
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.wipe_chats_clear_all)
-            .setMessage(getString(R.string.wipe_chats_confirm_clear, count, PluginMarket.humanSize(bytes)))
-            .setNegativeButton(R.string.action_cancel, null)
-            .setPositiveButton(R.string.action_delete) { _, _ ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.wipe_chats_clear_all)
+            .message(getString(R.string.wipe_chats_confirm_clear, count, PluginMarket.humanSize(bytes)))
+            .negative(R.string.action_cancel)
+            .positive(R.string.action_delete, destructive = true) {
                 runWipe(snap?.items?.map { it.sessionId } ?: emptyList(), "clear-all")
             }
             .show()

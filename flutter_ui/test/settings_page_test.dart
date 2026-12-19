@@ -83,6 +83,27 @@ Future<void> _tap(WidgetTester tester, String key) async {
 }
 
 void main() {
+  for (final brightness in Brightness.values) {
+    testWidgets('settings categories have distinct readable tints in $brightness', (tester) async {
+      await _pump(tester, brightness: brightness);
+      final tints = <Color>{};
+      for (final id in ['models', 'plugins', 'extensions', 'containers']) {
+        final row = find.byKey(ValueKey('settings-destination-$id'));
+        final icon = tester.widget<Icon>(
+          find.descendant(of: row, matching: find.byType(Icon)).first,
+        );
+        final tint = icon.color!;
+        tints.add(tint);
+        final surface = DshPalette.of(tester.element(row)).surface;
+        final chip = Color.alphaBlend(tint.withValues(alpha: .12), surface);
+        final a = tint.computeLuminance() + .05;
+        final b = chip.computeLuminance() + .05;
+        expect(a > b ? a / b : b / a, greaterThanOrEqualTo(3), reason: id);
+      }
+      expect(tints, hasLength(4));
+    });
+  }
+
   testWidgets('compact heatmap stays short and keeps cells tappable', (
     tester,
   ) async {
@@ -156,7 +177,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('logout is beside the account and usage follows immediately', (
+  testWidgets('logout is beside the account and settings follow before usage', (
     tester,
   ) async {
     await _pump(tester, profile: _profile, usage: _history([]));
@@ -165,9 +186,15 @@ void main() {
       find.byKey(const ValueKey('settings-logout')),
     );
     final usage = tester.getRect(find.text('Token 记录'));
+    final firstSetting = tester.getRect(
+      find.byKey(const ValueKey('settings-destination-models')),
+    );
     expect(logout.left, greaterThan(name.right));
     expect(logout.center.dy, closeTo(name.center.dy, 24));
-    expect(usage.top - logout.bottom, lessThan(80));
+    // Decision 4: the directory comes right after the account; the token
+    // record closes the page instead of pushing the settings down.
+    expect(firstSetting.top - logout.bottom, lessThan(80));
+    expect(usage.top, greaterThan(firstSetting.bottom));
   });
 
   testWidgets(
@@ -394,6 +421,8 @@ void main() {
     await tester.pump();
     await _tap(tester, 'settings-destination-models');
     expect(calls, 0);
+    // Searching moves the account card aside; clear it to reach logout.
+    await _tap(tester, 'settings-clear-search');
     await _pump(tester, profile: _profile, busy: true, onLogout: () => calls++);
     await _tap(tester, 'settings-logout');
     expect(calls, 0);

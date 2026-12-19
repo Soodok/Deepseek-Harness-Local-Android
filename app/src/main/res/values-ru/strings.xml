@@ -884,7 +884,7 @@
     <string name="pet_pack_source_sub">URL index.json репозитория ресурсов</string>
     <string name="pet_pack_delete">Удалить</string>
     <string name="pet_size">Размер питомца</string>
-    <string name="pet_size_value">%1$d dp</string>
+    <string name="pet_size_value">%1$d%%</string>
     <string name="pet_size_hint">Больший размер занимает больше памяти; уменьшается, чтобы поместиться на экране</string>
     <string name="pet_menu_actions">Действия</string>
     <string name="pet_test_bubble">Пробный пузырь</string>
@@ -2135,4 +2135,42 @@
     <string name="file_editor_changed">Файл изменён на диске. Перезагрузите его перед сохранением.</string>
     <string name="import_preferences_done">Восстановлены настройки приложения: %1$d. Перезапустите приложение для применения.</string>
     <string name="share_draft_failed">Не удалось импортировать вложения. Выберите до 5 доступных для чтения файлов общим размером не более 20 МиБ.</string>
+    <string name="setting_display_size" formatted="false">Размер интерфейса</string>
+    <string name="setting_display_size_sub" formatted="false">Текст и элементы в настройках, чате и мастере настройки</string>
+    <string name="display_size_compact" formatted="false">Компактный · 90%</string>
+    <string name="display_size_standard" formatted="false">Стандартный · 100%</string>
+    <string name="display_size_relaxed" formatted="false">Крупный · 110%</string>
+    <string name="action_allow">Разрешить</string>
+    <string name="action_apply">Применить</string>
+    <string name="action_save">Сохранить</string>
+    <string name="full_repair_recheck">Проверка не завершена. Повторите её после запуска движка.</string>
+    <string name="linux_err_need_ca">Не найдены корневые сертификаты Linux. Восстановите зависимости Linux.</string>
+    <string name="linux_err_node_version">Node %1$s не соответствует требованиям движка (%2$s). Восстановите зависимости Linux.</string>
+    <string name="ob_wait_add_provider">Добавить провайдера</string>
+    <string name="ob_wait_caps_blocked">Без системных разрешений не включены: %1$s. Включите их в разделе «Настройки → Разрешения».</string>
+    <string name="ob_wait_connected">✓ Подключено к DeepSeek</string>
+    <string name="ob_wait_enter">Начать работу</string>
+    <string name="ob_wait_enter_now">Войти сейчас и продолжить запуск в фоне</string>
+    <string name="ob_wait_failed">Движок не запустился. В разделе «Обслуживание» можно посмотреть журнал и повторить запуск.</string>
+    <string name="ob_wait_key_present">✓ Ключ API сохранён</string>
+    <string name="ob_wait_key_saved">Ключ API сохранён. Он будет проверен при первом сообщении.</string>
+    <string name="ob_wait_later_hint">Модель можно настроить в любое время в разделе «Настройки → Модели».</string>
+    <string name="ob_wait_ready">✓ Движок готов</string>
+    <string name="ob_wait_signed_in">✓ Вход выполнен</string>
+    <string name="ob_wait_signin">Войти через браузер</string>
+    <string name="ob_wait_signin_again">Снова открыть браузер</string>
+    <string name="ob_wait_signin_incomplete">Вход ещё не завершён.</string>
+    <string name="ob_wait_signin_opening">Страница входа открывается в браузере. После входа вернитесь сюда.</string>
+    <string name="ob_wait_signin_pending">Ожидание входа через браузер…</string>
+    <string name="ob_wait_signin_retry">Проверить ещё раз</string>
+    <string name="ob_wait_signin_unknown">Сейчас не удаётся подтвердить вход.</string>
+    <string name="ob_wait_starting">Запуск…</string>
+    <string name="ob_wait_sub_key">При запуске движок получит ваш ключ API, и вы сразу сможете начать диалог.</string>
+    <string name="ob_wait_sub_later">Модель можно настроить позже в разделе «Настройки → Модели».</string>
+    <string name="ob_wait_sub_login">Когда движок будет готов, вы сможете войти в DeepSeek здесь.</string>
+    <string name="ob_wait_sub_other">После запуска движка здесь можно добавить провайдера.</string>
+    <string name="ob_wait_title_ready">Всё готово</string>
+    <string name="ob_wait_title_starting">Подготовка</string>
+    <string name="ob_wizard_done">Готово</string>
+    <string name="self_check_incomplete">Часть проверок не завершена</string>
 </resources>

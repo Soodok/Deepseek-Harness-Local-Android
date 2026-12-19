@@ -3,7 +3,7 @@ enum SettingsDestination {
   plugins('插件管理', '管理工具与功能插件'),
   extensions('扩展编译环境', '编译器、SDK 与命令行工具'),
   containers('容器环境选择', '本机运行环境与 Linux 发行版'),
-  connections('连接与远程', 'SSH 主机与本机引擎连接'),
+  connections('连接与远程', 'Remote Hub、设备配对与局域网'),
   language('语言', '应用显示语言'),
   appearance('个性化主题', '配色、深浅模式与显示'),
   instructions('自定义指令', '应用到所有对话的个人指令'),
@@ -38,6 +38,7 @@ class LinuxEnvironmentOption {
     required this.version,
     required this.state,
     required this.deployed,
+    this.reason = '',
   });
 
   final String id;
@@ -45,6 +46,7 @@ class LinuxEnvironmentOption {
   final String version;
   final String state;
   final bool deployed;
+  final String reason;
 
   bool get ready => state == 'ready' && deployed;
 
@@ -55,6 +57,7 @@ class LinuxEnvironmentOption {
       version: raw['version'] is String ? raw['version'] as String : '',
       state: raw['state'] is String ? raw['state'] as String : 'unknown',
       deployed: raw['deployed'] == true,
+      reason: raw['reason'] is String ? raw['reason'] as String : '',
     );
   }
 }

@@ -115,7 +115,7 @@ class PermissionCenterActivity : ThemedActivity() {
             )
             runCatching { startActivity(intent) }
                 .onFailure {
-                    Toast.makeText(this, getString(R.string.setting_access_open_failed), Toast.LENGTH_SHORT).show()
+                    notice(getString(R.string.setting_access_open_failed))
                 }
         }
 
@@ -130,7 +130,7 @@ class PermissionCenterActivity : ThemedActivity() {
             runCatching { startActivity(notificationSettings) }
                 .recoverCatching { startActivity(appDetails) }
                 .onFailure {
-                    Toast.makeText(this, getString(R.string.setting_access_open_failed), Toast.LENGTH_SHORT).show()
+                    notice(getString(R.string.setting_access_open_failed))
                 }
         }
 
@@ -138,7 +138,7 @@ class PermissionCenterActivity : ThemedActivity() {
         // 已授权时点击提示无需重复授权；未授权时弹系统授权框（本 Activity 有权请求）。
         findViewById<LinearLayout>(R.id.rowMic).setOnClickListener {
             if (hasMicPermission()) {
-                Toast.makeText(this, getString(R.string.mic_granted), Toast.LENGTH_SHORT).show()
+                notice(getString(R.string.mic_granted))
             } else {
                 requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), REQ_MIC)
             }
@@ -492,7 +492,7 @@ class PermissionCenterActivity : ThemedActivity() {
         privPickDialog = app.dsh.mobile.ui.DshDialog(this)
             .title(getString(R.string.priv_pick_title))
             .body(box)
-            .negative(android.R.string.cancel)
+            .negative(R.string.action_cancel)
             .create()
         privPickDialog?.show()
     }
@@ -509,7 +509,7 @@ class PermissionCenterActivity : ThemedActivity() {
         Privilege.setMode(this, target)
         findViewById<TextView>(R.id.valPriv).text = privLabel(target)
         (application as DshApp).supervisor.restart()
-        Toast.makeText(this, getString(R.string.setting_priv_mode), Toast.LENGTH_SHORT).show()
+        notice(getString(R.string.setting_priv_mode))
     }
 
     private fun warnRootSwitch(next: () -> Unit) {
@@ -546,7 +546,7 @@ class PermissionCenterActivity : ThemedActivity() {
         }
         val intent = Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
         runCatching { startActivity(intent) }
-            .onFailure { Toast.makeText(this, getString(R.string.setting_access_open_failed), Toast.LENGTH_SHORT).show() }
+            .onFailure { notice(getString(R.string.setting_access_open_failed)) }
     }
 
 // --------------------------------------------------------- AI 能力磁贴
@@ -840,7 +840,7 @@ class PermissionCenterActivity : ThemedActivity() {
             // 相机/定位是运行时权限：先当场向系统要一次（弹系统授权框），
             // 被永久拒绝时系统不再弹窗、请求会立刻返回，这时才落到文案 + 跳转设置页。
             if (!requestCapPerm(spec.cap) && spec.need != 0) {
-                Toast.makeText(this, getString(spec.need), Toast.LENGTH_LONG).show()
+                notice(getString(spec.need), long = true)
             }
             if (spec.action != null) openCapSettings(spec.action)
         }
@@ -1119,7 +1119,7 @@ class PermissionCenterActivity : ThemedActivity() {
                 // 能运行时申请的（相机/定位）直接弹系统授权框，不必让用户自己翻设置页。
                 sw.isChecked = false
                 if (!requestCapPerm(spec.cap)) {
-                    Toast.makeText(this, getString(spec.need), Toast.LENGTH_LONG).show()
+                    notice(getString(spec.need), long = true)
                 }
                 if (spec.action != null) openCapSettings(spec.action)
             } else {

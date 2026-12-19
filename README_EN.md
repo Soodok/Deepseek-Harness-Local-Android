@@ -1,486 +1,489 @@
-# DSH Mobile
+# ![DSH Mobile · DeepSeek Harness for Android · Desktop-class development on your phone](docs/promo/local-build-en.png)
+
+<h3 align="center">Most similar projects focus on UI polish and porting coverage.<br>DSH Mobile brings two other things: <b>a complete build environment on your phone</b>, and <b>an Agent that can actually operate the phone</b>.</h3>
 
 <p align="center">
-  <img src="docs/promo/dsh-mobile-github.png" alt="DSH Mobile — DeepSeek Harness for Android" width="100%">
+  <b>Native start 2.3 s · Linux container end-to-end 1.33 s · 2.4 ms per command in Linux<br>
+  20 toolchains · Build a signed APK on the phone · 176 device routes · No root required</b><br>
+  <sub>Startup: measured on OnePlus 15T / Android 16, see <a href="docs/STARTUP_MEASUREMENT.md">startup measurements</a> · 2.4 ms: same-device comparison on OPPO PLZ110 / Android 16, see <a href="docs/LOCAL_ENGINEERING.md">local engineering</a> · route counts follow the live <code>dev raw</code> output</sub>
 </p>
 
-**The complete Android port of DeepSeek Harness — the official dsh engine running as-is inside the app sandbox. No root, no Termux, no PC needed.**
+<p align="center">
+  <b><a href="https://github.com/Soodok/Deepseek-Harness-Local-Android/releases/latest">Download Android stable</a></b> ·
+  <a href="#performance">Performance</a> ·
+  <a href="#build-environment">Build environment</a> ·
+  <a href="#phone-control">Phone control</a> ·
+  <a href="#installation">Install</a> ·
+  <a href="docs/README.md">Docs</a><br>
+  <sub><a href="README.md">简体中文</a> · English · <a href="README.de.md">Deutsch</a></sub>
+</p>
 
-> 🌐 [中文](README.md) · [Deutsch](README.de.md)
-
-
-<!-- 徽章区：左边看"有多少人在用"，右边看"项目是否健康"。 -->
 [![Downloads](https://img.shields.io/github/downloads/Soodok/Deepseek-Harness-Local-Android/total?style=for-the-badge&label=downloads&color=2563eb)](https://github.com/Soodok/Deepseek-Harness-Local-Android/releases)
 [![Stars](https://img.shields.io/github/stars/Soodok/Deepseek-Harness-Local-Android?style=for-the-badge&color=f59e0b)](https://github.com/Soodok/Deepseek-Harness-Local-Android/stargazers)
 [![Release](https://img.shields.io/github/v/release/Soodok/Deepseek-Harness-Local-Android?style=for-the-badge&color=16a34a)](https://github.com/Soodok/Deepseek-Harness-Local-Android/releases/latest)
 
 [![CI](https://github.com/Soodok/Deepseek-Harness-Local-Android/actions/workflows/android-build.yml/badge.svg)](https://github.com/Soodok/Deepseek-Harness-Local-Android/actions/workflows/android-build.yml)
 ![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20~%2016-3ddc84?logo=android&logoColor=white)
-![Engine](https://img.shields.io/badge/engine-dsh%200.3.0--rc.1-4b5563)
-![Runtime](https://img.shields.io/badge/runtime-bionic%20Node.js-5fa04e?logo=nodedotjs&logoColor=white)
-![License](https://img.shields.io/badge/license-MIT-brightgreen)
-[![Last commit](https://img.shields.io/github/last-commit/Soodok/Deepseek-Harness-Local-Android?color=64748b)](https://github.com/Soodok/Deepseek-Harness-Local-Android/commits/main)
-[![QQ](https://img.shields.io/badge/QQ%E7%BE%A4-1128769016-12b7f5?logo=tencentqq&logoColor=white)](https://github.com/Soodok/Deepseek-Harness-Local-Android#%E5%8F%8D%E9%A6%88)
 [![Telegram](https://img.shields.io/badge/Telegram-Join_group-26A5E4?logo=telegram&logoColor=white)](https://t.me/+4VN3pYyH6i8yNDA1)
-[![Afdian](https://img.shields.io/badge/Afdian-Sponsor-946ce6?style=for-the-badge&logo=heart&logoColor=white)](https://afdian.com/a/114514soodok)
-
-[中文](README.md) · [English](#introduction)
+[![Afdian](https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-%E8%B5%9E%E5%8A%A9%E4%BD%9C%E8%80%85-946ce6?style=for-the-badge&logo=heart&logoColor=white)](https://afdian.com/a/114514soodok)
 
 ---
 
-## Introduction
+## Performance
 
-DSH Mobile is the **complete Android port of [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)** — DeepSeek's open-source Agent framework. A complete Node.js Agent engine runs inside the app sandbox, listening on the `127.0.0.1` loopback — sessions, credentials, and workspaces **stay on your phone**. Install and go; whether model requests leave the device depends on the model service endpoint you configure.
+### Native cold start
 
-## 🎯 What This Is · What This Is Not
-
-**This is**: the **complete Android port of DeepSeek Harness** (`@deepseek-ai/dsh`). The engine is the official upstream code (pinned to `0.3.0-rc.2`) — plugin system, WebUI, and tool-calling chain all come from upstream. What this project supplies is the Android-side runtime: a self-built bionic Node.js runtime with a verified dependency closure, foreground-service keep-alive, privilege tiers, and the Extension Center. **Anything desktop dsh can do, this can do** — just inside the phone's sandbox.
-
-**This is not**:
-
-- ❌ **Not a self-built AI agent framework** — agent logic, plugin system, and context management all belong to DeepSeek Harness. This project is a **port**, not a replacement, and it does not compete with upstream
-- ❌ **Not an on-device LLM app** — no model weights, no local inference. Models are reached through the API endpoint you configure, exactly as with desktop dsh
-- ❌ **Not a phone-automation agent** — accessibility screen reading/tapping is **one of the tools** handed to the agent, not the product itself
-- ❌ **Not a proot / distro-container solution** — the default native mode has no Linux container and no distro rootfs: the Node.js runtime and the whole toolchain ship as native Android (bionic) binaries inside the APK, so install-and-go needs no container to initialise. **An optional Linux Workspace does exist** (Alpine / Ubuntu via a self-built seccomp userland container) for glibc compatibility and `apk`/`apt`; it is off by default
-
-In one line: **looking for a way to run dsh on Android without Termux? This is it.**
-
-## ⚡ Measured Performance
-
-All figures come from real-device / emulator testing, not theory:
-
-| Metric | Measured | Environment |
+| Scenario | Device | Cold start to engine ready |
 |---|---|---|
-| **Cold start to engine ready** | **3.4 s** | OnePlus 15T (Android 16), real device |
-| **Cold start, mainstream phones** | **5 – 6 s** | Mid-range devices from various OEMs |
-| **Cold start, weakest device** | **13 s** | Unisoc watch with **3 GB RAM** |
-| **Cold start, emulator** | **2.2 – 2.7 s** | x86_64 / 2.5 GB RAM |
-| **Memory with parallel services** | **< 400 MB** | Engine + multiple toolchains running together |
-| **Android compatibility** | **8.0 → 16** | Requires WebView ≥ Chrome 85 (APIs polyfilled; Chrome 96 verified) |
-| **APK size** | **full ~161 MB / lite ~34 MB** | Full bundles Node.js; noruntime downloads it on first launch |
-| **Runtime zip** | **130.8 MB → 418.1 MB unpacked, 15292 files** | Same zip for both package flavours |
+| Real device | OnePlus 15T (Android 16) | **2.3 s** |
+| Real device, median of 5 runs | OPPO PLZ110 (Android 16) | **3.79 s** (3.38 – 4.37 s) |
+| Mainstream mid-range | Various Android OEMs | **5 – 6 s** |
+| Low-memory device | Unisoc watch (3 GB RAM) | **13 s** |
+| Emulator | x86_64 / 2.5 GB | **2.2 – 2.7 s** |
 
-### Why it is this fast
+<sub>Scope: from the system's `Start proc` to engine health check passing, excluding WebView first paint. Measurement script and per-run raw data: [docs/STARTUP_MEASUREMENT.md](docs/STARTUP_MEASUREMENT.md).</sub>
 
-Most Android agent setups cannot be fast for a **structural** reason: they build a
-Linux environment on the device (Termux + apt), run a proot container
-(glibc rootfs, 500 MB – 2 GB), or ship a frozen Termux snapshot. All three have to
-*prepare* a lot before the engine can start — unpack a rootfs, mount pseudo
-filesystems, bootstrap a package index.
+### Linux container
 
-DSH Mobile has **no layer in between**:
+| Metric | Measured |
+|---|---|
+| From zero to entering Linux to engine ready, end-to-end median | **1.33 s** (container layer is 0.8%) |
+| Container start | **31 ms** |
+| Alpine cold start / Ubuntu cold start | 0.1 s range / 2.6 – 4.2 s |
 
-| Approach | What sits between you and the engine | Cold start |
-|---|---|---|
-| Termux, manual setup | Perl/bash boot chain + apt + env init | minutes |
-| proot + Ubuntu | kernel → proot → glibc → distro → Node | 10 s+, fails on weaker devices |
-| Frozen snapshot | unpack rootfs → fix paths → start | tens of seconds |
-| **DSH Mobile** | **— straight `execve` of bionic Node** | **~3 s** |
+Same-device comparison (OPPO PLZ110 / Android 16 / kernel 6.12.38; see [local engineering](docs/LOCAL_ENGINEERING.md)):
 
-The entire runtime dsh needs is compiled to **Android-native (bionic) binaries and
-shipped inside the APK**. The runtime does not need to "boot" — it is already there.
-Cold start really only does three things: unpack (first launch only), start Node,
-wait for the loopback port.
+| Metric | `dsh_alpine` (no root) | `chroot` (needs root) | `proot` (no root) |
+|---|---|---|---|
+| One command in Linux | **2.4 ms** | 1.6 ms | 19 – 33 ms |
+| Memory while running the engine | 180 – 186 MB | 181 – 187 MB | — |
+| File IO | about **30×** `proot` | — | baseline |
+| syscall | **2.7×** `proot` | — | baseline |
 
-That a 3 GB Unisoc watch runs this at all is the architecture proving itself:
-proot + glibc would not even fit its rootfs in that much RAM.
+8 – 14× faster than `proot`, about 1 ms slower than root-only `chroot`; the loader itself uses 1.8 MB RSS.
 
-## 🔨 Compiling on the Phone
+---
 
-This is the part we most want to emphasise, and the part where most alternatives fall
-short — **the broadest compilation environment**. Others either let you run scripts or
-leave you to wrestle a toolchain together yourself. Here it is one tap, then you compile.
+## Build environment
 
-**20 toolchains, one-tap install, ready to build.**
-
-> The Extension Center carries **57 entries** across 8 categories (build, cross-compiling, debugging, reverse analysis, language runtimes, system & multimedia, terminal tools, networking). **These 20 toolchains are the compiling-related ones**; the rest are capability packages the agent calls directly — reverse engineering (radare2, jadx, binwalk and friends), networking (tailscale, wireguard, frp), debugging (gdb, strace, valgrind).
-
-### Not "can run a script" — a complete build chain
+**20 toolchains, one-tap install from the Extension Center.** The Java / Android chain builds a signed APK right on the phone.
 
 | Category | Toolchain | Binaries |
 |---|---|---|
-| **C / C++** | Clang / LLVM | `clang` `clang++` **`make`** |
-| **JVM** | OpenJDK 17 | `java` **`javac`** `jar` |
-| **Android build** | android-buildtools | `aapt` `aapt2` **`apksigner`** **`gradle`** `d8` |
-| **Build system** | CMake | `cmake` |
-| **Rust** | Rust | `rustc` `cargo` |
-| **Go** | Go | `go` `gofmt` |
-| **Python** | Python | `python3` `pip3` |
-| **Other languages** | Ruby / PHP / Lua / Perl | `ruby` `gem` `php` `lua` `perl` |
-| **Version control** | Git | `git` |
-| **Archiving** | Archivers | `zip` `unzip` `xz` |
-| **Media** | FFmpeg / ImageMagick | `ffmpeg` `ffprobe` `magick` `convert` |
-| **Database** | SQLite | `sqlite3` |
-| **Remote** | OpenSSH / ADB | `ssh` `scp` `adb` `fastboot` |
-| **Local inference** | llama.cpp | `llama-server` `llama-cli` `llama-embedding` |
-| **Editor** | Vim | `vim` |
+| C / C++ | Clang / LLVM | `clang` `clang++` `make` |
+| JVM | OpenJDK 17 | `java` `javac` `jar` |
+| Android build | android-buildtools | `aapt` `aapt2` `apksigner` `gradle` `d8` |
+| Build system | CMake | `cmake` |
+| Rust | Rust | `rustc` `cargo` |
+| Go | Go | `go` `gofmt` |
+| Python | Python | `python3` `pip3` |
+| Other languages | Ruby / PHP / Lua / Perl | `ruby` `gem` `php` `lua` `perl` |
+| Version control | Git | `git` |
+| Packaging | Archivers | `zip` `unzip` `xz` |
+| Media | FFmpeg / ImageMagick | `ffmpeg` `ffprobe` `magick` `convert` |
+| Database | SQLite | `sqlite3` |
+| Remote | OpenSSH / ADB | `ssh` `scp` `adb` `fastboot` |
+| Local inference | llama.cpp | `llama-server` `llama-cli` `llama-embedding` |
+| Editor | Vim | `vim` |
 
-### Three build chains, all verified on a real phone
+Additional packs include reverse engineering (radare2, jadx, binwalk), networking (tailscale, wireguard, frp), and debugging (gdb, strace, valgrind).
 
-**① Native C / C++** — clang + make + cmake. Produces `.so` files and builds NDK projects.
+Clone a repo, edit across files, run tests, start a local server and preview it inside the app via `127.0.0.1` — all on the phone, with no PC, root or Termux. Compatibility notes: [LOCAL_ENGINEERING](docs/LOCAL_ENGINEERING.md).
 
-**② Java / Android** — OpenJDK 17 + gradle + aapt2 + apksigner + d8. **This is a genuinely
-complete chain that produces an APK**; we used it to build this project's own extensions on
-the phone.
+### Runtime environments
 
-There is a trap on this path worth knowing: the gradle launcher bundled inside
-`android-buildtools` is **broken out of the box** on Android's toybox environment —
-`/system/bin/xargs` is the toybox build and does not strip quotes, so it passes
-`"-Xmx64m"` to the JVM verbatim and you get `Could not find or load main class "-Xmx64m"`.
-The bundled JDK also hardcodes `user.home` and `java.io.tmpdir` to fixed paths from some
-external environment. We patch all of this at install time (issue #86); it now works on
-first use.
-
-**③ More languages** — rustc / cargo, go, python, ruby, php, lua, perl. Each installs from
-its own closure, with SHA-256 verification and atomic publication.
-
-### Compatibility: two legs, no gap
-
-Of the three pillars, compatibility is the easiest to overlook and the most practical:
-
-| What you need to run | Which path |
+| What you need to run | Which environment |
 |---|---|
-| Standard Node / Python / Go / Rust / C toolchains | **Native bionic** (2.3 s start, local toolchain ready to use) |
-| Prebuilt CLIs published only for glibc | **Linux container** (Ubuntu rootfs, dependencies via `apt`) |
-| Arbitrary system software via `apk add` / `apt install` | **Linux container** (Alpine or Ubuntu) |
-| glibc-only libraries such as jemalloc / libnuma | **Linux container** (complete glibc 2.39 userland) |
+| Standard Node / Python / Go / Rust / C toolchains | Native bionic |
+| Prebuilt CLI released only as glibc binaries | Ubuntu (install deps via `apt`) |
+| System software via `apk add` / `apt install` | Alpine or Ubuntu |
+| glibc-only libraries such as jemalloc / libnuma | Ubuntu (glibc 2.39) |
 
-**Both paths share the same engine code, the same `$DSH_HOME`, and the same workspaces.**
-Switching paths needs no reinstall, no reconfiguration, and no second app.
+| Distro | libc | Package manager | Source |
+|---|---|---|---|
+| Alpine 3.22 | musl | `apk` | Bundled in APK, works offline |
+| Ubuntu 24.04 base | glibc 2.39 | `apt` | Downloaded on first network use |
 
-Getting both working while keeping second-level startup is the hardest part of this
-project. **We made both work out of the box.**
-
-### When you need glibc: Linux Workspace
-
-**Optional, off by default.** It is a **self-built rootless userland container**:
-
-| Property | How it is done |
-|---|---|
-| No `ptrace` | seccomp BPF traps selected syscalls + `SIGSYS` handler |
-| No user namespaces | Fixed base `0x2000000000`, `ET_EXEC` non-PIE, self-written ELF loader |
-| No `chroot` | Userland path translation; `/proc` `/sys` `/dev` passed through from the host |
-| No Root required | Runs entirely inside the app sandbox |
-| Bidirectional port mapping | seccomp rewrites both guest-side and host-side ports |
-
-On first start the container takes over the guest userland via `self-reexec`; from then on
-it is an ordinary Linux process tree.
-
-Two rootfs choices:
-
-| Distro | libc | Package manager | Source | Compressed | Unpacked |
-|---|---|---|---:|---:|---:|
-| **Alpine 3.22** | musl | `apk` | **Bundled in the APK, works offline** | 3,979,016 B | 8,510,313 B |
-| **Ubuntu 24.04 base** | glibc 2.39 | `apt` | Downloaded on first use | 29,936,675 B | 100,784,109 B |
-
-Measured: container start **31 ms**; Ubuntu cold start **2.6 – 4.2 s**; Alpine cold start
-**around 0.1 s**. Ubuntu is an order of magnitude slower than Alpine, which is determined by
-the distribution's own overhead (glibc + init script chain), not a loader defect.
-
-**Note**: this is not a security sandbox. It provides compatibility and performance;
-it does **not** isolate untrusted code.
-
-### If it builds, it runs
-
-Build it, then start a local service and preview it in the in-app WebView:
-
-> "Create a project in the current workspace, compile it, start a dev server, and send me the 127.0.0.1 preview link."
-
-The Agent will actually do it: create the directory → write code → `make` / `gradle build` →
-start the service → hand you the loopback link.
-
-**No X11 / Wayland desktop**, graphical output goes through local HTTP + WebView preview.
+All three environments share the same workspace and config; switching does not require reinstalling.
 
 ---
 
-## ✨ What It Can Do on a Phone
+## Phone control
 
-Several comparable projects do some things better than we do — more polished UI, broader
-porting coverage. We acknowledge that. What follows is the other half: **these capabilities
-have to be genuinely callable by the Agent**, which is the layer we invested the most in.
+**1354 permission declarations · 176 HTTP routes · 21 independent capability switches**<br>
+<sub>Counts change with releases; the live `dev raw` and `GET /dev/help` output is authoritative. Switches are all off by default and granted one by one by the user.</sub>
 
-**A real PTY, written in native C**
-Web terminals look simple but are the hardest layer here. Upstream
-`dsh-subprocess-local` fails twice on Android: its process inspector accepts only
-`linux` / `darwin` / `win32` and throws `terminal inspection is unsupported on
-platform android` (Termux-built node reports `process.platform === "android"`, not
-`linux`), and `node-pty` has no Android prebuilt so the collector substitutes a
-stub that throws on first call. We patch the inspector to treat `android` as linux
-and wrote **581 lines of C** (`dsh_pty.c` + `dsh_pty_exec.c`, `posix_spawn` +
-`openpty`), with node-pty replaced by a shim forwarding to that native helper. The
-result is a **real bash terminal** — `top`, `vim`, and other tty-requiring programs
-work.
-
-**14 Android adaptation patches — bending a desktop engine onto a phone**
-The least visible and most laborious part. Upstream assumes a Linux desktop, and
-every such assumption is a crash on Android: the PTY platform check; PTC workers
-clearing `LD_LIBRARY_PATH` (Android has no ldconfig, so bionic node cannot find
-`libz.so.1`) plus a bootstrap path-mapping fallback; 14 modern Web APIs missing
-from old WebViews; filesystem path/permission semantics; `openPath` calling
-`xdg-open` / `open` / `start`; attachment URI handling; bash reading
-`/data/data/com.termux/...` when Termux is installed; `bin/curl` missing
-`LD_LIBRARY_PATH`; and the extension-toolchain variables that silently disable
-Python / Perl / Git / ImageMagick / Rust inside PTC. Every patch is **fail-fast**:
-if upstream refactoring moves an anchor, the build **aborts** rather than warning —
-a missing patch means a feature is broken for users.
-
-**Runtime swap with two-phase commit**
-Replacing the runtime cannot be "delete then unpack" (leaves a window where nothing
-works) nor a naive rename-every-top-level-entry (any interruption leaves a mixed
-old/new tree — and completeness checks do **not** catch it: a new `bin/` with an old
-`lib/` passes, because they only verify anchor files and node architecture). Since
-v1.4.26 we unpack to `engine.staging`, verify it (anchors + executable bit + **ELF
-architecture**), write a **`.runtime-swap` intent journal**, rename entries
-one-by-one, keep `engine.old` until the engine first reaches Healthy, and on next
-launch detect a half-finished swap and recover. This is two-phase commit applied to
-a filesystem; having your background process killed by an OEM is normal on Android,
-so without it runtime updates are a gamble. See [docs/RUNTIME_SWAP.md](docs/RUNTIME_SWAP.md).
-
-**Run the full Agent engine on your phone**
-The official dsh engine (pinned to `0.3.0-rc.2`) runs in the Android app sandbox with its bionic Node.js runtime and toolchain bundled in the APK. No Root, Termux, PC, or proot/Ubuntu container is required. The Agent can work with files, run shell commands, search text, and manage projects; its engine endpoint listens on `127.0.0.1`.
-
-**Preview results where they run**
-The Agent can start a local HTTP service and return a `http://127.0.0.1:port` link. Tap it to preview a page or service on the phone, without moving the project to a computer first.
-
-**Make the phone a real Agent workstation**
-The Extension Center offers **19 environment extensions** — including Python, Go, Rust, Clang, OpenJDK, Git, Ruby, PHP, Perl, Lua, SQLite, FFmpeg, ImageMagick, OpenSSH, ADB, and Vim. Install or remove them on demand, with three-state status and inline progress. Dependency closures are resolved automatically, packages are SHA-256 checked and atomically published, and install-time shebang repair helps scripts find their interpreters. Downloads can use direct China mirrors (TUNA → USTC → BFSU → Termux official). The Agent can also install and activate extensions itself; self-installing the Android SDK command-line tools was verified in Root mode.
-
-**Bring the dsh plugin ecosystem along**
-Settings → Extensions → **Community plugins** lets you search npm for dsh ecosystem plugins and install or uninstall them in the app. Compatibility-filtered results, progress, and failure reasons make plugin setup visible; installed plugins appear in the WebUI panel. **Plugins extend Agent capabilities; environment extensions provide command-line tools.**
-
-**Built-in SSH remote workspaces: edit code on a server from the phone**
-[@xiaopb/dsh-hardssh](https://github.com/XiaoPb/dsh-hardssh) ships by default. CI checks out a pinned GitHub commit at build time and compiles it into the runtime — **the plugin source does not live in this repository**. Open the **SSH workspaces** entry in the left sidebar, add a server (or import `~/.ssh/config`), and bind a remote directory as a workspace; inside that session `read` / `write` / `edit` / `bash` run **on the server**, so editing code, running tests, and reading logs stay off the phone. Local workspaces use the in-app directory browser (Android has no OS folder dialog) — DSH-styled since 0.2.10, with an inline **New folder** action — and the host form can **import or generate an SSH key** and show its public half; keys live in the app-private `.ssh` (0600) or under `Documents/dshdata/ssh`. The right-side **SSH** tab provides an xterm Web terminal, upload/download, local port-forward tunnels, and remote commands. Agent tools include `ssh_list` / `ssh_exec` / `ssh_upload` / `ssh_download` / `ssh_tunnel` / `ssh_cluster` plus `remote_ls` / `remote_search` / `remote_status`. Hosts and credentials stay in app-private storage; the engine still listens only on `127.0.0.1` and remote access is an outbound connection. Upgrade the plugin by bumping `HARDSSH_REF` in `.github/workflows/android-build.yml`. See [docs/SSH.md](docs/SSH.md).
-
-**Operate apps with a verified local loop**
-Enable the accessibility service and the Agent can control the phone through **21 action primitives**, including taps, text input, swipes, scrolling and search, gestures, launch/intent, repeat, conditions, and collection. Each step follows **PICK → ACT → VERIFY → RETRY**. Screen understanding layers accessibility nodes, OCR, icon recognition, and frame differences; on failure, it can change its anchor, action, or route and return the failure evidence instead of blindly repeating a tap. Conditional `when` branches, optimistic execution, and scenario memory help it handle variation and reuse successful paths.
-
-The timings are measured: a single closed-loop step takes about **1.45 s** (1.13 s to tap + 69 ms to verify); compact verification takes about **5 ms** and is roughly **1/7** the size of a full JSON dump. The OCR chain takes **326–393 ms**, about **4× faster** than the prior 1370–1588 ms measurement; settle adapts to page state (**355–1566 ms**) rather than waiting a fixed 900 ms. A combined multi-function task completed in **7 calls / 64.7 s**; all **7 noisy test pages** passed, and cross-app browser → Settings → return-to-app tasks run reliably. Fast mode thinks on the first accessibility step only. Human-like curved, slightly varied swipe paths and small randomized tap offsets complement the visual checks.
-
-**Accessibility and background at a glance**
-A draggable floating status ball shows engine state and the latest action. From the third consecutive accessibility action, a notification updates with the current step; it disappears after 10 seconds without activity. The Agent can also send task-completion notifications. On exit, the app stops the engine and its separate child processes, closes the screen, and destroys the WebView to release about **380 MB** of runtime memory. See [docs/ACCESSIBILITY.en.md](docs/ACCESSIBILITY.en.md) and [docs/NOTIFICATIONS.en.md](docs/NOTIFICATIONS.en.md).
-
-**Voice input that still works in the background**
-Tap the floating-ball microphone to open an editable bottom panel; recognized text appears live and can be corrected before sending to the current conversation. Recognition prefers the system service, then a cloud OpenAI-compatible API; the open-source offline plugin [dsh-asr-service](https://github.com/Soodok/dsh-asr-service) is also available. Android-side timing drives the send path, so it works with the app in the background. WebUI input is read back and de-duplicated. On some devices, a brief 1–2 frame visual remnant may still appear at send time due to system composition. See [docs/VOICE_INPUT.en.md](docs/VOICE_INPUT.en.md).
-
-**Use the native WebUI from a computer over LAN**
-Settings → Extensions → **LAN WebUI access** exposes the phone's running WebUI at `http://<phone-IP>:3090` on the local network. Each enable generates a random **6-digit code**, copies it automatically, and displays it once. A persistent notification reminds you while access is on; its Stop button really stops the proxy, including in Normal mode, and exiting the engine stops it too. The app-layer proxy supplies the secure-context features the browser needs (random UUID, loopback checks, `/api` same-origin, and WebSocket upgrade) without modifying engine files. The upstream engine refuses `0.0.0.0` binding; LAN access is an explicit app-level switch. See [docs/LAN_WEBUI.en.md](docs/LAN_WEBUI.en.md).
-
-**Keep data and permissions under your control**
-The engine listens only on `127.0.0.1`; sessions, credentials, and workspaces stay in the phone's private storage — whether model requests leave the device depends on the model endpoint you configure.
-
-- Sessions and workspaces live under **`Android/data/app.dsh.mobile/files/dshdata`** on external storage — visible in a file manager and easy to copy as a backup
-- Upgrading from an older build **migrates** data automatically (copy → verify entry count → delete the old copy; on a count mismatch the original is kept)
-- If the external directory is unavailable the app falls back to private storage (uninstalling then loses data)
-- ⚠️ **Note**: `Android/data/` is app-specific external storage and is **removed when you uninstall**. Copy it out regularly if you need it long-term; `profiles/` (which holds credentials) always stays in private storage.
-
-The capability bridge listens only on `127.0.0.1:3083`, uses a random token generated at each launch, and injects it only into the engine environment; another app without the token gets `unauthorised`. Normal mode stays in the app sandbox, Shizuku adds adb-level commands, and Root enables full-device access. In Normal mode, a `su` gate blocks child-process escalation.
-
-**Make narrow-screen UI feel native**
-Client-side plugins let the sidebar take the full row in portrait while the conversation flow yields; landscape and wide layouts remain unchanged. Settings reflows vertically with a horizontally scrollable top navigation, and the right-side change/code-diff panel becomes a full-screen overlay on narrow screens. All three use the engine's official `dsh.client` mechanism: no engine-source edits, no overwrite on engine upgrades, and uninstall to restore. Four plugin test suites passed **30, 26, 36, and 28 assertions**. See [docs/NARROW_UI.en.md](docs/NARROW_UI.en.md).
-
-**Three privilege tiers, chosen explicitly**
-Normal mode is the sandbox default; options whose capability isn't ready are greyed out, and switching tiers restarts the engine. Shizuku offers adb-level access without Root; Root provides full-device read/write. Choose the smallest permission level that fits the task.
-
-## 📚 Feature deep-dives
-
-Every capability has its own document (design trade-offs, measured numbers, troubleshooting):
-
-| Document | What's inside |
+| Capability | What it does |
 |---|---|
-| [Accessibility control](docs/ACCESSIBILITY.en.md) | read/tap/type/swipe/long-press/drag via 21 primitives; layered vision, per-step verification; measured ~1.45 s/step |
-| [SSH remote workspaces](docs/SSH.md) | built-in @xiaopb/dsh-hardssh: remote workspaces, web terminal, tunnels, `ssh_*` tools; built from GitHub in CI |
-| [Closed-loop design notes](docs/LOCAL_CLOSED_LOOP.md) | design and evolution of the on-device decision engine |
-| [Narrow-screen UI plugins](docs/NARROW_UI.en.md) | full-width sidebar / settings reflow / full-screen right panel (three client plugins) |
-| [LAN WebUI](docs/LAN_WEBUI.en.md) | reverse proxy, 6-digit code, persistent reminder and stop chain |
-| [Voice input](docs/VOICE_INPUT.en.md) | dual recognition channels, send de-dup, panel parking, known issue |
-| [Desktop pet](docs/pet/README.md) | plugin-driven system overlay: setup and limits ([guide](docs/pet/PET_GUIDE.md)), bridge and internals ([architecture](docs/pet/PET_ARCHITECTURE.md)), shipped features and next steps ([roadmap](docs/pet/PET_ROADMAP.md)) |
-| [Notifications & background](docs/NOTIFICATIONS.en.md) | AI progress, task completion, LAN reminder, clean exit |
-| [Complex-scenario field notes](docs/COMPLEX_SCENARIOS.md) | noisy pages, cross-app tasks, failure recovery, measured |
-| [Fast-path picker](docs/FAST_PATH_PICKER.md) | on-device UI element selection and discrimination |
-| [Release notes archive](docs/release-notes/) | per-release `RELEASE_NOTES_*.md` (v1.3.0+) kept out of the repo root |
+| **Screen reading + actions** | Accessibility node tree, screenshots, OCR; tap / long-press / swipe / drag / pinch / input, with automatic result verification |
+| **Action visualization** | Mark on screen where the AI is about to tap |
+| **Virtual hardware** | Register keyboard / mouse / media-key input devices (root) |
+| **Per-app network block** | Query traffic by app UID, cut network for a single app (root) |
+| **Bluetooth** | Scan, GATT, RFCOMM; phone as a BLE peripheral or a Bluetooth keyboard for other devices |
+| **Notifications** | Read, aggregate digest, reply directly |
+| **Sensors** | Accelerometer / gyro / light / proximity / step counter / magnetometer / pressure, scene inference |
+| **Personal data** | Calendar / contacts / SMS / call log, four independent permissions |
+| **Device control** | WiFi / Bluetooth / volume / brightness / torch / vibration / media / reminders / geofence / NFC tag reading |
+| **System layer** | Full process, file, property, service, package, mount and log commands in root mode |
 
-## ⛔ Limits (please be aware)
+Full lists: [Device capabilities and switches](docs/DEVICE_REFERENCE.md) · [Permissions and scope](docs/CAPABILITY_MAP.md) · [Accessibility and action verification](docs/ACCESSIBILITY.md)
 
-- **WebView must be Chrome 85+ (2020-06 or later)**: the app itself supports Android 8.0 → 16, but the UI renders in the system WebView, and the engine frontend uses modern syntax (`??=`, class fields) — a **parse-time** feature that polyfills cannot patch. Devices whose system WebView is older than Chrome 85 show a blank page (export the log from Settings to confirm: it records the `SyntaxError` and the WebView version). **On Android 8.0+ the WebView is an independently updatable system component** (Google Play / OEM stores), so updating it to 85+ is all it takes; the few Chinese ROMs that can never update their WebView are a known limitation.
-- **The CSS floor is higher than the JS floor**: the 85 gate covers JavaScript only (syntax transpile + API polyfills). Upstream CSS also uses `:has()` (105), `color-mix()` (111) and CSS anchor positioning (125), which no polyfill can supply; on Chrome 85-124 kernels these degrade **silently** — no error, no blank page, but some selectors stop matching, `color-mix()` declarations are dropped whole, and anchored popovers lose their placement relative to the trigger (measured: with `anchor()` dropped, the usage panel lands at the top edge of the viewport, 678 px away from its button). The known popover case is patched by a client plugin; the rest is cosmetic. Raising `MIN_CHROME` would cut off a large share of current devices, so it is a product decision we have not taken.
-- **No desktop environment**: Linux GUI desktop apps can't run; visual outputs are previewed via local HTTP + the built-in WebView
-- **Bundled toolchain is node/bash only**: Clang/Python/Go and 16 more environments come through the built-in **Extension Center** (one tap), or the Agent can install them itself (verified in Root mode with the Android SDK)
-- **Screen reading is "half-blind"**: `scr dump` reads the accessibility node tree (text + coordinates + clickability), which is useless for pure-graphics or game canvases; complex UI automation stays limited
-- **Android 13+ asks for confirmation when enabling accessibility**: for sideloaded apps the system shows an "Allow full control of your device" dialog that must be accepted by hand; writing the setting over adb gets reverted by the system. Follow the in-app guide to the system UI.
-- **Long tasks are not immortal**: the foreground service maximally avoids system reclamation, but a force-stop or extreme battery saver can still interrupt (the engine auto-restarts; in-flight tasks must be re-dispatched)
-- **Escalation carries risk**: in Root mode the AI has full-device read/write and misoperations can damage the system — see the disclaimer below
+<details>
+<summary><b>Complete capability overview</b></summary>
 
-## 🌟 What the Termux Routes Can't Give You
+| Layer | Capability |
+|---|---|
+| **See** | Accessibility node tree (coords / role / clickable), screenshots (no MediaProjection prompt), OCR fallback, frame-diff checks, screen-change watching |
+| **Act** | Tap / long-press / double-tap / swipe / drag / pinch / input / key / launch app / build Intent / scroll-find / scroll-collect / wait / conditionals |
+| **Closed loop** | A `PICK → ACT → VERIFY → RETRY` executor of 21 action primitives; on failure it switches anchor, action or path and returns failure evidence (candidates, screenshot, reason) to the decision layer |
+| **Visualization** | `dev hand` draws the AI's next tap on screen: green = tap / orange = long-press / blue = swipe, fades in 2.5 s, never consumes touches |
+| **Perception** | Battery / temperature / volume / memory / network / foreground app / accelerometer / gyro / light / proximity / step counter / magnetometer / pressure |
+| **Context** | `dev context` returns time + screen + lock + Doze + battery + network + foreground app + notification summary + whether to nudge in one call |
+| **Personal data** | Calendar / contacts / SMS / call log (**four independent permissions**) |
+| **Notifications** | List / digest / **direct reply (RemoteInput)** |
+| **Control** | WiFi / Bluetooth / volume / brightness / torch / vibration / media session / reminders / geofence / NFC tag reading |
+| **Radio** | Bluetooth scan + advertise + GATT + RFCOMM, phone as BLE peripheral, phone as Bluetooth keyboard, HCI binary log parsing, WiFi link and capture |
+| **Network** | Query traffic by app UID, **insert a firewall rule per UID to block network** (only the target app, not itself) |
+| **Virtual hardware** | Register keyboard / mouse / media-key as input devices via `/dev/uhid` |
+| **System layer** | The `root` gate script offers 19 subcommands: process / file / property / service / package / settings / network / mount / log / arbitrary command |
 
-Same dsh, different delivery — and every one of the following is engineering this project had to build itself. This is also why it is called a **port** rather than a repack:
+</details>
 
-**Cross-version compatibility, already paid for**
-The app itself supports Android 8.0 → 16; rendering depends on the system WebView and **requires Chrome 85+ (2020-06)** — the engine frontend uses `??=` and friends, a parse-time feature polyfills cannot patch (see Limits). Since many Chinese ROMs can never update their WebView, the build injects a polyfill into the frontend (20 modern APIs / 22 installations, including `AbortSignal.any` / `Promise.withResolvers` / `URL.parse` / `URL.canParse` / `Object.groupBy`), pulling the **API-level** floor down from Chrome 126 to 85. That floor is JavaScript only: the upstream CSS also needs `:has()` (105), `color-mix()` (111) and CSS anchor positioning (125), which degrade **silently** (no error, no blank page, but some popovers lose their anchor-relative placement) on 85-124 kernels - see Limits; every `.so` is **16 KB page-aligned** for modern kernels. On the Termux routes, these are per-device adventures.
+### Three privilege modes
 
-**Plugin system works out of the box — no compiler engineering required**
-dsh's "everything is a plugin" architecture is preserved as-is: hot plugin loading and JSONL session persistence work exactly as upstream. Missing language environments (Python / Go / Rust / Clang / OpenJDK…) come from **19 one-tap extensions**, with dependency closures pre-resolved in CI and ELF-verified. On the Termux routes, native modules like `sharp` / `koffi` / `node-pty` failing to build is the norm — the community even maintains separate prebuilt-module projects just for this.
-
-**Survives background reclamation, notifies on completion**
-specialUse foreground service + exponential-backoff supervisor against system reclamation; long tasks keep running with the screen off, and a system notification fires when a task completes. Keeping a Termux session alive under aggressive Chinese-ROM battery savers is everyone's private superstition.
-
-## 🆚 Routes to Running an Agent on Android
-
-| | Termux manual setup | Termux one-click script | proot + Ubuntu | APK snapshot repack | **DSH Mobile** |
-|---|---|---|---|---|---|
-| Install experience | Install Termux, configure, install deps | Script does it for you | Install container + distro | Install & go | **Install & go** |
-| Runtime form | Live environment (extensible) | Live environment (extensible) | glibc inside a container (extensible) | Dead snapshot, frozen at build | **Self-built bionic closure, collected & verified by CI** |
-| License compliance | — | — | — | ⚠️ Snapshot repacks GPL components; compliance questionable | **MIT/BSD/ISC/Zlib components only** |
-| Background reliability | Depends on Termux session keep-alive | Same | Same | Watchdog brute force | **specialUse foreground service + exponential-backoff supervisor** |
-| Privilege tiers | None | None | None | None | **Three-tier modes + su gate + Shizuku adb bridge** |
-| Build engineering | — | Partially reproducible | — | No CI; not reproducible from source | **Dual-arch CI: collect → closure checks → 16KB alignment → APK** |
-| First launch | Minutes after manual setup | Minutes after script | Minutes for container init | Minutes to unpack snapshot | **Cold start < 10 s** (measured on device) |
-| Old WebView support | — | — | — | — | **polyfill injection** (API floor 126 → 85) |
-| Termux dependency | Requires Termux app | Requires Termux app | Requires Termux app | Snapshot *is* Termux | **Zero** (hardcoded paths relocated) |
-| Environment extensions | Manual install, extensible | Manual install, extensible | apt, extensible | Dead snapshot, not extensible | **19 one-tap extensions + agent self-install, official icons, three-state management** |
-| Cross-version compatibility | Per-device trial and error | Same | Same | Same | **8.0→16 supported + WebView polyfill + 16KB alignment** |
-| Plugins usable out of the box | Fight native modules one by one | Depends on the script's patch coverage | Same | Frozen at build time | **CI pre-resolved dependency closure + 19 one-tap extensions** |
-
-> These routes are not replacements for one another: Termux-family solutions **build a Linux environment** on Android and run dsh inside it (advantage: live and freely extensible via pkg/apt); this project **packs dsh's runtime into the APK** (advantage: install-and-go, zero external dependency). **Both routes run the same dsh** — pick by how much setup cost you're willing to pay for a live environment.
->
-> 📄 Full write-up of all five routes — mechanics, trade-offs, and how to choose — in **[docs/android-agent-routes.md](docs/android-agent-routes.md)** ([中文](docs/android-agent-routes.zh.md)).
-
-## Privilege Modes
-
-| | Normal | Shizuku | Root |
-|---|---|---|---|
-| Engine identity | App sandbox | App sandbox | uid 0, full device |
-| Agent power | In-sandbox commands | + adb-level commands (`shz`) | Full read/write |
-| Prerequisite | None | Install & start [Shizuku](https://shizuku.rikka.app/) | Rooted device |
-| Safeguards | su gate blocks escalation | su gate blocks escalation | Double high-risk confirmation + automatic pre-start backup |
-
-Normal mode is the default; choose Shizuku or Root only when the task requires a wider device boundary.
-
-## 📦 Installation
-
-**Download a Release (recommended)**: grab the APK from [Releases](https://github.com/Soodok/Deepseek-Harness-Local-Android/releases) (pick `arm64-v8a` for phones), then install with unknown sources allowed.
-
-### ⚠️ Check the ABI before you pick a file
-
-Every release ships several APKs for the same version. **Pick by ABI first, then by variant.**
-
-> **Phones take `arm64-v8a`. `x86_64` is for desktop emulators only.**
-
-| Your device | File to install | Notes |
+| Mode | Engine identity | What it can do |
 |---|---|---|
-| Phone (nearly all) | `arm64-v8a` | 64-bit ARM; every current phone is this |
-| Emulator | `x86_64` | Android Studio / BlueStacks and similar |
-| Old 32-bit ARM phone | — | **No 32-bit build is published**, cannot install |
-| Old 32-bit x86 emulator | — | Same as above |
+| **Normal** | App sandbox identity | Workspace, files, shell, Node, PTY, plugins, most regular Android capabilities |
+| **Shizuku** | App identity + shell bridge | `dumpsys` / `cmd` / `pm` / `am`, some system operations |
+| **Root** | uid 0 | `/dev/uhid` virtual input, UID-level firewall, Doze allowlist, system processes and files, low-level radio |
 
-Not sure which one you need? With USB debugging enabled:
+**Four self-imposed root rules** (project constraints, not system limits):
 
-```bash
-adb shell getprop ro.product.cpu.abi
+1. `rm` / `exec` / `prop set` / `pm uninstall` are **dry-run by default** and require an explicit `confirm=1`.
+2. Critical process protection: operations on `init` / `zygote` / `zygote64` / `system_server` / `surfaceflinger` / `servicemanager` / `logd` / `vold` / `netd` are always refused.
+3. `rm` does not really delete: moves to the quarantine `/data/local/tmp/dsh-root-trash/<batch>/`, recoverable with `root undo <batch>`.
+4. **Never modifies SELinux policy**: no `setenforce` / `supolicy` / `magiskpolicy` / `sepolicy-inject` in executable code.
+
+---
+
+## Route comparison
+
+Each route makes different trade-offs; the table compares focus, not ranking. Existing projects do better on UI maturity, porting coverage and ecosystem size.
+
+| | Lightweight chat port | Hand-built Linux environment | `proot` container | **DSH Mobile** |
+|---|---|---|---|---|
+| Strength | Fast to get started, light UI | Complete environment, high control | Mature way to run Linux without root | Build environment + phone capabilities together |
+| Root required | No | No | No | No (full channel available when rooted) |
+| Extra Linux environment required | No | Yes | Usually | No |
+| Native start | Faster in light scenarios | Minutes | 10+ s | 2.3 s<sup>1</sup> |
+| Container start | N/A | Minutes | Needs full rootfs | 1.33 s end-to-end (container layer 0.8%) |
+| Rootless container performance | — | N/A | 19 – 33 ms/command<sup>2</sup> | 2.4 ms/command<sup>2</sup> |
+| Compile C / C++ on the phone | Usually not | Yes | Yes | Yes |
+| Compile Java / APK on the phone | Usually not | Partial | Partial | Yes (JDK 17 + gradle + aapt2 + apksigner) |
+| glibc compatibility | No | Yes | Yes | Optional container (Alpine + Ubuntu dual rootfs) |
+| Phone capabilities for the Agent | Mostly through the UI | Write your own | Write your own | 176 routes / 42 catalog areas / 21 switches |
+| Root-level capability | No | Bolt-on | Bolt-on | 19 subcommands + four self-imposed rules |
+| Works right after install | Yes | No | No | Yes |
+
+<sub><sup>1</sup> OnePlus 15T / Android 16, see [startup measurements](docs/STARTUP_MEASUREMENT.md). <sup>2</sup> Same-device comparison on OPPO PLZ110 / Android 16, see [local engineering](docs/LOCAL_ENGINEERING.md). More detailed route comparison: [docs/android-agent-routes.md](docs/android-agent-routes.md).</sub>
+
+<p align="center">
+  <img src="docs/promo/native-sessions.png" width="30%" alt="Browse sessions by workspace and search titles">
+  <img src="docs/promo/native-models.png" width="30%" alt="Search models by provider and choose reasoning effort">
+  <img src="docs/promo/native-devices.png" width="30%" alt="Switch between local and connected devices and check connection status">
+</p>
+
+<p align="center"><sub>Workspace & sessions　·　Model & reasoning effort　·　Device switching<br>Development build UI, with sample data.</sub></p>
+
+---
+
+## Installation
+
+**Requirements: Android 8.0+, 64-bit ARM (`arm64-v8a`).** Models are not in the APK; inference goes through the API or model service you configure and needs network access.
+
+Pick a package from **Assets** on the [releases page](https://github.com/Soodok/Deepseek-Harness-Local-Android/releases/latest) (sizes are listed there; see [choosing a package](docs/GETTING_STARTED.md#选择安装包)):
+
+| Package | Description |
+|---|---|
+| **Full package** `arm64-v8a-release.apk` | Runtime bundled, works right after install, starts offline. Recommended |
+| Lite package `-noruntime.apk` | Smaller APK; downloads the runtime on first launch |
+| Emulator package `x86_64` | For x86_64 emulators |
+
+First launch: choose a runtime mode → wait for the runtime → configure a model API key or sign in → pick a workspace. Verify the build environment (install Clang from the Extension Center first):
+
+```text
+Create hello.c that prints Hello from Android. Compile it to hello with clang, run it, and send me the commands, exit code and output.
 ```
 
-Installing the wrong ABI fails with **"app is not compatible with your phone's CPU"** — the installer's
-own message is `INSTALL_FAILED_NO_MATCHING_ABIS`. Nothing is broken; just grab the other file.
-Roughly 7% of past downloads took the emulator build by mistake, which is why this is called out separately.
+Expected output `Hello from Android`, exit code `0`. [Verification steps](docs/GETTING_STARTED.md#试一次本地编译)
 
-> 📦 **Which file to pick**:
-> - **Full package** (no `-noruntime` suffix): bundles the Node.js runtime (~150–230 MB), works offline.
-> - **noruntime package** (`*-noruntime.apk`): much smaller; on first launch it downloads the runtime
->   from the link in `MANIFEST.json`. It uses the `gh-proxy.org` prefix proxy by default (direct GitHub
->   downloads often fail in some regions); change it or switch to a direct connection under
->   Settings → Extensions → Runtime download proxy. App updates no longer re-download the runtime.
->
-> Both variants include the bundled SSH plugin; runtime updates are available under About → Runtime.
-> Names ending in **`-debug`** are debug-signed builds; release and debug builds cannot be installed
-> over each other. `x86_64` packages are for emulators only.
+| Runtime mode | Description |
+|---|---|
+| **Normal** | No root needed; engine, compilation, files and most regular capabilities work |
+| Shizuku | Adds `dumpsys` / `cmd` / `pm` / `am` and similar system operations |
+| Root | Opens system-level capabilities: virtual input, per-app network block, system processes and files |
 
-**Build from source** (JDK 17 + Android SDK, NDK r26+, CMake 3.22.1):
+**Accessibility must be enabled manually:** Settings → Accessibility → `DSH Screen Tap`; on Android 13+ also confirm "Allow full device control". The app cannot enable it silently.
+
+**Linux environment is optional:** switch to Linux mode in settings; Alpine deploys offline, Ubuntu downloads about 30 MB on first use.
+
+---
+
+## Ad · Infistar
+
+> The block below is an advertisement. DSH Mobile is not tied to any model provider; everything works without it.
+
+<a href="https://www.infistar.cc/register?aff=DEEPSEEKHARNESSL&amp;ref_source=link"><img src="docs/promo/infistar-zh-2x1-DSH-Mobile.png" alt="Infistar advertisement" width="420"></a>
+
+Need a third-party API? According to Infistar, one API key gives access to Claude, GPT, Gemini, Grok, DeepSeek and other models.
+
+- **Register**: [sign up for Infistar via the referral link](https://www.infistar.cc/register?aff=DEEPSEEKHARNESSL&ref_source=link) (the link carries referral parameters). Credit offers and similar terms follow the provider's rules; this project does not guarantee credit or its delivery.
+- **Use the preset**: on native builds that include it, open Settings → Model configuration → Infistar, choose "Prefill", check the endpoint, then enter your Infistar API key, discover models and save.
+- **Not required**: you can also add other providers in model configuration or sign in to your own model service. API usage, data handling and billing rules are set by the provider you choose.
+
+---
+
+## Complete capability list
+
+Endpoints, capability switches, gate scripts and action primitives grouped below are compiled from earlier releases. Counts change with releases; **the live `dev` / `dev raw` output and [Device capabilities and switches](docs/DEVICE_REFERENCE.md) are authoritative.**
+
+<details>
+<summary>Endpoint list</summary>
+
+**Perception**
+
+| Endpoint | Capability |
+| --- | --- |
+| `GET /dev/status` | Device overview: battery / temperature / volume / screen / memory / network / foreground app |
+| `GET /dev/ping` | Whether the bridge and accessibility are online (fastest health check) |
+| `GET /dev/sensors` | Sensor readings: `type=accel\|gyro\|light\|proximity\|step\|magnet\|pressure` |
+| `GET /dev/notifications` | Current notification list (needs notification access), `limit=20` |
+| `GET /dev/media` | Current media session: title / artist / progress / playback state |
+
+**Personal data** (each with its own permission)
+
+| Endpoint | Capability |
+| --- | --- |
+| `GET /dev/calendar` | Query events; `from` / `to` are millisecond timestamps |
+| `GET /dev/contacts` | Search contacts: `q=<keyword> limit=20` |
+| `GET /dev/sms` | Read SMS: `q=<keyword> limit=20` |
+| `GET /dev/calls` | Call log: `limit=20` (needs `READ_CALL_LOG`) |
+
+**Control**
+
+| Endpoint | Capability |
+| --- | --- |
+| `POST /dev/control` | `op=wifi\|bt\|volume\|brightness\|torch\|vibrate`; WiFi / Bluetooth return `user_confirmation_required` on Android 10+ |
+| `POST /dev/clipboard` | Read / write clipboard |
+| `POST /dev/media` | Media control: `op=play\|pause\|toggle\|next\|previous\|stop\|seek\|volume\|stream-volume` |
+| `POST /dev/sms` | Open the SMS compose screen (does not send; the user confirms) |
+| `POST /dev/notify-reply` | Reply to a replyable notification on the user's behalf (RemoteInput) |
+| `POST /dev/calendar` | Add a calendar event |
+
+**Scheduling**
+
+| Endpoint | Capability |
+| --- | --- |
+| `POST /dev/remind` | Create a reminder with `in_seconds=` or `at=<ISO8601>`, `repeat={"kind":"once\|daily\|weekday"}`; offline and survives reboots |
+| `GET /dev/remind-list` | List all reminders |
+| `POST /dev/remind-cancel` | Cancel a reminder |
+
+**Low-level radio and perception extensions**
+
+| Endpoint | Capability | Root needed |
+| --- | --- | :-: |
+| `POST /dev/bt` | Low-level Bluetooth: `op=status\|enable\|disable\|scan\|advertise\|connect\|services\|read\|write\|rfcomm\|log`; `log` supports `format=binary` to parse HCI captures | Partial |
+| `POST /dev/wifi-radio` | Low-level WiFi: `op=status\|scan\|enable\|disable\|link\|capture` | Capture needs root |
+| `POST /dev/net` | Traffic / network block by app (UID); querying needs no root, blocking does | Blocking needs root |
+| `POST /dev/ble` | Phone as a BLE peripheral (GATT Server) so other devices can read/write your characteristics | |
+| `POST /dev/bt-hid` | Phone as a Bluetooth keyboard controlling other devices (HID Device; some OEMs block it) | |
+| `POST /dev/pulse` | Morse code via vibration: know the result without lighting the screen or making sound | |
+| `GET /dev/context` | Context bus: time / screen / lock / Doze / battery / network / foreground app / notification summary + `should_nudge` | |
+| `POST /dev/nudge` | Proactive-nudge gate: silent hours / screen off / locked / Doze / 30-minute cooldown per key; any hit refuses and explains why | |
+| `POST /dev/hand` | "AI hand" visualization: `op=tap\|path\|clear\|hide\|status\|debugbg` | |
+| `GET /dev/notify-digest` | Notification digest: counts per app + latest timestamp (no body) | |
+| `POST /dev/scene` | Sensor scene inference: dark / covered / outdoor / still / moving / walking / running / altitude_change | |
+| `POST /dev/screenwatch` | Screen-change detection: returns `changed_ratio` / `mean_delta` / change grid only; stores no video or images | |
+| `POST /dev/doze` | Battery-optimisation allowlist self-service: `op=add\|remove\|list`, reports whether it took effect | |
+| `GET /dev/nfc` | NFC hardware state | |
+| `POST /dev/nfc` | Foreground NFC tag reading (NDEF text and raw bytes); no writing, no card emulation | |
+| `POST /dev/geofence` | Geofence: `op=list\|add\|remove\|clear` | |
+
+**Screen and interaction**
+
+| Endpoint | Capability |
+| --- | --- |
+| `POST /dev/dialog` | Dialog detection: geometric heuristic (paired bottom buttons) finds system dialogs and safe buttons |
+| `POST /dev/verify` | Verify an action really took effect (before/after screen), `expect=` / `gone=true\|false` / `timeout_ms=` |
+| `GET /dev/record` | Screen recording state |
+| `POST /dev/record` | Screen recording; `op=audio` records audio from other apps |
+| `GET /dev/hid` | Virtual HID device state |
+| `POST /dev/hid` | Virtual HID devices: register keyboard / mouse / media keys and inject keys; `op=status\|create\|key\|tap\|text\|mouse\|destroy` |
+
+**Permission self-service and diagnostics**
+
+| Endpoint | Capability |
+| --- | --- |
+| `GET /dev/perms` | Permission overview: declared / granted / missing (plus `GET /dev/perms/status` for progress) |
+| `POST /dev/perms` | Grant permissions, body `{"force":true}` |
+| `POST /dev/perms/revoke` | Revoke given permissions, body `{"perms":[...]}` |
+| `GET /diag` | Bridge self-diagnostics: port / token / accessibility / capability switches |
+
+</details>
+
+<details>
+<summary>Capability switches</summary>
+
+Each capability needs your approval and is off by default. Switches live in the `capabilities` preferences with the `cap.` key prefix:
+
+| Switch | Covers |
+| --- | --- |
+| `status` | Device overview, context bus |
+| `sensor` | Sensor readings, scene inference |
+| `notify` | Proactive nudges |
+| `notify_read` | Notification list, notification digest |
+| `notify_action` | Reply to notifications on the user's behalf |
+| `clipboard` | Clipboard read / write |
+| `control` | Hardware switches, vibration, Doze allowlist, dialog detection, action verification, "AI hand" |
+| `wifi` | Low-level WiFi |
+| `bt` | Low-level Bluetooth, BLE peripheral, Bluetooth HID |
+| `sched` | Reminders |
+| `media` | Media session read / write |
+| `personal_calendar` | Calendar read / write |
+| `personal_contacts` | Contacts |
+| `personal_sms` | SMS read / write |
+| `personal_calls` | Call log |
+| `personal` | Master switch for personal data |
+| `rf` | NFC, geofence |
+| `screen_capture` | Screen-change watching, screen recording |
+| `hid` | Virtual HID devices |
+| `net` | Traffic query and network block by UID |
+| `root` | System-level gate scripts |
+
+</details>
+
+<details>
+<summary>Gate scripts</summary>
+
+Gate scripts are command-line entry points the AI calls directly — fewer tokens than `dev api` and better suited to scripting:
+
+| Gate script | Purpose |
+| --- | --- |
+| `dev` | Unified self-describing entry: capability catalog, usage, execution, direct API calls, route table |
+| `scr` | Screen script: dump / shot / tap / input / swipe / key / find / changed / batch |
+| `loop` | Local closed-loop executor: dispatch a multi-step plan at once, `PICK → ACT → VERIFY → RETRY` |
+| `fast` | "Thinking switch" for accessibility work: temporarily turn off interference |
+| `root` | System subcommands: `info` `ps` `kill` `cat` `ls` `rm` `undo` `cp` `mv` `chmod` `chown` `prop` `svc` `pm` `settings` `net` `mount` `journal` `exec` |
+| `hid` | One-shot virtual HID executor: `probe` / `create` / `tap` / `text` / `key` / `mouse` |
+| `mcp` | Device MCP server (stdio JSON-RPC): `serve` / `list` / `selftest` / `probe` |
+| `psx` | List processes |
+| `killx` | Kill processes by pid or name pattern |
+| `say` | Speak text |
+| `media` | Control the currently playing media |
+| `notify` | Send a notification |
+| `notify-reply` | Reply to a replyable notification on the user's behalf |
+| `remind` | Reminders |
+| `bt-radio` | Bluetooth app layer: scan / advertise / GATT / RFCOMM |
+| `wifi-radio` | Low-level WiFi (based on `iw`): scan (incl. hidden SSIDs) / link / capture |
+| `device-control` | Hardware switches |
+| `device-status` | One-shot device snapshot |
+| `device-ping` | Fastest health check (bridge + accessibility) |
+| `dev-calendar` / `dev-clip` / `dev-contacts` / `dev-sms` / `dev-phone` | Personal-data endpoints |
+| `dev-dialog` / `dev-verify` | Dialog detection and action verification |
+| `dev-geofence` / `dev-nfc` | Geofence and NFC |
+| `dev-record` / `dev-sensors` | Screen recording and sensors |
+| `getperm` / `grantperm` / `revokeperm` | Query, grant, revoke permissions |
+| `_dsh_http.sh` | Shared library: an HTTP client over bash's built-in `/dev/tcp`; not a standalone entry |
+
+`loop` action primitives:
+
+`tap` `tap_text` `double_tap` `long_press` `swipe` `drag` `pinch` `input` `key` `launch` `intent` `scroll` `scroll_find` `scroll_collect` `set_switch` `collect` `repeat` `repeat_until` `back_to` `sleep` `noop`
+
+</details>
+
+---
+
+## Boundaries
+
+- **Not an on-device LLM**: models are not in the APK; inference goes through the API or model service you configure.
+- **Not a security sandbox**: the Linux environment does not isolate untrusted code either; in root mode the Agent has read/write access to the whole device.
+- **Some permissions cannot be granted silently**: accessibility, screen-recording consent, WiFi / Bluetooth toggles on Android 13+ and similar need your manual confirmation; when the system refuses, the call returns `user_confirmation_required` instead of pretending success.
+- **Long tasks may be interrupted**: force-stop, aggressive battery savers, vendor background freezing and reboots can interrupt a task; re-dispatch it.
+- **Accessibility cannot read everything**: pure Canvas, games and some protected screens provide no usable node tree.
+- **What not to use it for**: do not use virtual input, accessibility or root to bypass risk controls, deceive others, or operate devices you are not authorised to use.
+
+---
+
+## FAQ
+
+**Is root required?** No. Normal mode already runs the engine, compiles, reads files and uses most regular capabilities; root just opens the system-level layer too.
+
+**Does the Linux workspace need root?** No. It runs entirely inside the app sandbox.
+
+**Can it really build an APK on the phone?** Yes — OpenJDK 17 + gradle + aapt2 + apksigner + d8, all available after installing the `android-buildtools` extension.
+
+**Does the full package allow offline chat?** No. The full package contains the whole bionic Node runtime (418.1 MB unpacked, 15292 files) and no model weights. Cloud models still need network access, and extra tools may download dependencies.
+
+**Alpine or Ubuntu?** Alpine by default (small, offline, fast); choose Ubuntu if you need glibc-only prebuilt binaries or the `apt` ecosystem.
+
+**Why can't I find the compiler?** First check whether the current session is on the local or a remote host, then confirm which environment the extension is installed in. Ask the Agent to run `command -v clang` to see the current path.
+
+**I switched devices and my sessions are gone?** The session list follows the current host; switch back to local to see them again.
+
+**The capability "exists" but the Agent doesn't know about it?** All five conditions must hold: ① the implementation is registered in the bridge; ② it is listed in the capability catalog; ③ you have granted its capability switch; ④ the environment manual has been updated; ⑤ the engine has been restarted. Self-check:
 
 ```bash
-# Linux/CI: unified runtime pipeline (collect + dedupe + verify + BUILD.json)
-./scripts/build-runtime.sh --abi arm64-v8a --out dist/runtime-arm64-v8a.zip
-
-# full package
-gradle assembleDebug -Ppackage=full -PruntimeZip="$PWD/dist/runtime-arm64-v8a.zip" \
-  -PhardsshDir="$PWD/dist/hardssh"
-# noruntime package (no embedded runtime)
-gradle assembleDebug -Ppackage=noruntime -PhardsshDir="$PWD/dist/hardssh"
+dev
+dev api GET /dev/help
+dev api GET /dev/routes
 ```
 
-The bundled hardssh directory is assembled by `scripts/pack-hardssh.sh` from the upstream Release tgz (npm latest by default).
+**How do I open the phone WebUI from a computer?** Enable LAN WebUI in settings, start the proxy and use the one-time code, see [LAN Web UI](docs/LAN_WEBUI.en.md). **This exposes an Agent that can operate files and run commands — use it only on a trusted network and turn it off afterwards.**
 
-Alternatively, fork the repo and run the **android-build** workflow on GitHub Actions for a cloud build.
+**Can I use it alongside a hand-built Linux environment?** Yes; it runs the same engine, the difference is only the runtime layer.
 
-**Requirements**: Android 8.0+ (**WebView ≥ Chrome 85**, see Limits) · arm64-v8a / x86_64 · **1.2 GB+ free storage recommended** for a staged runtime update (full APK ~150–230 MB; runtime unpacks to ~494 MB).
+### More things to try
 
-## 🚀 Quick Start
+| Task | Where to start |
+| --- | --- |
+| Import official DeepSeek conversations | [Export format, entry points and size limits](docs/GETTING_STARTED.md#导入官方对话) |
+| Continue a session on another device | [Switching devices and pairing](docs/GETTING_STARTED.md#连接其他设备) |
+| Run builds only in a remote directory | [SSH workspaces](docs/SSH.md) |
+| Open the phone UI in a computer browser | [LAN Web UI](docs/LAN_WEBUI.en.md) |
 
-1. On first launch, pick the display orientation and privilege mode (choose **Normal** if unsure)
-2. Wait for runtime extraction (real progress) and engine startup
-3. Start chatting and hand the Agent tasks; tap the gear for settings; tap any `127.0.0.1` link the Agent gives you to preview its work
-4. Voice input and the floating window are always available — no switch needed
-5. To let the Agent operate the screen: enable the **DSH Screen Tap** accessibility service in system settings (on Android 13+ the system asks "Allow full control of your device" — tap **Allow**)
+---
 
-## ❓ FAQ
+## Disclaimer
 
-**Does it require Root?** No. Normal mode covers the vast majority of use cases; Root/Shizuku are optional advanced tiers.
+Independent community project, **not affiliated with DeepSeek**.
 
-**How does this relate to the Termux approach?** Parallel routes, not replacements. The Termux route **builds a Linux environment** on Android (manual setup / one-click script / proot + Ubuntu) and runs dsh inside it; this project **packs dsh's runtime into the APK** (full) or downloads it on first launch (noruntime), so install-and-go stays possible. **Both run the same dsh** — choose by how much setup cost you're willing to pay for a live environment.
+Use only on devices you own or are explicitly authorised to control. The system boundaries of Normal / Shizuku / Root differ completely; in root mode, commands generated by the Agent may modify or delete system files, app data, network rules and device configuration.
 
-**Does it reimplement the agent itself?** No. Agent logic, plugin system, and WebUI all come from the official [`@deepseek-ai/dsh`](https://github.com/deepseek-ai/deepseek-harness); this project only provides the Android-side runtime (bionic Node.js runtime, foreground service, privilege tiers, Extension Center). That is why it is described as a **port**, not a framework.
+You bear the risks and consequences yourself: data loss, app or system damage, an unbootable device, account or terms-of-service risk, and the consequences of root / Shizuku / accessibility / automation.
 
-**Is my data uploaded?** The engine, sessions, and workspace are all local; whether data leaves the device depends on the model service endpoint you configure.
+API usage, data handling and billing rules of model providers are determined by the service endpoint you configure.
 
-**Why is the APK so large?** The full package bundles the complete bionic Node.js runtime (~494 MB unpacked), the toolchain closure for 19 extensions, and dsh's dependency tree. Since v1.4.20 a **noruntime package** is also published: no runtime inside, app updates are tens of MB, and the runtime is downloaded on first launch and can be updated independently. Termux-family routes keep that setup external and installed by the user, so their package is smaller but first use requires environment setup.
-
-**How does the Agent show me a web page?** Ask it to start a local HTTP server and give you a `http://127.0.0.1:port` link; tap to preview.
-
-**Why can't I enable touch injection?** Android requires accessibility services to be enabled manually in system settings; the in-app button just takes you there. On Android 13+ the first activation also shows a system confirmation dialog ("Allow full control of your device") that must be accepted with **Allow**.
-
-## ⚠️ Disclaimer
-
-> **Please read this section carefully before use.**
-
-1. This software is provided "as is", without warranty of any kind, express or implied. The author shall not be liable for any direct or indirect damages arising from the use, misuse, or inability to use this software.
-2. **In Root mode, the engine runs with the highest privilege (uid 0), and commands generated by the AI have full read/write access to the entire device.** The AI may produce erroneous, unexpected, or destructive actions — including but not limited to deleting system files, corrupting partitions, or rendering the device unbootable. **Any device damage, data loss, or warranty void resulting from such actions is the sole responsibility of the user; the author bears no liability whatsoever.**
-3. In Shizuku mode the Agent can perform adb-level operations, which carry similar risks of accidental damage; use your own judgment.
-4. Use this software only on devices **you own or are explicitly authorized to control**. Consequences of using it on unauthorized devices or for unlawful purposes rest entirely with the user.
-5. Root and Shizuku modes are optional. Without them, the Agent is strictly confined to the app sandbox. **If you are unwilling to accept any risk, stay in Normal mode.**
-
-**Installing this app or enabling a high-privilege mode constitutes your acknowledgment that you have read, understood, and accepted all of the above.**
+---
 
 ## Feedback
 
-Found a bug or have a feature request? Open an [Issue](https://github.com/Soodok/Deepseek-Harness-Local-Android/issues). For crash reports, please attach the `logcat` output or the engine log available in the app.
+- [Report a problem or suggest a feature](https://github.com/Soodok/Deepseek-Harness-Local-Android/issues/new/choose) · [Report a security issue privately](SECURITY.md) · [Contributing and local builds](CONTRIBUTING.md)
+- QQ group: 1128769016 · [Telegram](https://t.me/+4VN3pYyH6i8yNDA1)
 
-**QQ group (Chinese): `1128769016`** — usage questions, release news, and plugin recommendations.
+When filing an issue, include the device model, Android version, app version, runtime mode and shortest reproduction steps, and remove keys, accounts and private conversations from logs first.
 
-**[Telegram group](https://t.me/+4VN3pYyH6i8yNDA1)** — same purpose, better for users outside mainland China.
+## Support this project
 
-Bugs are still best filed as Issues so they don't get lost.
+Everything is free and open source. [Support development via Afdian](https://afdian.com/a/114514soodok) — sponsorship pays for real-device testing and maintenance and unlocks no features.
 
-## 💜 Support This Project
+## Contributors and thanks
 
-This project is open source under MIT. Every feature is free — no paywall, no subscription, no license key. **Sponsoring unlocks nothing**; it simply keeps the work going.
+Thanks to all contributors; the full list is on [Contributors](https://github.com/Soodok/Deepseek-Harness-Local-Android/graphs/contributors). Thanks also to upstream and the ecosystem: DeepSeek Harness, AOSP, the bionic toolchain, Node.js, ripgrep, OpenSSH, SQLite, FFmpeg, llama.cpp.
 
-If it saved you time, you can buy the author a coffee here:
-
-**[afdian.com/a/114514soodok](https://afdian.com/a/114514soodok)**
-
-Sponsorship goes toward: test devices and accessories, build and signing infrastructure, domain and server costs, and the maintenance time needed to keep tracking upstream releases.
-
-Not sponsoring is completely fine — a reproducible Issue report, honest usage feedback, or telling someone who needs it helps just as much.
-
-## 🙏 Contributors
-
-This project is not a one-person effort. These people's work is merged into the mainline:
-
-| Contributor | Contribution |
-|---|---|
-| [@skynit](https://github.com/skynit) | Fixed the login / "Get started" modal render glitch (PR #30): traced it to viewport scaling vs. stale compositor layers, and proposed "finalise viewport under the splash + full-page re-raster" |
-| @henryz78 | Fixed the engine getting stuck forever after a restart (v1.4.9): found that the `stopping` flag was never cleared in `start()`, and further identified the race where a swallowed `CancellationException` lets the old supervision loop overwrite the new loop's state. Submitted as a source archive due to network constraints |
+The trade-offs of the modular approach and the "endpoint contract / permission bus / capability-surface registry" abstractions reference the module taxonomy in DSHA's "New Life Plan" discussion draft; thanks to **@133563825as-ai** and the **DSHA New Life co-creation team**. That draft was not public when cited; see [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md) for the explanation, scope, timeline and apology.
 
 ## License
 
-[MIT](LICENSE). Runtime components retain their original licenses (MIT / BSD / ISC / Zlib); `@deepseek-ai/dsh` is owned by DeepSeek AI.
+Unless otherwise stated, repository content (Kotlin, Java, XML, scripts, probes) is under the [MIT License](LICENSE).
 
-This is an independent community project, not affiliated with DeepSeek.
+`app/src/main/cpp/dsh_alpine.c` and its runtime implementation are also released under the [MIT License](LICENSE), consistent with the repository root license. Third-party original licenses: [NOTICE](NOTICE).

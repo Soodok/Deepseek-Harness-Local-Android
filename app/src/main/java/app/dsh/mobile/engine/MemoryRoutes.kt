@@ -27,6 +27,12 @@ object MemoryRoutes {
 
     private const val TAG = "MemoryRoutes"
 
+    @Suppress("DEPRECATION")
+    private fun version(ctx: Context, pkg: String): String = runCatching {
+        val info = ctx.packageManager.getPackageInfo(pkg, 0)
+        if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode.toString() else info.versionCode.toString()
+    }.getOrDefault("")
+
     /** 录制开关（设置页会接这个）。关掉时一行也不写。 */
     @Volatile var recordEnabled: Boolean = true
 
@@ -36,7 +42,8 @@ object MemoryRoutes {
     @Volatile private var lastCands: List<FastPicker.Candidate> = emptyList()
     @Volatile private var lastPkg: String = ""
     @Volatile private var lastTs: Long = 0
-    @Volatile private var lastStatus: String = TraceStatus.OK
+    @Volatile private var lastResult = ActionFeedback("unknown", false)
+    internal fun invalidateLearning() { lastResult = ActionFeedback("unknown", false) }
     @Volatile private var lastMs: Long = 0
     /** 本次轨迹里成功的动作数（决定「这次任务值不值得记」）。 */
     @Volatile private var okSteps: Int = 0
@@ -45,6 +52,7 @@ object MemoryRoutes {
 
     /** 动作被放行（taskGate 之后调用）：没有在录就开一条新轨迹。 */
     fun onActionBegin(ctx: Context) {
+        lastResult = ActionFeedback("unknown", false)
         if (!recordEnabled) return
         runCatching {
             val svc = app.dsh.mobile.DshAccessibilityService.instance ?: return
@@ -149,11 +157,12 @@ object MemoryRoutes {
     }
 
     /** 动作结束（taskDone 里调用）：取一次后指纹，落一行事件。 */
-    fun onActionDone(ctx: Context, path: String, decision: String, body: String = "") {
+    internal fun onActionDone(ctx: Context, path: String, feedback: ActionFeedback, body: String = "") {
         if (!recordEnabled || !TaskRecorder.isRecording()) return
         // loop 内部步骤已经逐步进了轨迹 → 这条外壳（无 args、重放必失败）直接丢弃。
         if (loopRecorded && endpointOf(path) == TraceEndpoint.LOOP_STEP) {
             loopRecorded = false
+            lastResult = feedback
             return
         }
         runCatching {
@@ -174,13 +183,9 @@ object MemoryRoutes {
             val dumpMs = System.currentTimeMillis() - tDump
             // 锚点必须用「动作发生前那一屏」的候选来解析 —— 动作之后屏幕已经变了。
             val anchor = anchorFor(path, body, lastCands)
-            // 成败看两处：HTTP 状态 + 响应体里的 ok 字段。
-            // 只看状态会漏掉一大类「200 但 ok:false」的端点（如 /scroll-find 没找到目标），
-            // 那些动作在轨迹里被记成 ok，剪枝时就删不掉了 —— 记忆里会留下一条假成功。
-            val bodySaysFail = body.contains("\"ok\":false")
-            val status = when {
-                decision == "refused" -> TraceStatus.SKIPPED
-                decision == "ok" && !bodySaysFail -> TraceStatus.OK
+            val status = when (feedback.decision) {
+                "refused" -> TraceStatus.SKIPPED
+                "ok" -> TraceStatus.OK
                 else -> TraceStatus.FAILED
             }
             // 保护页判据用**动作后**那一屏（pkg + after）。旧版用 lastPkg/lastFp（动作前），
@@ -216,7 +221,7 @@ object MemoryRoutes {
             lastFp = after
             lastCands = snap.second
             lastPkg = pkg
-            lastStatus = status
+            lastResult = feedback
             if (status == TraceStatus.OK) okSteps++
             lastMs = now - lastTs
             // 录制开销要能查：dump 与写盘分开计时，超阈值才打日志（不刷屏）。
@@ -229,13 +234,11 @@ object MemoryRoutes {
     }
 
     /** 行动边界收工（endBoundary 里调用）：封存轨迹并清理过期文件。 */
-    fun onBoundaryEnd(ctx: Context) {
+    fun onBoundaryEnd(ctx: Context, stopped: Boolean = false) {
         runCatching {
             val traceId = TaskRecorder.currentTraceId()
-            // 判「这次任务值不值得记」用**成功步数**，不是最后一步的成败：
-            // 中间某一步失败（点了屏幕上不存在的文本）很常见，剪枝会把那一步删掉；
-            // 用 lastStatus 一刀切会让整条轨迹作废 —— 实测就是这么丢掉第一条记忆的。
-            val okSoFar = okSteps >= 2
+            val okSoFar = recordEnabled && !stopped && lastResult.canLearn(okSteps)
+            lastResult = ActionFeedback("unknown", false)
             if (TaskRecorder.isRecording()) {
                 TaskRecorder.end(okSoFar, "boundary")
             }
@@ -330,9 +333,9 @@ object MemoryRoutes {
 
             val wrote = if (existing == null) {
                 MemoryStore.upsert(ctx, MemoryEntry(
-                    id = memId, pkg = home,
+                    id = memId, pkg = home, appVersion = version(ctx, home),
                     intent = sig, title = sig, steps = steps, createdAt = now,
-                    originTraceId = traceId, pending = true, sceneFp = fp.toList(),
+                    originTraceId = traceId, pending = true, pendingHits = 1, sceneFp = fp.toList(),
                     taskKey = sig, vector = MemoryIndex.embed(sig) ?: emptyList(),
                     startShot = bundle?.startShot.orEmpty(),
                     shots = stepShots,
@@ -342,9 +345,9 @@ object MemoryRoutes {
                 true
             } else {
                 val hits = existing.pendingHits + 1
-                val promoted = hits >= 2
+                val promoted = !existing.pending || hits >= MemoryEntry.PROMOTE_HITS
                 val next = existing.copy(
-                    steps = steps, pending = !promoted, pendingHits = hits,
+                    steps = steps, pending = !promoted, pendingHits = hits, appVersion = version(ctx, home),
                     rev = existing.rev + 1, originTraceId = traceId,
                     // 新学的图覆盖旧的：步骤本身已经换了一版，旧图只会误导
                     startShot = bundle?.startShot.orEmpty(),
@@ -572,6 +575,7 @@ object MemoryRoutes {
                 put("state", e.state); put("pending", e.pending); put("hits", e.hits)
                 put("misses", e.misses); put("steps", e.steps.size)
                 put("lastUsed", e.lastUsed); put("rev", e.rev)
+                put("lastFailure", e.lastFailure); put("lastFailureAt", e.lastFailureAt)
                 put("fpSize", e.fingerprint().size)
                 // 列表页据此显示「有截图」角标：不然用户得点进去才知道这条记忆带图
                 // 口径与 memGet 不同是**故意的**：列表要回 N 条，逐条 stat 每个
@@ -603,6 +607,10 @@ object MemoryRoutes {
             put("ok", true); put("id", e.id); put("pkg", e.pkg); put("intent", e.intent)
             put("title", e.title); put("state", e.state); put("pending", e.pending)
             put("hits", e.hits); put("misses", e.misses); put("rev", e.rev)
+            put("lastUsed", e.lastUsed); put("lastFailure", e.lastFailure); put("lastFailureAt", e.lastFailureAt)
+            put("versions", JSONArray().apply {
+                for (h in e.history) put(JSONObject().put("rev", h.rev).put("at", h.at).put("kind", h.kind))
+            })
             put("originTraceId", e.originTraceId)
             put("sceneFp", JSONArray(e.fingerprint()))
             put("steps", steps)
@@ -901,6 +909,8 @@ object MemoryRoutes {
             misses = existing?.misses ?: 0,
             createdAt = existing?.createdAt ?: now,
             lastUsed = existing?.lastUsed ?: 0,
+            lastFailure = existing?.lastFailure.orEmpty(),
+            lastFailureAt = existing?.lastFailureAt ?: 0L,
             originTraceId = o.optString("originTraceId"),
             rev = (existing?.rev ?: 0) + 1,
             pending = o.optBoolean("pending", false),
@@ -991,18 +1001,22 @@ object MemoryRoutes {
             entry = top?.entry
         }
         if (entry == null) return 404 to err("no such memory")
+        val currentVersion = version(ctx, entry.pkg)
+        if (auto && id.isBlank() && !ActionFeedback.reusable(entry, currentVersion, System.currentTimeMillis())) {
+            return 200 to JSONObject().put("ok", false).put("fallback", true)
+                .put("reason", "needs-confirmation").put("ranked", scoreJson).toString()
+        }
 
         // 与 /loop/run 共用同一把屏上动作锁：两个长任务同时点会互相破坏对方以为的界面
         // （每一步都返回 ok，只有整体结果不对，事后极难归因）。拿不到就立刻 409。
         val r = OnScreenTask.runOrNull("memory/run") { MemoryReplay.run(ctx, svc, entry) }
             ?: return 409 to err("another on-screen task is running; wait for it to finish")
-        // 成败都要记账：ok → hits++；回落 → misses++（misses>=2 自动 suspect，不再自动命中）
-        // 记账口径：成功 → hits++；真失效（锚点不符/换包/保护页/崩溃）→ misses++；
-        // budget（没跑完）与 interrupted（调用方自己取消）不算失败 —— 记忆没坏，别让它被降级。
+        val verified = r.ok && r.steps.size == entry.steps.size && r.steps.isNotEmpty() &&
+            r.steps.all { it.status == MemoryReplay.Status.OK || it.status == MemoryReplay.Status.SKIPPED } &&
+            r.steps.last().verified
         when {
-            r.ok -> MemoryStore.markHit(ctx, entry.id)
-            r.fallback && r.reason != MemoryReplay.Reason.BUDGET &&
-                r.reason != MemoryReplay.Reason.INTERRUPTED -> MemoryStore.markMiss(ctx, entry.id)
+            verified -> MemoryStore.markHit(ctx, entry.id, appVersion = currentVersion)
+            !r.ok && ActionFeedback.penalize(r.reason) -> MemoryStore.markMiss(ctx, entry.id, reason = r.reason)
             else -> Unit
         }
 
@@ -1010,11 +1024,12 @@ object MemoryRoutes {
         for (s in r.steps) {
             steps.put(JSONObject().apply {
                 put("i", s.sourceIndex); put("action", s.action); put("target", s.targetText)
-                put("status", s.status); put("detail", s.detail); put("ms", s.ms)
+                put("status", s.status); put("detail", s.detail); put("ms", s.ms); put("verified", s.verified)
             })
         }
         200 to JSONObject().apply {
             put("ok", r.ok); put("memoryId", r.memoryId); put("pickedBy", pickedBy)
+            put("verified", verified)
             put("fallback", r.fallback); put("failedAt", r.failedAt); put("reason", r.reason)
             put("steps", steps)
             scoreJson?.let { put("ranked", it) }

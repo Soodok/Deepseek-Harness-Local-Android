@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../model/settings_model.dart';
+import '../model/composer_model.dart';
 import '../state/settings_controller.dart';
 import '../bridge/host_bridge.dart';
 import 'dsh_rpc_connection.dart';
@@ -35,6 +36,7 @@ Map<String, Object?> accountView(Object? raw) {
 class NativeSettingsService
     implements
         SettingsService,
+        OfficialKeySettings,
         CancelableSignIn,
         AccountUsageLink,
         ModelProviderSettings {
@@ -138,7 +140,8 @@ class NativeSettingsService
   ) async {
     final endpoint = _publicUri(profile.baseUrl);
     final ref = profile.credentialRef;
-    if (!snapshot.writable ||
+    if (OfficialModelSource.fromId(profile.route) != null ||
+        !snapshot.writable ||
         snapshot.providers.any((p) => p.route == profile.route)) {
       throw StateError('Provider cannot be created');
     }
@@ -363,8 +366,71 @@ class NativeSettingsService
     return ids.toList(growable: false);
   }
 
+  static const _officialKey = 'DEEPSEEK_API_KEY';
+
+  @override
+  bool get supportsOfficialProviders => !_closed && rpc.isLocalEngine;
+
+  @override
+  Future<bool> officialAccountConfigured() async {
+    _requireLocal();
+    final state = _state(await rpc.call('account/getState', {}));
+    return state['status'] == 'credential-stored';
+  }
+
+  void _requireLocal() {
+    if (!supportsOfficialProviders) {
+      throw StateError('Official key settings require a local engine');
+    }
+  }
+
+  @override
+  Future<OfficialKeyStatus> officialKeyStatus() async {
+    _requireLocal();
+    final result = await rpc.call('credentials/describe', {
+      'refs': [_officialKey],
+    });
+    if (result is! Map || result[_officialKey] is! Map) {
+      throw const FormatException('Missing official key state');
+    }
+    final info = result[_officialKey] as Map;
+    if (info['configured'] is! bool || info['writable'] is! bool) {
+      throw const FormatException('Invalid official key state');
+    }
+    return (
+      configured: info['configured'] == true,
+      stored: info['configured'] == true && info['source'] == 'file',
+      writable: info['writable'] == true,
+    );
+  }
+
+  @override
+  Future<OfficialKeyStatus> saveOfficialKey(String key) async {
+    _requireLocal();
+    final value = key.trim();
+    if (!RegExp(r'^[!-~]{8,256}$').hasMatch(value)) {
+      throw ArgumentError('Invalid API key format');
+    }
+    await setModelProviderKey(_officialKey, value);
+    final status = await officialKeyStatus();
+    if (!status.stored) throw StateError('Official key storage unconfirmed');
+    return status;
+  }
+
+  @override
+  Future<OfficialKeyStatus> removeOfficialKey() async {
+    _requireLocal();
+    if (await rpc.call('credentials/unset', {'ref': _officialKey}) != null) {
+      throw const FormatException('Invalid credential acknowledgement');
+    }
+    final status = await officialKeyStatus();
+    if (status.stored) throw StateError('Official key removal unconfirmed');
+    return status;
+  }
+
   @override
   Future<void> setModelProviderKey(String reference, String value) async {
+    if (reference == _officialKey) _requireLocal();
     if (!_credentialPattern.hasMatch(reference) || value.isEmpty) {
       throw const FormatException('Invalid credential input');
     }

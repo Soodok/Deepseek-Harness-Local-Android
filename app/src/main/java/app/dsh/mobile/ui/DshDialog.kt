@@ -1,8 +1,12 @@
+// 视觉规范：仓库根目录 VISUAL_SPEC.md。新弹窗一律用本类，不再新增 MaterialAlertDialogBuilder；
+// 改完跑 node --test app/src/test/visual-spec-guard.mjs。
 package app.dsh.mobile.ui
 
 import android.animation.ValueAnimator
+import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -11,6 +15,7 @@ import android.os.Build
 import android.text.method.ScrollingMovementMethod
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -18,6 +23,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.core.graphics.ColorUtils
@@ -27,6 +33,20 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.textview.MaterialTextView
+
+/**
+ * 选择列表的滚动容器：高不超过 [maxHeight]，避免小屏上末尾选项被弹窗窗口裁掉。
+ * 仅把测量高度限制在 maxHeight，子项仍按完整内容测量，ScrollView 才能真的滚动。
+ */
+private class DshChoiceScrollView(context: Context, private val maxHeight: Int) : ScrollView(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val limit = View.MeasureSpec.makeMeasureSpec(
+            maxHeight.coerceAtLeast(0),
+            View.MeasureSpec.AT_MOST,
+        )
+        super.onMeasure(widthMeasureSpec, limit)
+    }
+}
 
 /**
  * Android 端的「玻璃弹窗」——与 Flutter 端 `DshDialog` / `DshConfirm` 同一套结构与数字：
@@ -139,11 +159,39 @@ class DshDialog(private val ctx: Context) {
     fun show(): Dialog = create().also { it.show() }
 
     fun create(): Dialog {
-        val dialog = Dialog(ctx)
+        // 关闭 = 原地溶解：面板、背景模糊与压暗一起淡出，再真正关闭窗口。
+        // 旧实现先只收模糊、面板保持不透明，关窗时再套系统的「缩小 + 淡出」，
+        // 看起来是缩回去、最后一下突然没了；且淡出途中再调一次 dismiss()
+        // （按钮先 dismiss 再执行的动作里又关一次）会跳过动画当场消失。
+        val dialog = object : Dialog(ctx) {
+            var settle: ((Boolean, () -> Unit) -> Unit)? = null
+            var closing = false
+            override fun dismiss() {
+                val animateOut = settle
+                val host = activityOf(ctx)
+                val hostGone = host != null && (host.isFinishing || host.isDestroyed)
+                if (animateOut == null || !isShowing || hostGone) {
+                    super.dismiss()
+                    return
+                }
+                // 已在淡出：交给动画收尾，不要当场关掉
+                if (closing) return
+                closing = true
+                animateOut(false) {
+                    // Activity 在淡出期间 recreate/销毁：窗口已经没了，不再碰 Window。
+                    val h = activityOf(ctx)
+                    val gone = h != null && (h.isFinishing || h.isDestroyed)
+                    if (!gone && isShowing) runCatching { super.dismiss() }
+                }
+            }
+
+            // 淡出途中不再接受点按（避免连点触发第二次操作）
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean =
+                if (closing) true else super.dispatchTouchEvent(ev)
+        }
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setCancelable(cancelable)
         dialog.setCanceledOnTouchOutside(cancelable)
-        onDismiss?.let { cb -> dialog.setOnDismissListener { cb() } }
         onCancel?.let { cb -> dialog.setOnCancelListener { cb() } }
 
         // 色值一律从弹窗自己的上下文取（它包着 Activity 主题 + 配色 overlay）
@@ -222,7 +270,7 @@ class DshDialog(private val ctx: Context) {
             ).apply { topMargin = dp(c, 12) })
         }
 
-        if (choiceLabels.isNotEmpty()) column.addView(choiceList(c, dialog))
+        if (choiceLabels.isNotEmpty()) column.addView(choiceScroll(c, dialog))
 
         val row = DshActionRow(c).apply {
             gap = dp(c, 8)
@@ -246,29 +294,121 @@ class DshDialog(private val ctx: Context) {
 
         dialog.window?.let { w ->
             w.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            // 进场轻弹、退场只淡出（不缩小），见 res/anim/dsh_dialog_*.xml
+            w.setWindowAnimations(R.style.Animation_Dsh_Dialog)
             val screen = c.resources.displayMetrics.widthPixels
             val width = minOf(screen, dp(c, MAX_PANEL_DP + OUTER_MARGIN_DP * 2))
             w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            w.setDimAmount(if (isLight(c)) SCRIM_LIGHT else SCRIM_DARK)
+            w.setDimAmount(0f)
             if (glass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                w.attributes = w.attributes.apply { blurBehindRadius = 0 }
+            }
+        }
+        // 背景模糊与压暗随弹窗一起渐入（旧实现在窗口淡入时一次性设满半径，
+        // 模糊像套滤镜一样一下子出现）。退出时反向收回，再关闭窗口。
+        val targetDim = if (isLight(c)) SCRIM_LIGHT else SCRIM_DARK
+        val targetBlur = if (glass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            dimenAttr(c, R.attr.dshDialogBlur).toInt()
+        } else 0
+        var animator: ValueAnimator? = null
+        fun applyFraction(f: Float) {
+            val w = dialog.window ?: return
+            val host = activityOf(ctx)
+            if (host != null && (host.isFinishing || host.isDestroyed)) return
+            if (!dialog.isShowing) return
+            runCatching {
                 w.attributes = w.attributes.apply {
-                    blurBehindRadius = dimenAttr(c, R.attr.dshDialogBlur).toInt()
+                    dimAmount = targetDim * f
+                    if (targetBlur > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        blurBehindRadius = (targetBlur * f).toInt()
+                    }
                 }
             }
         }
-        dialog.setOnShowListener { AccentTint.apply(dialog.window?.decorView) }
+        fun settle(show: Boolean, end: () -> Unit) {
+            animator?.cancel()
+            // Activity 正在重建/销毁时窗口随时会失效：结束动画，不再继续改 Window。
+            val host = activityOf(ctx)
+            val hostGone = host != null && (host.isFinishing || host.isDestroyed)
+            if (hostGone) {
+                end()
+                return
+            }
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                applyFraction(if (show) 1f else 0f)
+                end()
+                return
+            }
+            if (!show) {
+                // 面板与背景同一刻开始淡出，先快后慢；面板略早到 0，关窗那一帧已看不见
+                frame.animate().cancel()
+                frame.animate()
+                    .alpha(0f)
+                    .setDuration(PANEL_EXIT_MS)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f))
+                    .start()
+            }
+            val from = dialog.window?.attributes?.dimAmount?.div(targetDim)?.coerceIn(0f, 1f)
+                ?: if (show) 0f else 1f
+            animator = ValueAnimator.ofFloat(from, if (show) 1f else 0f).apply {
+                duration = if (show) ENTER_MS else EXIT_MS
+                // 进退都用减速曲线：退场若用加速曲线，前段几乎不动、最后突然消失
+                interpolator = android.view.animation.DecelerateInterpolator(1.5f)
+                addUpdateListener { applyFraction(it.animatedValue as Float) }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    private var cancelled = false
+                    override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
+                    override fun onAnimationEnd(a: android.animation.Animator) { if (!cancelled) end() }
+                })
+                start()
+            }
+        }
+        dialog.settle = ::settle
+        // Activity 销毁时系统会直接撤掉弹窗窗口：停掉仍在跑的 ValueAnimator，
+        // 避免动画回调继续访问已失效的 Window。onDismiss 回调仍只触发一次。
+        dialog.setOnDismissListener {
+            animator?.cancel()
+            onDismiss?.invoke()
+        }
+        dialog.setOnShowListener {
+            AccentTint.apply(dialog.window?.decorView)
+            // show() 之后同一帧就 dismiss() 时，进场回调晚于退场到达：
+            // 不能再把退场动画取消掉，否则弹窗卡在看不见又没关的状态
+            if (!dialog.closing) settle(true) {}
+        }
         return dialog
+    }
+
+    private fun choiceScroll(c: Context, dialog: Dialog): View {
+        // 小屏或无障碍大字号下，选项列表可能比可用高度还高；限制最高为屏高的
+        // 60%（至少保留标题与按钮区），超出部分在列表内滚动，末尾选项不会够不到。
+        val metrics = c.resources.displayMetrics
+        val limit = (metrics.heightPixels * CHOICE_LIST_MAX_SCREEN_FRACTION).toInt()
+        val top = dp(c, if (title != null || message != null) 12 else 0)
+        val list = choiceList(c, dialog).apply {
+            // ScrollView 是 FrameLayout：子视图不能用 LinearLayout.LayoutParams，
+            // 否则 onMeasure 里的 FrameLayout.LayoutParams 强转会抛 ClassCastException。
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        return DshChoiceScrollView(c, limit).apply {
+            isVerticalScrollBarEnabled = true
+            clipToPadding = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = top }
+            addView(list)
+        }
     }
 
     private fun choiceList(c: Context, dialog: Dialog): View {
         val list = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(c, if (title != null || message != null) 12 else 0) }
         }
         val radius = dimenAttr(c, R.attr.dshControlRadius)
         choiceLabels.forEachIndexed { i, label ->
@@ -372,10 +512,16 @@ class DshDialog(private val ctx: Context) {
         private const val MESSAGE_MAX_LINES = 14
         private const val CHOICE_ROW_DP = 52
 
+        /** 选项列表最多占屏高的比例；其余留给标题、正文与按钮。 */
+        private const val CHOICE_LIST_MAX_SCREEN_FRACTION = 0.6f
+
         /** 有模糊垫底时面板的不透明度：再低正文就和背后的模糊色块抢对比度。 */
         private const val GLASS_FILL_ALPHA = 0.82f
 
         /** 遮罩浓度，同 Flutter `DshDialog.scrimOf`：深色主题要更浓才压得住。 */
+        private const val ENTER_MS = 360L
+        private const val EXIT_MS = 200L
+        private const val PANEL_EXIT_MS = 160L
         private const val SCRIM_LIGHT = 0.28f
         private const val SCRIM_DARK = 0.5f
 
@@ -394,6 +540,16 @@ class DshDialog(private val ctx: Context) {
         private fun isLight(c: Context): Boolean = MaterialColors.isColorLight(
             MaterialColors.getColor(c, com.google.android.material.R.attr.colorSurface, Color.WHITE),
         )
+
+        /** 弹窗所在的 Activity（上下文可能被 ContextThemeWrapper 包了几层）。 */
+        private fun activityOf(c: Context): Activity? {
+            var cur: Context? = c
+            while (cur != null) {
+                if (cur is Activity) return cur
+                cur = (cur as? ContextWrapper)?.baseContext
+            }
+            return null
+        }
 
         private fun dp(c: Context, v: Int): Int = (v * c.resources.displayMetrics.density).toInt()
 

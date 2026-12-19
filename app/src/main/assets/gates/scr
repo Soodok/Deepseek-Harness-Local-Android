@@ -24,7 +24,21 @@ fi
 #   batch:  batch <json-file|->                           (v1.2.54, 多步一次执行)
 #   watch:  interference [since-ms]                       (v1.2.54, 人是否接管)
 DIR=$(cd "$(dirname "$0")" && pwd)
+# Allow the bridge to return its bounded result before the client gives up.
+case "$1" in
+  batch) DSH_HTTP_TIMEOUT="${DSH_HTTP_TIMEOUT:-610}" ;;
+  wait) DSH_HTTP_TIMEOUT="${DSH_HTTP_TIMEOUT:-20}" ;;
+  wait-text) DSH_HTTP_TIMEOUT="${DSH_HTTP_TIMEOUT:-65}" ;;
+esac
 . "$DIR/_dsh_http.sh"
+
+finish_screen_request() {
+  printf '\n'
+  case "$DSH_EXIT_CODE" in
+    0|1) exit "$DSH_EXIT_CODE" ;;
+    *) echo 'scr: missing or invalid result status; check state before retrying' >&2; exit 125 ;;
+  esac
+}
 
 case "$1" in
   dump)
@@ -114,12 +128,13 @@ case "$1" in
     while [ $# -gt 0 ]; do
       case "$1" in
         --gone) GONE=true; shift ;;
-        --timeout) TIMEOUT="$2"; shift 2 ;;
+        --timeout) [[ $2 =~ ^(0|[1-9][0-9]*)$ ]] || exit 64; TIMEOUT="$2"; shift 2 ;;
         *) shift ;;
       esac
     done
     [ -n "$T" ] || { echo "usage: scr wait-text <text> [--gone] [--timeout ms]" >&2; exit 64; }
-    dsh_http POST /wait-text "{\"text\":\"$(_dsh_json_escape "$T")\",\"gone\":$GONE,\"timeoutMs\":$TIMEOUT}" || exit 2 ;;
+    dsh_http POST /wait-text "{\"text\":\"$(_dsh_json_escape "$T")\",\"gone\":$GONE,\"timeoutMs\":$TIMEOUT}" || exit 2
+    finish_screen_request ;;
   scroll-top)    dsh_http POST /scroll-edge '{"direction":"top"}' || exit 2 ;;
   scroll-bottom) dsh_http POST /scroll-edge '{"direction":"bottom"}' || exit 2 ;;
   notif)
@@ -384,6 +399,7 @@ case "$1" in
     fi
     [ -n "$body" ] || { echo "empty batch body" >&2; exit 65; }
     dsh_http POST /batch "$body" || exit 2
+    finish_screen_request
     ;;
   interference)
     # interference [since-ms] ：查外部干预（人是否突然接管）
@@ -418,9 +434,10 @@ case "$1" in
   wait)
     [ -n "$2" ] || { echo "usage: scr wait <text> [gone] [ms]" >&2; exit 64; }
     gone=false; [ "$3" = "gone" ] && gone=true
-    ms="${4:-5000}"
-    dsh_http POST /wait "{\"text\":\"$(_dsh_json_escape "$2")\",\"gone\":$gone,\"timeoutMs\":$ms}" \
-      && echo "condition met" || { echo "timeout" >&2; exit 1; }
+    if [ "$gone" = true ]; then ms="${4:-5000}"; else ms="${4:-${3:-5000}}"; fi
+    [[ $ms =~ ^(0|[1-9][0-9]*)$ ]] || { echo 'scr wait: invalid timeout in ms' >&2; exit 64; }
+    dsh_http POST /wait "{\"text\":\"$(_dsh_json_escape "$2")\",\"gone\":$gone,\"timeoutMs\":$ms}" || exit 2
+    finish_screen_request
     ;;
   launch)
     [ -n "$2" ] || { echo "usage: scr launch <package|label>" >&2; exit 64; }

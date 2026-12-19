@@ -687,7 +687,7 @@ class PluginStoreActivity : ThemedActivity() {
         val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle(e.name)
             .setMessage(body.toString().trim())
-            .setPositiveButton(android.R.string.ok, null)
+            .setPositiveButton(R.string.ob_got_it, null)
             .setNeutralButton(R.string.plugin_detail_compat, null)
             .create()
 
@@ -738,15 +738,13 @@ class PluginStoreActivity : ThemedActivity() {
     private fun showSortDialog() {
         val modes = PluginMarket.Sort.entries
         val labels = modes.map { getString(it.labelRes) }.toTypedArray()
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.plugin_sort_title)
-            .setSingleChoiceItems(labels, modes.indexOf(sortMode)) { d, which ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.plugin_sort_title)
+            .choices(labels.toList(), modes.indexOf(sortMode)) { which ->
                 sortMode = modes[which]
                 btnSort.text = getString(sortMode.labelRes)
-                d.dismiss()
                 render()
             }
-            .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
@@ -840,11 +838,11 @@ class PluginStoreActivity : ThemedActivity() {
         pkg: String, btn: TextView, basePkg: String, title: String, message: String,
     ) {
         if (isFinishing || isDestroyed) return
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(title)
-            .setMessage(message)
-            .setPositiveButton(R.string.plugin_install_anyway) { _, _ -> doInstall(pkg, btn, basePkg) }
-            .setNegativeButton(android.R.string.cancel, null)
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(title)
+            .message(message)
+            .positive(R.string.plugin_install_anyway) { doInstall(pkg, btn, basePkg) }
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -1010,18 +1008,18 @@ class PluginStoreActivity : ThemedActivity() {
             showInstallErrorDialog(pkg, msg)
             true
         }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.plugin_build_pending_title))
-            .setMessage(
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(getString(R.string.plugin_build_pending_title))
+            .message(
                 getString(
                     R.string.plugin_build_pending_body,
                     names.joinToString("\n• ", prefix = "• "),
                 ),
             )
-            .setPositiveButton(R.string.plugin_build_approve) { _, _ ->
+            .positive(R.string.plugin_build_approve) {
                 approveAndRetry(pkg, btn, basePkg, names)
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .negative(R.string.action_cancel)
             .show()
         return true
     }
@@ -1107,10 +1105,10 @@ class PluginStoreActivity : ThemedActivity() {
      */
     private fun showInstallErrorDialog(pkg: String, msg: String) {
         val body = msg.trim().ifEmpty { "exit=unknown (pnpm printed nothing)" }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.plugin_error_title))
-            .setMessage("$pkg\n\n$body\n\n" + getString(R.string.plugin_error_hint))
-            .setPositiveButton(getString(R.string.report_copy)) { _, _ ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(getString(R.string.plugin_error_title))
+            .message("$pkg\n\n$body\n\n" + getString(R.string.plugin_error_hint))
+            .positive(getString(R.string.report_copy)) {
                 runCatching {
                     val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
                         as android.content.ClipboardManager
@@ -1124,7 +1122,7 @@ class PluginStoreActivity : ThemedActivity() {
                     Toast.LENGTH_SHORT,
                 ).show()
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -1138,13 +1136,13 @@ class PluginStoreActivity : ThemedActivity() {
             PluginCenter.parseEngineRejection(this, pkg, msg)
         }.getOrNull() ?: return
         val version = rejection.version ?: return
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.plugin_engine_old_title))
-            .setMessage(rejection.userMessage(this))
-            .setPositiveButton(getString(R.string.plugin_engine_old_force)) { _, _ ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(getString(R.string.plugin_engine_old_title))
+            .message(rejection.userMessage(this))
+            .positive(getString(R.string.plugin_engine_old_force)) {
                 forceInstall(pkg, btn, basePkg, version)
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -1180,11 +1178,11 @@ class PluginStoreActivity : ThemedActivity() {
     }
 
     private fun confirmUninstall(pkg: String, btn: TextView) {
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.plugin_uninstall))
-            .setMessage(pkg)
-            .setPositiveButton(R.string.plugin_uninstall) { _, _ -> runUninstall(pkg, btn) }
-            .setNegativeButton(android.R.string.cancel, null)
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(getString(R.string.plugin_uninstall))
+            .message(pkg)
+            .positive(R.string.plugin_uninstall, destructive = true) { runUninstall(pkg, btn) }
+            .negative(R.string.action_cancel)
             .show()
     }
 

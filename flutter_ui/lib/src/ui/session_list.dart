@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../model/engine_session.dart';
 import '../model/engine_workspace.dart';
 import '../theme/dsh_theme.dart';
+import 'interaction_haptics.dart';
 import 'overflow_title.dart';
 import 'row_entrance.dart';
 import 'session_time.dart';
@@ -316,6 +317,7 @@ class SessionRow extends StatefulWidget {
     required this.onAction,
     this.withClock = false,
     this.dayKnown = false,
+    this.highlight = '',
   });
 
   final EngineSession session;
@@ -328,6 +330,9 @@ class SessionRow extends StatefulWidget {
 
   /// Whether the heading above already names the row's day (昨天).
   final bool dayKnown;
+
+  /// The search text; where the title contains it, that part is marked.
+  final String highlight;
   final DateTime now;
   final VoidCallback? onOpen;
 
@@ -341,6 +346,38 @@ class SessionRow extends StatefulWidget {
 
 class _SessionRowState extends State<SessionRow> {
   final _menu = GlobalKey<PopupMenuButtonState<SessionAction>>();
+
+  /// The title; while searching, the matched part is marked and the title
+  /// holds still, so the match stays where the eye found it.
+  Widget _title(BuildContext context, TextStyle style) {
+    final name = widget.name;
+    final needle = widget.highlight.toLowerCase();
+    final at = needle.isEmpty ? -1 : name.toLowerCase().indexOf(needle);
+    if (at < 0) return OverflowTitle(text: name, style: style);
+    final palette = DshPalette.of(context);
+    final end = at + needle.length;
+    return Text.rich(
+      key: ValueKey('session-match-${widget.session.id}'),
+      TextSpan(
+        style: style,
+        children: [
+          TextSpan(text: name.substring(0, at)),
+          TextSpan(
+            text: name.substring(at, end),
+            style: TextStyle(
+              color: palette.ink,
+              fontWeight: FontWeight.w700,
+              backgroundColor: palette.sendBlue.withValues(alpha: .16),
+            ),
+          ),
+          TextSpan(text: name.substring(end)),
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      softWrap: false,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -414,9 +451,9 @@ class _SessionRowState extends State<SessionRow> {
                         // left edge.
                         const SizedBox(width: 5),
                         Expanded(
-                          child: OverflowTitle(
-                            text: widget.name,
-                            style: TextStyle(
+                          child: _title(
+                            context,
+                            TextStyle(
                               color: current ? palette.ink : palette.inkSoft,
                               fontSize: DshTokens.of(context).text.body,
                               fontWeight: current
@@ -633,17 +670,20 @@ class _SessionListState extends State<SessionList> {
     SessionAction.unarchive => widget.onSetArchived?.call(row, false),
   };
 
-  void _toggle(String id) => setState(() {
-    final calm = MediaQuery.disableAnimationsOf(context);
-    if (_collapsed.remove(id)) {
-      _folding.remove(id);
-      if (!calm) _unfolding.add(id);
-    } else {
-      _collapsed.add(id);
-      _unfolding.remove(id);
-      if (!calm) _folding.add(id);
-    }
-  });
+  void _toggle(String id) {
+    InteractionHaptics.workspaceToggled();
+    setState(() {
+      final calm = MediaQuery.disableAnimationsOf(context);
+      if (_collapsed.remove(id)) {
+        _folding.remove(id);
+        if (!calm) _unfolding.add(id);
+      } else {
+        _collapsed.add(id);
+        _unfolding.remove(id);
+        if (!calm) _folding.add(id);
+      }
+    });
+  }
 
   void _settle(String id) {
     if (!mounted || !(_folding.contains(id) || _unfolding.contains(id))) {
@@ -873,6 +913,7 @@ class _SessionListState extends State<SessionList> {
                     name: _name(row),
                     withClock: repeated.contains(_name(row)),
                     dayKnown: yesterday.contains(row.id),
+                    highlight: widget.query.trim(),
                     current: row.id == widget.currentSessionId,
                     pinned: pinned,
                     archived: isArchived,

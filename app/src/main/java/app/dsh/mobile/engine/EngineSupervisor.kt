@@ -11,6 +11,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -89,6 +92,27 @@ class EngineSupervisor(private val ctx: Context) {
             val failedEntries: List<String>,
         ) {
             val affected get() = missingServices.ifEmpty { failedEntries }
+            val findings = (missingServices + failedEntries).filter { it.isNotBlank() }.distinct()
+        }
+
+        fun pluginWarnings(): Degraded? = when (this) {
+            is Healthy -> degraded
+            is SafeMode -> degraded
+            else -> null
+        }?.takeIf { it.findings.isNotEmpty() }
+
+        fun diagnosticState(): String = when {
+            this is SafeMode -> "SafeMode"
+            pluginWarnings() != null -> "Degraded"
+            else -> this::class.simpleName ?: "unknown"
+        }
+
+        fun readyStatus(ctx: Context): String {
+            val warning = pluginWarnings()
+            if (warning != null) return ctx.getString(R.string.status_degraded, warning.findings.size)
+            if (this is SafeMode) return ctx.getString(R.string.status_safe_mode)
+            return (this as? Healthy)?.recoveredPlugin?.let { ctx.getString(R.string.status_plugin_recovered, it) }
+                ?: ctx.getString(R.string.status_healthy)
         }
         data class Backoff(val delayMs: Long, val attempt: Int) : State
 
@@ -126,6 +150,8 @@ class EngineSupervisor(private val ctx: Context) {
     val state: StateFlow<State> = _state
     private val entryPublicationLock = Any()
     private var entryBootId: String? = null
+    @Volatile internal var hubStatusBeforeBoot: String? = null
+        private set
 
     /** 运行时解压进度 0f..1f；null = 不在解压中（UI 据此切换 indeterminate） */
     private val _installProgress = MutableStateFlow<Float?>(null)
@@ -384,6 +410,24 @@ class EngineSupervisor(private val ctx: Context) {
      */
     @Volatile private var maintenanceStop = false
     private var verifiedMaintenanceActive = false
+    private var signInJob: Job? = null
+
+    /** A standalone callback listener must finish before boot can reap processes or edit the store. */
+    internal suspend fun <T : Any> whileEngineIdle(block: suspend () -> T): T? = coroutineScope {
+        val owner = coroutineContext.job
+        synchronized(entryPublicationLock) {
+            if (signInJob != null || restarting || maintenanceStop || loopJob?.isActive == true ||
+                process != null || RuntimeInstaller.installing ||
+                (_state.value != State.Idle && _state.value != State.Stopped && _state.value !is State.Failed)
+            ) return@coroutineScope null
+            signInJob = owner
+        }
+        try {
+            block()
+        } finally {
+            synchronized(entryPublicationLock) { signInJob = null }
+        }
+    }
     /** 用户重启的起点时间戳（healthy 时打印总耗时，用于定位「重启很久」这类反馈） */
     @Volatile private var restartStartedAt: Long? = null
     private val guardian by lazy { ProfileGuardian(ctx) }
@@ -408,7 +452,14 @@ class EngineSupervisor(private val ctx: Context) {
         // 通知栏退出、权限模式切换）之后，本进程内所有 start() 都再也跑不起来，
         // 只有杀掉 App 进程才恢复 —— 与用户描述完全吻合。
         stopping = false
-        loopJob = scope.launch(Dispatchers.Default) { supervisionLoop() }
+        synchronized(entryPublicationLock) {
+            if (maintenanceStop || loopJob?.isActive == true) return
+            val login = signInJob
+            loopJob = scope.launch(Dispatchers.Default) {
+                login?.cancelAndJoin()
+                supervisionLoop()
+            }
+        }
     }
 
     /**
@@ -600,10 +651,15 @@ class EngineSupervisor(private val ctx: Context) {
         if (busy) "Engine is busy" else "Engine could not be stopped safely",
     )
 
-    fun <T> withStoppedEngineForMaintenance(graceMs: Long = 3_500, operation: () -> T): T {
+    fun <T> withStoppedEngineForMaintenance(
+        graceMs: Long = 3_500,
+        requireAlreadyStopped: Boolean = false,
+        operation: () -> T,
+    ): T {
         synchronized(entryPublicationLock) {
-            if (restarting || maintenanceStop || verifiedMaintenanceActive ||
-                _state.value is State.Installing || _state.value == State.Starting
+            if (restarting || maintenanceStop || verifiedMaintenanceActive || signInJob != null ||
+                _state.value is State.Installing || _state.value == State.Starting ||
+                (requireAlreadyStopped && (process != null || loopJob?.isActive == true))
             ) throw MaintenanceStopException(busy = true)
             verifiedMaintenanceActive = true
             maintenanceStop = true
@@ -1092,6 +1148,7 @@ class EngineSupervisor(private val ctx: Context) {
                 // 失败只降级该插件，不阻断引擎启动。
                 mark("profile-plugins")
                 withContext(Dispatchers.IO) { ProfilePluginProvisioner.ensureAll(ctx) }
+                hubStatusBeforeBoot = RemoteHubStatus.readHost(ctx)?.optString("instanceId")
                 step("profile-plugins")
                 mark("spawn")
                 val proc = withContext(Dispatchers.IO) { spawnEngine(bootId) }
@@ -1146,10 +1203,12 @@ class EngineSupervisor(private val ctx: Context) {
                             )
                         }
                     }
-                    if (health?.ok == true) {
+                    if (health?.ok == true && !health.timedOut) {
                         withContext(Dispatchers.IO) { PluginRecovery.onHealthy(ctx) }
                     }
-                    if (health != null && !health.ok) {
+                    if (health != null && health.canAutoRecover &&
+                        pluginRecoveryRestarts < EngineConfig.MAX_PLUGIN_RECOVERY_RESTARTS
+                    ) {
                         val action = withContext(Dispatchers.IO) { PluginRecovery.quarantineOne(ctx, health) }
                         if (action != null) {
                             recoveredPlugin = action.packageName
@@ -1178,27 +1237,15 @@ class EngineSupervisor(private val ctx: Context) {
                             Log.e(TAG, "plugin recovery: no safe candidate; leaving profile unchanged")
                         }
                     }
-                    if (pluginRecoveryRequested) {
-                        // 这次是有界的插件修复重启，不进入 ProfileGuardian 的配置定罪计数，
-                        // 但**仍然走下面的统一退避**。超过生命周期总上限就停手，
-                        // 把状态暴露出去而不是继续空转。
-                        if (pluginRecoveryRestarts > EngineConfig.MAX_PLUGIN_RECOVERY_RESTARTS) {
-                            Log.e(
-                                TAG,
-                                "plugin recovery restart budget exhausted " +
-                                    "(${EngineConfig.MAX_PLUGIN_RECOVERY_RESTARTS} lifetime) — " +
-                                    "leaving degraded engine available instead of looping",
-                            )
-                            // 降级但可用：继续按 degraded 处理（引擎 HTTP 是通的）
-                            pluginRecoveryRequested = false
-                        }
-                    } else {
+                    if (!pluginRecoveryRequested) {
+                        // resetCrashStreak also clears the on-disk safe-mode flag.
+                        val safe = guardian.inSafeMode()
                         // 端口已监听但健康探针明确报告 degraded 时，不能把坏 profile
                         // 快照成 last-good；否则后续崩溃回滚会再次恢复同一坏插件。
-                        if (health?.ok != false) {
+                        if (health?.ok == true && !health.timedOut) {
                             withContext(Dispatchers.IO) {
                                 guardian.resetCrashStreak()
-                                guardian.snapshotLastGood()
+                                if (!safe) guardian.snapshotLastGood()
                             }
                         } else {
                             Log.w(TAG, "plugin health degraded; keeping previous last-good snapshot")
@@ -1206,7 +1253,6 @@ class EngineSupervisor(private val ctx: Context) {
                         backoffIndex = 0
                         // 引擎 healthy = 待重启标记解除（激活/停用/卸载的扩展自此刻生效）
                         app.dsh.mobile.engine.ExtensionManager.clearPendingRestart()
-                        val safe = guardian.inSafeMode()
                         val tokenUrl = extractTokenUrl()
                         portRetries = 0
                         val notice = recoveredPlugin
@@ -1222,17 +1268,11 @@ class EngineSupervisor(private val ctx: Context) {
                         // 把探针的降级结果一并带出去（详见 Degraded 的注释）。
                         // `health == null` 表示探针没报告（慢设备/超时）——那不是降级，
                         // 不能因为"不知道"就告诉用户"坏了"。
-                        val degradedNow = health?.takeIf { !it.ok }?.let { h ->
-                            State.Degraded(
-                                missingServices = h.missingServices,
-                                failedEntries = h.failedEntries.map { it.name.ifBlank { it.id } }.distinct(),
-                            )
-                        }
+                        val degradedNow = health?.degradation()
                         if (degradedNow != null) {
                             Log.w(
                                 TAG,
-                                "engine DEGRADED: missing=${degradedNow.missingServices.size}, " +
-                                    "failed plugins=${degradedNow.failedEntries.size}",
+                                "engine is up; ${degradedNow.findings.size} plugin/service finding(s)",
                             )
                         }
                         val published = synchronized(entryPublicationLock) {
@@ -1253,17 +1293,17 @@ class EngineSupervisor(private val ctx: Context) {
                         // 插件应急总开关（v1.4.27）：恢复动作已收敛且引擎真起来了，
                         // 相位推进到 enabled。⚠️ SafeMode 不确认：那时 profiles 已被
                         // 归档重建，bundles 根本没写回去，标成 enabled 会让用户失去重试。
-                        if (!safe) {
+                        if (!safe && health?.ok == true && !health.timedOut) {
                             withContext(Dispatchers.IO) { PluginKillSwitch.onHealthy(ctx) }
                         }
                         // 启动记录收尾：引擎已可用。WebView 首屏耗时会由 UI 层补记。
                         BootTrace.ready(ctx)
-                        // ⚠️ v1.4.9：成功进入 Healthy/SafeMode 后**重置墙钟起点与插件
-                        // 恢复额度**。预算约束的是「这一次启动要多久」，不是「进程总寿命」
+                        // 端口就绪只重置启动计时，插件恢复额度须等探针确认。
+                        // 预算约束的是「这一次启动要多久」，不是「进程总寿命」
                         // —— 否则一台跑了一天的设备，引擎偶发崩溃后的正常重启会被
                         // 误判成「启动超时」直接 Failed。
                         userVisibleBootT0 = System.currentTimeMillis()
-                        pluginRecoveryRestarts = 0
+                        if (health?.ok == true && !health.timedOut) pluginRecoveryRestarts = 0
                         backoffIndex = 0
                         // Shizuku 模式：引擎就绪后启动 ADB 级访问桥（shz 包装器回呼用）；其他模式自动关停
                         withContext(Dispatchers.IO) {
@@ -1271,7 +1311,10 @@ class EngineSupervisor(private val ctx: Context) {
                         }
                         // 阻塞等待进程退出（被杀/崩溃）。Healthy 后退出视为资源类偶发，
                         // 不计入 guardian（那是普通退避该管的事，与配置无关）。
-                        val status = proc.exitFuture.get()
+                        val recheck = if (health == null || health.timedOut || degradedNow != null) {
+                            monitorLateHealth(proc, bootId)
+                        } else null
+                        val status = try { proc.exitFuture.get() } finally { recheck?.cancel() }
                         if (shouldExitLoop()) break
                         Log.w(TAG, "engine exited, raw status=0x${status.toString(16)}")
                         // 把退出原因写进 engine.log（用户分享日志时能看到是信号杀还是退出码），
@@ -1444,6 +1487,28 @@ class EngineSupervisor(private val ctx: Context) {
         }
     }
 
+    // A slow loader can finish after the first marker. Never restart a published
+    // engine or apply a delayed result to a different boot.
+    private fun monitorLateHealth(proc: EngineProcess, bootId: String): Job? =
+        scopeRef?.launch(Dispatchers.IO) {
+            repeat(35) {
+                delay(2_000)
+                if (proc.exitFuture.isDone) return@launch
+                val result = PluginRecovery.readHealth(ctx, bootId) ?: return@repeat
+                if (result.timedOut) return@repeat
+                val warnings = result.degradation()
+                synchronized(entryPublicationLock) {
+                    if (entryBootId != bootId || process !== proc || stopping || maintenanceStop || proc.exitFuture.isDone) return@launch
+                    _state.value = when (val current = _state.value) {
+                        is State.Healthy -> current.copy(degraded = warnings)
+                        is State.SafeMode -> current.copy(degraded = warnings)
+                        else -> return@launch
+                    }
+                }
+                if (result.ok) return@launch
+            }
+        }
+
     /** 等待本次引擎写出插件健康标记；marker 本身不包含凭证或用户路径。 */
     private suspend fun awaitPluginHealth(
         proc: EngineProcess,
@@ -1542,9 +1607,7 @@ class EngineSupervisor(private val ctx: Context) {
         //   ② Android 适配层：重复钉住关键 host 行（后应用者生效）
         // 插件缺失/链接失败时 ensureBundledSshPlugin 返回 null —— 引擎照常启动。
         //
-        // ② 官方 chat 导出包导入层（v1.6.0-beta.17）：只在用户拨开开关、且运行时里
-        //    真带了 @deepseek-ai/dsh-deepseek-chat-import 时才加。它的 insert 行不钉
-        //    任何 host 行，纯粹是「多挂一个可选插件」，所以排在适配层之前 ——
+        // ② 官方对话导入层：旧版按需插入，新版控制 Web 组合已有的条目。
         //    Android 适配层始终最后应用（后应用者生效），不依赖这一层是否存在。
         // Resolve before writing mode-specific gate paths in the overlay.
         // Readiness failures still use NATIVE_FALLBACK and native gate scripts.
@@ -1607,7 +1670,7 @@ class EngineSupervisor(private val ctx: Context) {
             }.onFailure { e ->
                 // 容器启动失败 → 回退原生（可观测，不静默）
                 Log.e(TAG, "linux container spawn failed, falling back to native: ${e.message}", e)
-                EngineModeSelector.setLinuxEnabled(ctx, EngineModeSelector.isLinuxEnabled(ctx))
+                EngineModeSelector.recordNativeFallback("Linux startup failed: ${e.javaClass.simpleName}")
                 lastLinuxFailure = "container spawn failed: ${e.message}"
                 // The same patch path is reused by the native spawn below.
                 runCatching { EngineConfig.ensureAndroidOverlay(ctx, EngineModeSelector.Mode.NATIVE_FALLBACK) }

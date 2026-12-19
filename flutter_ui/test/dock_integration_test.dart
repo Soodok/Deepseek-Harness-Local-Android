@@ -51,13 +51,14 @@ void main() {
     await tester.pumpAndSettle();
     c.publish([old, historyPlan('new-plan', 'NEW-TAIL')]);
     await tester.pumpAndSettle();
-    // Only the superseded plan survives as a historical row here, so it is a
-    // single tool: it renders in place instead of behind a group disclosure.
-    expect(
-      find.byKey(const ValueKey('execution-toggle-unbound-old-plan')),
-      findsNothing,
+    final history = find.byKey(
+      const ValueKey('execution-toggle-unbound-old-plan'),
     );
     final oldCard = find.byKey(const ValueKey('tool-card-old-plan'));
+    expect(oldCard, findsNothing);
+    await tester.ensureVisible(history);
+    await tester.tap(history);
+    await tester.pumpAndSettle();
     expect(oldCard, findsOneWidget);
     await tester.ensureVisible(oldCard);
     await tester.tap(oldCard);

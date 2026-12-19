@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.materialswitch.MaterialSwitch
 import org.json.JSONArray
 import java.util.concurrent.Executors
@@ -55,6 +56,9 @@ class MemoryPanelActivity : ThemedActivity() {
     private lateinit var swRecord: MaterialSwitch
     private lateinit var swAutoLearn: MaterialSwitch
     private lateinit var adapter: MemoryEntryAdapter
+    private var allRows: List<MemoryEntryAdapter.Row>? = null
+    private lateinit var search: android.widget.EditText
+    private lateinit var filter: android.widget.Spinner
 
     private val io = Executors.newSingleThreadExecutor { r ->
         Thread(r, "mem-panel-io").apply { isDaemon = true }
@@ -99,6 +103,23 @@ class MemoryPanelActivity : ThemedActivity() {
 
         adapter = MemoryEntryAdapter(this)
         list.adapter = adapter
+        search = findViewById(R.id.memSearch)
+        filter = findViewById(R.id.memFilter)
+        search.doAfterTextChanged { filterRows() }
+        // Decor may consume IME insets before they reach the EditText. Read the
+        // unconsumed window state on layout, including after Back hides the IME.
+        val overview = findViewById<View>(R.id.memOverview)
+        val decor = window.decorView
+        decor.viewTreeObserver.addOnGlobalLayoutListener {
+            val insets = androidx.core.view.ViewCompat.getRootWindowInsets(decor)
+            val keyboard = insets?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+            val visibility = if (keyboard) View.GONE else View.VISIBLE
+            if (overview.visibility != visibility) overview.visibility = visibility
+        }
+        filter.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>, v: View?, pos: Int, id: Long) = filterRows()
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>) = Unit
+        }
         list.setOnItemClickListener { _, _, position, _ ->
             adapter.rows.getOrNull(position)?.let { openDetail(it.id) }
         }
@@ -120,6 +141,7 @@ class MemoryPanelActivity : ThemedActivity() {
 
     override fun onResume() {
         super.onResume()
+        StatusOverlay.dismissPastActionForMemory()
         // 从详情页删/标注/改状态回来，列表与统计都得重新拉一次。
         reload()
     }
@@ -163,20 +185,19 @@ class MemoryPanelActivity : ThemedActivity() {
             txtPending.text = NO_VALUE
             return
         }
-        val total = o.optJSONObject("byPkg")?.let { byPkg ->
-            byPkg.keys().asSequence().sumOf { byPkg.optJSONObject(it)?.optInt("count", 0) ?: 0 }
-        } ?: 0
-        // 数值位只放数字，名词交给布局里的静态标签 —— 窄屏三列才不会被长句撑爆。
-        txtTotal.text = total.toString()
-
-        // 命中率只挑「本应用」这一桶（用户在这个页面上关心的是自己正在用的 App）。
-        val rate = o.optJSONObject("byPkg")
-            ?.optJSONObject(packageName)
-            ?.optDouble("hitRate", 0.0) ?: 0.0
-        // 走算术取整而不是 String.format：pt-BR 等逗号小数点地区会把 "0.67" 变 "0,67"。
-        // 「%」的写法交给资源（德语习惯留空格：%1$d %%）—— 这里不让代码拼符号。
-        txtHitRate.text = getString(R.string.mem_stat_pct, Math.round(rate * 100).toInt())
-        txtPending.text = o.optInt("pending", 0).toString()
+        val apps = o.optJSONObject("byPkg")
+        fun count(field: String): String {
+            if (apps == null) return NO_VALUE
+            var total = 0L
+            for (key in apps.keys()) {
+                val n = apps.optJSONObject(key)?.opt(field) as? Number ?: return NO_VALUE
+                total += n.toLong()
+            }
+            return total.toString()
+        }
+        txtTotal.text = count("count")
+        txtHitRate.text = count("hits")
+        txtPending.text = (o.opt("pending") as? Number)?.toString() ?: NO_VALUE
 
         autoLearnFromBridge = o.optBoolean("autoLearn", true)
         recordEnabledFromBridge = o.optBoolean("recordEnabled", true)
@@ -189,6 +210,7 @@ class MemoryPanelActivity : ThemedActivity() {
     private fun applyList(reply: MemoryBridge.Reply) {
         val o = reply.json
         if (!reply.ok || o == null) {
+            allRows = null
             adapter.rows = emptyList()
             empty.text = getString(R.string.mem_offline)
             empty.visibility = View.VISIBLE
@@ -211,13 +233,24 @@ class MemoryPanelActivity : ThemedActivity() {
                     misses = e.optInt("misses", 0),
                     steps = e.optInt("steps", 0),
                     lastUsed = e.optLong("lastUsed", 0L),
+                    failure = e.optString("lastFailure"),
                 ),
             )
         }
-        adapter.rows = rows
-        empty.text = getString(R.string.mem_empty)
-        empty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
-        pullHint.visibility = View.VISIBLE
+        allRows = rows
+        filterRows()
+    }
+
+    private fun filterRows() {
+        val rows = allRows ?: return
+        val query = search.text.toString().trim()
+        val section = filter.selectedItemPosition.coerceAtLeast(0)
+        val matching = rows.filter { it.matches(query, section) }
+        adapter.rows = if (section == 1) matching.sortedByDescending { it.hits }
+            else matching.sortedByDescending { it.lastUsed }
+        empty.setText(if (rows.isEmpty()) R.string.mem_empty else R.string.fb_none)
+        empty.visibility = if (matching.isEmpty()) View.VISIBLE else View.GONE
+        pullHint.visibility = if (matching.isEmpty()) View.GONE else View.VISIBLE
     }
 
     // ==================== 录制 / 自动学习开关 ====================
@@ -303,5 +336,5 @@ class MemoryPanelActivity : ThemedActivity() {
         runCatching { io.execute(task) }
     }
 
-    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    private fun toast(s: String) = notice(s)
 }

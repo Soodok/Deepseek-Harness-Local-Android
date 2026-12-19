@@ -68,6 +68,49 @@ class DshChatStrings {
     'ru': 'Скрыть боковую панель сессий',
   });
 
+  /// Heading for the drawer row of web panels that local plugins register.
+  String get webPanels => _value({
+    'zh': '网页面板',
+    'en': 'Web panels',
+    'de': 'Web-Panels',
+    'pt': 'Painéis web',
+    'th': 'แผงเว็บ',
+    'ru': 'Веб-панели',
+  });
+
+  String get allPanels => _value({
+    'zh': '全部', 'en': 'All', 'de': 'Alle', 'pt': 'Todos',
+    'th': 'ทั้งหมด', 'ru': 'Все',
+  });
+
+  String get reorderPanels => _value({
+    'zh': '拖动排序，前 3 个显示在会话列表',
+    'en': 'Drag to sort. The first 3 appear in the drawer.',
+    'de': 'Zum Sortieren ziehen. Die ersten 3 erscheinen in der Seitenleiste.',
+    'pt': 'Arraste para ordenar. Os 3 primeiros aparecem na barra lateral.',
+    'th': 'ลากเพื่อจัดลำดับ 3 รายการแรกจะแสดงในแถบด้านข้าง',
+    'ru': 'Перетащите для сортировки. Первые 3 видны в боковом меню.',
+  });
+
+  /// Spoken name of one shortcut. [label] is the host's plain-text label.
+  String openWebPanel(String label) => _value({
+    'zh': '打开网页面板：$label',
+    'en': 'Open web panel: $label',
+    'de': 'Web-Panel öffnen: $label',
+    'pt': 'Abrir painel web: $label',
+    'th': 'เปิดแผงเว็บ: $label',
+    'ru': 'Открыть веб-панель: $label',
+  });
+
+  String webPanelOpenFailed(String label) => _value({
+    'zh': '没能打开「$label」，请稍后再试',
+    'en': 'Couldn’t open “$label”. Try again later.',
+    'de': '„$label“ konnte nicht geöffnet werden. Versuche es später erneut.',
+    'pt': 'Não foi possível abrir “$label”. Tente novamente mais tarde.',
+    'th': 'เปิด “$label” ไม่ได้ ลองอีกครั้งภายหลัง',
+    'ru': 'Не удалось открыть «$label». Повторите попытку позже.',
+  });
+
   String get subagents => _value({
     'zh': '子代理',
     'en': 'Subagents',

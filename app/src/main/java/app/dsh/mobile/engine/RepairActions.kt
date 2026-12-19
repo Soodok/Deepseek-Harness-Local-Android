@@ -98,7 +98,7 @@ object RepairActions {
             Outcome(
                 kind = fix.kind,
                 status = Outcome.Status.DONE,
-                detail = "issues=${report.issues} fixed=${report.fixed}",
+                detail = "verified=${report.verified} issues=${report.issues} fixed=${report.fixed}",
                 restartNeeded = false,
             )
         }

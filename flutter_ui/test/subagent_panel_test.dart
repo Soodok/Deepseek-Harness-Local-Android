@@ -317,8 +317,7 @@ void main() {
           messages: const [
             SubagentMessage(id: 'answer', role: 'assistant', text: '真实子会话正文'),
           ],
-          // Two tools are what make the child trace collapsible; a single tool
-          // renders its own row, which the child page must do the same way.
+          // Exercise the same multi-step trace as the parent conversation.
           tools: [
             ToolRun(
               id: 'child-command',

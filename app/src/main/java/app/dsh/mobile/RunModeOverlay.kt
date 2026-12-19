@@ -233,13 +233,13 @@ class RunModeOverlay(private val act: Activity) {
                     EngineModeSelector.setLinuxEnabled(act, true)
                 }
             }
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(act)
-                .setTitle(R.string.run_mode_restart_q)
-                .setMessage(R.string.run_mode_restart_msg)
-                .setPositiveButton(R.string.run_mode_restart_now) { _, _ ->
+            app.dsh.mobile.ui.DshDialog(act)
+                .title(R.string.run_mode_restart_q)
+                .message(R.string.run_mode_restart_msg)
+                .positive(R.string.run_mode_restart_now) {
                     (act.application as DshApp).supervisor.restart()
                 }
-                .setNegativeButton(R.string.run_mode_restart_later, null)
+                .negative(R.string.run_mode_restart_later)
                 .show()
         }
     }

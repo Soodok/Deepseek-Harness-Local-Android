@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/dsh_theme.dart';
 import 'header_cards.dart';
+import 'interaction_haptics.dart';
 import '../theme/dsh_tokens.dart';
 
 /// The stacked cards beside the title. Swipe vertically to change the front
@@ -148,6 +149,7 @@ class _HeaderDeckState extends State<HeaderDeck> with TickerProviderStateMixin {
 
   void _shift(int direction) {
     if (_order.length < 2) return;
+    InteractionHaptics.deckStepped();
     setState(() {
       if (direction > 0) {
         _order.add(_order.removeAt(0));
@@ -206,7 +208,10 @@ class _HeaderDeckState extends State<HeaderDeck> with TickerProviderStateMixin {
     key: const ValueKey('header-deck-cards'),
     behavior: HitTestBehavior.opaque,
     onTap: () => widget.onActivate(_card(_order.first)),
-    onLongPress: () => widget.onSymbolsChanged(true),
+    onLongPress: () {
+      InteractionHaptics.deckFolded();
+      widget.onSymbolsChanged(true);
+    },
     // Count movement from touch-down, so a swipe shifts as soon as the
     // framework accepts it as a drag (its touch slop, 18dp, exceeds 14).
     dragStartBehavior: DragStartBehavior.down,
@@ -291,7 +296,9 @@ class _HeaderDeckState extends State<HeaderDeck> with TickerProviderStateMixin {
   /// The symbol row is a wheel: the front card sits in the middle, its
   /// neighbours to either side, smaller as they turn away, and a card turning
   /// out of sight shrinks to a drop before it goes.
-  static const _wheelStep = 40.0;
+  // 34: an 8dp gap between the front symbol and its neighbours (40 left a
+  // loose 14dp gap that read as three separate buttons, not one wheel).
+  static const _wheelStep = 34.0;
   static const _wheelAngle = .9;
   static const _symbolSize = 28.0;
 
@@ -360,13 +367,30 @@ class _HeaderDeckState extends State<HeaderDeck> with TickerProviderStateMixin {
     },
   );
 
+  /// The notch the wheel last ticked on while being dragged.
+  int _notch = 0;
+
+  void _wheelDragStart(DragStartDetails _) {
+    _turn.stop();
+    _notch = _turn.value.round();
+  }
+
+  /// Turns the wheel under the finger, with one tick per notch crossed.
+  void _wheelDragUpdate(DragUpdateDetails details) {
+    _turn.value -= details.delta.dx / _wheelStep;
+    final notch = _turn.value.round();
+    if (notch != _notch && _order.length > 1) {
+      _notch = notch;
+      InteractionHaptics.deckStepped();
+    }
+  }
+
   Widget _wheel(DshColors palette) => GestureDetector(
     key: const ValueKey('header-deck-symbols'),
     behavior: HitTestBehavior.opaque,
     dragStartBehavior: DragStartBehavior.down,
-    onHorizontalDragStart: (_) => _turn.stop(),
-    onHorizontalDragUpdate: (details) =>
-        _turn.value -= details.delta.dx / _wheelStep,
+    onHorizontalDragStart: _wheelDragStart,
+    onHorizontalDragUpdate: _wheelDragUpdate,
     onHorizontalDragEnd: (_) => _settleTurn(),
     onHorizontalDragCancel: _settleTurn,
     child: AnimatedBuilder(
@@ -411,7 +435,10 @@ class _HeaderDeckState extends State<HeaderDeck> with TickerProviderStateMixin {
       key: ValueKey('header-symbol-${card.id}'),
       behavior: HitTestBehavior.opaque,
       onTap: () => widget.onActivate(card),
-      onLongPress: () => widget.onSymbolsChanged(false),
+      onLongPress: () {
+        InteractionHaptics.deckFolded();
+        widget.onSymbolsChanged(false);
+      },
       child: Opacity(
         opacity: slot.fill,
         child: DecoratedBox(

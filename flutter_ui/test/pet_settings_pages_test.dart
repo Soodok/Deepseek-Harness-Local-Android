@@ -121,11 +121,12 @@ void main() {
     };
     await open(tester, brightness: Brightness.dark);
     await _tap(tester, _key('pet-size'));
-    await _tap(tester, find.text('180 dp'));
+    // 180 dp is shown as 120% of the default size.
+    await _tap(tester, find.text('120%'));
     expect(arguments('petSetSize'), [
       {'sizeDp': 180},
     ]);
-    expect(find.text('180 dp'), findsOneWidget);
+    expect(find.text('120%'), findsOneWidget);
     await _tap(tester, _key('pet-sound'));
     expect(arguments('petSetSound'), [
       {'enabled': false},

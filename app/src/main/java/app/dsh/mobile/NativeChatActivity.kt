@@ -6,10 +6,8 @@ import android.os.Bundle
 import android.util.Log
 import app.dsh.mobile.engine.EngineConfig
 import app.dsh.mobile.engine.EngineModeSelector
-import app.dsh.mobile.engine.LinuxContainerRunner
 import app.dsh.mobile.engine.LinuxEngineLauncher
 import app.dsh.mobile.engine.LinuxEnvironmentManager
-import app.dsh.mobile.engine.LinuxPkgLock
 import app.dsh.mobile.engine.LinuxRootfsCatalog
 import app.dsh.mobile.engine.RuntimeModeAuthority
 import io.flutter.embedding.android.FlutterActivity
@@ -94,6 +92,7 @@ class NativeChatActivity : FlutterActivity() {
     private var backdropManager: android.view.WindowManager? = null
     private var backdropReleased = false
     private var launchFailed = false
+    private var lastRootBackAt = 0L
     private val readyTimeout = Runnable { failLaunch("content-ready-timeout") }
 
     override fun onFlutterUiDisplayed() {
@@ -162,7 +161,29 @@ class NativeChatActivity : FlutterActivity() {
         if (intent.action == ACTION_SHARED_DRAFT) shareChannel?.invokeMethod("reveal", null)
     }
 
+    // Flutter has already offered Back to the drawer, dialogs and nested routes.
+    // Finishing this root activity would reveal the WebView underneath it.
+    override fun popSystemNavigator(): Boolean {
+        if (settingsEntry || intent.action == ACTION_SHARED_DRAFT || launchFailed) {
+            return super.popSystemNavigator()
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastRootBackAt > 0 && now - lastRootBackAt < 2_000L) {
+            lastRootBackAt = 0L
+            moveTaskToBack(true)
+        } else {
+            lastRootBackAt = now
+            com.google.android.material.snackbar.Snackbar.make(
+                findViewById<android.view.View>(android.R.id.content),
+                R.string.back_exit_hint,
+                com.google.android.material.snackbar.Snackbar.LENGTH_SHORT,
+            ).show()
+        }
+        return true
+    }
+
     override fun onPause() {
+        lastRootBackAt = 0L
         connectionSettings.onPause()
         super.onPause()
     }
@@ -349,6 +370,23 @@ class NativeChatActivity : FlutterActivity() {
         ).also { methodChannel ->
             methodChannel.setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "readHubDevices" -> {
+                        result.success(getSharedPreferences("native_hub_devices", MODE_PRIVATE).all)
+                    }
+                    "saveHubDevices" -> {
+                        val devices = call.argument<Map<String, String>>("devices")
+                        if (devices == null || devices.any { (origin, name) ->
+                                origin.length > 512 || name.length > 256 || origin.contains('?') ||
+                                    origin.contains('@') || origin.contains('#')
+                            }) {
+                            result.success(false)
+                        } else {
+                            val editor = getSharedPreferences("native_hub_devices", MODE_PRIVATE).edit().clear()
+                            devices.forEach { (origin, name) -> editor.putString(origin, name) }
+                            editor.apply()
+                            result.success(true)
+                        }
+                    }
                     "readSessionDraft", "writeSessionDraft" -> {
                         val id = call.argument<String>("id")
                         val text = call.argument<String>("text")
@@ -486,6 +524,29 @@ class NativeChatActivity : FlutterActivity() {
                             handler.post { result.success(value) }
                         }
                     }
+                    "readModelPartnersAdDismissed" -> {
+                        result.success(
+                            mapOf(
+                                "dismissed" to getSharedPreferences("native_chat_ui", MODE_PRIVATE)
+                                    .getBoolean("modelPartnersAdDismissed", false),
+                            ),
+                        )
+                    }
+                    "writeModelPartnersAdDismissed" -> {
+                        val dismissed = call.argument<Boolean>("dismissed")
+                        if (dismissed == null) {
+                            result.success(false)
+                        } else {
+                            val prefs = getSharedPreferences("native_chat_ui", MODE_PRIVATE)
+                            val committed = prefs.edit()
+                                .putBoolean("modelPartnersAdDismissed", dismissed)
+                                .commit()
+                            result.success(
+                                committed &&
+                                    prefs.getBoolean("modelPartnersAdDismissed", !dismissed) == dismissed,
+                            )
+                        }
+                    }
                     "readLocale" -> result.success(LocaleHelper.get(this@NativeChatActivity))
                     "writeLocale" -> {
                         val language = call.argument<String>("language")
@@ -508,7 +569,7 @@ class NativeChatActivity : FlutterActivity() {
                                 "query" to intent.getStringExtra(EXTRA_INITIAL_SETTINGS_QUERY),
                             ),
                         )
-                        settingsEntry = true
+                        if (intent.hasExtra(EXTRA_INITIAL_SETTINGS)) settingsEntry = true
                         intent.removeExtra(EXTRA_INITIAL_SETTINGS)
                         intent.removeExtra(EXTRA_INITIAL_SETTINGS_QUERY)
                     }
@@ -541,19 +602,14 @@ class NativeChatActivity : FlutterActivity() {
                             result.success(SettingsLayoutMode.set(this, layout))
                         }
                     }
-                    "readDisplaySize" -> {
-                        val prefs = getSharedPreferences("native_chat_ui", MODE_PRIVATE)
-                        result.success(prefs.getString("displaySize", "standard"))
-                    }
+                    "readDisplaySize" -> result.success(DisplaySize.get(this).wire)
                     "writeDisplaySize" -> {
-                        val size = call.argument<String>("size")
-                        if (size !in setOf("compact", "standard", "relaxed")) {
+                        val wire = call.argument<String>("size")
+                        val size = DisplaySize.Size.entries.firstOrNull { it.wire == wire }
+                        if (size == null) {
                             result.error("display/invalid", "Unknown display size", null)
                         } else {
-                            result.success(
-                                getSharedPreferences("native_chat_ui", MODE_PRIVATE)
-                                    .edit().putString("displaySize", size).commit(),
-                            )
+                            result.success(DisplaySize.set(this, size))
                         }
                     }
                     "engineInfo" -> result.success(engineInfo())
@@ -672,7 +728,36 @@ class NativeChatActivity : FlutterActivity() {
                     "launchFadeFailed" -> result.success(
                         failLaunch(call.argument<String>("reason") ?: "content-failed"),
                     )
+                    "listWebPanelShortcuts" -> panelRequest(null, result)
+                    "readWebPanelLayout" -> {
+                        val prefs = getSharedPreferences("native_chat_ui", MODE_PRIVATE)
+                        result.success(mapOf(
+                            "collapsed" to prefs.getBoolean("webPanelsCollapsed", false),
+                            "ids" to prefs.getString("webPanelOrder", null).orEmpty()
+                                .split(',').filter(String::isNotBlank),
+                        ))
+                    }
+                    "writeWebPanelLayout" -> {
+                        val ids = call.argument<List<*>>("ids")
+                        val collapsed = call.argument<Boolean>("collapsed")
+                        if (collapsed == null || ids == null || ids.size > 128 ||
+                            ids.any { it !is String || !WebPanelShortcuts.isValidId(it) }
+                        ) {
+                            result.success(false)
+                        } else {
+                            getSharedPreferences("native_chat_ui", MODE_PRIVATE).edit()
+                                .putBoolean("webPanelsCollapsed", collapsed)
+                                .putString("webPanelOrder", ids.distinct().joinToString(","))
+                                .apply()
+                            result.success(true)
+                        }
+                    }
+                    "openWebPanelShortcut" -> {
+                        val id = (call.arguments as? Map<*, *>)?.get("id") as? String
+                        if (id.isNullOrBlank()) result.success(false) else panelRequest(id, result)
+                    }
                     "openWebFallback" -> {
+                        OnboardingChoices.setPreferNativeUi(this, false)
                         openWebFallback()
                         result.success(true)
                     }
@@ -922,7 +1007,7 @@ class NativeChatActivity : FlutterActivity() {
         return mapOf(
             "webUrl" to webUrl,
             "available" to (hostSnapshot?.available == true),
-            "state" to (hostSnapshot?.state?.let { it::class.simpleName ?: "unknown" } ?: "uninitialized"),
+            "state" to (hostSnapshot?.state?.diagnosticState() ?: "uninitialized"),
             "runtimeMode" to currentRuntimeWire(),
             "runtimeResolved" to app.dsh.mobile.engine.EngineModeSelector.resolved,
             "runtimeReason" to app.dsh.mobile.engine.EngineModeSelector.lastReason,
@@ -942,7 +1027,8 @@ class NativeChatActivity : FlutterActivity() {
             val option = linuxSettingsOption(id, active, env)
             val status = runCatching { env.status(option) }.getOrNull()
             val deployed = status?.state == LinuxEnvironmentManager.State.READY
-            val state = if (deployed && launcher.missingRuntimeDependency(option) != null) {
+            val reason = if (deployed) launcher.missingRuntimeDependency(option) else null
+            val state = if (reason != null) {
                 "incomplete"
             } else {
                 status?.state?.name?.lowercase() ?: "unknown"
@@ -953,6 +1039,7 @@ class NativeChatActivity : FlutterActivity() {
                 "version" to option.versionLabel,
                 "state" to state,
                 "deployed" to deployed,
+                "reason" to reason.orEmpty(),
             )
         }
         val host = supervisorOrNull()?.nativeHostSnapshot()
@@ -1068,30 +1155,11 @@ class NativeChatActivity : FlutterActivity() {
         if (initial is LinuxEngineLauncher.Readiness.Ready) return
         val runner = EngineConfig.deployLinuxRunner(this)
         check(runner != null && EngineConfig.isFixedBaseLinuxRunner(runner)) { "Linux runner unavailable" }
-        val alreadyDeployed = env.status(target).state == LinuxEnvironmentManager.State.READY
+        check(!env.runtimeInUse(target)) { "Linux runtime in use" }
         val deployed = env.ensureDeployed(target, onPhase = { reportPhase(it.wire) })
         check(deployed.state == LinuxEnvironmentManager.State.READY) { deployed.detail }
         reportPhase("preparing")
-        if (alreadyDeployed) env.ensureBootstrapPackages(target, retryMissingBase = true)
-        if (!launcher.hasNode(target)) {
-            when (target.nodeStrategy) {
-                LinuxRootfsCatalog.NodeStrategy.OFFICIAL_TARBALL -> {
-                    check(env.installNodeTarball(target)) { "Node installation failed" }
-                }
-                LinuxRootfsCatalog.NodeStrategy.APK_PACKAGE -> {
-                    val result = LinuxPkgLock.withLock {
-                        LinuxContainerRunner.get(this).run(
-                            "/sbin/apk",
-                            listOf("add", "--no-progress", "--no-chown", "nodejs"),
-                            timeoutMs = 600_000L,
-                            skipReady = true,
-                            option = target,
-                        )
-                    }
-                    check(launcher.hasNode(target)) { "Node installation failed (${result.exitCode})" }
-                }
-            }
-        }
+        check(env.repairRuntimeDependencies(target)) { "Linux dependencies incomplete" }
         reportPhase("checking")
         check(launcher.readiness(target) is LinuxEngineLauncher.Readiness.Ready) { "Linux environment incomplete" }
     }
@@ -1222,12 +1290,52 @@ class NativeChatActivity : FlutterActivity() {
         openWebFallback()
     }
 
-    /**
-     * 切回 Web 主界面，并把当前会话一并交回去。
-     *
-     * 主界面收到后会让 Web 的同一份会话真实打开（不是刷新到最近会话）；
-     * 没有会话标识时不带 extra，另一个方向也不会因此猜一个。
-     */
+    private fun panelRequest(id: String?, result: MethodChannel.Result) {
+        val host = MainActivity.panelHost(taskId)
+        val session = sessionId
+        fun current() = !settingsEntry && !isFinishing && !isDestroyed && returnsToWeb() &&
+            MainActivity.panelHost(taskId) === host && liveChat?.get() === this &&
+            (id == null || (session != null && session == sessionId && hasWindowFocus()))
+        if (host == null || !current()) {
+            result.success(if (id == null) emptyList<Any>() else false)
+            return
+        }
+        host.requestPanel(id, session, ::current) { value ->
+            result.success(value)
+            if (value == true) {
+                // Temporary release path: the host WebView already selected the
+                // real plugin panel, so return to it instead of leaving a second
+                // partial panel implementation mounted in the native chat. Do
+                // not publish the session result: that would navigate away from
+                // the panel just selected in the existing WebView.
+                returnToWebPluginPanel()
+            }
+        }
+    }
+
+    internal fun openRemoteHub(page: String) {
+        val destination = Intent().putExtra(MainActivity.EXTRA_HUB_PAGE, page)
+        if (returnsToWeb()) {
+            setResult(RESULT_OK, destination)
+            finish()
+        } else {
+            startActivity(destination.setClass(this, MainActivity::class.java)
+                .setAction(MainActivity.ACTION_OPEN_REMOTE_HUB)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
+    }
+
+    /** Return to the selected plugin panel without replaying the native session handoff. */
+    private fun returnToWebPluginPanel() {
+        if (returnsToWeb()) {
+            setResult(RESULT_CANCELED)
+            finish()
+        } else {
+            openWebFallback()
+        }
+    }
+
+    /** 切回 Web 主界面，并把当前会话一并交回去。 */
     private fun openWebFallback() {
         if (returnsToWeb()) {
             publishSessionResult()

@@ -1,6 +1,9 @@
 package app.dsh.mobile
 
 import app.dsh.mobile.engine.LanWebProxy
+import app.dsh.mobile.engine.EngineConfig
+import app.dsh.mobile.engine.ProfilePluginProvisioner
+import app.dsh.mobile.engine.RemoteHubStatus
 import app.dsh.mobile.engine.RemoteAccess
 import app.dsh.mobile.engine.RemoteAccessServer
 import app.dsh.mobile.engine.RuntimeDownloadConfig
@@ -21,6 +24,10 @@ internal class NativeConnectionSettings(private val activity: NativeChatActivity
     fun handle(call: MethodCall, result: MethodChannel.Result): Boolean {
         val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any?>()
         val operation: () -> Any? = when (call.method) {
+            "connectionSettingsRemoteHubStatus" -> { { RemoteHubStatus.read(context) } }
+            "connectionSettingsRemoteHubSet" -> { { setHub(enabled(args)) } }
+            "connectionSettingsRemoteHubOpen" -> { { openHub(args["page"] as? String) } }
+            "connectionSettingsRemoteHubSetup" -> ::showHubGuide
             "connectionSettingsStatus" -> ::sharingStatus
             "connectionSettingsSetLan" -> { { setLan(enabled(args), args) } }
             "connectionSettingsTakeLanCode" -> ::takeLanCode
@@ -54,7 +61,77 @@ internal class NativeConnectionSettings(private val activity: NativeChatActivity
         synchronized(pairingLock) { foreground = !closed }
     }
 
+    private fun setHub(on: Boolean): Map<String, Any> {
+        synchronized(pairingLock) { if (!foreground) fail("connection_settings_unavailable") }
+        if (on && RemoteHubStatus.read(context)["blocked"] == true) fail("remote_hub_blocked")
+        ProfilePluginProvisioner.requestRemoteHubEnabled(context, on)
+        (context as DshApp).supervisor.restart()
+        return RemoteHubStatus.read(context)
+    }
+
+    private fun openHub(page: String?): Boolean {
+        if (page != "devices" && page != "account") fail("invalid_arguments")
+        val status = RemoteHubStatus.read(context)
+        if (status["running"] != true || status["enabled"] != true || status["pending"] == true) return false
+        synchronized(pairingLock) { if (!foreground) return false }
+        activity.runOnUiThread {
+            if (foreground && !activity.isFinishing) activity.openRemoteHub(page)
+        }
+        return true
+    }
+
+    private fun showHubGuide(): Boolean {
+        val initial = java.io.File(EngineConfig.dshHome(context), "remote-hub/initial-password")
+        val available = initial.isFile && initial.length() in 1..256 && RemoteHubStatus.read(context)["running"] == true
+        activity.runOnUiThread {
+            if (!foreground || activity.isFinishing) return@runOnUiThread
+            // 项目统一的玻璃弹窗（之前是系统默认 AlertDialog，在 Flutter 设置页上显得突兀）。
+            val guide = app.dsh.mobile.ui.DshDialog(activity)
+                .title(R.string.remote_hub_title)
+                .message(R.string.remote_hub_guide)
+                .positive(R.string.ob_got_it)
+            if (available) guide.neutral(R.string.remote_hub_initial) {
+                // Keep bootstrap credentials out of the Flutter channel, WebView and logs.
+                io.execute {
+                    val password = runCatching {
+                        check(initial.canonicalFile == initial.absoluteFile && initial.length() in 1..256)
+                        initial.readText().trim()
+                    }.getOrNull()
+                    activity.runOnUiThread {
+                        if (!foreground || activity.isFinishing || password.isNullOrEmpty()) return@runOnUiThread
+                        // 密码仍可选中复制；FLAG_SECURE 防截屏 / 录屏 —— 两者都保留。
+                        val value = com.google.android.material.textview.MaterialTextView(activity).apply {
+                            text = "admin\n$password"
+                            setTextIsSelectable(true)
+                            setTextAppearance(
+                                android.util.TypedValue().also {
+                                    activity.theme.resolveAttribute(
+                                        com.google.android.material.R.attr.textAppearanceBodyLarge, it, true,
+                                    )
+                                }.resourceId,
+                            )
+                        }
+                        val prompt = app.dsh.mobile.ui.DshDialog(activity)
+                            .title(R.string.remote_hub_initial)
+                            .body(value)
+                            .positive(R.string.ob_got_it)
+                            .create()
+                        prompt.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                        prompt.show()
+                        passwordDialog = prompt
+                        prompt.setOnDismissListener { passwordDialog = null }
+                    }
+                }
+            }
+            guide.show()
+        }
+        return true
+    }
+
+    private var passwordDialog: android.app.Dialog? = null
+
     fun onPause() {
+        passwordDialog?.dismiss()
         synchronized(pairingLock) {
             foreground = false
             closePairing()

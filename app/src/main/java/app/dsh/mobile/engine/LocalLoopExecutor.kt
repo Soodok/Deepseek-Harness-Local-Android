@@ -232,6 +232,7 @@ object LocalLoopExecutor {
             // v1.6.33：每步之前来一段不均匀的思考停顿。本地闭环的间隔原本整齐得像
             // 节拍器（每步 1.7s 上下），这是比轨迹更便宜的一类特征。
             // 用户明确说过「不用考虑每步变慢，AI 思考和给出动作本身就慢」，故默认开。
+            app.dsh.mobile.StatusOverlay.stepProgress(i, steps.length(), step.optJSONObject("action")?.optString("type").orEmpty())
             if (humanPace) HumanPace.pause(HumanPace.stepPauseMs())
             val r = try {
                 runStep(ctx, svc, id, step, collected, planDebug, useScreenEvents, waitSliceMs)
@@ -267,11 +268,14 @@ object LocalLoopExecutor {
         val totalMs = nowMs() - t0
         // continue 只是允许后续执行，不是该失败已解决；失败/等待让出的计划不能存为成功记忆。
         val success = !anyFailed && !yielded && failedAt == null
+        val verified = success && ActionFeedback.loopVerified(stepReports)
 
         // ---- 记忆写入/标记（v1.2.125）：成功存决策（云端给的），复用失败计数淘汰 ----
         if (useMemory && memoryFp != null) {
             runCatching {
-                if (success) {
+                if (success && !verified) {
+                    memoryInfo?.put("result", "unverified")
+                } else if (verified) {
                     if (memoryEntry != null) {
                         SceneMemory.markHit(ctx, memoryEntry!!)
                         memoryInfo?.put("result", "hit-confirmed")
@@ -302,6 +306,7 @@ object LocalLoopExecutor {
 
         return JSONObject().apply {
             put("ok", success)
+            put("verified", verified)
             put("goal", goal)
             put("escalated", escalated)
             if (yielded) put("yielded", true)
@@ -443,6 +448,7 @@ object LocalLoopExecutor {
                     if (desc.isNotBlank()) put("desc", desc)
                     put("status", "ok")
                     put("optimisticPass", true)
+                    put("verified", false)
                     put("attempts", attempt + 1)
                     put("via", lastVia).put("score", lastScore)
                     if (lastPickText.isNotBlank()) put("picked", lastPickText)
@@ -458,6 +464,7 @@ object LocalLoopExecutor {
                     put("id", id)
                     if (desc.isNotBlank()) put("desc", desc)
                     put("status", "ok")
+                    put("verified", v.how.isNotBlank() && v.how != "none" && !v.how.startsWith("frameChanged"))
                     put("attempts", attempt + 1)
                     put("via", lastVia).put("score", lastScore)
                     if (lastPickText.isNotBlank()) put("picked", lastPickText)

@@ -74,10 +74,10 @@ object LanAccessDialog {
             setPadding(0, dp(ctx, 16), 0, 0)
         })
 
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx)
-            .setTitle(R.string.lan_dialog_title)
-            .setView(box)
-            .setPositiveButton(android.R.string.ok, null)
+        app.dsh.mobile.ui.DshDialog(ctx)
+            .title(R.string.lan_dialog_title)
+            .body(box)
+            .positive(R.string.ob_got_it)
             .show()
     }
 

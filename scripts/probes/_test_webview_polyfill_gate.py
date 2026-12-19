@@ -104,7 +104,11 @@ def run_gate(index_html: str, src_block: str = block) -> tuple[bool, str]:
     """执行校验段原件，poly 绑定为传入的 index.html 文本。"""
     # 校验段第一行是 poly = text(".../index.html")，这里给 text 一个桩，
     # 让它返回被测 html —— 跑的是**脚本原件**，不是重写的一份。
-    ns = {"text": lambda _name: index_html, "__name__": "__gate__"}
+    # 校验段现在还会扫前端 assets（[capability-coverage]），所以桩里也要给 z；
+    # 只喂 index.html 时 frontendText 为空 → 不额外要求任何 API，保持本节原语义。
+    ns = {"text": lambda _name: index_html,
+          "z": FakeZip({INDEX: index_html}),
+          "__name__": "__gate__"}
     try:
         exec(compile(src_block, "<gate>", "exec"), ns)  # noqa: S102 —— 跑的就是被测代码
         return True, ""
@@ -112,17 +116,43 @@ def run_gate(index_html: str, src_block: str = block) -> tuple[bool, str]:
         return False, str(e)
 
 
-# 校验点断言的是「定义动作」而不是 API 名字（2026-12-07 假绿教训）：
-# 夹具必须带 def(...) 定义标记，否则即使版本正确也会被判「缺能力标记」。
-_DEFS = ("def(AbortSignal.prototype, 'throwIfAborted', function(){});"
-         "def(AbortSignal, 'any', function(){});"
-         "def(Promise, 'withResolvers', function(){});"
-         "function throwIfAborted(){} /* AbortSignal.any Promise.withResolvers */")
-V4 = '<html><!-- [dsh-android] legacy-webview polyfill v4 --><script>' + _DEFS + '</script></html>'
-V5 = '<html><!-- [dsh-android] legacy-webview polyfill v5 --><script>' + _DEFS + '</script></html>'
-V9 = V5.replace("polyfill v5", "polyfill v99")
+# 夹具必须给**定义原文**（def(...)）：校验段断言的是定义动作而不是名字，
+# 因为 polyfill 顶部的版本注释里也写着这些 API 名（2026-12-07 假绿教训）。
+DEFS = (
+    "def(AbortSignal.prototype, 'throwIfAborted', function () {});",
+    "def(AbortSignal, 'any', function (s) {});",
+    "def(Promise, 'withResolvers', function () {});",
+)
+
+
+def _fixture(version, defs):
+    note = "<!-- v%d: + %s -->" % (version, " ".join(defs))
+    return ("<html><!-- [dsh-android] legacy-webview polyfill v%d -->%s"
+            "<script>%s</script></html>") % (version, note, " ".join(defs))
+
+
+INDEX = "lib/node_modules/@deepseek-ai/dsh-web-frontend/dist/index.html"
+
+
+class FakeZip(object):
+    """校验段用到的两面：namelist / read（[capability-coverage] 扫前端 assets）。"""
+
+    def __init__(self, entries):
+        self._entries = dict(entries)
+
+    def namelist(self):
+        return list(self._entries.keys())
+
+    def read(self, name):
+        data = self._entries[name]
+        return data if isinstance(data, bytes) else data.encode("utf-8")
+
+
+V4 = _fixture(4, DEFS)
+V5 = _fixture(5, DEFS)
+V9 = _fixture(99, DEFS)
 NONE = "<html><script>console.log(1)</script></html>"
-WEAK = '<html><!-- [dsh-android] legacy-webview polyfill v5 --><script>function throwIfAborted(){}</script></html>'
+WEAK = _fixture(5, (DEFS[0],))
 
 for label, html, want in [
     ("v4 产物应通过（兼容老 runtime）", V4, True),
@@ -136,10 +166,11 @@ for label, html, want in [
 
 
 print("\n=== C. 自反证：改回写死 v4 后，v5 必须变红 ===")
+# 变异只保留「写死版本号」这一个语义：整段（core + capability-coverage）换成
+# 一句版本字面量断言。这样 V4 应当通过、V5 应当失败 —— 差异只来自版本号。
 hardcoded = re.sub(
     r'import re as _re\n.*?print\(f"verify: webview polyfill v\{m\.group\(1\)\}"\)',
-    'need = ["legacy-webview polyfill v4", "throwIfAborted", "AbortSignal.any", "Promise.withResolvers"]\n'
-    'if any(n not in poly for n in need):\n'
+    'if "legacy-webview polyfill v4" not in poly:\n'
     '    raise SystemExit("runtime lacks WebView polyfill v4")',
     block,
     flags=re.S,

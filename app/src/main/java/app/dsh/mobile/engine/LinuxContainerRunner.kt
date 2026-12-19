@@ -288,6 +288,14 @@ class LinuxContainerRunner(private val ctx: Context) {
             val i = kv.indexOf('=')
             if (i > 0) e[kv.substring(0, i)] = kv.substring(i + 1)
         }
+        // ★每次执行带一个唯一标记，超时清理时按它回收整棵进程树。
+        //   Android 的 /proc/<pid>/task/<pid>/children 不存在（app uid 实测 ENOENT），
+        //   而且 loader 会自我重执行、guest 再 fork 子进程，父进程死后子进程被 init
+        //   收养（PPID=1），仅靠 destroy() 或父子链都杀不干净 —— 孤儿会继续占端口。
+        //   标记经环境变量写进 /proc/<pid>/environ，子孙（不同 libc 都保留未知变量）
+        //   都会继承；清理时扫描 /proc 按标记精确回收，不会误伤并发的其它容器。
+        val execId = "dshx-" + android.os.Process.myPid() + "-" + execSeq.incrementAndGet()
+        e["DSH_EXEC_ID"] = execId
         if (workdir != null) {
             // 宿主要能看到这个目录才能真正设 cwd：rootfs 内路径 → 宿主路径
             val hostDir = File(rootfs, workdir.trimStart('/'))
@@ -372,7 +380,7 @@ class LinuxContainerRunner(private val ctx: Context) {
             // 强杀整棵进程树：容器的 execve 会 fork 子进程（自我重执行 + guest 子进程），
             // 只 kill 父进程会留下孤儿抱住 PTY/端口（实测 proot 残留占端口导致
             // EADDRINUSE，下一轮直接失败）
-            killTree(proc)
+            killTree(proc, execId)
             tIn?.join(500)
             tOut.join(1000)
             tErr.join(1000)
@@ -386,20 +394,98 @@ class LinuxContainerRunner(private val ctx: Context) {
         return Result(proc.exitValue(), outSb.toString(), errSb.toString())
     }
 
-    /** 递归杀进程树（先 TERM 后 KILL） */
-    private fun killTree(proc: Process) {
-        val pid = pidOf(proc)
+    /**
+     * 杀整棵进程树（先 TERM 后 KILL）。
+     *
+     * 不能依赖 /proc/<pid>/task/<pid>/children —— Android 上不存在该文件，旧实现
+     * 所以永远只杀了直接子进程。这里改两条腿：
+     *   1. 杀之前按 /proc/<pid>/stat 的 PPID 快照递归收子孙（父死前它们还挂在树上）；
+     *   2. 额外按 DSH_EXEC_ID 扫描 /proc/<pid>/environ，回收已被 init 收养的孤儿。
+     *   注意：Kotlin 的块注释可嵌套，注释里不能写带星号的 proc 路径，
+     *   上面两行因此必须用 <pid> 而不是星号通配。
+     * TERM 给 300ms 优雅退出，存活者 SIGKILL；返回前等一拍，确保端口已释放。
+     */
+    private fun killTree(proc: Process, execId: String) {
+        val root = pidOf(proc)
+        val victims = LinkedHashSet<Int>()
+        if (root != null) {
+            victims += root
+            descendantsOf(root, victims)
+        }
+        victims += taggedProcesses(execId)
+        victims.remove(android.os.Process.myPid())
         runCatching { proc.destroy() }
-        if (pid != null) {
-            runCatching {
-                File("/proc/$pid/task/$pid/children").takeIf { it.isFile }?.readText()?.split(' ')?.forEach { c ->
-                    c.trim().toIntOrNull()?.let { cp ->
-                        runCatching { android.os.Process.killProcess(cp) }
-                    }
-                }
+        for (p in victims) sendSignal(p, 15 /*SIGTERM*/)
+        waitGone(victims, 300)
+        val rest = LinkedHashSet<Int>()
+        rest += victims.filter { isAlive(it) }
+        rest += taggedProcesses(execId)
+        rest.remove(android.os.Process.myPid())
+        for (p in rest) if (isAlive(p)) sendSignal(p, 9 /*SIGKILL*/)
+        runCatching { proc.destroyForcibly() }
+        waitGone(rest, 300)
+    }
+
+    /** TERM/KILL 用：API 27 起有 sendSignal；旧系统退回 killProcess（SIGKILL）。 */
+    private fun sendSignal(pid: Int, sig: Int) {
+        if (pid <= 1 || pid == android.os.Process.myPid()) return
+        if (android.os.Build.VERSION.SDK_INT >= 27) {
+            runCatching { android.os.Process.sendSignal(pid, sig) }
+        } else {
+            runCatching { android.os.Process.killProcess(pid) }
+        }
+    }
+
+    private fun waitGone(pids: Collection<Int>, ms: Long) {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end && pids.any { isAlive(it) }) {
+            runCatching { Thread.sleep(20) }
+        }
+    }
+
+    /** 进程还活着（僵尸算已死：它不会占端口/句柄） */
+    private fun isAlive(pid: Int): Boolean {
+        val st = runCatching { File("/proc/$pid/stat").readText() }.getOrNull() ?: return false
+        val state = st.substringAfterLast(") ").trim().firstOrNull() ?: return false
+        return state != 'Z' && state != 'X' && state != 'x'
+    }
+
+    /** 按 PPID 快照递归收集 pid 的全部子孙 */
+    private fun descendantsOf(root: Int, out: MutableSet<Int>) {
+        val children = HashMap<Int, MutableList<Int>>()
+        val dirs = runCatching { File("/proc").listFiles() }.getOrNull() ?: return
+        for (d in dirs) {
+            val pid = d.name.toIntOrNull() ?: continue
+            if (pid <= 1) continue
+            val ppid = runCatching {
+                File(d, "stat").readText().substringAfterLast(") ", "")
+                    .trim().split(' ').getOrNull(1)?.toIntOrNull()
+            }.getOrNull() ?: continue
+            children.getOrPut(ppid) { ArrayList() }.add(pid)
+        }
+        val queue = ArrayDeque<Int>()
+        queue.add(root)
+        while (queue.isNotEmpty()) {
+            for (c in children[queue.removeFirst()].orEmpty()) {
+                if (out.add(c)) queue.add(c)
             }
         }
-        runCatching { proc.destroyForcibly() }
+    }
+
+    /** 扫描 /proc，返回环境里带 DSH_EXEC_ID=<execId> 的进程（本次执行的后代/孤儿） */
+    private fun taggedProcesses(execId: String): List<Int> {
+        val needle = "DSH_EXEC_ID=$execId"
+        val dirs = runCatching { File("/proc").listFiles() }.getOrNull() ?: return emptyList()
+        val hits = ArrayList<Int>()
+        for (d in dirs) {
+            val pid = d.name.toIntOrNull() ?: continue
+            if (pid <= 1 || pid == android.os.Process.myPid()) continue
+            val env = runCatching {
+                File(d, "environ").readBytes().toString(Charsets.UTF_8)
+            }.getOrNull() ?: continue
+            if (env.split('\u0000').any { it == needle }) hits.add(pid)
+        }
+        return hits
     }
 
     private fun pidOf(proc: Process): Int? = runCatching {
@@ -456,6 +542,9 @@ class LinuxContainerRunner(private val ctx: Context) {
     companion object {
         private const val TAG = "LinuxRunner"
 
+        /** killTree 按 DSH_EXEC_ID 环境标记回收孤儿；序号只需要进程内唯一。 */
+        private val execSeq = java.util.concurrent.atomic.AtomicLong(0L)
+
         /** 换行符常量，避免字符串转义被改代码时误伤。 */
         private const val NL = "\n"
 
@@ -482,7 +571,7 @@ class LinuxContainerRunner(private val ctx: Context) {
          * 不影响其它命令解析。
          */
         private const val CONTAINER_PATH =
-            "/eng/linux-bin:/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            "/eng/linux-bin:/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games"
 
         /**
          * 这个环境变量的值是不是**宿主的** Android 路径。

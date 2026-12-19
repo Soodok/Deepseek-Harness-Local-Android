@@ -105,6 +105,23 @@ window.__ModuleLoader__.load({
      */
     var FORCE_AFTER_MS = 10000;
 
+    /**
+     * 「页面还在动」的判定窗口（毫秒）。
+     *
+     * 见文件头「流式回答被自己掐断」一节：强制重连会 abort 正在飞的那条请求。
+     * 只要聊天流在最近这个窗口内发生过 DOM 变化，就认为 AI 正在输出，先别动手。
+     */
+    var STREAM_IDLE_MS = 1200;
+
+    /**
+     * 推迟重连的上限（毫秒）。
+     *
+     * 不能为了躲流式就永远不重连：真半开的连接也会让页面看起来「一动不动」，
+     * 但反过来，一条极长的回答可能连续输出几十秒。折中：最多等这么久，
+     * 到点无论页面在不在动都重连一次（用户至少能看到「恢复连接」的效果）。
+     */
+    var STREAM_WAIT_MAX_MS = 30000;
+
     /** 最近一次变为不可见的时刻（`Date.now()`；0 表示没记录）。 */
     var hiddenAt = 0;
 
@@ -158,6 +175,44 @@ window.__ModuleLoader__.load({
       /** 最近一次决策的来源与结果，供诊断接口读。 */
       var lastDecision = null;
 
+      /** 最近一次「聊天流发生 DOM 变化」的时刻（0 = 从没动过）。 */
+      var lastStreamActivityAt = 0;
+
+      /** 本轮推迟是从什么时候开始的（0 = 没在推迟）。 */
+      var deferSince = 0;
+
+
+      /** 流式观察器（只盯聊天流容器，不做全量扫描）。 */
+      var streamObserver = null;
+
+      /**
+       * 盯住聊天流的 DOM 变化。
+       *
+       * 为什么用 DOM 而不是「连接状态」：半开连接与正在流式在 state 上完全一样
+       * （都是 connected），唯一区别是**解冻后引擎还会不会继续推内容** ——
+       * 推内容就必然改 DOM。这是两者唯一可靠的判别面。
+       *
+       * 只 observe 聊天流这一个容器（childList + characterData + subtree），
+       * 不遍历、不 querySelector，回调里只写一个时间戳。
+       */
+      function watchStream() {
+        if (streamObserver !== null) return;
+        var flow = document.querySelector('[data-slot="conversation.chat.flow"]');
+        if (flow === null) return;
+        try {
+          streamObserver = new MutationObserver(function () {
+            lastStreamActivityAt = Date.now();
+          });
+          streamObserver.observe(flow, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+          });
+        } catch (e) {
+          streamObserver = null;
+        }
+      }
+
       /**
        * 检查并（必要时）重连。幂等，可被任意次数调用。
        *
@@ -179,6 +234,41 @@ window.__ModuleLoader__.load({
         }
 
         if (force) {
+          // ★ 2026-12-11 反馈 c8e4156ee688：「AI 回的字数太长就会直接消失掉」。
+          //
+          // 强制重连等价于用户手动点「恢复连接」，而 reconnect() 的第一件实事是
+          // `this.current?.abort(MANUAL_RECONNECT)` —— 正在流式的那条请求会被掐断，
+          // 前端只剩「已思考」，正文一个字都不剩。回答越长、流式越久，越容易中。
+          //
+          // 半开连接与正在流式在连接状态上无法区分（都是 connected），
+          // 但「页面还在不在动」可以：引擎解冻后继续推 token 就一定会改 DOM。
+          // 所以页面上还有新鲜变化时先等一等，安静下来再重连。
+          watchStream();
+          var movedRecently = lastStreamActivityAt !== 0 &&
+            Date.now() - lastStreamActivityAt < STREAM_IDLE_MS;
+
+          // 第一拍（刚解冻）：此刻「有没有动」不可信 —— 第一个 token 可能还没到。
+          // 统一先等一个观察窗口，到点再判断。deferSince 记这一轮的起点。
+          if (deferSince === 0) {
+            deferSince = Date.now();
+            lastDecision = { why: why, reason: "deferred-streaming", at: Date.now() };
+            setTimeout(function () {
+              void checkAndReconnect(why + "+deferred", true);
+            }, STREAM_IDLE_MS);
+            return Promise.resolve();
+          }
+
+          // 第二拍及以后（why 带 "+deferred"）：窗口内确实有新内容 → AI 还在输出，继续等。
+          if (movedRecently && Date.now() - deferSince < STREAM_WAIT_MAX_MS) {
+            lastDecision = { why: why, reason: "deferred-streaming", at: Date.now() };
+            setTimeout(function () {
+              void checkAndReconnect(why + "+deferred", true);
+            }, STREAM_IDLE_MS);
+            return Promise.resolve();
+          }
+
+          // 窗口内没有任何新内容 → 页面确实安静，这就是半开连接的形态 → 重连。
+          deferSince = 0;
           // 长时后台：连接不可信，直接换（等价于用户手动点「恢复连接」）。
           doReconnect("forced");
           return Promise.resolve();
@@ -269,6 +359,15 @@ window.__ModuleLoader__.load({
         if (e && e.persisted) void checkAndReconnect("pageshow", true);
       }
 
+      // 会话页可能还没渲染出来；先试一次，再用轻量轮询补挂（不扫全树）。
+      watchStream();
+      if (streamObserver === null) {
+        var watchTimer = setInterval(function () {
+          watchStream();
+          if (streamObserver !== null) clearInterval(watchTimer);
+        }, 1000);
+      }
+
       document.addEventListener("visibilitychange", onVisibility);
       window.addEventListener("pageshow", onPageShow);
 
@@ -276,6 +375,11 @@ window.__ModuleLoader__.load({
         return function () {
           handoffActive = false;
           if (window.__dshOpenNativeSession === openNativeSession) delete window.__dshOpenNativeSession;
+          if (watchTimer != null) clearInterval(watchTimer);
+          if (streamObserver !== null) {
+            streamObserver.disconnect();
+            streamObserver = null;
+          }
           document.removeEventListener("visibilitychange", onVisibility);
           window.removeEventListener("pageshow", onPageShow);
           if (window.__dshResume) delete window.__dshResume;

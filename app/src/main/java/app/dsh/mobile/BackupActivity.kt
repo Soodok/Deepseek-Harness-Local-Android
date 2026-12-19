@@ -77,28 +77,6 @@ class BackupActivity : ThemedActivity() {
         // 还没有配置文件（引擎没启动过）：行先显示为不可用态，点了弹窗说明原因
         SettingUi.setRowAvailable(findViewById(R.id.rowConfigFiles), configCandidates().isNotEmpty())
 
-        // —— 官方 chat 导出包导入（v1.6.0-beta.17）：开关 + 重启提示 ——
-        // 这个开关只决定引擎启动时是否多挂一层 patch（见 ChatImportLayer），
-        // 改完当场重写层文件，让「重启引擎」拿到的是新状态；引擎在跑时不重启不生效。
-        val swChatImport = findViewById<MaterialSwitch>(R.id.swChatImport)
-        val runtimeHasPlugin = java.io.File(EngineConfig.engineRoot(this), ChatImportLayer.PLUGIN_ENTRY).isFile
-        swChatImport.isChecked = DshApp.chatImportEnabled(this) && runtimeHasPlugin
-        // 运行时没带这个包时拨不动：开关能点亮但能力不存在，比灰着更误导。
-        swChatImport.isEnabled = runtimeHasPlugin
-        swChatImport.setOnCheckedChangeListener { _, checked ->
-            DshApp.setChatImportEnabled(this, checked)
-            runCatching { EngineConfig.ensureChatImportLayer(this) }
-            md3Dialog()
-                .setTitle(R.string.setting_chat_import)
-                .setMessage(R.string.setting_chat_import_restart_hint)
-                .setPositiveButton(R.string.action_restart_now) { _, _ ->
-                    (application as app.dsh.mobile.DshApp).supervisor.restart()
-                    Toast.makeText(this, getString(R.string.engine_restarting), Toast.LENGTH_SHORT).show()
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
-        }
-
         // —— 对话恢复（v1.4.4）：扫描未登记进工作区的会话，确认后登记回去 ——
         val recoverSub = findViewById<TextView>(R.id.txtRecoverSub)
         findViewById<LinearLayout>(R.id.rowRecoverChats).setOnClickListener {
@@ -116,10 +94,10 @@ class BackupActivity : ThemedActivity() {
                         recoverSub.text = getString(R.string.recover_none)
                         return@runOnUiThread
                     }
-                    com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                        .setTitle(R.string.setting_recover_chats)
-                        .setMessage(getString(R.string.recover_confirm, result.orphans.size))
-                        .setPositiveButton(R.string.recover_confirm_yes) { _, _ ->
+                    app.dsh.mobile.ui.DshDialog(this)
+                        .title(R.string.setting_recover_chats)
+                        .message(getString(R.string.recover_confirm, result.orphans.size))
+                        .positive(R.string.recover_confirm_yes) {
                             recoverSub.text = getString(R.string.recover_scanning)
                             Thread({
                                 // ⚠️ v1.4.7（用户实测反馈，关键）：**必须先把引擎停掉**。
@@ -151,7 +129,7 @@ class BackupActivity : ThemedActivity() {
                                 }
                             }, "chat-recover-write").start()
                         }
-                        .setNegativeButton(android.R.string.cancel, null)
+                        .negative(R.string.action_cancel)
                         .show()
                 }
             }, "chat-recover-scan").start()
@@ -161,8 +139,45 @@ class BackupActivity : ThemedActivity() {
     /** 回到本页时重新对齐朝向：外观页可能刚改过开关/偏好。 */
     override fun onResume() {
         super.onResume()
+        refreshChatImport()
         // 从外观页返回时偏好可能已变（开关/朝向），重新对齐一次；值未变时是空操作
         OrientationPrefs.applyToSettingsPage(this)
+    }
+
+    private fun refreshChatImport() {
+        val mode = ChatImportLayer.detect(EngineConfig.engineRoot(this))
+        val runtimeHasPlugin = mode != ChatImportLayer.Mode.MISSING
+        val row = findViewById<LinearLayout>(R.id.rowChatImport)
+        val swChatImport = findViewById<MaterialSwitch>(R.id.swChatImport)
+        // 从升级页返回时同步控件，不改写用户偏好，也不触发重启对话框。
+        swChatImport.setOnCheckedChangeListener(null)
+        swChatImport.isChecked = runtimeHasPlugin && DshApp.chatImportEnabled(this)
+        swChatImport.isEnabled = runtimeHasPlugin
+        swChatImport.visibility = if (runtimeHasPlugin) android.view.View.VISIBLE else android.view.View.GONE
+        findViewById<ImageView>(R.id.chatImportUpgrade).visibility =
+            if (runtimeHasPlugin) android.view.View.GONE else android.view.View.VISIBLE
+        findViewById<TextView>(R.id.txtChatImportSub).setText(when (mode) {
+            ChatImportLayer.Mode.MISSING -> R.string.setting_chat_import_update
+            ChatImportLayer.Mode.OPTIONAL -> R.string.setting_chat_import_sub
+            ChatImportLayer.Mode.BUNDLED -> R.string.setting_chat_import_general
+        })
+        row.setOnClickListener {
+            if (runtimeHasPlugin) swChatImport.toggle()
+            else startActivity(Intent(this, UpdateSettingsActivity::class.java))
+        }
+        swChatImport.setOnCheckedChangeListener { _, checked ->
+            DshApp.setChatImportEnabled(this, checked)
+            runCatching { EngineConfig.ensureChatImportLayer(this) }
+            app.dsh.mobile.ui.DshDialog(this@BackupActivity)
+                .title(R.string.setting_chat_import)
+                .message(R.string.setting_chat_import_restart_hint)
+                .positive(R.string.action_restart_now) {
+                    (application as DshApp).supervisor.restart()
+                    notice(getString(R.string.engine_restarting))
+                }
+                .negative(R.string.action_cancel)
+                .show()
+        }
     }
 
     /**
@@ -199,7 +214,7 @@ class BackupActivity : ThemedActivity() {
                 .icon(R.drawable.ic_note)
                 .title(R.string.setting_config_files)
                 .message(R.string.config_files_none)
-                .positive(android.R.string.ok)
+                .positive(R.string.ob_got_it)
                 .show()
             return
         }
@@ -220,7 +235,7 @@ class BackupActivity : ThemedActivity() {
                     ).show()
                 }
             }
-            .negative(android.R.string.cancel)
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -287,13 +302,13 @@ class BackupActivity : ThemedActivity() {
                     if (restored > 0 || s.registryChanged) {
                         val body = if (restored == 0) getString(R.string.import_registry_changed)
                             else getString(R.string.import_done_body, restored)
-                        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                            .setTitle(R.string.import_done_title)
-                            .setMessage(body + details)
-                            .setPositiveButton(R.string.import_done_restart) { _, _ ->
+                        app.dsh.mobile.ui.DshDialog(this)
+                            .title(R.string.import_done_title)
+                            .message(body + details)
+                            .positive(R.string.import_done_restart) {
                                 (application as DshApp).supervisor.restart()
                             }
-                            .setNegativeButton(android.R.string.cancel, null)
+                            .negative(R.string.action_cancel)
                             .show()
                     }
                 }.onFailure { e ->
@@ -342,10 +357,10 @@ class BackupActivity : ThemedActivity() {
                         if (!s.hasRegistry) append("\n\n").append(getString(R.string.export_no_registry))
                     }
                     if (!isFinishing && !isDestroyed) {
-                        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                            .setTitle(R.string.setting_export_data)
-                            .setMessage(msg)
-                            .setPositiveButton(android.R.string.ok, null)
+                        app.dsh.mobile.ui.DshDialog(this)
+                            .title(R.string.setting_export_data)
+                            .message(msg)
+                            .positive(R.string.ob_got_it)
                             .show()
                     }
                 }.onFailure { e ->
@@ -353,10 +368,10 @@ class BackupActivity : ThemedActivity() {
                     exportSub?.text = failed
                     // 失败也弹窗：只改行内小字很容易看漏（真机实测反馈）
                     if (!isFinishing && !isDestroyed) {
-                        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                            .setTitle(R.string.setting_export_data)
-                            .setMessage(failed + "\n\n" + getString(R.string.export_log_hint))
-                            .setPositiveButton(android.R.string.ok, null)
+                        app.dsh.mobile.ui.DshDialog(this)
+                            .title(R.string.setting_export_data)
+                            .message(failed + "\n\n" + getString(R.string.export_log_hint))
+                            .positive(R.string.ob_got_it)
                             .show()
                     }
                 }

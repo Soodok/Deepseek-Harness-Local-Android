@@ -2,6 +2,7 @@ package app.dsh.mobile.engine.cap
 
 import android.content.Context
 import app.dsh.mobile.engine.CapabilityGate
+import app.dsh.mobile.engine.ChannelState
 import app.dsh.mobile.engine.Privilege
 import org.json.JSONObject
 
@@ -37,7 +38,7 @@ object ShizukuCap {
 
     fun handle(ctx: Context, obj: JSONObject): Pair<Int, String> {
         val op = obj.optString("op", "status").lowercase()
-        if (!CapabilityGate.can(ctx, CapabilityGate.SHIZUKU)) {
+        if (!CapabilityGate.enabled(ctx, CapabilityGate.SHIZUKU)) {
             return 403 to err("capability disabled", "shizuku")
         }
         return when (op) {
@@ -54,13 +55,17 @@ object ShizukuCap {
      * · 都就绪 → 可用
      */
     private fun status(ctx: Context): Pair<Int, String> {
-        val running = Privilege.shizukuServerRunning()
-        val granted = Privilege.shizukuGranted()
+        val state = ChannelState.current(ctx)
+        if (state.startsWith("probe_")) return 503 to err(state, "shizuku")
+        if (state == "disabled") return 403 to err("capability disabled", "shizuku")
+        val running = state != "offline"
+        val granted = state == "ready"
         val mode = Privilege.getMode(ctx).name
         CapabilityGate.audit(ctx, "shz.status")
         return 200 to JSONObject()
             .put("ok", true)
             .put("server_running", running)
+            .put("state", state)
             .put("granted", granted)
             .put("usable", running && granted)
             .put("priv_mode", mode)
@@ -89,21 +94,17 @@ object ShizukuCap {
         val cmd = obj.optString("cmd").trim()
         if (cmd.isEmpty()) return 400 to err("cmd is required")
         val timeout = obj.optLong("timeout_ms", DEFAULT_TIMEOUT_MS).coerceIn(1_000L, 120_000L)
-        if (!Privilege.shizukuUsable()) {
-            return 503 to err(
-                "shizuku is not usable",
-                hint = "check op=status; server must be running and this app authorised",
-            )
+        val started = System.nanoTime()
+        val state = ChannelState.current(ctx)
+        if (state == "not_authorized" || !CapabilityGate.enabled(ctx, CapabilityGate.SHIZUKU)) {
+            return 403 to err("shizuku not authorized", "shizuku")
         }
+        if (state != "ready") return 503 to err(state, "shizuku", "Command not started; check shz status")
         CapabilityGate.audit(ctx, "shz.exec")
-        val out = runCatching { Privilege.shizukuExec(ctx, cmd, timeout) }.getOrNull()
-            ?: return 500 to err("shizuku exec failed")
-        return 200 to JSONObject()
-            .put("ok", true)
-            .put("exit_ok", true)
-            .put("output", out)
-            .put("truncated", out.length >= 262_144)
-            .toString()
+        val remaining = timeout - (System.nanoTime() - started) / 1_000_000L
+        if (remaining <= 0L) return 503 to err("probe_timeout", "shizuku", "Command not started")
+        val receipt = Privilege.shizukuExecResult(ctx, cmd, remaining)
+        return 200 to receipt.json().toString()
     }
 
     private fun err(msg: String, cap: String = "", hint: String = ""): String {

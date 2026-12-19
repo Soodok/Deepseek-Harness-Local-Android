@@ -493,7 +493,12 @@ object AgentBridge {
                 }
 
                 val (status, json) = route(ctx, method, path, query, body)
-                respond(client, status, json)
+                val exit = if (method == "POST" && status == 200) when (path) {
+                    "/dev/shz" -> CommandReceipt.cliCode(json)
+                    "/wait", "/wait-text", "/batch" -> BatchContract.cliCode(json)
+                    else -> null
+                } else null
+                respond(client, status, json, exit)
             } catch (e: Exception) {
                 Log.w(TAG, "handle: ${e.message}")
                 runCatching { respond(client, 500, """{"ok":false,"error":"${e.message}"}""") }
@@ -564,7 +569,7 @@ object AgentBridge {
         "POST /input" to Route("POST") { _, _, b -> input(b) },
         "POST /scroll-find" to Route("POST") { _, _, b -> scrollFind(b) },
         "POST /scroll-center" to Route("POST") { _, _, b -> scrollCenter(b) },
-        "GET /diff" to Route("GET") { _, _, _ -> diffScreen() },
+        "GET /diff" to Route("GET") { _, q, _ -> diffScreen(parseQuery(q)["reset"] == "1") },
         "POST /idle" to Route("POST") { _, _, b -> idle(b) },
         "POST /batch" to Route("POST") { _, _, b -> batch(b) },
         "GET /interference" to Route("GET") { _, q, _ -> interference(q) },
@@ -684,7 +689,7 @@ object AgentBridge {
         // 与 /repair/apply 的分工：那条只做归因器当前列出的 9 种 FixKind（白名单常
         // 把真正需要的动作挡成 409）；这条按固定顺序跑全部步骤、不依赖先算出 cause，
         // 并且覆盖归因器够不到的静默自愈（注册表去重 / shebang / 暂存 tgz / 坏扩展）。
-        "GET /repair/full" to Route("GET") { c, q, _ -> fullRepair(c, q) },
+        "GET /repair/full" to Route("GET") { c, _, _ -> fullRepair(c, "") },
         "POST /repair/full" to Route("POST") { c, _, b -> fullRepair(c, b) },
         "GET /diag" to Route("GET") { c, _, _ -> diag(c) },
         "POST /say" to Route("POST") { c, _, b -> say(c, b) },
@@ -900,7 +905,8 @@ object AgentBridge {
         // 从这里开始，动作已经进入成功路径（taskGate 已 callStarted），
         // 必须用 try/finally 收尾 —— 中途 return（403 保护页、未知路由）
         // 不减在飞数的话，inFlight 会永远不归零，任务永远不超时。
-        var status = 0
+        val owner = if (acts) task().owner() else null
+        var feedback = ActionFeedback("error", false)
         try {
             // 保护页闸门（v1.6.20）：此前只有 /tap-ref 会检查，于是换个端点
             // （/tap、/tap-id、/gesture、/key、/input…）就能绕过安全层。
@@ -913,34 +919,27 @@ object AgentBridge {
                 val escape = path == "/key" && app.dsh.mobile.ProtectedPages.isNavigationKey(body)
                 if (!escape) {
                     val blocked = protectedPageGuard(path)
-                    if (blocked != null) return blocked
+                    if (blocked != null) {
+                        feedback = ActionFeedback("refused", false, "protected-page")
+                        return blocked
+                    }
                 }
             }
             val result = routes["$method $path"]?.handle?.invoke(ctx, query, body)
                 ?: (404 to """{"ok":false,"error":"unknown route"}""")
-            status = result.first
+            if (acts) feedback = ActionFeedback.parse(result.first, result.second)
             return result
         } finally {
-            // decision 取自真实 HTTP 状态：200=ok，409=refused（用户叫停），其余=error。
+            // HTTP 成功只代表收到了回复。
             // 用 finally 而不是直接跟在 return 后面：中途 return（保护页 403、未知路由 404）
             // 不减在飞数的话，inFlight 永远不归零 → 任务永远不超时。
             if (acts) {
-                val decision = if (status == 200) "ok" else if (status == 409) "refused" else "error"
-                taskDone(path, decision, body)
-                // 五态状态得跟着真实结果走（v1.6.27）。
-                // 只有 error 才切错误档 —— refused 是用户自己叫停或关了开关，
-                // 那不是「出错」，染红会让用户以为系统坏了。
-                when (decision) {
-                    "error" -> StatusOverlay.noteActionFailed()
-                    // v1.7.0：动作成功 ≠ 任务完成。
-                    // 旧写法每一步成功都 noteActionDone() → justFinished=true → 状态点
-                    // 刷成完成绿，一个 40 步的任务全程「任务已完成」，用户根本看不出
-                    // 它还在动。现在只有任务真的结束了才染绿，否则保持「执行中」。
-                    "ok" -> when (OverlayState.afterActionSuccess(task().snapshot().active)) {
-                        OverlayState.Kind.WORKING -> StatusOverlay.noteWorking()
-                        else -> StatusOverlay.noteActionDone()
-                    }
-                    else -> Unit
+                if (task().isCurrent(owner)) {
+                    lastActionResult = feedback
+                    taskDone(path, feedback, body)
+                    if (task().isCurrent(owner)) StatusOverlay.showOutcome(feedback, ending = path == "/memory/run")
+                } else {
+                    task().callEnded(owner)
                 }
             }
         }
@@ -1878,28 +1877,12 @@ object AgentBridge {
     private fun repairDiagnose(ctx: Context): Pair<Int, String> {
         return try {
             val app = ctx.applicationContext as app.dsh.mobile.DshApp
-            val state = runCatching { app.supervisor.state.value }.getOrNull()
+            val state = app.supervisor.state.value
             val existing = (state as? EngineSupervisor.State.Failed)?.diagnosis
 
             // 已经是 Failed 且当时算过诊断 → 直接复用（那时的日志/端口状态更贴近现场，
             // 现在再算一遍可能因为环境已变而得出不同结论，反而误导）
-            val diag = existing ?: runCatching {
-                EngineTriage.diagnose(
-                    EngineTriage.collectFacts(
-                        ctx,
-                        runSelfCheck = true,
-                        neverBooted = state !is EngineSupervisor.State.Healthy &&
-                            state !is EngineSupervisor.State.SafeMode,
-                        hasLastGoodProfile = runCatching {
-                            ProfileGuardian(ctx).hasLastGood()
-                        }.getOrDefault(false),
-                    ),
-                )
-            }.getOrNull()
-
-            if (diag == null) {
-                return 500 to """{"ok":false,"error":"diagnosis unavailable"}"""
-            }
+            val diag = EngineTriage.forState(state) { EngineTriage.collectFacts(ctx, runSelfCheck = true) }
 
             val fixes = org.json.JSONArray()
             diag.fixes.forEach { f ->
@@ -1914,7 +1897,8 @@ object AgentBridge {
 
             val body = JSONObject()
                 .put("ok", true)
-                .put("state", state?.let { it::class.simpleName }.orEmpty())
+                .put("state", state.diagnosticState())
+                .put("available", state.coldEntrySnapshot().hasLoadableUrl)
                 .put("cause", diag.cause.id)
                 .put("never_booted", diag.neverBooted)
                 .put("summary", diag.summary)
@@ -1968,15 +1952,21 @@ object AgentBridge {
                     "hint",
                     "resend with {\"confirm\":true} to actually run it; " +
                         "steps in requires_engine_stopped rewrite files the engine owns, " +
-                        "so stop the engine first or accept that they may be overwritten",
+                        "use the maintenance screen to pause a running engine safely",
                 )
             return 200 to plan.toString()
         }
-        val report = FullRepair.run(
-            ctx,
-            skipSelfCheck = obj.optBoolean("skipSelfCheck", false),
-            includeReset = obj.optBoolean("includeReset", false),
-        )
+        // Never terminate the engine that is waiting for this HTTP response.
+        val report = try {
+            FullRepair.run(
+                ctx,
+                skipSelfCheck = obj.optBoolean("skipSelfCheck", false),
+                includeReset = obj.optBoolean("includeReset", false),
+                requireAlreadyStopped = true,
+            )
+        } catch (_: EngineSupervisor.MaintenanceStopException) {
+            return 409 to """{"ok":false,"error":"engine busy; use the maintenance screen to pause and repair"}"""
+        }
         val steps = org.json.JSONArray()
         report.steps.forEach { s ->
             steps.put(
@@ -1990,7 +1980,8 @@ object AgentBridge {
             )
         }
         val out = JSONObject()
-            .put("ok", report.failed == 0)
+            .put("ok", report.successful)
+            .put("verified", report.verified)
             .put("elapsed_ms", report.elapsedMs)
             .put("fixed", report.fixed)
             .put("clean", report.clean)
@@ -2001,7 +1992,7 @@ object AgentBridge {
             .put("summary", FullRepair.summarize(report))
         report.before?.let { out.put("before_issues", it.issues) }
         report.after?.let { out.put("after_issues", it.issues) }
-        val code = if (report.failed == 0) 200 else 207
+        val code = if (report.successful) 200 else 207
         return code to out.toString()
     }
 
@@ -2042,12 +2033,8 @@ object AgentBridge {
             ?: return 400 to """{"ok":false,"error":"unknown kind: $kindName"}"""
 
         val app = ctx.applicationContext as app.dsh.mobile.DshApp
-        val state = runCatching { app.supervisor.state.value }.getOrNull()
-        val diag = (state as? EngineSupervisor.State.Failed)?.diagnosis
-            ?: runCatching {
-                EngineTriage.diagnose(EngineTriage.collectFacts(ctx))
-            }.getOrNull()
-        if (diag == null) return 500 to """{"ok":false,"error":"diagnosis unavailable"}"""
+        val state = app.supervisor.state.value
+        val diag = EngineTriage.forState(state) { EngineTriage.collectFacts(ctx, runSelfCheck = true) }
 
         val allowed = diag.fixes.firstOrNull { it.kind == kind }
             ?: return 409 to JSONObject()
@@ -2066,6 +2053,9 @@ object AgentBridge {
                 .toString()
         }
 
+        if (app.supervisor.state.value !== state) {
+            return 409 to """{"ok":false,"error":"engine changed; diagnose again"}"""
+        }
         val outcome = RepairActions.run(ctx, app.supervisor, allowed)
         val bodyOut = JSONObject()
             .put("ok", outcome.status == RepairActions.Outcome.Status.DONE)
@@ -2332,7 +2322,7 @@ document.getElementById('api').textContent = checks.map(function(c){
         "/tap", "/tap-id", "/gesture", "/key", "/input",
         "/scroll-find", "/scroll-center", "/scroll-edge",
         "/launch", "/launch-intent", "/vision/tap", "/vision/drag",
-        "/loop/run",
+        "/loop/run", "/memory/run",
         // v1.6.35：/batch 之前漏在闸门外 —— 叫停与保护页闸门都绕过它，
         // 一次批量动作可以在权限页上点下去。
         "/batch",
@@ -3160,18 +3150,16 @@ document.getElementById('api').textContent = checks.map(function(c){
         // HTTP 侧的兜底要**比执行器的截止点晚一点**：执行器在两步之间收手并返回
         // 带 budgetExceeded 的完整报告，调用方拿到的是「做到第几步、为什么停」；
         // 如果这里先超时，调用方只看到一个 504，前面的报告全丢了。
-        val result = OnScreenTask.runOrNull("loop/run") {
-            withScreenTimeout("loop/run", budgetMs + 5_000L) {
+        val result = BatchContract.once(screenExec, budgetMs + 5_000L) {
+            OnScreenTask.runOrNull("loop/run") {
                 LocalLoopExecutor.run(ctx, svc, body, deadlineAt)
             }
-        } ?: return 409 to """{"ok":false,"error":"another on-screen task is running","hint":"wait for it, then retry"}"""
-        return when {
-            result.getOrNull() == null && result.exceptionOrNull() == null ->
-                504 to """{"ok":false,"error":"loop timed out (>${budgetMs}ms)","budgetMs":$budgetMs}"""
-            result.isSuccess -> 200 to result.getOrThrow()
-            else -> 500 to ("""{"ok":false,"error":"loop execution failed: """ +
-                (result.exceptionOrNull()?.message ?: "unknown").replace("\"", "'") + """}""")
-        }
+        } ?: return 504 to JSONObject().put("ok", false).put("error", "loop timed out")
+            .put("budgetMs", budgetMs).put("hint", "Check effects before resuming.").toString()
+        val report = result.getOrElse {
+            return 500 to JSONObject().put("ok", false).put("error", it.message ?: "loop execution failed").toString()
+        } ?: return 409 to """{"ok":false,"error":"another on-screen task is running"}"""
+        return 200 to report
     }
 
     // ==================== 视觉定位端点组（v1.2.124） ====================
@@ -3634,9 +3622,7 @@ document.getElementById('api').textContent = checks.map(function(c){
 
     /** POST /wait → 服务端轮询等待文本出现/消失（省客户端轮询）。
      *  {"text":"..","gone":false,"timeoutMs":5000}；200ms 间隔，上限 15s。
-     *  v1.2.31 实测：screenContains 的节点树 IPC 在请求线程上偶发挂起
-     *  （found 分支 Read timed out），故改走 dumpScreenJson —— 与 /screen
-     *  同一条已验证路径，且整体包 try/catch。 */
+     *  读屏在有界工作线程执行；未知读数不证明目标消失。 */
     private fun wait(body: String): Pair<Int, String> {
         val svc = DshAccessibilityService.instance
             ?: return 503 to """{"ok":false,"error":"accessibility service not enabled"}"""
@@ -3647,26 +3633,19 @@ document.getElementById('api').textContent = checks.map(function(c){
             }
             val gone = obj.optBoolean("gone", false)
             val timeout = obj.optLong("timeoutMs", 5000L).coerceIn(100L, 15000L)
-            val deadline = System.currentTimeMillis() + timeout
-            while (System.currentTimeMillis() < deadline) {
+            val deadline = (System.nanoTime() / 1_000_000L) + timeout
+            while ((System.nanoTime() / 1_000_000L) < deadline) {
                 // 单次读取同样受超时约束：僵死时不再无限期阻塞轮询循环
-                val found = withScreenTimeout("wait/dumpScreenJson") { svc.dumpScreenJson() }
-                    ?.getOrNull()
-                    ?.let { raw ->
-                        val nodes = JSONObject(raw).getJSONArray("nodes")
-                        (0 until nodes.length()).any { i ->
-                            val n = nodes.getJSONObject(i)
-                            n.optString("text").contains(text, true) ||
-                                n.optString("desc").contains(text, true)
-                        }
-                    } ?: false
-                if (found != gone) {
-                    val waited = timeout - (deadline - System.currentTimeMillis())
+                val found = BatchContract.once(screenExec, minOf(SCREEN_IPC_TIMEOUT_MS, (deadline - (System.nanoTime() / 1_000_000L)).coerceAtLeast(1L))) {
+                    svc.observeText(text)
+                }?.getOrNull()
+                if (BatchContract.matches(found, gone) && System.nanoTime() / 1_000_000L <= deadline) {
+                    val waited = timeout - (deadline - (System.nanoTime() / 1_000_000L))
                     return 200 to """{"ok":true,"condition":"${if (gone) "disappeared" else "appeared"}","waitedMs":$waited}"""
                 }
-                Thread.sleep(200)
+                Thread.sleep((deadline - System.nanoTime() / 1_000_000L).coerceIn(1L, 200L))
             }
-            200 to """{"ok":false,"error":"timeout: text ${if (gone) "still present" else "not found"}"}"""
+            200 to """{"ok":false,"error":"timeout: condition not verified"}"""
         } catch (e: Exception) {
             500 to """{"ok":false,"error":"${e.message}"}"""
         }
@@ -3680,10 +3659,11 @@ document.getElementById('api').textContent = checks.map(function(c){
      * 首次调用建立基线（added/removed 为空）。
      * 传 ?reset=1 强制重建基线。
      */
-    private fun diffScreen(): Pair<Int, String> {
+    private fun diffScreen(reset: Boolean): Pair<Int, String> {
         val svc = DshAccessibilityService.instance
             ?: return 503 to """{"ok":false,"error":"accessibility service not enabled"}"""
-        val (added, removed) = svc.diffScreen()
+        val (added, removed) = BatchContract.once(screenExec, SCREEN_IPC_TIMEOUT_MS) { svc.diffScreen(reset) }
+            ?.getOrNull() ?: return 503 to """{"ok":false,"error":"screen unavailable; refresh baseline"}"""
         return 200 to JSONObject().apply {
             put("ok", true)
             put("changed", added.isNotEmpty() || removed.isNotEmpty())
@@ -3732,11 +3712,7 @@ document.getElementById('api').textContent = checks.map(function(c){
     private fun input(body: String): Pair<Int, String> {
         val svc = DshAccessibilityService.instance
             ?: return 503 to """{"ok":false,"error":"accessibility service not enabled"}"""
-            // 悬浮窗：输入文字也要显示（此前完全没有）
-            announceAction(
-                R.string.a11y_action_input,
-                "input \"" + JSONObject(body).optString("text").take(24) + "\"",
-            )
+        announceAction(R.string.a11y_action_input, svc.getString(R.string.a11y_action_input))
         return try {
             val obj = JSONObject(body)
             val text = obj.optString("text")
@@ -3745,8 +3721,14 @@ document.getElementById('api').textContent = checks.map(function(c){
             }
             val append = obj.optBoolean("append", false)
             val target = obj.optString("target").takeIf { it.isNotBlank() }
-            val r = withScreenTimeout("inputText", 4_000L) {
-                svc.inputText(text, append, target)
+            val deadline = System.nanoTime() + 4_000_000_000L
+            val r = BatchContract.once(screenExec, 4_000L) {
+                svc.inputText(text, append, target) {
+                    val task = PhoneTask.shared()
+                    check(protectedPageGuard("/input") == null) { "protected page" }
+                    check(!task.isPaused() && task.interruptReason() == null) { "input stopped" }
+                    check(!Thread.currentThread().isInterrupted && System.nanoTime() < deadline) { "input expired" }
+                }
             } ?: return 504 to """{"ok":false,"error":"input timed out (node tree stalled)"}"""
             val ok = r.getOrElse { return 500 to """{"ok":false,"error":"${it.message}"}""" }
             if (ok) 200 to """{"ok":true,"chars":${text.length}}"""
@@ -3780,7 +3762,7 @@ document.getElementById('api').textContent = checks.map(function(c){
             val forward = !obj.optBoolean("back", false)
             // 滚动 + 多次读屏，整体给足时间（每次滚动 ~260ms + 读屏）
             val timeout = (maxSwipes.coerceIn(1, 30) * 700L) + 3_000L
-            val r = withScreenTimeout("scrollToFind", timeout) {
+            val r = BatchContract.once(screenExec, timeout) {
                 svc.scrollToFind(text, maxSwipes, forward)
             } ?: return 504 to """{"ok":false,"error":"scroll-find timed out (node tree stalled)"}"""
             val hit = r.getOrElse { return 500 to """{"ok":false,"error":"${it.message}"}""" }
@@ -3838,87 +3820,68 @@ document.getElementById('api').textContent = checks.map(function(c){
     private fun batch(body: String): Pair<Int, String> {
         val svc = DshAccessibilityService.instance
             ?: return 503 to """{"ok":false,"error":"accessibility service not enabled"}"""
-            // 悬浮窗：批量动作整体状态（每步的明细由 onAfterStep 更新动作行）
-            announceAction(
-                R.string.a11y_action_screen,
-                "batch " + runCatching { JSONObject(body).optJSONArray("steps")?.length() ?: 0 }.getOrDefault(0) + " steps",
-            )
+        announceAction(R.string.a11y_action_screen, svc.getString(R.string.overlay_state_working))
         return try {
-            val obj = JSONObject(body)
-            val arr = obj.optJSONArray("steps")
-                ?: return 400 to """{"ok":false,"error":"missing steps array"}"""
-            if (arr.length() == 0) return 400 to """{"ok":false,"error":"steps is empty"}"""
-            if (arr.length() > 50) return 400 to """{"ok":false,"error":"too many steps (max 50)"}"""
-
-            val steps = (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
-                o.keys().asSequence().associateWith { k -> o.get(k) }
+            val obj = runCatching { JSONObject(body) }.getOrNull()
+                ?: return 400 to """{"ok":false,"error":"invalid batch json"}"""
+            val steps = try { BatchContract.decode(obj) } catch (e: IllegalArgumentException) {
+                return 400 to JSONObject().put("ok", false).put("error", e.message).toString()
             }
             val settleMs = obj.optLong("settleMs", 2_000L).coerceIn(200L, 10_000L)
             val stopOnError = obj.optBoolean("stopOnError", true)
 
-            // 整串动作可能跑很久（每步都等稳定），给足超时
-            val budget = (steps.size * (settleMs + 1_500L)) + 5_000L
-            // ⚠️ 干扰检测要用**真实开始时刻**做起点，不能用「现在 - budget」推算：
-            // budget 是按步数估的上限（5 步默认 22.5s），拿它反推会把 batch 开始之前
-            // 那段时间里用户的一次真触摸也算成「执行期间被接管」→ 误报 userInterference，
-            // AI 据此判定结果不可信而重试，在提交类步骤上就是重复执行的风险。
+            val budget = BatchContract.budget(steps, settleMs)
+            val deadline = System.nanoTime() + budget * 1_000_000L
+            val abortOnTouch = obj.optBoolean("abortOnInterference", false)
             val batchT0 = System.currentTimeMillis()
             // 每步自动截图（v1.2.70）：步骤序号 -> 截图路径，随结果一起回给 AI
             val shots = java.util.concurrent.ConcurrentHashMap<Int, String>()
-            val r = withScreenTimeout("runBatch", budget) {
-                svc.runBatch(steps, settleMs, stopOnError, { i ->
-                    captureStepShot()?.let { shots[i] = it }
-                    // 动作行跟着批量进度走，用户能实时看到「跑到第几步、在做什么」
-                    runCatching {
-                        val st = steps.getOrNull(i)
-                        val t = (st?.get("type") as? String).orEmpty()
-                        val label = (st?.get("text") ?: st?.get("desc"))?.toString().orEmpty()
-                        StatusOverlay.setAction("[$i/${steps.size}] $t${if (label.isBlank()) "" else " \"" + label.take(20) + "\""}")
-                    }
-                }, obj.optBoolean("abortOnInterference", false))
-            } ?: return 504 to """{"ok":false,"error":"batch timed out (node tree stalled)"}"""
-
-            val results = r.getOrElse { return 500 to """{"ok":false,"error":"${it.message}"}""" }
+            val r = BatchContract.once(screenExec, budget + 1000L) {
+                OnScreenTask.runOrNull("batch") {
+                    svc.runBatch(steps, settleMs, stopOnError, { i ->
+                        captureStepShot()?.let { shots[i] = it }
+                    }, abortOnTouch, since = batchT0, deadline = deadline)
+                }
+            } ?: return 504 to """{"ok":false,"error":"batch timeout","terminationReason":"timeout","hint":"Check current state. Do not replay the batch."}"""
+            val results = r.getOrElse { return 500 to JSONObject().put("ok", false).put("error", it.message).toString() }
+                ?: return 409 to """{"ok":false,"error":"another on-screen task is running"}"""
             val stepsJson = org.json.JSONArray()
             results.forEach { s ->
                 stepsJson.put(JSONObject().apply {
                     put("i", s.index)
                     put("type", s.action)
                     put("ok", s.ok)
+                    put("attempted", s.attempted)
+                    put("verified", s.ok && (s.asserted == true || s.action == "wait"))
+                    s.stopReason?.let { put("stopReason", it) }
                     if (s.detail.isNotEmpty()) put("detail", s.detail)
                     if (s.retries > 0) put("retries", s.retries)
                     s.asserted?.let { put("asserted", it) }
                     shots[s.index]?.let { put("shot", it) }
                 })
             }
-            val allOk = results.isNotEmpty() && results.all { it.ok }
-            // 附上外部干预标记：若执行期间用户碰过屏幕，AI 需要知道结果可能不可信
             val snap = svc.interferenceSnapshot()
-            val interfered = svc.interferedSince(
-                batchT0, svc.lastSelfAction(),
-            )
+            val interfered = svc.interferedSince(batchT0, svc.lastSelfAction())
+            val failed = results.firstOrNull { !it.ok }
+            val allOk = results.size == steps.size && failed == null && !(abortOnTouch && interfered)
+            val reason = results.lastOrNull()?.stopReason ?: when {
+                abortOnTouch && interfered -> "user_interference"
+                failed?.asserted == false -> "assertion_failed"
+                failed != null -> "step_failed"
+                else -> "completed"
+            }
             JSONObject().apply {
                 put("ok", allOk)
-                put("executed", results.size)
+                put("executed", results.count { it.attempted })
+                put("terminationReason", reason)
+                put("abortOnInterference", abortOnTouch)
+                failed?.let { put("firstFailedStep", it.index) }
                 put("total", steps.size)
                 put("steps", stepsJson)
                 if (interfered) put("userInterference", true)
                 put("pkg", snap.pkg ?: "")
-                // v1.2.128 动态引导（真机反馈「AI 还是在自己操作无障碍功能」）：
-                // 多步 batch = AI 自己在当 picker（无本地判别/验证/重试）。静态
-                // 提示词容易被忽略，在**响应里**给一次明确引导；仅 ≥3 步时出现，
-                // 单步/双步不打扰。
-                if (steps.size >= 3) {
-                    put(
-                        "tip",
-                        "This multi-step flow was executed by you, not by the local loop — " +
-                            "no picking, no target-state verification, no retry was applied " +
-                            "(ok=true only means dispatch). Next time express it as a `loop run` " +
-                            "plan: the local executor picks anchors (exact/semantic), verifies " +
-                            "each step, retries failures, and needs no round trip per action.",
-                    )
-                }
+                if (!allOk) put("hint", "Re-read the foreground and verify effects before resuming. Never replay a submission.")
+                if (steps.size >= 3) put("tip", "Check steps[].verified. Use loop run for local target selection.")
             }.toString().let { 200 to it }
         } catch (e: Exception) {
             500 to """{"ok":false,"error":"${e.message}"}"""
@@ -4599,6 +4562,7 @@ document.getElementById('api').textContent = checks.map(function(c){
 
     // v1.6.34：改用进程内单例 —— 闭环执行器要在步与步之间自查用户是否叫停，
     // 两边各建一个实例就永远看不到对方的刹车。
+    @Volatile private var lastActionResult: ActionFeedback? = null
     private fun task(): PhoneTask = PhoneTask.shared()
 
     /**
@@ -4678,7 +4642,7 @@ document.getElementById('api').textContent = checks.map(function(c){
      * 幂等：没开过就什么也不做。不在这里动悬浮窗状态 —— 谁结束的谁负责画，
      * 这里只管「思考恢复」这一件事。
      */
-    private fun endBoundary() {
+    private fun endBoundary(stopped: Boolean = false) {
         if (fastOwned) {
             fastOwned = false
             FastMode.off(dshHome())
@@ -4688,7 +4652,7 @@ document.getElementById('api').textContent = checks.map(function(c){
         StatusOverlay.scheduleAutoHide()
         scheduleA11yClose()
         // v1.8.0 记忆录制（M1）：行动边界收工 = 轨迹封存 + 过期清理。
-        runCatching { MemoryRoutes.onBoundaryEnd(appCtxForBridge()) }
+        runCatching { MemoryRoutes.onBoundaryEnd(appCtxForBridge(), stopped) }
     }
 
     @Volatile private var phoneAsk: PhoneAsk? = null
@@ -4894,9 +4858,11 @@ document.getElementById('api').textContent = checks.map(function(c){
         val outcome = runCatching { deliverReport(summary, steps, stopped) }.getOrNull()
         // v1.7.0 行动边界，顺序是用户定的：先关无障碍、再回前台、最后才提示。
         // 反过来的话，用户会先看到「完成」再去猜屏幕为什么还能被读。
-        endBoundary()
+        endBoundary(stopped || before.state == PhoneTask.State.STOPPED)
         bringAppToFront()
-        StatusOverlay.noteFinished()
+        val last = if (stopped || before.stopped) ActionFeedback("refused", false, "stopped")
+            else lastActionResult ?: ActionFeedback("unknown", false)
+        StatusOverlay.showOutcome(last, ending = true)
         return 200 to JSONObject()
             .put("ok", true)
             .put("state", t.snapshot().state.name)
@@ -4964,14 +4930,21 @@ document.getElementById('api').textContent = checks.map(function(c){
     }
 
     /** POST /task/stop —— 用户叫停。硬窗口内所有动作都被拒。 */
+    internal fun stopFromOverlay() {
+        task().stop(PhoneTask.OVERLAY_STOP_REASON)
+        StatusOverlay.showOutcome(ActionFeedback("refused", false, "stopped"), ending = true)
+        Thread({ endBoundary(stopped = true) }, "overlay-stop").apply { isDaemon = true }.start()
+    }
+
     private fun taskStop(body: String): Pair<Int, String> {
         val reason = runCatching {
             JSONObject(body.ifBlank { "{}" }).optString("reason", "")
         }.getOrDefault("")
         val t = task()
         t.stop(reason.ifBlank { PhoneTask.USER_STOP_REASON })
-        // v1.7.0：用户叫停也意味着这次行动结束了，思考该恢复。
-        endBoundary()
+        StatusOverlay.showOutcome(ActionFeedback("refused", false, "stopped"), ending = true)
+        // 用户叫停的轨迹不参与学习。
+        endBoundary(stopped = true)
         return 200 to JSONObject()
             .put("ok", true)
             .put("state", t.snapshot().state.name)
@@ -5060,6 +5033,7 @@ document.getElementById('api').textContent = checks.map(function(c){
                 .put("reason", refusal)
                 .toString()
         }
+        lastActionResult = null
         t.callStarted()
         // 动作被放行 → 悬浮窗切「执行中」蓝档。放在这里而不是任务开始处：
         // 一个任务里可能几十个动作，用户想看到的是「此刻正在动」。
@@ -5078,7 +5052,8 @@ document.getElementById('api').textContent = checks.map(function(c){
         ensureA11y()
         // v1.8.0 记忆录制（M1）：动作被放行 = 录制开始/继续。放在最后，
         // 前面的闸门拒绝了就不该开轨迹（被拒的动作不是「经验」）。
-        runCatching { MemoryRoutes.onActionBegin(appCtxForBridge()) }
+        if (path != "/memory/run") runCatching { MemoryRoutes.onActionBegin(appCtxForBridge()) }
+        else MemoryRoutes.invalidateLearning()
         return null
     }
 
@@ -5088,13 +5063,14 @@ document.getElementById('api').textContent = checks.map(function(c){
      * 在飞计数是为了让长任务（handoff 可以等 10 分钟）
      * 不被 3 分钟空闲判死。
      */
-    private fun taskDone(path: String, decision: String, body: String = "") {
+    private fun taskDone(path: String, feedback: ActionFeedback, body: String) {
         val t = task()
-        t.callEnded()
-        t.noteStep(path.removePrefix("/"), describeAction(path, body), decision)
-        // v1.8.0 记忆录制（M1）：动作结束记一行事件（一次 dump 取后指纹）。
-        // 只记 path 与 decision —— body 里有 input 文本，绝不能进轨迹（隐私）。
-        runCatching { MemoryRoutes.onActionDone(appCtxForBridge(), path, decision, body) }
+        try {
+            t.noteStep(path.removePrefix("/"), describeAction(path, body), feedback.decision)
+            if (path != "/memory/run") runCatching { MemoryRoutes.onActionDone(appCtxForBridge(), path, feedback, body) }
+        } finally {
+            t.callEnded()
+        }
     }
 
     /**
@@ -5251,27 +5227,20 @@ document.getElementById('api').textContent = checks.map(function(c){
             return 429 to """{"ok":false,"error":"too many concurrent /wait-text calls (max $WAIT_TEXT_CONCURRENCY); do the waits one at a time"}"""
         }
         try {
-            val t0 = System.currentTimeMillis()
-            val deadline = t0 + timeoutMs
-            while (System.currentTimeMillis() < deadline) {
-                // ⚠️ 每次读屏都必须经 withScreenTimeout：直接调 dumpScreenCompact 是同步
-                // 无障碍 IPC，节点树巨大时可能长时间不返回 —— 会永久占住这条请求线程，
-                // 且本端点的 timeoutMs 上限是 60s、每 200ms 轮询一次。
-                // 同类端点（/wait 走 "wait/dumpScreenJson"）都是这么做的，这里此前漏了。
-                // 单次读屏超时不终止整个等待：把它当作「这一轮没读到」，继续下一轮。
-                // withScreenTimeout 返回 Result<T>?（null = 超时放弃）。若再套一层
-                // runCatching，类型会变成 Result<Result<T>?>.getOrNull() = Result<T>?，
-                // 与随后的 String.contains 不兼容（编译报 receiver type mismatch）。
-                // 直接对返回值取 getOrNull()：超时返回 null，成功则拿到 String。
-                val dump = withScreenTimeout("waitText.dump", 2_500L) {
-                    svc.dumpScreenCompact("all")
+            val start = System.nanoTime()
+            val deadline = start + timeoutMs * 1_000_000L
+            val reply = JSONObject().put("text", text).put("gone", gone)
+            while (System.nanoTime() < deadline) {
+                val remaining = (deadline - System.nanoTime()) / 1_000_000L
+                val found = BatchContract.once(screenExec, remaining.coerceIn(1L, 2500L)) {
+                    svc.observeText(text)
                 }?.getOrNull()
-                if (dump != null && dump.contains(text, true) != gone) {
-                    return 200 to """{"ok":true,"text":"$text","gone":$gone,"waitedMs":${System.currentTimeMillis() - t0}}"""
+                if (BatchContract.matches(found, gone) && System.nanoTime() <= deadline) {
+                    return 200 to reply.put("ok", true).put("waitedMs", (System.nanoTime() - start) / 1_000_000L).toString()
                 }
-                Thread.sleep(200)
+                Thread.sleep(((deadline - System.nanoTime()) / 1_000_000L).coerceIn(1L, 200L))
             }
-            return 200 to """{"ok":false,"error":"timeout","text":"$text","gone":$gone,"timeoutMs":$timeoutMs}"""
+            return 200 to reply.put("ok", false).put("error", "timeout").put("timeoutMs", timeoutMs).toString()
         } finally {
             waitTextPermits.release()
         }
@@ -5299,13 +5268,14 @@ document.getElementById('api').textContent = checks.map(function(c){
         return 200 to JSONObject().put("ok", true).put("notifications", arr).toString()
     }
 
-    private fun respond(client: Socket, status: Int, json: String) {
+    private fun respond(client: Socket, status: Int, json: String, exitCode: Int? = null) {
         val bytes = json.toByteArray(StandardCharsets.UTF_8)
         // 紧凑读屏返回的是 text/plain 行格式（省掉 JSON 转义膨胀）；
         // 其余端点都是 JSON。按首字符粗判即可，避免为类型再传参。
         val isJson = json.startsWith("{") || json.startsWith("[")
         val ct = if (isJson) "application/json; charset=utf-8" else "text/plain; charset=utf-8"
         val head = "HTTP/1.1 $status OK\r\n" +
+            (exitCode?.let { "X-DSH-Exit-Code: $it\r\n" } ?: "") +
             "Content-Type: $ct\r\n" +
             "Content-Length: ${bytes.size}\r\n" +
             "Connection: close\r\n\r\n"

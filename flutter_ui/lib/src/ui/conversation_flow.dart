@@ -840,8 +840,20 @@ class _ConversationFlowState extends State<ConversationFlow> {
       ));
     }
 
-    void addTools(Iterable<ToolRun> tools) {
+    void addTools(Iterable<ToolRun> tools, {bool alone = false}) {
       for (final tool in tools) {
+        // A lone call is not a trace: no rail line above and below one dot.
+        if (alone) {
+          rows.add((
+            key: ValueKey('row-tool-' + tool.id),
+            build: (_) => ToolRunCard(
+              tool: tool,
+              showPlan: tool.id != activePlanId,
+              compact: true,
+            ),
+          ));
+          continue;
+        }
         rows.add((
           key: ValueKey('row-tool-' + tool.id),
           build: (_) => TimelineRail(
@@ -863,7 +875,10 @@ class _ConversationFlowState extends State<ConversationFlow> {
       List<ToolRun> leadingTools = const [],
       List<ChatMessage> fragments = const [],
     }) {
-      final hasDisclosure = tools.length > 1;
+      // A lone call gets the same capsule as a group (name · time), so one
+      // call and many read alike; it opens to the card, without a rail.
+      final single = tools.length == 1 && fragments.isEmpty;
+      final hasDisclosure = tools.length > 1 || single;
       if (hasDisclosure) {
         rows.add((
           key: ValueKey('execution-group-' + id),
@@ -884,6 +899,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
         leadingTools.where(
           (tool) => expanded || matchingTools.contains(tool.id),
         ),
+        alone: single,
       );
       for (final message in fragments) {
         final messageKey = ValueKey('message-' + message.id);
@@ -894,6 +910,7 @@ class _ConversationFlowState extends State<ConversationFlow> {
           (byMessage[message.id] ?? const []).where(
             (tool) => expanded || matchingTools.contains(tool.id),
           ),
+          alone: single,
         );
       }
     }

@@ -61,7 +61,7 @@ class AboutActivity : ThemedActivity() {
             if (versionTapCount >= 7) {
                 versionTapCount = 0
                 DeveloperModePrefs.setEnabled(this, true)
-                Toast.makeText(this, R.string.developer_options_unlocked, Toast.LENGTH_LONG).show()
+                notice(R.string.developer_options_unlocked, long = true)
             }
         }
 
@@ -79,7 +79,7 @@ class AboutActivity : ThemedActivity() {
             }.onFailure {
                 val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("dsh-android", url))
-                Toast.makeText(this, getString(R.string.about_copied), Toast.LENGTH_SHORT).show()
+                notice(getString(R.string.about_copied))
             }
         }
 
@@ -92,7 +92,7 @@ class AboutActivity : ThemedActivity() {
             runCatching { startActivity(intent) }.onFailure {
                 val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("qq-group", getString(R.string.about_qq_group_id)))
-                Toast.makeText(this, getString(R.string.about_qq_group_copied), Toast.LENGTH_SHORT).show()
+                notice(getString(R.string.about_qq_group_copied))
             }
         }
 
@@ -109,7 +109,7 @@ class AboutActivity : ThemedActivity() {
                 // 没有浏览器：退回复制，至少留一条路
                 val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("dsh-star", url))
-                Toast.makeText(this, getString(R.string.about_copied), Toast.LENGTH_SHORT).show()
+                notice(getString(R.string.about_copied))
             }
         }
 
@@ -125,7 +125,7 @@ class AboutActivity : ThemedActivity() {
                 // 没有浏览器也没有 Telegram：复制链接，至少让用户能自己粘出去
                 val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("telegram", url))
-                Toast.makeText(this, getString(R.string.about_telegram_copied), Toast.LENGTH_SHORT).show()
+                notice(getString(R.string.about_telegram_copied))
             }
         }
 
@@ -173,7 +173,7 @@ class AboutActivity : ThemedActivity() {
                 }.onFailure {
                     val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("repo", repo.url))
-                    Toast.makeText(this, repo.url, Toast.LENGTH_LONG).show()
+                    notice(repo.url, long = true)
                 }
             }
             val lp = LinearLayout.LayoutParams(

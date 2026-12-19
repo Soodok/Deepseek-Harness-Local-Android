@@ -392,7 +392,10 @@ object LinuxCap {
          * 只判耗时会把「刚好跑满的正常命令」误报成超时；只判 exitCode 又不知道
          * 它到底是被杀的还是命令自己返回的非零。
          */
-        val timedOut = r.exitCode == null && ms >= timeout - 500L
+        // ★必须读执行器自己的 timedOut：Result.exitCode 是**非空 Int**（超时分支给 -1），
+        // 旧判据 `r.exitCode == null && ...` 恒为 false —— 超时被报成普通退出码 -1，
+        // 调用方据此以为命令正常结束，也不会去清理残留。耗时只作为旁证。
+        val timedOut = r.timedOut
         return 200 to JSONObject()
             .put("ok", r.ok)
             .put("cmd", cmd)

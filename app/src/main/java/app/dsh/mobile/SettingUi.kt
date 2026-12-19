@@ -257,8 +257,7 @@ object SettingUi {
      * 行内统一：
      *   · 内边距 16dp / 12dp；行高 56（只有标题）或 72（带副标题）
      *   · 图标与文字间距 16dp；副标题与标题 2dp
-     *   · leading 图标 → 40dp 图标底座（`colorPrimaryContainer` 底 +
-     *     `colorOnPrimaryContainer` 图形 + 8dp 圆角），这是 M3 icon container 的官方配色关系
+     *   · leading 图标 → 40dp 图标底座，目录使用分类色，其他页面跟随主题
      *   · trailing 箭头 → 24dp、`colorOnSurfaceVariant`
      *   · 文本 → `textAppearanceBodyLarge` / `BodyMedium`，不再写死 sp
      */
@@ -362,6 +361,16 @@ object SettingUi {
             icon.setPadding(inset, inset, inset, inset)
         }
         icon.scaleType = ImageView.ScaleType.FIT_CENTER
+        val category = when ((icon.parent as? View)?.id) {
+            R.id.rowAppearance, R.id.rowPlugins, R.id.rowReport -> R.color.md3_tint_2 to R.color.accent_alt
+            R.id.rowExt, R.id.rowPermEngine, R.id.rowPermCaps, R.id.rowUpdate,
+            R.id.rowUserPrompt -> R.color.md3_tint_4 to R.color.success
+            R.id.rowBackup, R.id.rowLinux, R.id.rowFilesDir -> R.color.md3_tint_5 to R.color.warning
+            R.id.rowPreferNative, R.id.rowLanWeb, R.id.rowRemoteAccess, R.id.rowPeerSync,
+            R.id.rowMaintenance, R.id.rowLanguage, R.id.rowA11y -> R.color.md3_tint_1 to R.color.accent
+            R.id.rowAbout, R.id.rowDeveloperOptions -> R.color.md3_tint_6 to R.color.text_secondary
+            else -> null
+        }
         icon.background = MaterialShapeDrawable(
             ShapeAppearanceModel.builder()
                 .setAllCornerSizes(radius)
@@ -369,12 +378,14 @@ object SettingUi {
         ).apply {
             setFillColor(
                 ColorStateList.valueOf(
-                    MaterialColors.getColor(ctx, MaterialR.attr.colorPrimaryContainer, Color.WHITE),
+                    category?.let { ctx.getColor(it.first) }
+                        ?: MaterialColors.getColor(ctx, MaterialR.attr.colorPrimaryContainer, Color.WHITE),
                 ),
             )
         }
         icon.imageTintList = ColorStateList.valueOf(
-            MaterialColors.getColor(ctx, MaterialR.attr.colorOnPrimaryContainer, Color.BLACK),
+            category?.let { ctx.getColor(it.second) }
+                ?: MaterialColors.getColor(ctx, MaterialR.attr.colorOnPrimaryContainer, Color.BLACK),
         )
     }
 

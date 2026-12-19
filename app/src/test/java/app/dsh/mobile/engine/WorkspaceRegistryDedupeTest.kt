@@ -8,6 +8,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.nio.file.Files
 
 class WorkspaceRegistryDedupeTest {
     @get:Rule val temp = TemporaryFolder()
@@ -33,18 +34,17 @@ class WorkspaceRegistryDedupeTest {
     }
 
     private fun heal(root: JSONObject, active: File = workspaces): Int = WorkspaceRegistryDedupe.healPaths(
-        root, workspaces,
-        guestToHost = { path -> GuestPaths.toHost(path, home, active, temp.root.resolve("engine")) },
-        activeWorkspaceRoot = { active },
+        root,
+        mapGuest = { path -> GuestPaths.toHost(path, home, active, temp.root.resolve("engine")) },
     )
 
-    @Test fun guestAndMovedPathsMergeWithTheLocalDirectoryOnFirstRepair() {
+    @Test fun guestAliasesMergeWithTheLocalDirectoryOnFirstRepair() {
         val project = workspaces.resolve("project")
         assertTrue(project.mkdirs())
         val root = registry(
             "local" to project.absolutePath,
             "guest" to "/dsh/workspaces/project",
-            "moved" to temp.root.resolve("old/device/project").absolutePath,
+            "moved" to "/ws/project",
         )
         val global = root.getJSONObject("global")
         global.put("defaultWorkspaceId", "moved")
@@ -69,7 +69,7 @@ class WorkspaceRegistryDedupeTest {
         assertEquals(repaired, root.toString())
     }
 
-    @Test fun existingDuplicatesStillMergeInDisplayOrderBeforeRepointing() {
+    @Test fun existingDuplicatesStillMergeInDisplayOrder() {
         val project = workspaces.resolve("project")
         assertTrue(project.mkdirs())
         val root = registry("second" to project.absolutePath, "first" to project.absolutePath)
@@ -90,6 +90,7 @@ class WorkspaceRegistryDedupeTest {
         val root = registry(
             "local" to a.absolutePath,
             "other" to b.absolutePath,
+            "missing" to temp.root.resolve("old/device/project").absolutePath,
             "unknown" to temp.root.resolve("gone/no-replacement").absolutePath,
         )
         val before = root.toString()
@@ -126,6 +127,20 @@ class WorkspaceRegistryDedupeTest {
         assertTrue(target.mkdirs())
         assertEquals(1, heal(root))
         assertEquals(target.canonicalPath, record.getString("path"))
+    }
+
+    @Test fun migratedDefaultRejectsAnEscapingSymlinkAndParentTraversal() {
+        val target = workspaces.resolve(BackupLayout.DEFAULT)
+        val outside = temp.newFolder("outside")
+        assertTrue(target.parentFile!!.mkdirs())
+        Files.createSymbolicLink(target.toPath(), outside.toPath())
+        val old = temp.root.resolve(BackupLayout.DOWNLOAD).resolve(BackupLayout.DEFAULT)
+        val root = registry("old" to old.absolutePath)
+        assertEquals(0, heal(root))
+        assertTrue(target.delete())
+        assertTrue(target.mkdir())
+        val ambiguous = registry("old" to "/unknown/../${BackupLayout.DOWNLOAD}/${BackupLayout.DEFAULT}")
+        assertEquals(0, heal(ambiguous))
     }
 
     @Test fun existingDefaultAndUnrelatedNestedProjectsAreNotRetargeted() {

@@ -1,13 +1,14 @@
 package app.dsh.mobile.engine
 
+import java.io.File
+
 /**
  * 官方 DeepSeek chat 导出包的导入能力（App 侧装配）。
  *
  * ## 能力从哪来
  * 引擎运行时自带 `@deepseek-ai/dsh-deepseek-chat-import` 包（0.2.2-rc.3 起），它提供
- * 「新建会话」旁的上传按钮、`POST /api/deepseek-chat-import/archive` 路由和
- * `limits` 远程方法。该包自己的 `cordis.patch.yml` 注释写明「Shipped profiles do not
- * include this layer」—— 官方默认不挂，必须由宿主显式加一层 patch 才会激活。
+ * `POST /api/deepseek-chat-import/archive` 路由和 `limits` 远程方法。
+ * 旧版需插入插件，入口在侧栏。0.3 的 Web 组合已带插件，入口在通用设置。
  *
  * ## 为什么走 `--patch` 层而不是 profile bundle
  * 两条路线都实测过（本机 rc.3 真引擎）：
@@ -38,8 +39,36 @@ object ChatImportLayer {
     /** 插件在引擎目录里的相对位置（判断运行时是否带了这个包）。 */
     const val PLUGIN_ENTRY = "lib/node_modules/$PLUGIN_PACKAGE/lib/index.js"
 
-    /** insert 行的 id：与插件自带 patch 层的 id 一致，重复应用也只是同一条。 */
+    /** 与官方 Web 组合使用相同的条目 id。 */
     const val LAYER_ID = "deepseek-chat-import"
+
+    enum class Mode { MISSING, OPTIONAL, BUNDLED }
+
+    private const val WEB_PATCH = "lib/node_modules/@deepseek-ai/dsh-web-app/cordis.patch.yml"
+    private val bundledRow = Regex("""(?m)^[ \t]*-[ \t]+id:[ \t]*['"]?$LAYER_ID['"]?[ \t]*(?:#.*)?$""")
+
+    fun detect(root: File): Mode {
+        if (!File(root, PLUGIN_ENTRY).isFile) return Mode.MISSING
+        val web = File(root, WEB_PATCH)
+        val bundled = web.isFile && runCatching { bundledRow.containsMatchIn(web.readText()) }.getOrDefault(false)
+        return if (bundled) Mode.BUNDLED else Mode.OPTIONAL
+    }
+
+    fun patch(mode: Mode, enabled: Boolean): String? {
+        if (mode != Mode.BUNDLED) {
+            return if (shouldProvide(enabled, mode == Mode.OPTIONAL)) body() else null
+        }
+        if (!enabled) return "- id: $LAYER_ID\n  disabled: true\n"
+        // 配置覆盖整段 config，需保留官方指定的缓存目录。
+        return """
+            - id: $LAYER_ID
+              disabled: false
+              config:
+                stagingDirectory: !!js dshHomePath('cache', '$LAYER_ID')
+                maxUploadBytes: $MAX_UPLOAD_BYTES
+                maxEntryBytes: $MAX_ENTRY_BYTES
+        """.trimIndent() + "\n"
+    }
 
     /**
      * 上传包体积上限：256 MiB（上游默认 512 MiB）。

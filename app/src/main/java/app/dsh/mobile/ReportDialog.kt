@@ -154,7 +154,7 @@ object ReportDialog {
         MaterialAlertDialogBuilder(activity)
             .setTitle(title)
             .setView(box)
-            .setPositiveButton(android.R.string.ok, null)
+            .setPositiveButton(R.string.ob_got_it, null)
             .setNeutralButton(copyLabel) { _, _ ->
                 val cm = activity.getSystemService(Activity.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("dsh-report", copyText))

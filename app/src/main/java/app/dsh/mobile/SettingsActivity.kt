@@ -91,6 +91,9 @@ class SettingsActivity : ThemedActivity() {
         }
         applyResponsiveLayout()
 
+        findViewById<android.view.View>(R.id.rowRemoteHub).setOnClickListener {
+            startActivity(NativeChatActivity.settingsIntent(this, "connections"))
+        }
 
         // —— 扩展：局域网访问 WebUI（v1.2.160/v1.2.161）——
         // 独立端口 3090 的反向代理，让同网段设备用原生 WebUI 连上本机引擎。
@@ -208,8 +211,8 @@ class SettingsActivity : ThemedActivity() {
                     .icon(R.drawable.ic_lan)
                     .title(R.string.setting_lan_web)
                     .message(R.string.lan_web_consent)
-                    .negative(android.R.string.cancel) { swLan.isChecked = false }
-                    .positive(android.R.string.ok) {
+                    .negative(R.string.action_cancel) { swLan.isChecked = false }
+                    .positive(R.string.action_allow) {
                         DshApp.setLanWebEnabled(this, true)
                         // 每次开启都重新生成 6 位验证码
                         val code = DshApp.regenerateLanWebPassword(this)
@@ -264,9 +267,9 @@ class SettingsActivity : ThemedActivity() {
             startActivity(Intent(this, PluginStoreActivity::class.java))
         }
         // Linux 工作区：完整 Alpine 用户态（免 root）。副标题右侧显示就绪状态，
-        // 让用户一眼看到「要不要先部署」，不必点进去才发现。
+        // 统一进入 Flutter 的简洁环境选择页；完整工作台仍由内部 Linux 入口使用。
         findViewById<LinearLayout>(R.id.rowLinux).setOnClickListener {
-            startActivity(Intent(this, LinuxActivity::class.java))
+            startActivity(NativeChatActivity.settingsIntent(this, "containers"))
         }
         // —— 数据：文件保存目录（v1.5.x 从「外观与显示」归到数据分类）——
         // 点一下把路径复制到剪贴板，方便粘到文件管理器/终端。
@@ -280,7 +283,7 @@ class SettingsActivity : ThemedActivity() {
                         android.content.ClipData.newPlainText("files dir", filesDir.absolutePath),
                     )
                 }
-                Toast.makeText(this, R.string.files_dir_copied, Toast.LENGTH_SHORT).show()
+                notice(R.string.files_dir_copied)
             }
         }
         runCatching {

@@ -594,7 +594,7 @@ class TerminalActivity : Activity(), TerminalViewClient {
             .setTitle(R.string.terminal_quick_title)
             .setPositiveButton(R.string.terminal_quick_add) { _, _ -> showAddQuick() }
             .setNeutralButton(R.string.terminal_quick_reset) { _, _ -> confirmResetQuick() }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(R.string.action_cancel, null)
         if (list.isEmpty()) {
             builder.setMessage(R.string.terminal_quick_empty)
         } else {
@@ -639,7 +639,7 @@ class TerminalActivity : Activity(), TerminalViewClient {
                 if (cmd !in list) saveQuick(list + cmd)
                 showQuickCommands()
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(R.string.action_cancel, null)
             .show()
         input.requestFocus()
     }
@@ -662,7 +662,7 @@ class TerminalActivity : Activity(), TerminalViewClient {
                 prefs().edit().remove(quickPrefKey()).apply()
                 showQuickCommands()
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(R.string.action_cancel, null)
             .show()
     }
 

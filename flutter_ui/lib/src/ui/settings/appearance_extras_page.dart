@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../theme/display_scale.dart';
 import 'settings_detail_pages.dart' show SettingsDetailPage;
+import 'settings_ui.dart';
 
 const _channel = MethodChannel('app.dsh.mobile/native_chat');
 const _orientations = {'portrait': '竖屏', 'landscape': '横屏', 'auto': '跟随设备旋转'};
@@ -85,24 +86,14 @@ class _WebShellAppearancePageState extends State<WebShellAppearancePage> {
     value: choices[current]!,
     scope: scope,
     onTap: () async {
-      final picked = await showDialog<String>(
-        context: context,
-        builder: (dialog) => SimpleDialog(
-          title: Text(title),
-          children: [
-            for (final MapEntry(:key, :value) in choices.entries)
-              ListTile(
-                selected: key == current,
-                leading: Icon(
-                  key == current
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_unchecked,
-                ),
-                title: Text(value),
-                onTap: () => Navigator.pop(dialog, key),
-              ),
-          ],
-        ),
+      final picked = await showSettingsChoice<String>(
+        context,
+        title: title,
+        selected: current,
+        choices: [
+          for (final MapEntry(:key, :value) in choices.entries)
+            SettingsChoice(key, value),
+        ],
       );
       if (mounted && picked != null && picked != current) {
         await _update({field: picked});
@@ -135,7 +126,7 @@ class _WebShellAppearancePageState extends State<WebShellAppearancePage> {
 
   Future<void> _chooseZoom(int current) async {
     var draft = current;
-    final picked = await showDialog<int>(
+    final picked = await showSettingsDialog<int>(
       context: context,
       builder: (dialog) => StatefulBuilder(
         builder: (context, setDraft) => AlertDialog(

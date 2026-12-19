@@ -8,6 +8,7 @@ import '../../theme/dsh_tokens.dart';
 import '../chat_strings.dart';
 import 'settings_background.dart';
 import 'settings_page.dart';
+import 'settings_ui.dart';
 
 class PluginSettingsPage extends StatelessWidget {
   const PluginSettingsPage({super.key, this.initialSearch = ''});
@@ -497,7 +498,7 @@ class _StorePageState extends State<_StorePage> {
               ].join('\n\n')
             : confirmation.message;
         setState(() => _confirming.add(id));
-        final accepted = await showDialog<bool>(
+        final accepted = await showSettingsDialog<bool>(
           context: context,
           builder: (dialog) => SettingsDialogSurface(
             title: confirmation.title,
@@ -584,7 +585,7 @@ class _StorePageState extends State<_StorePage> {
   };
 
   Future<void> _showStoreDialog(String title, Widget child, {Key? key}) =>
-      showDialog<void>(
+      showSettingsDialog<void>(
         context: context,
         builder: (dialog) => SettingsDialogSurface(
           key: key,
@@ -678,7 +679,7 @@ class _StorePageState extends State<_StorePage> {
         title: Text(
           title,
           style: Theme.of(context).textTheme.titleLarge
-              ?.copyWith(color: colors.ink, fontWeight: FontWeight.w700),
+              ?.copyWith(color: colors.ink, fontWeight: FontWeight.w600),
         ),
         backgroundColor: colors.paper,
         foregroundColor: colors.ink,
@@ -722,7 +723,7 @@ class _StorePageState extends State<_StorePage> {
   }
 
   Widget _controls(bool empty, DshColors colors) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.only(bottom: 12),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -884,7 +885,7 @@ class _StorePageState extends State<_StorePage> {
   );
 
   Widget _message(String message, Color color) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 6),
+    padding: const EdgeInsets.symmetric(vertical: 8),
     child: Semantics(
       liveRegion: true,
       child: SelectableText(message, style: TextStyle(color: color)),
@@ -914,7 +915,7 @@ class _StorePageState extends State<_StorePage> {
           side: BorderSide(color: colors.line.withValues(alpha: .42)),
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -925,7 +926,7 @@ class _StorePageState extends State<_StorePage> {
                       item.name,
                       style: TextStyle(
                         color: colors.ink,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),

@@ -19,7 +19,7 @@ import java.io.File
  *   · 异常项附带具体数值或路径，不是一句「失败」；
  *   · 能安全修的当场修，不能修的明确写「需要你处理」。
  *
- * ## 检查项（全部与插件无关，插件坏了也能跑）
+ * ## 检查项（不依赖插件提供检查服务）
  * 1. **运行时完整性** —— 入口、关键库、node 可执行位、ELF 架构
  * 2. **存储与权限** —— 共享存储可用性、MANAGED_EXTERNAL_STORAGE、dsh-home 可写
  * 3. **软链健康** —— sessions/workspaces 是否指向真实目录、目标是否可访问
@@ -50,16 +50,19 @@ object SelfCheck {
         /** 具体说明（正常时可给关键数值，异常时给原因） */
         val detail: String = "",
     ) {
-        enum class Status { OK, FIXED, WARN, FAIL }
+        enum class Status { OK, FIXED, WARN, FAIL, UNVERIFIED }
     }
 
     data class Report(
         val items: List<Item>,
         val startedAt: Long,
         val finishedAt: Long,
+        val engineState: String = "unknown",
     ) {
         val issues: Int get() = items.count { it.status == Item.Status.WARN || it.status == Item.Status.FAIL }
         val fixed: Int get() = items.count { it.status == Item.Status.FIXED }
+        val verified: Boolean get() = items.any { it.id == "plugins.live" } &&
+            items.none { it.status == Item.Status.UNVERIFIED }
     }
 
     /** 文本摘要（写日志 + 可复制给开发者） */
@@ -72,10 +75,11 @@ object SelfCheck {
                 Item.Status.FIXED -> "FIXED"
                 Item.Status.WARN -> "WARN "
                 Item.Status.FAIL -> "FAIL "
+                Item.Status.UNVERIFIED -> "UNVERIFIED"
             }
             appendLine("[$tag] ${i.id}: ${i.title}${if (i.detail.isNotBlank()) " — ${i.detail}" else ""}")
         }
-        append("issues=${r.issues} fixed=${r.fixed}")
+        append("engine=${r.engineState} verified=${r.verified} issues=${r.issues} fixed=${r.fixed}")
     }
 
     /**
@@ -85,16 +89,37 @@ object SelfCheck {
         val t0 = System.currentTimeMillis()
         val items = mutableListOf<Item>()
 
-        items += checkRuntime(ctx)
-        items += checkStorage(ctx)
-        items += checkSymlinks(ctx)
-        items += checkWorkspaceRegistry(ctx)
-        items += checkOrphanSessions(ctx)
-        items += checkProfile(ctx)
-        items += checkInstallResidue(ctx)
-        items += checkFreeSpace(ctx)
+        fun inspect(id: String, read: () -> List<Item>) {
+            items += try {
+                read()
+            } catch (e: Exception) {
+                listOf(Item(id, id, Item.Status.UNVERIFIED, "Check incomplete: ${e.javaClass.simpleName}"))
+            }
+        }
+        inspect("runtime") { checkRuntime(ctx) }
+        inspect("storage") { checkStorage(ctx) }
+        inspect("links") { checkSymlinks(ctx) }
+        inspect("registry") { checkWorkspaceRegistry(ctx) }
+        inspect("sessions") { checkOrphanSessions(ctx) }
+        inspect("profile") { checkProfile(ctx) }
+        inspect("linux.runtime") { checkLinux(ctx) }
+        inspect("install.residue") { checkInstallResidue(ctx) }
+        inspect("space") { checkFreeSpace(ctx) }
 
-        val r = Report(items, t0, System.currentTimeMillis())
+        val supervisor = (ctx.applicationContext as? app.dsh.mobile.DshApp)?.supervisor
+        val state = supervisor?.state?.value
+        inspect("plugins.live") {
+            if (state == null || supervisor == null) {
+                listOf(Item("plugins.live", "Engine & plugins", Item.Status.UNVERIFIED, "Engine status unavailable"))
+            } else {
+                val id = state.coldEntrySnapshot().epoch?.takeIf(String::isNotBlank)
+                val health = id?.let { PluginRecovery.readHealth(ctx, it) }
+                if (supervisor.state.value !== state) {
+                    listOf(Item("plugins.live", "Engine & plugins", Item.Status.UNVERIFIED, "Engine changed; check again"))
+                } else listOf(livePluginItem(state, health))
+            }
+        }
+        val r = Report(items, t0, System.currentTimeMillis(), state?.diagnosticState() ?: "unknown")
         Log.i(TAG, summarize(r))
         // 落到 engine.log，用户导出日志时一并带上
         runCatching {
@@ -179,7 +204,9 @@ object SelfCheck {
                 "armeabi-v7a" -> 40
                 else -> 0
             }
-            out += if (actual > 0 && expected > 0 && actual != expected) {
+            out += if (actual == 0) {
+                Item("runtime.node", "Node runtime", Item.Status.FAIL, "Invalid or truncated ELF header")
+            } else if (expected > 0 && actual != expected) {
                 Item("runtime.arch", "CPU architecture", Item.Status.FAIL, "node=$actual device=$expected")
             } else {
                 Item("runtime.arch", "CPU architecture", Item.Status.OK, "e_machine=$actual")
@@ -190,8 +217,10 @@ object SelfCheck {
 
         // v1.4.20：内置 SSH 插件与 runtime 解耦，重装 runtime 后由 HardsshInstaller 补装。
         // 缺失只影响 SSH 工作区，不算运行时故障。
-        val sshPkg = File(root, "lib/node_modules/@xiaopb/dsh-hardssh/package.json")
-        out += if (sshPkg.isFile) {
+        val ssh = EngineConfig.sshPluginDir(ctx)
+        val sshPkg = File(ssh, "package.json")
+        val installer = HardsshInstaller(ctx)
+        if (installer.bundled() || sshPkg.exists()) out += if (installer.isComplete(ssh)) {
             val ver = runCatching {
                 org.json.JSONObject(sshPkg.readText()).optString("version")
             }.getOrDefault("?")
@@ -256,7 +285,7 @@ object SelfCheck {
                     val target = runCatching {
                         java.nio.file.Files.readSymbolicLink(link.toPath()).toString()
                     }.getOrNull()
-                    val reachable = File(target.orEmpty()).isDirectory
+                    val reachable = link.isDirectory
                     out += if (reachable) {
                         Item("link.$name", "Link: $name", Item.Status.OK, "→ $target")
                     } else {
@@ -295,7 +324,7 @@ object SelfCheck {
      * 但这里**只报告**：「重启引擎」时才真正改写 —— 体检不应在用户不知情时
      * 改动数据文件。
      */
-    private fun checkWorkspaceRegistry(ctx: Context): List<Item> {
+    internal fun checkWorkspaceRegistry(ctx: Context): List<Item> {
         val f = File(EngineConfig.dshHome(ctx), "storages/workspace.json")
         if (!f.isFile) {
             return listOf(Item("registry", "Workspace registry", Item.Status.OK, "not created yet"))
@@ -308,14 +337,18 @@ object SelfCheck {
                 )
             var total = 0
             var broken = 0
+            val paths = mutableSetOf<String>()
+            var duplicates = 0
             for (id in tables.keys().asSequence().toList()) {
-                val ws = tables.optJSONObject(id) ?: continue
                 total++
-                val p = ws.optString("path")
-                if (p.isBlank() || !File(p).isDirectory) broken++
+                val p = tables.optJSONObject(id)?.optString("path").orEmpty()
+                val mapped = if (GuestPaths.isGuest(p)) EngineConfig.registryGuestPath(ctx, p) else null
+                val local = File(mapped ?: p)
+                if (p.isBlank() || !local.isAbsolute || !local.isDirectory) broken++
+                if (p.isNotBlank() && !paths.add(WorkspaceDedupe.normPath(mapped ?: p))) duplicates++
             }
             listOf(
-                if (broken == 0) {
+                if (broken == 0 && duplicates == 0) {
                     Item("registry", "Workspace registry", Item.Status.OK, "$total workspace(s)")
                 } else {
                     // ⚠️ v1.4.6（审查）：这里并**没有**真正修复任何东西，不能报 FIXED。
@@ -323,7 +356,7 @@ object SelfCheck {
                     // 用户以为已处理，实际下次启动才修。
                     Item(
                         "registry", "Workspace registry", Item.Status.WARN,
-                        "$broken of $total path(s) invalid — will be repaired on next engine start",
+                        "$broken of $total path(s) unreachable; $duplicates duplicate(s). Check storage and workspace access.",
                     )
                 }
             )
@@ -358,6 +391,48 @@ object SelfCheck {
         listOf(Item("sessions", "Conversations", Item.Status.WARN, it.message ?: "scan failed"))
     }
 
+    internal fun livePluginItem(state: EngineSupervisor.State, health: PluginRecovery.Health?): Item {
+        fun item(status: Item.Status, detail: String) = Item("plugins.live", "Engine & plugins", status, detail)
+        if (state is EngineSupervisor.State.Failed) return item(Item.Status.FAIL, state.reason)
+        if (state.coldEntrySnapshot().epoch.isNullOrBlank()) {
+            return item(Item.Status.UNVERIFIED, "Engine: ${state.diagnosticState()}; no current plugin check")
+        }
+        val warnings = health?.degradation() ?: state.pluginWarnings()?.takeIf { health == null }
+        return when {
+            warnings != null -> item(Item.Status.WARN, warnings.findings.joinToString(", "))
+            health == null || health.timedOut || !health.ok ->
+                item(Item.Status.UNVERIFIED, "Plugin check incomplete; retry after startup")
+            !state.coldEntrySnapshot().hasLoadableUrl ->
+                item(Item.Status.UNVERIFIED, "Engine started but no Web UI address was published")
+            state is EngineSupervisor.State.SafeMode -> item(Item.Status.WARN, "Safe mode: normal profile not loaded")
+            else -> item(Item.Status.OK, "Pending: ${health.pendingCount}, disabled: ${health.disabledCount}")
+        }
+    }
+
+    internal fun checkLinux(ctx: Context): List<Item> {
+        if (!EngineModeSelector.isLinuxEnabled(ctx)) return emptyList()
+        val runtime = LinuxEngineLauncher.get(ctx).inspectRuntime()
+        val problems = when {
+            runtime.status.state != LinuxEnvironmentManager.State.READY ->
+                runtime.status.detail.ifBlank { runtime.status.state.name }
+            else -> buildList {
+                if (runtime.missingTools.isNotEmpty()) add("Missing or not executable: ${runtime.missingTools.joinToString()}")
+                if (!runtime.caBundlePresent) add("Missing CA certificates")
+            }.joinToString("; ")
+        }
+        return buildList {
+            add(Item("linux.runtime", "Linux runtime", if (problems.isBlank()) Item.Status.OK else Item.Status.WARN,
+                listOf(runtime.distro, problems).filter(String::isNotBlank).joinToString(": ")))
+            if (runtime.node.compatible == false) {
+                add(Item("linux.node", "Linux Node version", Item.Status.WARN,
+                    "Node ${runtime.node.version}; DSH requires ${runtime.node.requirement}"))
+            } else if (problems.isBlank() && runtime.node.compatible == null) {
+                add(Item("linux.node", "Linux Node version", Item.Status.UNVERIFIED,
+                    "Node ${runtime.node.version ?: "?"}; DSH requires ${runtime.node.requirement ?: "?"}"))
+            }
+        }
+    }
+
     // ── 6. profile 配置 ────────────────────────────────────────────────────
 
     private fun checkProfile(ctx: Context): List<Item> {
@@ -369,18 +444,19 @@ object SelfCheck {
         }
         if (access == ProfileAccess.State.DENIED) {
             Privilege.fixHomeOwnership(ctx)
-            if (ProfileAccess.inspect(home) != ProfileAccess.State.READABLE) {
+            val repaired = ProfileAccess.inspect(home)
+            if (repaired == ProfileAccess.State.MISSING) {
+                return listOf(Item("profile", "Plugin profile", Item.Status.WARN,
+                    "unreadable package.json was isolated (package.json.corrupt-*); restart the engine to rebuild"))
+            }
+            if (repaired != ProfileAccess.State.READABLE) {
                 return listOf(Item("profile", "Plugin profile", Item.Status.FAIL,
                     "cannot open $pj as the app user after permission repair"))
             }
         }
         return runCatching {
             val obj = org.json.JSONObject(pj.readText())
-            val bundles = obj.optJSONObject("dsh")?.optJSONObject("profile")
-                ?.optJSONArray("bundles") ?: org.json.JSONArray()
-            val names = (0 until bundles.length()).mapNotNull {
-                bundles.optString(it).takeIf(String::isNotBlank)
-            }
+            val names = bundleNames(obj)
             // 每个 bundle 的目录是否真的存在。
             // ⚠️ v1.4.6（审查）：引擎解析 bundle 目录的顺序是
             // **installation anchor 优先、profile 次之**（dsh-app-boot 的
@@ -389,24 +465,39 @@ object SelfCheck {
             // 只查后者会让每台设备每次体检都误报「missing bundle」。
             val installModules = File(EngineConfig.engineRoot(ctx), "lib/node_modules")
             val profileModules = File(pj.parentFile, "node_modules")
-            val missing = names.filter { name ->
-                !File(profileModules, name).isDirectory && !File(installModules, name).isDirectory
-            }
+            val missing = missingBundles(names, installModules, profileModules)
             listOf(
                 if (missing.isEmpty()) {
                     val status = if (access == ProfileAccess.State.DENIED) Item.Status.FIXED else Item.Status.OK
                     Item("profile", "Plugin profile", status, "${names.size} bundle(s)")
                 } else {
                     Item(
-                        "profile", "Plugin profile", Item.Status.WARN,
-                        "missing bundle dir(s): ${missing.joinToString(", ")}",
+                        "profile.bundles", "Plugin packages", Item.Status.WARN,
+                        "Missing or unreadable package.json: ${missing.joinToString(", ")}",
                     )
                 }
             )
         }.getOrElse {
-            listOf(Item("profile", "Plugin profile", Item.Status.FAIL, "${pj.name}: ${it.message}"))
+            listOf(Item("profile", "Plugin profile", Item.Status.FAIL, "${pj.name}: ${it.javaClass.simpleName}"))
         }
     }
+
+    internal fun bundleNames(obj: org.json.JSONObject): List<String> {
+        val bundles = obj.getJSONObject("dsh").getJSONObject("profile").getJSONArray("bundles")
+        return (0 until bundles.length()).map { index ->
+            val name = bundles.get(index)
+            require(name is String && name.matches(Regex("""(?:@[\w.-]+/)?[\w-][\w.-]*""")))
+            name
+        }
+    }
+
+    internal fun missingBundles(names: List<String>, installModules: File, profileModules: File): List<String> =
+        names.filterNot { name ->
+            listOf(installModules, profileModules).any { base ->
+                val manifest = File(File(base, name), "package.json")
+                manifest.isFile && manifest.canRead() && manifest.length() > 0
+            }
+        }
 
     // ── 7. 换装残留 ────────────────────────────────────────────────────────
 

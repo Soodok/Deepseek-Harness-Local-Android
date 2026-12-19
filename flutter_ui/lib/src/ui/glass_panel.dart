@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/dsh_theme.dart';
 import '../theme/dsh_tokens.dart';
+import 'design/dsh_dissolve.dart';
 
 /// Resolved glass material for one brightness. Values follow the same physical
 /// model as the reference (blurred backdrop → translucent fill → hairline +
@@ -177,41 +178,74 @@ class GlassPanel extends StatelessWidget {
         ? style.fill
         : style.fallbackFill;
 
-    // The widget structure is identical for both materials so switching to the
-    // calm fallback keeps every descendant's element, State, focus and scroll
-    // offset.
-    final pane = ClipRSuperellipse(
-      borderRadius: borderRadius,
-      child: BackdropFilter(
-        enabled: useBlur,
-        filter: ui.ImageFilter.compose(
-          outer: ui.ColorFilter.matrix(_saturate(style.saturation)),
-          inner: ui.ImageFilter.blur(
-            sigmaX: style.blurSigma,
-            sigmaY: style.blurSigma,
+    // Inside a popup the pane dissolves with it: blur, saturation, fill,
+    // edges, shadow and content fade together. It cannot be faded from
+    // outside (see DshPanelPresence). Elsewhere presence stays at 1.
+    final presence =
+        DshPanelPresence.claimOf(context) ?? kAlwaysCompleteAnimation;
+    final hairline = highContrast
+        ? DshPalette.of(context).ink.withValues(alpha: .55)
+        : style.hairline;
+    final rim = highContrast ? Colors.transparent : style.rim;
+    final shadows = showShadow ? style.shadows : const <BoxShadow>[];
+
+    // The widget structure is identical for both materials, and at every
+    // presence, so switching to the calm fallback or starting an exit keeps
+    // every descendant's element, State, focus and scroll offset.
+    return AnimatedBuilder(
+      animation: presence,
+      child: ColoredBox(
+        color: fill,
+        child: DshPanelPresence.consumed(child: child),
+      ),
+      builder: (context, content) {
+        final p = presence.value.clamp(0.0, 1.0);
+        final sigma = style.blurSigma * p;
+        final pane = ClipRSuperellipse(
+          borderRadius: borderRadius,
+          child: BackdropFilter(
+            enabled: useBlur && p > 0,
+            filter: ui.ImageFilter.compose(
+              outer: ui.ColorFilter.matrix(
+                _saturate(1 + (style.saturation - 1) * p),
+              ),
+              inner: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+            ),
+            child: CustomPaint(
+              foregroundPainter: _GlassEdgePainter(
+                borderRadius: borderRadius,
+                hairline: _fade(hairline, p),
+                rim: _fade(rim, p),
+              ),
+              child: DshFadeBox(opacity: p, child: content),
+            ),
           ),
-        ),
-        child: CustomPaint(
-          foregroundPainter: _GlassEdgePainter(
+        );
+        return CustomPaint(
+          key: const ValueKey('glass-panel'),
+          painter: _GlassShadowPainter(
             borderRadius: borderRadius,
-            hairline: highContrast
-                ? DshPalette.of(context).ink.withValues(alpha: .55)
-                : style.hairline,
-            rim: highContrast ? Colors.transparent : style.rim,
+            shadows: p == 1
+                ? shadows
+                : [
+                    for (final s in shadows)
+                      BoxShadow(
+                        color: _fade(s.color, p),
+                        offset: s.offset,
+                        blurRadius: s.blurRadius,
+                        spreadRadius: s.spreadRadius,
+                        blurStyle: s.blurStyle,
+                      ),
+                  ],
           ),
-          child: ColoredBox(color: fill, child: child),
-        ),
-      ),
-    );
-    return CustomPaint(
-      key: const ValueKey('glass-panel'),
-      painter: _GlassShadowPainter(
-        borderRadius: borderRadius,
-        shadows: showShadow ? style.shadows : const [],
-      ),
-      child: pane,
+          child: pane,
+        );
+      },
     );
   }
+
+  static Color _fade(Color color, double p) =>
+      p == 1 ? color : color.withValues(alpha: color.a * p);
 
   /// Luminance-preserving saturation matrix (Rec. 709 weights).
   static List<double> _saturate(double s) {

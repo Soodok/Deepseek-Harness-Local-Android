@@ -1,11 +1,14 @@
 package app.dsh.mobile
 
+import android.Manifest
 import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -19,10 +22,15 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import app.dsh.mobile.engine.BootTrace
 import app.dsh.mobile.engine.CapabilityGate
+import app.dsh.mobile.engine.EngineSupervisor
+import app.dsh.mobile.engine.DeepSeekSignIn
 import app.dsh.mobile.engine.PrivMode
 import app.dsh.mobile.engine.Privilege
 import app.dsh.mobile.engine.RuntimeInstaller
+import app.dsh.mobile.engine.StandaloneSignIn
+import app.dsh.mobile.service.EngineService
 import app.dsh.mobile.ui.DshDialog
 import androidx.core.graphics.ColorUtils
 import com.google.android.material.chip.Chip
@@ -33,6 +41,12 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.motion.MotionUtils
 import com.google.android.material.radiobutton.MaterialRadioButton
 import com.google.android.material.textview.MaterialTextView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 首次启动引导（v3：九页砍成四页）。
@@ -53,7 +67,7 @@ import com.google.android.material.textview.MaterialTextView
  *  引擎就绪后由 MainActivity 打开原生设置首页（「登录 DeepSeek」在那里；见 [OnboardingChoices]）。
  *
  * ## 保留下来的既有行为（不要退化）
- *  · Root 双警告：选 Root 后两次确认才落库；任一取消都回落普通并完成引导；
+ *  · Root 双警告：选 Root 后两次确认才落库；任一取消都回到权限页并预选普通（不完成引导）；
  *  · 能力检测在后台线程：probeRoot 最坏试 3 种 su 语法 × 2s 超时，主线程会 ANR；
  *  · 返回键 = 退一页，封面页以当前选择完成引导，绝不卡死；
  *  · 页码与已选项用 savedInstanceState 保住；
@@ -64,9 +78,10 @@ import com.google.android.material.textview.MaterialTextView
  *  · 封面 logo 后是一圈主色径向光晕，入场时 logo 弹出、光晕淡入，之后循环呼吸；
  *  · 三步页头是主色→第三色的渐变圆形大图标；标题一律粗体；
  *  · 选项卡选中时描边加粗、铺斜向渐变并浮起，推荐项带主色「推荐」角标；
- *  · 点「进入应用」后先播「完成时刻」：光晕 + logo 弹出 + 所选项胶囊，停留片刻自动进入。
+ *  · 点「完成」后进入等待页（同一套光晕 + logo）：就地启动引擎并显示进度，就绪后在这里
+ *    登录或添加服务商，再一次淡入淡出进入应用；不再固定停留后跳到主界面的启动遮罩。
  *  · Root 确认用统一玻璃弹窗 [DshDialog]。界面的默认选择之后可在 设置 → 个性化 里改。
- *  · 关闭动画时：转场、入场、浮起直接落到终态，呼吸不启动，完成时刻不播。
+ *  · 关闭动画时：转场、入场、浮起直接落到终态，呼吸不启动；等待页照常出现（它不是装饰）。
  *
  * ## 设计令牌
  *  字号、颜色、圆角全部走主题属性（布局里的 ?attr/textAppearance*、?attr/dsh*）；
@@ -130,6 +145,11 @@ class OnboardingActivity : ThemedActivity() {
 
     /** 完成时刻正在播放：此时返回键、重复点击都不再响应。 */
     private var completing = false
+    private val setupScope = CoroutineScope(Dispatchers.Main)
+    private var setupJob: Job? = null
+    private var browserOpened = false
+    private var foreground = false
+    private var readyToEnter = false
 
     private val privCards = mutableListOf<MaterialCardView>()
     private val modelCards = mutableListOf<MaterialCardView>()
@@ -158,14 +178,20 @@ class OnboardingActivity : ThemedActivity() {
         rikka.shizuku.Shizuku.addRequestPermissionResultListener(shizukuPermListener)
 
         page = savedInstanceState?.getInt(KEY_PAGE) ?: 0
+        // 重进引导（设置里重新打开、或升级后再次进入）时从已存的选择出发，
+        // 而不是把 Root/Shizuku、模型方式、界面偏好静默改回默认值。
+        val returning = Privilege.isOnboarded(this)
         selectedPriv = savedInstanceState?.getString(KEY_PRIV)
-            ?.let { runCatching { PrivMode.valueOf(it) }.getOrNull() } ?: PrivMode.NORMAL
+            ?.let { runCatching { PrivMode.valueOf(it) }.getOrNull() }
+            ?: if (returning) Privilege.getMode(this) else PrivMode.NORMAL
         enableRecommended = savedInstanceState?.getBoolean(KEY_RECOMMENDED)
             ?: RECOMMENDED_CAPS.all { CapabilityGate.enabled(this, it) }
         modelSetup = savedInstanceState?.getString(KEY_MODEL_SETUP)
             ?.let { n -> OnboardingChoices.ModelSetup.values().firstOrNull { it.name == n } }
+            ?: (if (returning) OnboardingChoices.peekModelSetup(this) else null)
             ?: OnboardingChoices.ModelSetup.LOGIN
-        preferNative = savedInstanceState?.getBoolean(KEY_PREFER_NATIVE) ?: true
+        preferNative = savedInstanceState?.getBoolean(KEY_PREFER_NATIVE)
+            ?: if (returning) OnboardingChoices.preferNativeUi(this) else true
 
         progress = findViewById(R.id.stepProgress)
         stepHint = findViewById(R.id.txtStepHint)
@@ -182,10 +208,28 @@ class OnboardingActivity : ThemedActivity() {
         buildModelCards()
         buildInterfaceCards()
 
-        btnBack.setOnClickListener { goTo(page - 1) }
+        btnBack.setOnClickListener {
+            cancelSetup()
+            goTo(page - 1)
+        }
         btnNext.setOnClickListener {
             if (completing) return@setOnClickListener
+            if (setupJob?.isActive == true) {
+                // Returning without approval must never trap the user on the last step.
+                if (browserOpened) {
+                    cancelSetup()
+                    modelSetup = OnboardingChoices.ModelSetup.LATER
+                    readyToEnter = true
+                    enterAfterSetup()
+                }
+                return@setOnClickListener
+            }
             if (pageIds[page] == R.id.pageModel && !modelPageReady()) return@setOnClickListener
+            // 推荐能力里只有「发送通知」能在这里当场向系统申请（Android 13+）；
+            // 不申请就写开关，会得到「开着却用不了」的能力。
+            if (pageIds[page] == R.id.pagePermissions && enableRecommended) {
+                maybeRequestNotificationPermission()
+            }
             if (page == pages.size - 1) finishOnboarding() else goTo(page + 1)
         }
 
@@ -328,13 +372,19 @@ class OnboardingActivity : ThemedActivity() {
     }
 
     override fun onPause() {
+        foreground = false
         glowBreath?.pause()
+        runtimeHandler.removeCallbacks(signInPoll)
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        foreground = true
         glowBreath?.resume()
+        if (readyToEnter) enterAfterSetup()
+        // 从浏览器回来：查一次登录结果
+        if (signInLaunched && engineReady) refreshSignIn()
     }
 
     /**
@@ -503,43 +553,27 @@ class OnboardingActivity : ThemedActivity() {
         card.setCardBackgroundColor(
             MaterialColors.getColor(card, com.google.android.material.R.attr.colorSurfaceContainerLow),
         )
-        // 选中：卡片内铺一层「强调色浅底 → 高一档表面色」的斜向渐变，并轻轻浮起。
-        // 只换描边的话选中和未选中差别太小（模拟器实测），渐变 + 阴影一眼就能分出来。
+        // 选中态只用三种提示：主色 2× 描边、单选钮、半透明强调色浅底。
+        // （原来叠了 5 种：描边、斜向渐变、6dp 浮起阴影、图标块反色、单选钮；
+        // 浮起动画还会让卡片在点按时跳一下。）
         card.findViewWithTag<View>(TAG_ROW)?.background = if (active) {
-            GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    dshColor(R.attr.dshAccentSoft, R.color.accent_soft),
-                    MaterialColors.getColor(card, com.google.android.material.R.attr.colorSurfaceContainerHigh),
-                ),
-            ).apply { setCornerRadius(card.radius) }
+            GradientDrawable().apply {
+                setColor(ColorUtils.setAlphaComponent(dshColor(R.attr.dshAccentSoft, R.color.accent_soft), 0x99))
+                setCornerRadius(card.radius)
+            }
         } else {
             null
         }
-        val lift = if (active) dp(CARD_LIFT_DP).toFloat() else 0f
-        val liftMs = motionMs(com.google.android.material.R.attr.motionDurationShort4)
         card.animate().cancel()
-        if (liftMs == 0L || !card.isLaidOut) card.translationZ = lift
-        else card.animate().translationZ(lift).setDuration(liftMs)
-            .setInterpolator(motionEasing(com.google.android.material.R.attr.motionEasingStandardInterpolator))
-            .start()
+        card.translationZ = 0f
         card.findViewWithTag<MaterialRadioButton>(TAG_RADIO)?.isChecked = active
-        // 图标块：未选中是浅底 + 浅底上的字色；选中后卡片本身已是浅底，
-        // 图标块换成主色实心 + 主色上的字色，才不会和卡片糊成一片。
-        // （曾用 colorSurface 区分，深色主题下成了突兀的黑块，模拟器实测后改掉）
+        // 图标块保持同一样子（浅底 + 主色图标），不再随选中反色。
         card.findViewWithTag<ImageView>(TAG_ICON)?.setColorFilter(
-            MaterialColors.getColor(
-                card,
-                if (active) com.google.android.material.R.attr.colorOnPrimary
-                else com.google.android.material.R.attr.colorOnPrimaryContainer,
-            ),
+            MaterialColors.getColor(card, com.google.android.material.R.attr.colorOnPrimaryContainer),
         )
         card.findViewWithTag<View>(TAG_ICON_BOX)?.background?.mutate()?.let { bg ->
             if (bg is android.graphics.drawable.GradientDrawable) {
-                bg.setColor(
-                    if (active) MaterialColors.getColor(card, androidx.appcompat.R.attr.colorPrimary)
-                    else dshColor(R.attr.dshAccentSoft, R.color.accent_soft),
-                )
+                bg.setColor(dshColor(R.attr.dshAccentSoft, R.color.accent_soft))
             }
         }
     }
@@ -551,6 +585,9 @@ class OnboardingActivity : ThemedActivity() {
         // 只有选了「填 key」才展开输入框；切走时收起并清掉错误提示（输入内容保留，切回来不用重输）
         keyPanel.visibility = if (modelSetup == OnboardingChoices.ModelSetup.KEY) View.VISIBLE else View.GONE
         if (modelSetup != OnboardingChoices.ModelSetup.KEY) keyLayout.error = null
+        val later = modelSetup == OnboardingChoices.ModelSetup.LATER
+        laterButton.setIconResource(if (later) R.drawable.ic_check else 0)
+        laterButton.isSelected = later
         uiCards.forEachIndexed { i, c -> markCard(c, (i == 0) == preferNative) }
     }
 
@@ -650,6 +687,7 @@ class OnboardingActivity : ThemedActivity() {
     // ================= 第 2 页：模型与 API =================
 
     private lateinit var keyPanel: LinearLayout
+    private lateinit var laterButton: com.google.android.material.button.MaterialButton
     private lateinit var keyLayout: com.google.android.material.textfield.TextInputLayout
     private lateinit var keyInput: com.google.android.material.textfield.TextInputEditText
 
@@ -681,10 +719,12 @@ class OnboardingActivity : ThemedActivity() {
                 pick(OnboardingChoices.ModelSetup.OTHER)
             },
         )
-        // 「稍后」不做成第四张卡：它不是一种接入方式，做成卡会和三种方式抢视线
-        box.addView(com.google.android.material.button.MaterialButton(
+        // 「稍后」不做成第四张卡：它不是一种接入方式，做成卡会和三种方式抢视线；
+        // 但选了它要看得出来（带对勾），返回本页时不会三张卡都空着。
+        laterButton = com.google.android.material.button.MaterialButton(
             this, null, androidx.appcompat.R.attr.borderlessButtonStyle,
-        ).apply {
+        )
+        box.addView(laterButton.apply {
             text = getString(R.string.ob_model_later)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -791,15 +831,11 @@ class OnboardingActivity : ThemedActivity() {
      */
     private fun refreshDoneCta() {
         if (page != pages.size - 1) return
-        btnNext.setText(
-            when (rtState) {
-                RtState.READY -> R.string.ob_done_cta_ready
-                RtState.PREPARING -> R.string.ob_done_cta_preparing
-                RtState.FAILED -> R.string.ob_done_cta_failed
-                RtState.LITE -> R.string.ob_done_cta_lite
-            },
-        )
+        // 最后一页的主按钮只说「完成」：运行环境的状态在完成后的等待页上如实显示，
+        // 不再用按钮文案预告「进入应用，继续配置模型」这类与所选方式无关的话。
+        btnNext.setText(R.string.ob_wizard_done)
     }
+
 
     // ================= 能力检测 =================
 
@@ -820,9 +856,11 @@ class OnboardingActivity : ThemedActivity() {
                 v.text = getString(
                     if (hasRoot) R.string.ob_cap_root_present else R.string.ob_cap_root_absent,
                 )
+                // 没有 Root 不是错误（推荐路径本来就是「普通」）：用次要文字色说明，
+                // 不在页面上给每个人一条橙色警告。
                 v.setTextColor(
                     if (hasRoot) dshColor(R.attr.dshSuccess, R.color.success)
-                    else dshColor(R.attr.dshWarning, R.color.warning),
+                    else dshColor(R.attr.dshTextSecondary, R.color.text_secondary),
                 )
                 applyRootAvailability(hasRoot)
             }
@@ -855,7 +893,7 @@ class OnboardingActivity : ThemedActivity() {
             }
             else -> {
                 v.text = getString(R.string.ob_cap_shizuku_absent)
-                v.setTextColor(dshColor(R.attr.dshWarning, R.color.warning))
+                v.setTextColor(dshColor(R.attr.dshTextSecondary, R.color.text_secondary))
                 v.setOnClickListener(null)
             }
         }
@@ -879,8 +917,11 @@ class OnboardingActivity : ThemedActivity() {
     }
 
     override fun onDestroy() {
+        setupScope.cancel()
         stopGlowBreath()
         runtimeHandler.removeCallbacks(runtimeObserver)
+        runtimeHandler.removeCallbacks(waitTicker)
+        runtimeHandler.removeCallbacks(signInPoll)
         rikka.shizuku.Shizuku.removeRequestPermissionResultListener(shizukuPermListener)
         super.onDestroy()
     }
@@ -893,7 +934,13 @@ class OnboardingActivity : ThemedActivity() {
      */
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        // 选择已经保存：等待页上按返回 = 先进入应用（不会卡住，也不会回到半途的引导）。
+        if (waiting) {
+            enterApp()
+            return
+        }
         if (completing) return
+        cancelSetup()
         if (page > 0) {
             goTo(page - 1)
             return
@@ -1075,12 +1122,7 @@ class OnboardingActivity : ThemedActivity() {
             .title(getString(R.string.ob_priv_root_warn_title))
             .message(getString(R.string.ob_priv_root_warn))
             .cancelable(false)
-            .negative(getString(R.string.ob_dialog_cancel)) {
-                // 取消 = 以普通模式继续并进主界面；不落 Root，也不卡在引导页
-                rootConfirmPending = false
-                selectedPriv = PrivMode.NORMAL
-                commitNow()
-            }
+            .negative(getString(R.string.ob_dialog_cancel)) { backToPermissions() }
             .positive(getString(R.string.ob_dialog_continue), destructive = true) { next() }
             .show()
     }
@@ -1089,80 +1131,235 @@ class OnboardingActivity : ThemedActivity() {
         DshDialog(this)
             .icon(R.drawable.ic_root_shell)
             .title(getString(R.string.ob_priv_root_warn2_title))
-            .message(
-                getString(R.string.ob_priv_root_warn2) + "\n\n" +
-                    getString(R.string.ob_priv_root_paths_warn),
-            )
+            // 只问一件事。「已开启 Root 模式，请不要改动应用目录……」是开启之后的
+            // 提醒，放在等待页里说，不再拼在「确定要开启吗」后面。
+            .message(getString(R.string.ob_priv_root_warn2))
             .cancelable(false)
-            .negative(getString(R.string.ob_dialog_cancel)) {
-                rootConfirmPending = false
-                selectedPriv = PrivMode.NORMAL
-                commitNow()
-            }
+            .negative(getString(R.string.ob_dialog_cancel)) { backToPermissions() }
             .positive(getString(R.string.ob_dialog_continue), destructive = true) { next() }
             .show()
     }
 
+    private fun cancelSetup() {
+        setupJob?.cancel()
+        browserOpened = false
+        readyToEnter = false
+    }
+
+    /**
+     * Root 确认里的「取消」= 我再想想：回到权限页并预选「普通」，不完成引导。
+     * （旧行为是直接以普通模式完成引导并进入主界面。）
+     */
+    private fun backToPermissions() {
+        rootConfirmPending = false
+        selectedPriv = PrivMode.NORMAL
+        refreshSelection()
+        goTo(pageIds.indexOf(R.id.pagePermissions))
+    }
+
+    private var notifyAsked = false
+
+    private fun maybeRequestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33 || notifyAsked) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        notifyAsked = true
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY_REQ)
+    }
+
     /** 真正落库并进主界面。**不要**从任何出口直接调用，一律走 [finishOnboarding]。 */
     private fun commitNow() {
+        if (completing || setupJob?.isActive == true) return
+        if (page == 0) modelSetup = OnboardingChoices.ModelSetup.LATER
+        setupJob = setupScope.launch {
+            if (modelSetup == OnboardingChoices.ModelSetup.KEY) {
+                val key = keyInput.text?.toString().orEmpty()
+                val staged = withContext(Dispatchers.IO) {
+                    OnboardingChoices.setPendingDeepSeekKey(applicationContext, key)
+                }
+                if (!staged) {
+                    goTo(pageIds.indexOf(R.id.pageModel))
+                    keyLayout.error = getString(R.string.file_editor_save_failed, getString(R.string.ob_key_hint))
+                    return@launch
+                }
+            } else {
+                withContext(Dispatchers.IO) { OnboardingChoices.clearPendingDeepSeekKey(applicationContext) }
+            }
+            if (modelSetup == OnboardingChoices.ModelSetup.LOGIN &&
+                page == pages.lastIndex && rtState == RtState.READY
+            ) {
+                val result = StandaloneSignIn.signIn(
+                    applicationContext, LocaleHelper.get(this@OnboardingActivity), BuildConfig.VERSION_NAME,
+                ) { uri ->
+                    if (!foreground || isFinishing || isDestroyed) return@signIn false
+                    startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+                    browserOpened = true
+                    true
+                }
+                // Never launch a second browser after an explicit approval or cancellation.
+                // An unavailable runtime still uses the existing post-boot route.
+                if (browserOpened || result == StandaloneSignIn.Result.STORED) {
+                    modelSetup = OnboardingChoices.ModelSetup.LATER
+                    if (result != StandaloneSignIn.Result.STORED) {
+                            setNote(getString(R.string.ob_signin_failed))
+                    }
+                }
+            }
+            readyToEnter = true
+            if (foreground) enterAfterSetup()
+        }
+    }
+
+    private fun enterAfterSetup() {
+        if (!readyToEnter || isFinishing || isDestroyed) return
+        readyToEnter = false
         Privilege.setMode(this, selectedPriv)
+        // 与权限中心、Flutter 权限页同一条规则：系统权限不在，就不写开关。
+        // 没开成的项在等待页说明，之后可在 设置 → 权限 里开。
+        val blocked = mutableListOf<String>()
         if (enableRecommended) {
-            RECOMMENDED_CAPS.forEach { CapabilityGate.setEnabled(this, it, true) }
+            RECOMMENDED_CAPS.forEach { cap ->
+                if (CapabilityGate.permissionAvailable(this, cap)) {
+                    CapabilityGate.setEnabled(this, cap, true)
+                } else {
+                    blocked += getString(capLabel(cap))
+                }
+            }
         }
         OnboardingChoices.setPreferNativeUi(this, preferNative)
         OnboardingChoices.setModelSetup(this, modelSetup)
-        if (modelSetup == OnboardingChoices.ModelSetup.KEY) {
-            // 引擎此时还没启动：先暂存，监督器在启动引擎前写进凭据库（PendingCredential）
-            OnboardingChoices.setPendingDeepSeekKey(this, keyInput.text?.toString().orEmpty())
-        } else {
-            OnboardingChoices.clearPendingDeepSeekKey(this)
-        }
         Privilege.markOnboarded(this)
 
-        playCompletion {
-            startActivity(Intent(this, MainActivity::class.java))
-            finish()
+        startWaiting(blocked)
+    }
+
+    // ================= 就地等待引擎启动 =================
+
+    /** 等待页的状态：只在 [startWaiting] 之后有意义。 */
+    private var waiting = false
+    private var engineReady = false
+    private var engineFailed = false
+    private var waitStartedAt = 0L
+    private var signInLaunched = false
+    private var signInPolls = 0
+
+    private val waitTicker = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed || !waiting || engineReady) return
+            val supervisor = (application as DshApp).supervisor
+            val state = supervisor.state.value
+            when {
+                state.coldEntrySnapshot().hasLoadableUrl -> {
+                    onEngineReady()
+                    return
+                }
+                state is EngineSupervisor.State.Failed -> {
+                    if (!engineFailed) onEngineFailed()
+                }
+                else -> {
+                    engineFailed = false
+                    renderBootStage()
+                }
+            }
+            // 等太久就给出「先进入」，进入后由主界面的启动遮罩接手。
+            if (SystemClock.uptimeMillis() - waitStartedAt > WAIT_OFFER_ENTER_MS) {
+                findViewById<View>(R.id.obDoneLater).visibility = View.VISIBLE
+            }
+            runtimeHandler.postDelayed(this, RUNTIME_POLL_MS)
         }
     }
 
     /**
-     * 完成时刻：浮层淡入 → logo 弹出 → 光晕呼吸 → 停留片刻后进入应用；点一下立刻进入。
+     * 完成页 = 等待页。用户点「完成」后不再固定播 1.9 秒就跳到另一个加载页：
+     * 在这一页启动引擎（与主界面同一个 [EngineService.start]，重复调用无副作用），
+     * 读启动遮罩同一个数据源 [BootTrace] 显示进度；就绪后在这里完成「去浏览器登录 /
+     * 去添加服务商」，再用一次淡入淡出直接进入应用，主界面跳过启动遮罩。
      *
-     * 偏好在调用前**已经落库**：即使这时进程被杀，下次启动也不会再进引导。
-     * 关闭动画时不播（直接进入应用）—— 没有动画的「完成页」只是一次无谓的等待。
+     * 兜底：精简包要先下载运行环境、WebView 门禁不通过时，沿用主界面原有流程；
+     * 启动失败就地说明；等待超过 [WAIT_OFFER_ENTER_MS] 给「先进入，后台继续」。
      */
-    private fun playCompletion(enter: () -> Unit) {
-        val fadeMs = motionMs(com.google.android.material.R.attr.motionDurationMedium4)
-        if (fadeMs == 0L) {
-            enter()
+    private fun startWaiting(blockedCaps: List<String>) {
+        completing = true
+        waiting = true
+        stopGlowBreath()
+
+        findViewById<TextView>(R.id.obDoneTitle).setText(R.string.ob_wait_title_starting)
+        findViewById<TextView>(R.id.obDoneSub).setText(
+            when (modelSetup) {
+                OnboardingChoices.ModelSetup.LOGIN -> R.string.ob_wait_sub_login
+                OnboardingChoices.ModelSetup.KEY -> R.string.ob_wait_sub_key
+                OnboardingChoices.ModelSetup.OTHER -> R.string.ob_wait_sub_other
+                OnboardingChoices.ModelSetup.LATER -> R.string.ob_wait_sub_later
+            },
+        )
+        renderChips()
+        val notes = buildList {
+            if (blockedCaps.isNotEmpty()) {
+                val list = android.icu.text.ListFormatter.getInstance(resources.configuration.locales[0])
+                add(getString(R.string.ob_wait_caps_blocked, list.format(blockedCaps)))
+            }
+            if (selectedPriv == PrivMode.ROOT) add(getString(R.string.ob_priv_root_paths_warn))
+        }
+        setNote(notes.joinToString("\n\n").ifEmpty { null })
+
+        val enter = findViewById<com.google.android.material.button.MaterialButton>(R.id.obDoneEnter)
+        enter.isEnabled = false
+        enter.setText(R.string.ob_wait_starting)
+        enter.setOnClickListener { enterApp() }
+        findViewById<View>(R.id.obDoneLater).setOnClickListener { enterApp() }
+        findViewById<View>(R.id.obDoneFooter).visibility = View.VISIBLE
+        findViewById<View>(R.id.obDoneProgress).visibility = View.VISIBLE
+        showDoneOverlay()
+
+        // 精简包：运行环境要用户确认下载（约 130 MB），确认框在主界面，这里不擅自开始。
+        if (rtState == RtState.LITE || runCatching { RuntimeInstaller(this).needsRuntimeDownload() }.getOrDefault(false)) {
+            findViewById<View>(R.id.obDoneProgress).visibility = View.GONE
+            setStage(getString(R.string.ob_done_rt_sub_lite))
+            enter.isEnabled = true
+            enter.setText(R.string.ob_done_cta_lite)
             return
         }
-        completing = true
-        stopGlowBreath()
-        var entered = false
-        val go = {
-            if (!entered) {
-                entered = true
-                enter()
-            }
+        // WebView 门禁已判定不可用：主界面会给出说明与处理入口，直接交给它。
+        if (AppGate.webViewState == AppGate.State.BLOCKED) {
+            enterApp()
+            return
         }
+        EngineService.start(this)
+        waitStartedAt = SystemClock.uptimeMillis()
+        renderBootStage()
+        runtimeHandler.post(waitTicker)
+    }
 
-        findViewById<TextView>(R.id.obDoneTitle).setText(
-            when (rtState) {
-                RtState.READY -> R.string.ob_done_head_ready
-                RtState.PREPARING -> R.string.ob_done_head_preparing
-                RtState.FAILED -> R.string.ob_done_head_failed
-                RtState.LITE -> R.string.ob_done_head_lite
-            },
-        )
-        findViewById<TextView>(R.id.obDoneSub).setText(
-            when (rtState) {
-                RtState.READY -> R.string.ob_done_sub_ready
-                RtState.PREPARING -> R.string.ob_done_sub_preparing
-                RtState.FAILED -> R.string.ob_done_sub_failed
-                RtState.LITE -> R.string.ob_done_sub_lite
-            },
-        )
+    private fun showDoneOverlay() {
+        val fadeMs = motionMs(com.google.android.material.R.attr.motionDurationMedium4)
+        val logo = findViewById<View>(R.id.obDoneLogo)
+        val glow = findViewById<View>(R.id.obDoneGlow)
+        doneOverlay.visibility = View.VISIBLE
+        if (fadeMs == 0L) {
+            doneOverlay.alpha = 1f
+            logo.alpha = 1f
+            glow.alpha = 1f
+            return
+        }
+        doneOverlay.alpha = 0f
+        doneOverlay.animate().alpha(1f).setDuration(fadeMs)
+            .setInterpolator(motionEasing(com.google.android.material.R.attr.motionEasingStandardInterpolator))
+            .start()
+        val popMs = motionMs(com.google.android.material.R.attr.motionDurationLong2)
+        logo.scaleX = INTRO_FROM_SCALE
+        logo.scaleY = INTRO_FROM_SCALE
+        logo.alpha = 0f
+        logo.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(popMs).setStartDelay(fadeMs / 2)
+            .setInterpolator(motionEasing(com.google.android.material.R.attr.motionEasingEmphasizedDecelerateInterpolator))
+            .start()
+        glow.alpha = 0f
+        glow.animate().alpha(1f).setDuration(popMs).setStartDelay(fadeMs)
+            .withEndAction { startGlowBreath(glow) }
+            .start()
+    }
+
+    private fun renderChips() {
         val chips = findViewById<CenteredFlowLayout>(R.id.obDoneChips)
         chips.removeAllViews()
         chips.hGap = dp(8)
@@ -1198,35 +1395,211 @@ class OnboardingActivity : ThemedActivity() {
                 chipStrokeWidth = 0f
             })
         }
+    }
 
-        val logo = findViewById<View>(R.id.obDoneLogo)
-        val glow = findViewById<View>(R.id.obDoneGlow)
-        doneOverlay.alpha = 0f
-        doneOverlay.visibility = View.VISIBLE
-        doneOverlay.setOnClickListener { go() }
-        doneOverlay.animate().alpha(1f).setDuration(fadeMs)
-            .setInterpolator(motionEasing(com.google.android.material.R.attr.motionEasingStandardInterpolator))
-            .start()
+    private fun setStage(text: String?) {
+        findViewById<TextView>(R.id.obDoneStage).apply {
+            this.text = text
+            visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
+        }
+    }
 
-        val popMs = motionMs(com.google.android.material.R.attr.motionDurationLong2)
-        logo.scaleX = INTRO_FROM_SCALE
-        logo.scaleY = INTRO_FROM_SCALE
-        logo.alpha = 0f
-        logo.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(popMs).setStartDelay(fadeMs / 2)
-            .setInterpolator(motionEasing(com.google.android.material.R.attr.motionEasingEmphasizedDecelerateInterpolator))
-            .start()
-        glow.alpha = 0f
-        glow.animate().alpha(1f).setDuration(popMs).setStartDelay(fadeMs)
-            .withEndAction { startGlowBreath(glow) }
-            .start()
-        chips.alpha = 0f
-        chips.translationY = dp(STEP_SHIFT_DP).toFloat()
-        chips.animate().alpha(1f).translationY(0f).setDuration(popMs).setStartDelay(fadeMs + popMs / 2)
-            .setInterpolator(motionEasing(com.google.android.material.R.attr.motionEasingEmphasizedDecelerateInterpolator))
-            .start()
+    private fun setNote(text: String?) {
+        findViewById<TextView>(R.id.obDoneNote).apply {
+            this.text = text
+            visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
+        }
+    }
 
-        val holdMs = motionMs(com.google.android.material.R.attr.motionDurationExtraLong4)
-        doneOverlay.postDelayed({ if (!isFinishing && !isDestroyed) go() }, fadeMs + popMs + holdMs)
+    private fun setAction(textRes: Int?, onClick: (() -> Unit)? = null) {
+        findViewById<com.google.android.material.button.MaterialButton>(R.id.obDoneAction).apply {
+            if (textRes == null) {
+                visibility = View.GONE
+                setOnClickListener(null)
+            } else {
+                setText(textRes)
+                visibility = View.VISIBLE
+                setOnClickListener { onClick?.invoke() }
+            }
+        }
+    }
+
+    /** 与启动遮罩同一份阶段文案（[BootTrace] 是唯一数据源）。 */
+    private fun renderBootStage() {
+        val stage = BootTrace.snapshot.value.stage
+        setStage(
+            getString(
+                when (stage) {
+                    BootTrace.Stage.IDLE, BootTrace.Stage.PREPARING -> R.string.splash_preparing
+                    BootTrace.Stage.DOWNLOADING -> R.string.splash_downloading
+                    BootTrace.Stage.EXTRACTING -> R.string.splash_extracting
+                    BootTrace.Stage.STARTING -> R.string.splash_starting
+                    BootTrace.Stage.LOADING, BootTrace.Stage.READY -> R.string.splash_loading
+                    BootTrace.Stage.FAILED -> R.string.splash_failed
+                },
+            ),
+        )
+    }
+
+    private fun onEngineFailed() {
+        engineFailed = true
+        findViewById<View>(R.id.obDoneProgress).visibility = View.GONE
+        findViewById<TextView>(R.id.obDoneTitle).setText(R.string.ob_done_head_failed)
+        setStage(getString(R.string.ob_wait_failed))
+        // 失败后的重试、日志与修复都在主界面的维护入口里；这里不假装能就地修好。
+        val enter = findViewById<com.google.android.material.button.MaterialButton>(R.id.obDoneEnter)
+        enter.isEnabled = true
+        enter.setText(R.string.ob_done_cta_failed)
+    }
+
+    private fun onEngineReady() {
+        engineReady = true
+        runtimeHandler.removeCallbacks(waitTicker)
+        findViewById<View>(R.id.obDoneProgress).visibility = View.GONE
+        findViewById<View>(R.id.obDoneLater).visibility = View.GONE
+        findViewById<TextView>(R.id.obDoneTitle).setText(R.string.ob_wait_title_ready)
+        setStage(getString(R.string.ob_wait_ready))
+        val enter = findViewById<com.google.android.material.button.MaterialButton>(R.id.obDoneEnter)
+        enter.isEnabled = true
+        enter.setText(R.string.ob_wait_enter)
+        when (modelSetup) {
+            OnboardingChoices.ModelSetup.LOGIN -> setAction(R.string.ob_wait_signin) { beginSignIn() }
+            OnboardingChoices.ModelSetup.OTHER -> if (preferNative) {
+                setAction(R.string.ob_wait_add_provider) {
+                    startActivity(NativeChatActivity.settingsIntent(this, "models"))
+                }
+            } else {
+                setNote(getString(R.string.ob_other_provider_hint_web))
+            }
+            OnboardingChoices.ModelSetup.KEY -> setNote(getString(R.string.ob_wait_key_saved))
+            OnboardingChoices.ModelSetup.LATER -> setNote(getString(R.string.ob_wait_later_hint))
+        }
+        // 这一页已经给了登录 / 添加服务商的入口；进入主界面后不再自己弹浏览器或跳页。
+        if (modelSetup != OnboardingChoices.ModelSetup.KEY) OnboardingChoices.clearModelSetup(this)
+        window.decorView.announceForAccessibility(getString(R.string.ob_wait_ready))
+    }
+
+    /** 由用户点按钮发起（不再在主界面上突然拉起浏览器）。 */
+    private fun beginSignIn() {
+        val app = application as DshApp
+        val webUrl = app.supervisor.webUrl()
+        if (webUrl.isEmpty()) {
+            setNote(getString(R.string.ob_signin_engine_not_ready))
+            return
+        }
+        setAction(null)
+        setNote(getString(R.string.ob_wait_signin_opening))
+        app.appScope.launch {
+            val outcome = DeepSeekSignIn.begin(
+                webUrl, LocaleHelper.get(applicationContext),
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "0",
+            )
+            launch(Dispatchers.Main) {
+                if (isFinishing || isDestroyed) return@launch
+                when (outcome) {
+                    is DeepSeekSignIn.Outcome.OpenBrowser -> {
+                        val opened = runCatching {
+                            startActivity(
+                                Intent(Intent.ACTION_VIEW, outcome.url)
+                                    .addCategory(Intent.CATEGORY_BROWSABLE),
+                            )
+                        }.isSuccess
+                        if (opened) {
+                            signInLaunched = true
+                            signInPolls = 0
+                        } else {
+                            setNote(getString(R.string.ob_signin_failed))
+                            setAction(R.string.ob_wait_signin) { beginSignIn() }
+                        }
+                    }
+                    DeepSeekSignIn.Outcome.AlreadySignedIn -> {
+                        signInLaunched = true
+                        refreshSignIn()
+                    }
+                    is DeepSeekSignIn.Outcome.Failed -> {
+                        setNote(getString(R.string.ob_signin_failed))
+                        setAction(R.string.ob_wait_signin) { beginSignIn() }
+                    }
+                }
+            }
+        }
+    }
+
+    private val signInPoll = Runnable { refreshSignIn() }
+
+    /**
+     * 回到本页时查询登录结果（后端接口约定 v1：只读、无副作用）。只有真实状态
+     * 才显示「已登录」；查不到时说「暂时无法确认」，不编造结果。
+     */
+    private fun refreshSignIn() {
+        if (!signInLaunched || !engineReady || isFinishing || isDestroyed) return
+        val app = application as DshApp
+        val webUrl = app.supervisor.webUrl()
+        app.appScope.launch {
+            val status = OnboardingSignInBridge.read(webUrl)
+            launch(Dispatchers.Main) {
+                if (isFinishing || isDestroyed) return@launch
+                when (status) {
+                    OnboardingSignInStatus.ACCOUNT -> {
+                        setNote(getString(R.string.ob_wait_signed_in))
+                        setAction(null)
+                    }
+                    OnboardingSignInStatus.API_KEY -> {
+                        setNote(getString(R.string.ob_wait_key_present))
+                        setAction(null)
+                    }
+                    OnboardingSignInStatus.CONNECTED -> {
+                        setNote(getString(R.string.ob_wait_connected))
+                        setAction(null)
+                    }
+                    OnboardingSignInStatus.SIGNED_OUT -> {
+                        setNote(getString(R.string.ob_wait_signin_incomplete))
+                        setAction(R.string.ob_wait_signin_again) { beginSignIn() }
+                    }
+                    OnboardingSignInStatus.IN_PROGRESS -> {
+                        setNote(getString(R.string.ob_wait_signin_pending))
+                        setAction(R.string.ob_wait_signin_again) { beginSignIn() }
+                        // 每 2 秒再看一次，最长 5 分钟，页面不可见时停（onPause）。
+                        if (++signInPolls < SIGNIN_MAX_POLLS) {
+                            runtimeHandler.postDelayed(signInPoll, SIGNIN_POLL_MS)
+                        }
+                    }
+                    OnboardingSignInStatus.UNKNOWN -> {
+                        setNote(getString(R.string.ob_wait_signin_unknown))
+                        setAction(R.string.ob_wait_signin_retry) { refreshSignIn() }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 进入应用：一次淡入淡出。引擎已就绪时告诉主界面不必再放启动遮罩的最短停留；
+     * 没就绪（用户选择先进入、或精简包/失败）就照旧由主界面接手。
+     */
+    private fun enterApp() {
+        if (!waiting) return
+        waiting = false
+        runtimeHandler.removeCallbacks(waitTicker)
+        runtimeHandler.removeCallbacks(signInPoll)
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_ENGINE_READY_FROM_ONBOARDING, engineReady),
+        )
+        // 系统默认的 Activity 切换会让整页滑走；这里只做一次交叉淡入淡出。
+        @Suppress("DEPRECATION")
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        finish()
+    }
+
+    private fun capLabel(cap: String): Int = when (cap) {
+        CapabilityGate.STATUS -> R.string.setting_cap_status
+        CapabilityGate.SENSOR -> R.string.setting_cap_sensor
+        CapabilityGate.CLIPBOARD -> R.string.setting_cap_clip
+        CapabilityGate.CONTROL -> R.string.setting_cap_control
+        CapabilityGate.SCHED -> R.string.setting_cap_sched
+        CapabilityGate.NOTIFY -> R.string.setting_cap_notify
+        else -> R.string.setting_cap_status
     }
 
     // ================= 小工具 =================
@@ -1244,6 +1617,12 @@ class OnboardingActivity : ThemedActivity() {
 
     private companion object {
         const val SHIZUKU_REQ = 4201
+        const val NOTIFY_REQ = 4202
+
+        /** 等这么久还没就绪，就给出「先进入，后台继续」。 */
+        const val WAIT_OFFER_ENTER_MS = 20_000L
+        const val SIGNIN_POLL_MS = 2_000L
+        const val SIGNIN_MAX_POLLS = 150
         const val KEY_PAGE = "ob_page"
         const val KEY_PRIV = "ob_priv"
         const val KEY_RECOMMENDED = "ob_recommended"
@@ -1265,9 +1644,6 @@ class OnboardingActivity : ThemedActivity() {
 
         /** 步骤页的氛围底亮度（封面是 1）：调暗是为了把注意力让给选项卡。 */
         const val STEP_BACKDROP_ALPHA = 0.45f
-
-        /** 选中卡片浮起的高度（距离，不是时长）。 */
-        const val CARD_LIFT_DP = 6
 
         /** 光晕三段渐变的不透明度：中心、中段（边缘是 0）。 */
         const val GLOW_CORE_ALPHA = 0.42f

@@ -139,7 +139,18 @@ void main() {
 
       Future<void> pickMood(DshMood mood) async {
         final card = find.byKey(ValueKey('settings-mood-' + mood.name));
-        await tester.ensureVisible(card);
+        // The personalization page grew a display-size section, so the mood
+        // grid can sit below the lazily built viewport on a small test screen.
+        await tester.scrollUntilVisible(
+          card,
+          240,
+          scrollable: find
+              .descendant(
+                of: find.byType(ListView).last,
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
         await frame();
         await tester.tap(card);
         await frame();

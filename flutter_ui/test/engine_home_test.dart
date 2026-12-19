@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:dsh_native_chat/src/bridge/engine_sessions_native.dart';
 import 'package:dsh_native_chat/src/bridge/engine_sessions_stub.dart' as stub;
 import 'package:dsh_native_chat/src/bridge/host_bridge.dart';
+import 'package:dsh_native_chat/src/bridge/web_panel_shortcuts.dart';
 import 'package:dsh_native_chat/src/model/composer_model.dart';
 import 'package:dsh_native_chat/src/state/settings_controller.dart';
 import 'package:dsh_native_chat/src/transport/dsh_rpc_connection.dart';
 import 'package:dsh_native_chat/src/transport/native_session_transport.dart';
 import 'package:dsh_native_chat/src/ui/chat_shell.dart';
+import 'package:dsh_native_chat/src/ui/device_picker.dart';
 import 'package:dsh_native_chat/src/ui/overflow_title.dart';
 import 'package:dsh_native_chat/src/ui/settings/settings_page.dart';
 import 'package:dsh_native_chat/src/ui/settings/settings_scope.dart';
@@ -179,7 +181,11 @@ class _Rpc extends DshRpcConnection {
       final request = args['request'] as Map;
       final id = (request['address'] as Map)['sessionId'] as String;
       final records = sessionRecords[id] ?? const <Map<String, Object?>>[];
-      final frame = snapshot(records.length - 1, records, values: sessionValues);
+      final frame = snapshot(
+        records.length - 1,
+        records,
+        values: sessionValues,
+      );
       (frame['header'] as Map)['id'] = id;
       stream.add(frame);
     }
@@ -379,6 +385,292 @@ void main() {
     nativeMessenger.setMockMethodCallHandler(nativeChannel, null);
     nativeMessenger.setMockMethodCallHandler(_directoryChannel, null);
   });
+
+  testWidgets(
+    'device picker above sessions offers local host and new connection',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1120, 800);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final local = _Rpc()
+        ..catalog = Future.value({
+          'items': [_row('same', title: '手机记录')],
+        });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: EngineHome(host: _host('A'), createRpc: (_) => local),
+        ),
+      );
+      await _settle(tester);
+      final picker = find.byKey(const ValueKey('session-device'));
+      expect(picker, findsOneWidget);
+      expect(
+        tester.getCenter(picker).dy,
+        lessThan(
+          tester.getCenter(find.byKey(const ValueKey('sessions-heading'))).dy,
+        ),
+      );
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      expect(find.text('连接新设备'), findsOneWidget);
+      expect(find.text('允许其他设备连接本机'), findsOneWidget);
+      await tester.tap(find.text('连接新设备'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('hub-origin')),
+        'http://example.com:3080',
+      );
+      await tester.tap(find.byKey(const ValueKey('hub-submit')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('HTTPS'), findsWidgets);
+      expect(local.closed, isFalse);
+    },
+  );
+
+  testWidgets(
+    'device addresses stay on one line while connection state changes',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 690);
+      addTearDown(tester.view.reset);
+      final directory = DeviceDirectory();
+      await directory.loaded;
+      final uri = Uri.parse('https://studio-long-hostname.example.com:8443');
+      const name = '工作室的超长名称设备 Studio';
+      final target = DeviceConnection(HubDevice(uri, _Rpc.new), name);
+      directory.saved[uri] = name;
+      directory.signedIn[uri] = target;
+      directory.saved[Uri.parse('http://127.0.0.1:58952')] = 'Office';
+      final online = ValueNotifier(true);
+      addTearDown(online.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showDevicePicker(
+                  context,
+                  directory: directory,
+                  current: target,
+                  online: online,
+                  localAvailable: true,
+                ),
+                child: const Text('打开'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      final address = find.text(uri.origin);
+      expect(address, findsOneWidget);
+      expect(tester.widget<Text>(address).maxLines, 1);
+      expect(tester.widget<Text>(address).overflow, TextOverflow.ellipsis);
+      expect(find.text('已保存'), findsOneWidget);
+      expect(
+        tester.getCenter(find.text('已连接')).dy,
+        closeTo(tester.getCenter(find.text(name)).dy, 2),
+      );
+      final before = tester.getRect(address);
+      online.value = false;
+      await tester.pumpAndSettle();
+      expect(find.text('已断开'), findsOneWidget);
+      expect(find.text('已连接'), findsNothing);
+      expect(tester.getRect(address), before);
+      await tester.longPress(address);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text(uri.origin, findRichText: true), findsNWidgets(2));
+      expect(find.byKey(const ValueKey('hub-origin')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'device switch isolates equal session IDs, workspaces and local restarts',
+    (tester) async {
+      _workspacePhone(tester);
+      final localPeers = <_Rpc>[];
+      final remotePeers = <_Rpc>[];
+      final draftReads = <String>[];
+      WebPanelShortcutProvider? shortcuts() =>
+          WebPanelShortcutScope.maybeOf(tester.element(find.byType(ChatShell)));
+      nativeMessenger.setMockMethodCallHandler(nativeChannel, (call) async {
+        if (call.method == 'listWebPanelShortcuts') {
+          return [{'id': 'tools', 'label': 'Tools', 'order': 1}];
+        }
+        if (call.method == 'openWebPanelShortcut') {
+          fail('A previous host must not open a local panel');
+        }
+        if (call.method == 'readSessionDraft') {
+          draftReads.add((call.arguments as Map)['id'] as String);
+          return '手机草稿';
+        }
+        return defaultPrefs.handle(call);
+      });
+      _Rpc peer(bool local) {
+        final rpc = _Rpc()
+          ..catalog = Future.value({
+            'items': [
+              _row('same', title: local ? '手机记录' : '远端记录'),
+              if (!local) _row('other', title: '另一条远端记录'),
+            ],
+          })
+          ..workspaceItems = local
+              ? []
+              : [
+                  _workspace('server', 'Server', ['same', 'other']),
+                ];
+        (local ? localPeers : remotePeers).add(rpc);
+        return rpc;
+      }
+
+      Widget home(String token) => MaterialApp(
+        home: EngineHome(
+          host: _host(token),
+          createRpc: (_) => peer(true),
+          login: (url, user, pass) async =>
+              (code) async => HubDevice(url, () => peer(false)),
+        ),
+      );
+      await tester.pumpWidget(home('A'));
+      await _settle(tester);
+      final localPanels = shortcuts()!;
+      expect((await localPanels.listShortcuts()).single.id, 'tools');
+      await tester.tap(find.byKey(const ValueKey('session-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('session-device')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('连接新设备'));
+      await tester.pumpAndSettle();
+      for (final entry in {
+        'origin': 'https://demo.example',
+        'user': 'tester',
+        'password': 'demo',
+      }.entries) {
+        await tester.enterText(
+          find.byKey(ValueKey('hub-${entry.key}')),
+          entry.value,
+        );
+      }
+      await tester.tap(find.byKey(const ValueKey('hub-submit')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('hub-code')), '123456');
+      await tester.tap(find.byKey(const ValueKey('hub-submit')));
+      await tester.pumpAndSettle();
+      expect(localPeers.every((p) => p.closed), isTrue);
+      expect(shortcuts(), isNull);
+      expect(await localPanels.openShortcut('tools'), isFalse);
+      expect(draftReads, ['same']);
+      expect(find.text('手机草稿'), findsNothing);
+      expect(find.textContaining('demo.example'), findsWidgets);
+      expect(_transport(tester).enableInteractions, isFalse);
+      expect(
+        remotePeers.expand((p) => p.calls).map((c) => c.endpoint),
+        isNot(contains(anyOf('turnRewind/list', 'messageFeedback/list'))),
+      );
+      expect(
+        localPeers.expand((p) => p.calls).map((c) => c.endpoint),
+        contains('turnRewind/list'),
+      );
+      await tester.pumpWidget(home('B'));
+      await _settle(tester);
+      final shell = tester.widget<ChatShell>(find.byType(ChatShell));
+      expect(shell.sessions.map((s) => s.title), ['远端记录', '另一条远端记录']);
+      expect(await shell.onNewSession!(), isTrue);
+      await _settle(tester);
+      expect(validations, isEmpty);
+      expect(remotePeers.expand(_workspaceRequests), [
+        {
+          'request': {'workspaceId': 'server'},
+        },
+      ]);
+      expect(defaultPrefs.reads, hasLength(1));
+      remotePeers.last.sessionStream!.addError(
+        const DshRpcException('connection/disconnected', 'test disconnect'),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('session-menu')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('session-device')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('已断开'), findsOneWidget);
+      expect(find.text('https://demo.example'), findsOneWidget);
+      expect(_transport(tester).supportsAttachments, isFalse);
+      await tester.tap(find.byKey(const ValueKey('hub-local')));
+      await tester.pumpAndSettle();
+      expect(remotePeers.every((p) => p.closed), isTrue);
+      expect(shortcuts(), isNot(same(localPanels)));
+      expect((await shortcuts()!.listShortcuts()).single.label, 'Tools');
+      expect(
+        tester.widget<ChatShell>(find.byType(ChatShell)).sessions.single.title,
+        '手机记录',
+      );
+      expect(find.text('手机草稿'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'device with only archived sessions can recover one without creating a blank',
+    (tester) async {
+      _workspacePhone(tester);
+      final remotePeers = <_Rpc>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: EngineHome(
+            host: _host('A', available: false),
+            login: (url, user, pass) async =>
+                (code) async => HubDevice(url, () {
+                  final rpc = _Rpc()
+                    ..archivedSessions = {'archived'}
+                    ..catalog = Future.value({
+                      'items': [_row('archived', title: '存档对话')],
+                    });
+                  remotePeers.add(rpc);
+                  return rpc;
+                }),
+          ),
+        ),
+      );
+      await tester.tap(find.byTooltip('切换设备'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('连接新设备'));
+      await tester.pumpAndSettle();
+      for (final entry in {
+        'origin': 'https://demo.example',
+        'user': 'tester',
+        'password': 'demo',
+      }.entries) {
+        await tester.enterText(
+          find.byKey(ValueKey('hub-${entry.key}')),
+          entry.value,
+        );
+      }
+      await tester.tap(find.byKey(const ValueKey('hub-submit')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('hub-code')), '123456');
+      await tester.tap(find.byKey(const ValueKey('hub-submit')));
+      await tester.pumpAndSettle();
+      expect(find.text('暂无可打开的远程会话'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('session-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('sessions-archived-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('session-archive-menu-archived')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('取消归档'));
+      await tester.pumpAndSettle();
+      expect(_transport(tester).sessionId, 'archived');
+      expect(remotePeers.expand(_workspaceRequests), isEmpty);
+    },
+  );
 
   for (final mismatch in [false, true]) {
     testWidgets(
@@ -2305,7 +2597,9 @@ void main() {
     );
     await _settle(tester);
     expect(_transport(tester).sessionId, 'origin');
-    final retract = find.byKey(const ValueKey('message-retract-origin:event:1'));
+    final retract = find.byKey(
+      const ValueKey('message-retract-origin:event:1'),
+    );
     // The connection banner grows the floating header; the transcript's top
     // padding follows one frame later. Tap once the button is clear of it.
     await tester.pump();

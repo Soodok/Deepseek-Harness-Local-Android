@@ -71,7 +71,7 @@
                 <ImageView
                 android:layout_width="@dimen/md3_icon_chip"
                 android:layout_height="@dimen/md3_icon_chip"
-                android:padding="9dp"
+                android:padding="8dp"
                 android:src="@drawable/ic_theme"
                 android:background="@drawable/bg_md3_icon_chip"
                 android:tint="?attr/colorPrimary" />
@@ -81,21 +81,21 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:layout_marginStart="14dp">
+                android:layout_marginStart="16dp">
 
                 <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/setting_theme"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="15sp" />
+                android:textAppearance="?attr/textAppearanceBodyLarge" />
 
                 <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/theme_entry_sub"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp"
+                android:textAppearance="?attr/textAppearanceBodySmall"
                 android:layout_marginTop="2dp" />
                 </LinearLayout>
 
@@ -104,8 +104,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="14sp"
-                android:layout_marginEnd="6dp" />
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:layout_marginEnd="8dp" />
 
                 <ImageView
                 android:layout_width="20dp"
@@ -131,7 +131,7 @@
                 <ImageView
                 android:layout_width="@dimen/md3_icon_chip"
                 android:layout_height="@dimen/md3_icon_chip"
-                android:padding="9dp"
+                android:padding="8dp"
                 android:src="@drawable/ic_palette"
                 android:background="@drawable/bg_md3_icon_chip"
                 android:tint="?attr/colorPrimary" />
@@ -141,21 +141,21 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:layout_marginStart="14dp">
+                android:layout_marginStart="16dp">
 
                 <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/setting_settings_bg_page"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="15sp" />
+                android:textAppearance="?attr/textAppearanceBodyLarge" />
 
                 <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/setting_settings_bg_title"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp"
+                android:textAppearance="?attr/textAppearanceBodySmall"
                 android:layout_marginTop="2dp" />
                 </LinearLayout>
 
@@ -174,8 +174,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="14sp"
-                android:layout_marginEnd="6dp" />
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:layout_marginEnd="8dp" />
 
                 <ImageView
                 android:layout_width="20dp"
@@ -201,7 +201,7 @@
                 <ImageView
                 android:layout_width="@dimen/md3_icon_chip"
                 android:layout_height="@dimen/md3_icon_chip"
-                android:padding="9dp"
+                android:padding="8dp"
                 android:src="@drawable/ic_layout"
                 android:background="@drawable/bg_md3_icon_chip"
                 android:tint="?attr/colorPrimary" />
@@ -211,21 +211,21 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:layout_marginStart="14dp">
+                android:layout_marginStart="16dp">
 
                 <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/setting_layout_mode"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="15sp" />
+                android:textAppearance="?attr/textAppearanceBodyLarge" />
 
                 <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/setting_layout_mode_sub"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp"
+                android:textAppearance="?attr/textAppearanceBodySmall"
                 android:layout_marginTop="2dp" />
                 </LinearLayout>
 
@@ -234,8 +234,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="14sp"
-                android:layout_marginEnd="6dp" />
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:layout_marginEnd="8dp" />
 
                 <ImageView
                 android:layout_width="20dp"
@@ -261,7 +261,7 @@
                     <ImageView
                         android:layout_width="@dimen/md3_icon_chip"
                         android:layout_height="@dimen/md3_icon_chip"
-                        android:padding="9dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_island_dot"
                         android:background="@drawable/bg_md3_icon_chip"
                         android:tint="?attr/colorPrimary" />
@@ -271,14 +271,14 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:orientation="vertical"
-                        android:layout_marginStart="14dp">
+                        android:layout_marginStart="16dp">
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/setting_island_dock"
                             android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp" />
+                            android:textAppearance="?attr/textAppearanceBodyLarge" />
 
                         <TextView
                             android:layout_width="match_parent"
@@ -286,17 +286,17 @@
                             android:layout_marginTop="2dp"
                             android:text="@string/setting_island_dock_sub"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="12sp" />
+                            android:textAppearance="?attr/textAppearanceBodySmall" />
                     </LinearLayout>
 
                     <TextView
                         android:id="@+id/valIslandDock"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginStart="8dp"
+                        android:layout_marginEnd="8dp"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="14sp" />
+                        android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                     <ImageView
                         android:layout_width="20dp"
@@ -315,7 +315,7 @@
 <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="16dp"
                 android:layout_marginBottom="4dp"
                 android:paddingHorizontal="4dp"
                 android:text="@string/appearance_group_screen"
@@ -349,7 +349,7 @@
                 android:id="@+id/iconLandscape"
                 android:layout_width="@dimen/md3_icon_chip"
                 android:layout_height="@dimen/md3_icon_chip"
-                android:padding="9dp"
+                android:padding="8dp"
                 android:src="@drawable/ic_rotate"
                 android:background="@drawable/bg_md3_icon_chip"
                 android:tint="?attr/colorPrimary" />
@@ -359,7 +359,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:layout_marginStart="14dp">
+                android:layout_marginStart="16dp">
 
                 <TextView
                 android:id="@+id/lblLandscape"
@@ -367,7 +367,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/setting_landscape"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="16sp" />
+                android:textAppearance="?attr/textAppearanceBodyLarge" />
 
                 <TextView
                 android:id="@+id/subLandscape"
@@ -375,7 +375,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/setting_landscape_sub"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp"
+                android:textAppearance="?attr/textAppearanceBodySmall"
                 android:layout_marginTop="2dp" />
                 </LinearLayout>
 
@@ -385,8 +385,8 @@
                 android:layout_height="wrap_content"
                 android:text="@string/setting_orient_portrait"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="14sp"
-                android:layout_marginEnd="6dp" />
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:layout_marginEnd="8dp" />
 
                 <ImageView
                 android:layout_width="20dp"
@@ -423,7 +423,7 @@
                 <ImageView
                 android:layout_width="@dimen/md3_icon_chip"
                 android:layout_height="@dimen/md3_icon_chip"
-                android:padding="9dp"
+                android:padding="8dp"
                 android:src="@drawable/ic_settings"
                 android:background="@drawable/bg_md3_icon_chip"
                 android:tint="?attr/colorPrimary" />
@@ -433,14 +433,14 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:layout_marginStart="14dp">
+                android:layout_marginStart="16dp">
 
                 <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/setting_follow_orientation"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="16sp" />
+                android:textAppearance="?attr/textAppearanceBodyLarge" />
 
                 <TextView
                 android:id="@+id/subSettingsFollow"
@@ -448,7 +448,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/setting_follow_orientation_sub"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp"
+                android:textAppearance="?attr/textAppearanceBodySmall"
                 android:layout_marginTop="2dp" />
                 </LinearLayout>
 
@@ -456,7 +456,7 @@
                 android:id="@+id/swSettingsFollow"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp" />
+                android:layout_marginStart="12dp" />
                 </LinearLayout>
                 <com.google.android.material.divider.MaterialDivider
                     android:layout_width="match_parent"
@@ -477,7 +477,7 @@
                 <ImageView
                 android:layout_width="@dimen/md3_icon_chip"
                 android:layout_height="@dimen/md3_icon_chip"
-                android:padding="9dp"
+                android:padding="8dp"
                 android:src="@drawable/ic_status_bar"
                 android:background="@drawable/bg_md3_icon_chip"
                 android:tint="?attr/colorPrimary" />
@@ -487,21 +487,21 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:layout_marginStart="14dp">
+                android:layout_marginStart="16dp">
 
                 <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/setting_immersive"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="16sp" />
+                android:textAppearance="?attr/textAppearanceBodyLarge" />
 
                 <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/setting_immersive_sub"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp"
+                android:textAppearance="?attr/textAppearanceBodySmall"
                 android:layout_marginTop="2dp" />
                 </LinearLayout>
 
@@ -509,7 +509,7 @@
                 android:id="@+id/swImmersive"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp" />
+                android:layout_marginStart="12dp" />
                 </LinearLayout>
                 <com.google.android.material.divider.MaterialDivider
                     android:layout_width="match_parent"
@@ -529,7 +529,7 @@
                 <ImageView
                 android:layout_width="@dimen/md3_icon_chip"
                 android:layout_height="@dimen/md3_icon_chip"
-                android:padding="9dp"
+                android:padding="8dp"
                 android:src="@drawable/ic_bottom_home"
                 android:background="@drawable/bg_md3_icon_chip"
                 android:tint="?attr/dshAccent" />
@@ -539,7 +539,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:layout_marginStart="14dp">
+                android:layout_marginStart="16dp">
 
                 <TextView
                 android:layout_width="wrap_content"
@@ -562,7 +562,7 @@
                  android:contentDescription="@string/setting_immersive_nav"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp" />
+                android:layout_marginStart="12dp" />
                 </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView><View android:layout_width="match_parent" android:layout_height="2dp" />
@@ -570,7 +570,7 @@
                 <!-- 官方推荐手机 UI（v1.4.67）：两套竖屏布局方案二选一 --><TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="16dp"
                 android:layout_marginBottom="4dp"
                 android:paddingHorizontal="4dp"
                 android:text="@string/appearance_group_web"
@@ -604,7 +604,7 @@
                 android:id="@+id/iconScale"
                 android:layout_width="@dimen/md3_icon_chip"
                 android:layout_height="@dimen/md3_icon_chip"
-                android:padding="9dp"
+                android:padding="8dp"
                 android:src="@drawable/ic_scale"
                 android:background="@drawable/bg_md3_icon_chip"
                 android:tint="?attr/colorPrimary" />
@@ -614,21 +614,21 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:layout_marginStart="14dp">
+                android:layout_marginStart="16dp">
 
                 <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/setting_scale"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="16sp" />
+                android:textAppearance="?attr/textAppearanceBodyLarge" />
 
                 <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/setting_scale_sub"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp"
+                android:textAppearance="?attr/textAppearanceBodySmall"
                 android:layout_marginTop="2dp" />
                 </LinearLayout>
 
@@ -638,13 +638,76 @@
                 android:layout_height="wrap_content"
                 android:text="90%"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="14sp"
-                android:layout_marginEnd="6dp" />
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:layout_marginEnd="8dp" />
 
                 <ImageView
                 android:layout_width="20dp"
                 android:layout_height="20dp"
                 android:src="@drawable/ic_chevron" />
+                </LinearLayout>
+                <com.google.android.material.divider.MaterialDivider
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:dividerInsetStart="@dimen/md3_divider_inset"
+                    app:dividerInsetEnd="0dp" />
+                <!-- 显示大小：设置页、对话界面与引导页的文字和控件（与 Flutter 设置同一项） -->
+                <LinearLayout
+                    android:id="@+id/rowDisplaySize"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/md3_item_two_line"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="@dimen/md3_item_padding_h"
+                    android:paddingVertical="12dp"
+                    android:background="?attr/selectableItemBackground">
+
+                    <ImageView
+                        android:layout_width="@dimen/md3_icon_chip"
+                        android:layout_height="@dimen/md3_icon_chip"
+                        android:padding="8dp"
+                        android:src="@drawable/ic_display"
+                        android:background="@drawable/bg_md3_icon_chip"
+                        android:tint="?attr/colorPrimary"
+                        android:importantForAccessibility="no" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:layout_marginStart="16dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/setting_display_size"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textAppearance="?attr/textAppearanceBodyLarge" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/setting_display_size_sub"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:layout_marginTop="2dp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/valDisplaySize"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textAppearance="?attr/textAppearanceBodyMedium"
+                        android:layout_marginEnd="8dp" />
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:src="@drawable/ic_chevron"
+                        android:importantForAccessibility="no" />
                 </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -658,7 +721,7 @@
 <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="16dp"
                 android:layout_marginBottom="4dp"
                 android:paddingHorizontal="4dp"
                 android:text="@string/appearance_group_more"
@@ -691,7 +754,7 @@
                 <ImageView
                 android:layout_width="@dimen/md3_icon_chip"
                 android:layout_height="@dimen/md3_icon_chip"
-                android:padding="9dp"
+                android:padding="8dp"
                 android:src="@drawable/ic_puzzle"
                 android:background="@drawable/bg_md3_icon_chip"
                 android:tint="?attr/colorPrimary" />
@@ -701,21 +764,21 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:layout_marginStart="14dp">
+                android:layout_marginStart="16dp">
 
                 <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/setting_official_ui"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="16sp" />
+                android:textAppearance="?attr/textAppearanceBodyLarge" />
 
                 <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/setting_official_ui_sub"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp"
+                android:textAppearance="?attr/textAppearanceBodySmall"
                 android:layout_marginTop="2dp" />
                 </LinearLayout>
 
@@ -723,7 +786,7 @@
                 android:id="@+id/swOfficialUi"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp" />
+                android:layout_marginStart="12dp" />
                 </LinearLayout>
                 <com.google.android.material.divider.MaterialDivider
                     android:layout_width="match_parent"
@@ -738,13 +801,13 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:paddingHorizontal="@dimen/md3_item_padding_h"
-                android:paddingVertical="14dp"
+                android:paddingVertical="16dp"
                 android:background="?attr/selectableItemBackground">
 
                 <ImageView
                 android:layout_width="@dimen/md3_icon_chip"
                 android:layout_height="@dimen/md3_icon_chip"
-                android:padding="9dp"
+                android:padding="8dp"
                 android:src="@drawable/ic_pet"
                 android:background="@drawable/bg_md3_icon_chip"
                 android:tint="?attr/colorPrimary" />
@@ -754,14 +817,14 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:layout_marginStart="14dp">
+                android:layout_marginStart="16dp">
 
                 <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/setting_pet"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="16sp" />
+                android:textAppearance="?attr/textAppearanceBodyLarge" />
 
                 <TextView
                 android:layout_width="match_parent"
@@ -769,7 +832,7 @@
                 android:text="@string/setting_pet_sub"
                 android:layout_marginTop="2dp"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp" />
+                android:textAppearance="?attr/textAppearanceBodySmall" />
                 </LinearLayout>
 
                 <ImageView

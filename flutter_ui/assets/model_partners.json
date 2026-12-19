@@ -1,0 +1,19 @@
+[
+  {
+    "name": "Infistar 无限星河AI",
+    "logo": "assets/infistar.png",
+    "offer": "DSH Mobile 用户专属注册赠 ¥5",
+    "description": "一个 API Key 可接入 Claude、GPT、Gemini、Grok、DeepSeek 等模型。",
+    "url": "https://www.infistar.cc/register?aff=DEEPSEEKHARNESSL&ref_source=link",
+    "route": "infistar",
+    "api": "openai-completions",
+    "baseUrl": "https://infistar.cc/v1"
+  },
+  {
+    "name": "模真真",
+    "kind": "directory",
+    "offer": "买 AI 别花冤枉钱！",
+    "description": "API/套餐比价、模型验真、免费额度与免密钥 MCP，全部免费查",
+    "url": "https://mozhenzhen.com/go/deepseek-harness-local-android"
+  }
+]

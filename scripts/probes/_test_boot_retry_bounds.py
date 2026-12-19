@@ -103,11 +103,21 @@ check("插件恢复分支不再重置 backoffIndex",
       "找到残留: " + (seg[seg.index("backoffIndex = 0") :][:60] if "backoffIndex = 0" in seg else ""))
 
 print("\n=== 4. 源码约束：无界等待已加超时 ===")
+RECEIPT = os.path.join(ROOT, "app", "src", "main", "java", "app", "dsh", "mobile", "engine", "CommandReceipt.kt")
 priv = open(PRIV, encoding="utf-8").read()
 
 check("shizukuExec 有 timeoutMs 参数", "timeoutMs: Long = 10_000L" in priv)
-check("shizukuExec 读流在后台线程", 'name = "dsh-shizuku-read"' in priv)
-check("shizukuExec 等待有 join 超时", 'name = "dsh-shizuku-wait"' in priv and "waiter.join(" in priv)
+# 2026-12-14：执行体从 Privilege.kt 抽到了 CommandReceipt.kt（线程池 + CountDownLatch），
+# 旧的「线程名 dsh-shizuku-read / waiter.join(」判据已不再对应任何实现。
+# 迁移到等价判据：**读流必须发生在后台线程** + **等待必须有超时**。
+# 单验 Privilege.kt 会假绿（那里只剩转发），所以两份源文件一起看。
+receipt = open(RECEIPT, encoding="utf-8").read()
+check("shizukuExec 读流在后台线程（drain 走线程池，不在调用线程读）",
+      "fun drain(open: () -> InputStream) = workers.submit" in receipt
+      or 'name = "dsh-shizuku-read"' in priv)
+check("shizukuExec 等待有超时（CountDownLatch.await 带时限，或无界 join 已移除）",
+      ("done.await(" in receipt and "TimeUnit.NANOSECONDS" in receipt)
+      or ('name = "dsh-shizuku-wait"' in priv and "waiter.join(" in priv))
 check("shizukuExec 超时会 destroy", "rp.destroy()" in priv)
 
 b = priv.index("fun backupHome")

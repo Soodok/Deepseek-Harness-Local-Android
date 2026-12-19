@@ -193,6 +193,7 @@ object MemoryReplay {
         val status: String,
         val detail: String,
         val ms: Long,
+        val verified: Boolean = false,
     )
 
     /**
@@ -233,6 +234,9 @@ object MemoryReplay {
             future.cancel(true)
             // 上层请求已被取消：把中断还给调用方，不要吞掉。
             Thread.currentThread().interrupt()
+            throw e
+        } catch (e: java.util.concurrent.TimeoutException) {
+            future.cancel(true)
             throw e
         } catch (e: Exception) {
             future.cancel(true)
@@ -496,7 +500,7 @@ object MemoryReplay {
                 }
 
                 // ---- 守卫一：用户叫停 ----
-                val brake = PhoneTask.shared().interruptReason()
+                val brake = PhoneTask.shared().interruptReason() ?: if (PhoneTask.shared().isPaused()) "paused" else null
                 if (brake != null) {
                     failedAt = i
                     outcomes.add(blocked(step, brake, 0L))
@@ -584,6 +588,11 @@ object MemoryReplay {
 
                 // ---- 执行 ----
                 val t0 = nowMs()
+                if (PhoneTask.shared().interruptReason() != null || PhoneTask.shared().isPaused()) {
+                    failedAt = i
+                    return done(false, true, Reason.INTERRUPTED)
+                }
+                app.dsh.mobile.StatusOverlay.stepProgress(i, entry.steps.size, step.action)
                 val act = execute(ctx, svc, step, screen.dump, deadlineAt)
                 val ms = nowMs() - t0
                 executed++
@@ -612,6 +621,7 @@ object MemoryReplay {
                     svc.awaitSettle(SETTLE_QUIET_MS, SETTLE_TIMEOUT_MS, 60L)
                 }
                 val curPkg = foregroundPkg(svc)
+                val before = screen.fp
                 screen = readScreen(svc, curPkg)
                 // launch 成功换包后，期望包名跟着走（空包名的 launch 只开链接/取默认入口，不换期望）
                 if (step.action.equals(TraceEndpoint.LAUNCH, ignoreCase = true)) {
@@ -630,6 +640,8 @@ object MemoryReplay {
                             if (preCovNote.isEmpty()) act.detail
                             else act.detail + " [" + preCovNote + "]",
                             ms,
+                            verified = curPkg == expectedPkg && screen.dump.isNotBlank() &&
+                                ActionFeedback.replayProof(step.expectAfter, before, screen.fp),
                         ),
                     )
                 } else {
@@ -657,7 +669,11 @@ object MemoryReplay {
                 failedAt = lastVerifyAt
                 return done(false, true, Reason.VERIFY_FAILED + ": " + lastVerifyNote)
             }
+            if (PhoneTask.shared().interruptReason() != null || PhoneTask.shared().isPaused()) return done(false, true, Reason.INTERRUPTED)
             return done(true, false, "")
+        } catch (_: java.util.concurrent.TimeoutException) {
+            failedAt = outcomes.size
+            return done(false, false, "timeout")
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             if (failedAt < 0) failedAt = outcomes.size

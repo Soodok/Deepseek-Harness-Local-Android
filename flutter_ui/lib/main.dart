@@ -239,14 +239,18 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
 
   int _appearanceEpoch = 0;
 
-  /// Read once at startup. A slow read must not overwrite a size the user has
-  /// already picked in this run, so the epoch of the last local write wins.
+  /// Read at startup and on every resume: the native settings page (外观 →
+  /// 显示大小) writes the same preference. A slow read must not overwrite a
+  /// size the user has already picked in this run, so the epoch of the last
+  /// local write wins.
   int _displayEpoch = 0;
   Future<void> _readDisplaySize() async {
     final epoch = _displayEpoch;
     final saved = await HostBridge.readDisplaySize();
     if (!mounted || epoch != _displayEpoch || saved == null) return;
-    setState(() => _displaySize = DshDisplaySize.fromWire(saved));
+    final size = DshDisplaySize.fromWire(saved);
+    if (size == _displaySize) return;
+    setState(() => _displaySize = size);
   }
 
   Future<void> _saveDisplaySize(DshDisplaySize size) async {
@@ -495,6 +499,7 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && !widget.preview) {
       _readLocale();
+      _readDisplaySize();
       _refreshHostInfo(refreshSettings: false, refreshAccountOnResume: true);
       if (_hostInfo != null) _startHostPolling();
     } else {
@@ -588,7 +593,11 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
             home: Builder(
               builder: (context) {
                 if (_hostResolved) _scheduleInitialSettings();
-                if (!_initialSettingsResolved) {
+                // The host may report a settings destination before the
+                // first frame; wait for that answer on Android. A web preview
+                // has no host bridge, so it must never be held on the
+                // spinner when no handler answers.
+                if (!_initialSettingsResolved && !widget.preview) {
                   return const Scaffold(
                     body: Center(child: CircularProgressIndicator()),
                   );

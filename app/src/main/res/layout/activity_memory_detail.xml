@@ -65,9 +65,9 @@
                         android:id="@+id/txtMemDetailState"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
+                        android:layout_marginTop="12dp"
                         android:paddingHorizontal="12dp"
-                        android:paddingVertical="6dp"
+                        android:paddingVertical="8dp"
                         android:textAppearance="?attr/textAppearanceLabelMedium"
                         android:textColor="?attr/colorOnSecondaryContainer"
                         android:background="?attr/colorSecondaryContainer" />
@@ -96,7 +96,7 @@
                         android:id="@+id/scrollMemShots"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="8dp"
                         android:scrollbars="none"
                         android:visibility="gone">
 
@@ -113,7 +113,7 @@
                         android:id="@+id/txtMemShotsHint"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="8dp"
                         android:text="@string/mem_shots_hint"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant"
@@ -133,20 +133,23 @@
                         android:layout_marginTop="8dp"
                         android:orientation="vertical" />
 
-                    <TextView
-                        android:id="@+id/txtMemRunResult"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:lineSpacingExtra="2dp"
-                        android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:visibility="gone" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
     </ScrollView>
 
+    <TextView
+        android:id="@+id/txtMemRunResult"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="@dimen/md3_page_padding"
+        android:paddingVertical="8dp"
+        android:minHeight="48dp"
+        android:gravity="center_vertical"
+        android:accessibilityLiveRegion="polite"
+        android:textAppearance="?attr/textAppearanceBodyMedium"
+        android:textColor="?attr/colorOnSurface"
+        android:visibility="gone" />
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -185,6 +188,14 @@
             android:layout_marginEnd="8dp"
             android:text="@string/mem_btn_try" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnMemRestore"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/md3_button_height"
+            android:layout_marginEnd="8dp"
+            android:visibility="gone"
+            android:text="@string/fb_rollback" />
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnMemDelete"
             style="@style/Widget.Material3.Button.OutlinedButton"

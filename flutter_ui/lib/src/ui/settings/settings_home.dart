@@ -7,6 +7,7 @@ import '../../model/settings_model.dart';
 import '../../model/tool_content.dart';
 import '../../state/chat_controller.dart';
 import '../../state/settings_controller.dart';
+import '../../theme/dsh_tokens.dart';
 import 'settings_scope.dart';
 import 'settings_page.dart';
 import 'settings_detail_pages.dart';
@@ -23,12 +24,12 @@ Future<void> showSettingsHome(
 ]) async {
   if (SettingsScope.maybeOf(context) == null) {
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => _StandaloneSettingsHome(chat: chat)),
+      SettingsPageRoute(builder: (_) => _StandaloneSettingsHome(chat: chat)),
     );
     return;
   }
   await Navigator.of(context)
-      .push<void>(MaterialPageRoute(builder: (_) => _SettingsHome(chat: chat)));
+      .push<void>(SettingsPageRoute(builder: (_) => _SettingsHome(chat: chat)));
 }
 
 Future<void> showSettingsDestination(
@@ -60,7 +61,7 @@ Future<void> showSettingsDestination(
     SettingsDestination.about => const AboutSettingsPage(),
   };
   return Navigator.of(context)
-      .push<void>(MaterialPageRoute(builder: (_) => page));
+      .push<void>(SettingsPageRoute(builder: (_) => page));
 }
 
 class _SettingsHome extends StatelessWidget {
@@ -174,7 +175,7 @@ Future<void> startAccountSignIn(
 ) async {
   if (controller.busy) return;
   if (controller.isDemo) {
-    final preview = await showDialog<bool>(
+    final preview = await showSettingsDialog<bool>(
       context: context,
       builder: (dialog) => SettingsDialogSurface(
         title: '账号资料预览',
@@ -194,22 +195,32 @@ Future<void> startAccountSignIn(
     if (preview == true) await controller.signIn();
     return;
   }
-  final navigator = Navigator.of(context);
-  final route = DialogRoute<void>(
-    context: context,
-    builder: (dialog) => PopScope(
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop && controller.busy) unawaited(controller.cancelSignIn());
-      },
-      child: SettingsDialogSurface(
-        title: '登录 DeepSeek',
-        actions: [
-          TextButton(
-            onPressed: () => controller.cancelSignIn(),
-            child: const Text('取消登录'),
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final themes = InheritedTheme.capture(from: context, to: navigator.context);
+  final route = SettingsDialogRoute<void>(
+    motion: DshTokens.of(context).motion,
+    builder: (dialog) => themes.wrap(
+      SettingsTheme(
+        child: PopScope(
+          onPopInvokedWithResult: (didPop, result) {
+            if (didPop && controller.busy) {
+              unawaited(controller.cancelSignIn());
+            }
+          },
+          child: SettingsDialogSurface(
+            title: '登录 DeepSeek',
+            icon: Icons.open_in_browser_rounded,
+            actions: [
+              TextButton(
+                onPressed: () => controller.cancelSignIn(),
+                child: const Text('取消登录'),
+              ),
+            ],
+            child: const Text(
+              '请在系统浏览器中完成授权。账号凭据由本机引擎保管，完成后会自动显示个人资料。',
+            ),
           ),
-        ],
-        child: const Text('请在系统浏览器中完成授权。账号凭据由本机引擎保管，完成后会自动显示个人资料。'),
+        ),
       ),
     ),
   );
@@ -226,7 +237,7 @@ Future<void> confirmAccountSignOut(
   SettingsController controller,
 ) async {
   if (controller.busy || controller.profile == null) return;
-  final confirmed = await showDialog<bool>(
+  final confirmed = await showSettingsDialog<bool>(
     context: context,
     builder: (_) => SettingsConfirmDialog(
       title: '退出 DeepSeek 账号？',

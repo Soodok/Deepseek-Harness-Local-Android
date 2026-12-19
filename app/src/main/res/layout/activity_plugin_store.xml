@@ -26,11 +26,11 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:minHeight="48dp"
-        android:paddingHorizontal="20dp"
-        android:paddingVertical="10dp"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="12dp"
         android:text="@string/plugin_kill_banner"
         android:textColor="?attr/dshWarning"
-        android:textSize="12sp"
+        android:textAppearance="?attr/textAppearanceBodySmall"
         android:background="?android:attr/selectableItemBackground"
         android:visibility="gone" />
 
@@ -40,7 +40,7 @@
         android:layout_width="match_parent"
         android:layout_height="48dp"
         android:orientation="horizontal"
-        android:paddingHorizontal="20dp"
+        android:paddingHorizontal="16dp"
         android:gravity="center_vertical">
 
         <com.google.android.material.button.MaterialButton
@@ -54,7 +54,7 @@
             android:paddingHorizontal="12dp"
             android:text="@string/plugin_tab_market"
             android:textColor="?attr/dshAccent"
-            android:textSize="14sp"
+            android:textAppearance="?attr/textAppearanceLabelLarge"
             android:textStyle="bold"
             android:clickable="true"
             android:focusable="true" />
@@ -70,7 +70,7 @@
             android:paddingHorizontal="12dp"
             android:text="@string/plugin_tab_installed"
             android:textColor="?attr/dshTextMuted"
-            android:textSize="14sp"
+            android:textAppearance="?attr/textAppearanceLabelLarge"
             android:clickable="true"
             android:focusable="true" />
 
@@ -87,10 +87,10 @@
             android:minWidth="0dp"
             android:textAllCaps="false"
             android:gravity="center"
-            android:paddingHorizontal="10dp"
+            android:paddingHorizontal="12dp"
             android:text="@string/plugin_sort_title"
             android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="12sp"
+            android:textAppearance="?attr/textAppearanceLabelLarge"
             android:clickable="true"
             android:focusable="true" />
 
@@ -102,10 +102,10 @@
             android:minWidth="0dp"
             android:textAllCaps="false"
             android:gravity="center"
-            android:paddingHorizontal="10dp"
+            android:paddingHorizontal="12dp"
             android:text="@string/plugin_check_updates"
             android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="12sp"
+            android:textAppearance="?attr/textAppearanceLabelLarge"
             android:clickable="true"
             android:focusable="true" />
     </LinearLayout>
@@ -124,8 +124,8 @@
         android:id="@+id/searchRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingHorizontal="20dp"
-        android:paddingBottom="10dp">
+        android:paddingHorizontal="16dp"
+        android:paddingBottom="12dp">
 
         <com.google.android.material.textfield.TextInputLayout
             style="@style/Widget.Material3.TextInputLayout.OutlinedBox.Dense"
@@ -160,7 +160,7 @@
         android:id="@+id/categoryBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingHorizontal="20dp"
+        android:paddingHorizontal="16dp"
         android:paddingBottom="8dp"
         android:scrollbars="none">
 
@@ -176,9 +176,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingHorizontal="24dp"
-        android:paddingBottom="6dp"
+        android:paddingBottom="8dp"
         android:textColor="?attr/colorOnSurfaceVariant"
-        android:textSize="12sp" />
+        android:textAppearance="?attr/textAppearanceBodySmall" />
 
     <!-- 结果列表（可滚动）。id 供增量渲染监听「滚到底 → 继续追加」。 -->
     <ScrollView

@@ -264,6 +264,30 @@ void main() {
     await changed.close();
   });
 
+  test('same official model stays selectable through two distinct routes', () async {
+    final original = host.onCall!;
+    host.onCall = (r) async => r.endpoint == 'models/catalog'
+        ? {
+            'groups': [
+              for (final id in ['deepseek-account', 'deepseek-official'])
+                {
+                  'id': id,
+                  'name': 'DeepSeek',
+                  'models': [
+                    {'id': 'same', 'name': 'Same model'},
+                  ],
+                },
+            ],
+          }
+        : await original(r);
+    await transport.loadModelCatalog();
+    expect(transport.models.map((m) => m.group), ['DeepSeek 账号', 'DeepSeek API Key']);
+    expect(transport.models.map((m) => m.id), [
+      '["deepseek-account","same"]',
+      '["deepseek-official","same"]',
+    ]);
+  });
+
   test('inherited prompt does not depend on optional catalogs', () async {
     final models = Completer<Object?>();
     final permissions = Completer<Object?>();

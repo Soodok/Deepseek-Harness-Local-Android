@@ -11,8 +11,8 @@
         app:title="@string/wipe_chats_title"
         app:titleTextAppearance="?attr/textAppearanceHeadlineSmall"
         app:titleTextColor="?attr/colorOnSurface" />
-    <TextView android:id="@+id/txtWipeHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingHorizontal="24dp" android:paddingTop="12dp" android:paddingBottom="10dp" android:text="@string/wipe_chats_hint" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="12sp" />
-    <LinearLayout android:id="@+id/boxLoading" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="24dp" android:paddingVertical="18dp">
+    <TextView android:id="@+id/txtWipeHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingHorizontal="24dp" android:paddingTop="12dp" android:paddingBottom="12dp" android:text="@string/wipe_chats_hint" android:textColor="?attr/colorOnSurfaceVariant" android:textAppearance="?attr/textAppearanceBodySmall" />
+    <LinearLayout android:id="@+id/boxLoading" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="24dp" android:paddingVertical="16dp">
         <com.google.android.material.progressindicator.CircularProgressIndicator
             style="@style/Widget.Material3.CircularProgressIndicator"
             android:layout_width="18dp"
@@ -22,17 +22,17 @@
             app:indicatorInset="0dp"
             app:indicatorSize="18dp"
             app:trackThickness="2dp" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="@string/wipe_chats_loading" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="13sp" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="@string/wipe_chats_loading" android:textColor="?attr/colorOnSurfaceVariant" android:textAppearance="?attr/textAppearanceBodyMedium" />
     </LinearLayout>
-    <TextView android:id="@+id/txtEmpty" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingHorizontal="24dp" android:paddingVertical="24dp" android:text="@string/wipe_chats_empty" android:textColor="?attr/dshTextMuted" android:textSize="13sp" android:visibility="gone" />
+    <TextView android:id="@+id/txtEmpty" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingHorizontal="24dp" android:paddingVertical="24dp" android:text="@string/wipe_chats_empty" android:textColor="?attr/dshTextMuted" android:textAppearance="?attr/textAppearanceBodyMedium" android:visibility="gone" />
     <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
         <app.dsh.mobile.MaxWidthLinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="center_horizontal" android:orientation="vertical" android:paddingHorizontal="@dimen/md3_page_padding" android:paddingBottom="16dp">
             <LinearLayout android:id="@+id/listChats" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="?attr/colorSurfaceContainer" />
         </app.dsh.mobile.MaxWidthLinearLayout>
     </ScrollView>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="20dp" android:paddingVertical="12dp" android:background="?android:attr/colorBackground" android:elevation="6dp">
-        <TextView android:id="@+id/txtSelection" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/wipe_chats_none_selected" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="13sp" />
-        <com.google.android.material.button.MaterialButton style="@style/Md3ButtonText" android:id="@+id/btnDeleteSelected" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/wipe_chats_delete_selected" android:textColor="?attr/colorError" android:textSize="13sp" android:textStyle="bold" android:paddingHorizontal="18dp" android:paddingVertical="10dp" android:alpha="0.4" />
-        <com.google.android.material.button.MaterialButton style="@style/Md3ButtonText" android:id="@+id/btnClearAll" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:text="@string/wipe_chats_clear_all" android:textColor="?attr/colorError" android:textSize="13sp" android:paddingHorizontal="18dp" android:paddingVertical="10dp" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:paddingVertical="12dp" android:background="?android:attr/colorBackground" android:elevation="6dp">
+        <TextView android:id="@+id/txtSelection" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/wipe_chats_none_selected" android:textColor="?attr/colorOnSurfaceVariant" android:textAppearance="?attr/textAppearanceBodyMedium" />
+        <com.google.android.material.button.MaterialButton style="@style/Md3ButtonText" android:id="@+id/btnDeleteSelected" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/wipe_chats_delete_selected" android:textColor="?attr/colorError" android:textAppearance="?attr/textAppearanceLabelLarge" android:textStyle="bold" android:paddingHorizontal="16dp" android:paddingVertical="12dp" android:alpha="0.4" />
+        <com.google.android.material.button.MaterialButton style="@style/Md3ButtonText" android:id="@+id/btnClearAll" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="@string/wipe_chats_clear_all" android:textColor="?attr/colorError" android:textAppearance="?attr/textAppearanceLabelLarge" android:paddingHorizontal="16dp" android:paddingVertical="12dp" />
     </LinearLayout>
 </LinearLayout>

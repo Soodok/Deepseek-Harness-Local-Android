@@ -8,6 +8,7 @@ import '../../theme/dsh_tokens.dart';
 import 'settings_background.dart';
 import 'settings_detail_pages.dart';
 import 'store_settings_pages.dart';
+import 'settings_ui.dart';
 
 const MethodChannel _petChannel = MethodChannel('app.dsh.mobile/native_chat');
 
@@ -40,25 +41,14 @@ Future<bool> _confirm(
   required String title,
   required String message,
   required String action,
-}) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(action),
-          ),
-        ],
-      ),
-    ) ==
-    true;
+  bool danger = false,
+}) => showSettingsConfirm(
+  context,
+  title: title,
+  message: message,
+  confirmLabel: action,
+  danger: danger,
+);
 
 class PetSettingsPage extends StatefulWidget {
   const PetSettingsPage({super.key});
@@ -204,6 +194,9 @@ class _PetSettingsPageState extends State<PetSettingsPage>
     }
   }
 
+  /// Size as a percentage of the default 150 — "dp" is a developer unit.
+  static String _sizeLabel(int dp) => '${(dp * 100 / 150).round()}%';
+
   List<int> get _sizes =>
       (_snapshot?['sizes'] as List?)
           ?.whereType<num>()
@@ -285,27 +278,13 @@ class _PetSettingsPageState extends State<PetSettingsPage>
   }
 
   Future<void> _chooseSize() async {
-    final selected = await showDialog<int>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('桌宠大小'),
-        children: [
-          for (final size in _sizes)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, size),
-              child: Row(
-                children: [
-                  Expanded(child: Text('$size dp')),
-                  if (size == _sizeDp)
-                    Icon(
-                      Icons.check_rounded,
-                      color: DshPalette.of(context).ice,
-                    ),
-                ],
-              ),
-            ),
-        ],
-      ),
+    final selected = await showSettingsChoice<int>(
+      context,
+      title: '桌宠大小',
+      selected: _sizeDp,
+      choices: [
+        for (final size in _sizes) SettingsChoice(size, _sizeLabel(size)),
+      ],
     );
     if (selected == null || selected == _sizeDp) return;
     await _run(
@@ -342,6 +321,7 @@ class _PetSettingsPageState extends State<PetSettingsPage>
     final installedAt = _installedAt(pack);
     if (!await _confirm(
       context,
+      danger: true,
       title: '删除动画包',
       message:
           '确定删除「${pack['name'] ?? id}」吗？本地动画文件将被移除。'
@@ -394,7 +374,7 @@ class _PetSettingsPageState extends State<PetSettingsPage>
       ['downloading', 'installing', 'importing'].contains(_task['phase']);
 
   Future<void> _editIndexUrl() async {
-    final chosen = await showDialog<String>(
+    final chosen = await showSettingsDialog<String>(
       context: context,
       builder: (_) => _PetIndexDialog(_snapshot?['indexUrl'] as String? ?? ''),
     );
@@ -440,7 +420,7 @@ class _PetSettingsPageState extends State<PetSettingsPage>
   Future<void> _openLines() async {
     await Navigator.push<void>(
       context,
-      MaterialPageRoute<void>(builder: (_) => const PetLinesPage()),
+      SettingsPageRoute<void>(builder: (_) => const PetLinesPage()),
     );
     await _load();
   }
@@ -449,7 +429,7 @@ class _PetSettingsPageState extends State<PetSettingsPage>
     if (!mounted || _busy) return;
     await Navigator.push<void>(
       context,
-      MaterialPageRoute<void>(
+      SettingsPageRoute<void>(
         builder: (_) =>
             const PluginSettingsPage(initialSearch: 'dsh-pet-bridge'),
       ),
@@ -494,22 +474,32 @@ class _PetSettingsPageState extends State<PetSettingsPage>
               ? null
               : _runReadinessAction,
         ),
-        if (readinessTitle == null || _enabled)
-          SwitchListTile(
-            key: const ValueKey('pet-enabled'),
-            contentPadding: EdgeInsets.zero,
-            title: const Text('启用桌宠'),
-            subtitle: Text(
-              _running
-                  ? '桌宠显示在其他应用上方'
-                  : _enabled
-                  ? '条件满足后桌宠将自动运行'
-                  : '桌宠当前已关闭',
-            ),
-            value: _enabled,
-            onChanged: _busy ? null : _setEnabled,
+        if (readinessTitle == null || _enabled) ...[
+          const SizedBox(height: SettingsSpace.l),
+          // The main switch sits in a card like every other row, and says
+          // plainly when it is on but cannot show yet (no overlay permission,
+          // no pack, engine stopped) instead of looking simply "on".
+          _SettingsGroup(
+            children: [
+              SwitchListTile(
+                key: const ValueKey('pet-enabled'),
+                title: const Text('启用桌宠'),
+                subtitle: Text(
+                  _running
+                      ? '桌宠显示在其他应用上方'
+                      : _enabled && readinessTitle != null
+                      ? '已开启 · 暂未显示（$readinessTitle）'
+                      : _enabled
+                      ? '条件满足后桌宠将自动运行'
+                      : '桌宠当前已关闭',
+                ),
+                value: _enabled,
+                onChanged: _busy ? null : _setEnabled,
+              ),
+            ],
           ),
-        const SizedBox(height: 16),
+        ],
+        const SizedBox(height: SettingsSpace.xl),
         const _SectionTitle('动画包'),
         _SettingsGroup(
           children: [
@@ -579,7 +569,7 @@ class _PetSettingsPageState extends State<PetSettingsPage>
               key: const ValueKey('pet-size'),
               title: const Text('桌宠大小'),
               subtitle: const Text('调整悬浮角色的显示尺寸'),
-              trailing: Text('$_sizeDp dp'),
+              trailing: Text(_sizeLabel(_sizeDp)),
               onTap: _busy ? null : _chooseSize,
             ),
             SwitchListTile(
@@ -794,7 +784,7 @@ class _PetLinesPageState extends State<PetLinesPage> {
     if (id is! String) return;
     await Navigator.push<void>(
       context,
-      MaterialPageRoute<void>(
+      SettingsPageRoute<void>(
         builder: (_) => _PetLinesEditorPage(
           id: id,
           title: category['title'] as String? ?? id,
@@ -824,6 +814,7 @@ class _PetLinesPageState extends State<PetLinesPage> {
   Future<void> _resetAll() async {
     if (!await _confirm(
       context,
+      danger: true,
       title: '恢复全部内置台词',
       message: '所有分类的自定义台词都会被移除。',
       action: '恢复',
@@ -1086,7 +1077,7 @@ class _PetPage extends StatelessWidget {
           title,
           style: theme.textTheme.titleLarge?.copyWith(
             color: colors.ink,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w600,
           ),
         ),
         backgroundColor: colors.paper,
@@ -1223,7 +1214,7 @@ class _PetReadinessPanel extends StatelessWidget {
                   color: accent,
                   size: 22,
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

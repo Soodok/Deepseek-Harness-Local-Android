@@ -1,6 +1,7 @@
 package app.dsh.mobile
 
 import app.dsh.mobile.engine.BootTrace
+import app.dsh.mobile.engine.EngineModeSelector
 import app.dsh.mobile.engine.EngineSupervisor
 import app.dsh.mobile.engine.FullRepair
 import app.dsh.mobile.engine.RuntimeInstaller
@@ -37,7 +38,9 @@ internal class NativeDiagnosticsSettings(private val activity: NativeChatActivit
                     when (call.method) {
                         "diagnosticOverviewHealthCheck" -> healthReport(SelfCheck.run(app))
                         "diagnosticOverviewStartup" -> startup()
-                        "diagnosticOverviewRepair" -> exclusiveMutation(::repair)
+                        "diagnosticOverviewRepair" -> exclusiveMutation {
+                            repair(call.argument<Boolean>("repairLinux") == true)
+                        }
                         else -> exclusiveMutation(::restart)
                     }
                 }
@@ -80,34 +83,27 @@ internal class NativeDiagnosticsSettings(private val activity: NativeChatActivit
     private fun healthReport(report: SelfCheck.Report): Map<String, Any> = mapOf(
         "issues" to report.issues,
         "fixed" to report.fixed,
+        "verified" to report.verified,
+        "engineState" to report.engineState,
+        "linuxEnabled" to EngineModeSelector.isLinuxEnabled(activity),
         "items" to report.items.map {
             mapOf("id" to it.id, "title" to it.title, "status" to it.status.name.lowercase(), "detail" to it.detail)
         },
     )
 
-    private fun repair(): Map<String, Any?> {
+    private fun repair(repairLinux: Boolean): Map<String, Any?> {
         val supervisor = app.supervisor
         val state = supervisor.state.value
         checkEngineNotStarting(state)
-        val wasRunning = state is EngineSupervisor.State.Healthy ||
-            state is EngineSupervisor.State.SafeMode ||
-            state is EngineSupervisor.State.Backoff
         val report = try {
-            supervisor.withStoppedEngineForMaintenance {
-                if (RuntimeInstaller.installing) {
-                    throw DiagnosticFailure("diagnostic_overview_engine_busy", wasRunning)
-                }
-                FullRepair.run(app, includeReset = false)
-            }
+            FullRepair.run(app, includeReset = false, repairLinux = repairLinux)
         } catch (error: EngineSupervisor.MaintenanceStopException) {
             throw DiagnosticFailure(
                 if (error.busy) "diagnostic_overview_engine_busy" else "diagnostic_overview_stop_failed",
                 cause = error,
             )
-        } catch (error: DiagnosticFailure) {
-            throw error
         } catch (error: Exception) {
-            throw DiagnosticFailure("diagnostic_overview_failed", wasRunning, error)
+            throw DiagnosticFailure("diagnostic_overview_failed", supervisor.state.value == EngineSupervisor.State.Stopped, error)
         }
         return mapOf(
             "fixed" to report.fixed,
@@ -115,9 +111,15 @@ internal class NativeDiagnosticsSettings(private val activity: NativeChatActivit
             "skipped" to report.skipped,
             "failed" to report.failed,
             "beforeIssues" to report.before?.issues,
+            "beforeVerified" to report.before?.verified,
             "afterIssues" to report.after?.issues,
+            "verified" to report.verified,
+            "successful" to report.successful,
             "elapsedMs" to report.elapsedMs,
-            "engineStopped" to wasRunning,
+            "engineStopped" to (supervisor.state.value == EngineSupervisor.State.Stopped),
+            "restartRequested" to report.restartRequested,
+            "previousPluginIssues" to report.previousPluginIssues,
+            "after" to report.after?.let(::healthReport),
             "restartNeeded" to report.restartNeeded,
             "steps" to report.steps.map {
                 mapOf("id" to it.id, "title" to it.title, "status" to it.status.name.lowercase(), "detail" to it.detail)

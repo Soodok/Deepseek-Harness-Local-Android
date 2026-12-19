@@ -138,9 +138,9 @@ object LinuxRootfsCatalog {
         APK_PACKAGE,
 
         /**
-         * Download Node's official linux-arm64 build and unpack to `/opt/node`.
+         * Download Node's official glibc build for the selected ABI to `/opt/node`.
          *
-         * Why not apt: Ubuntu 24.04 ships nodejs 18.19, below the 22 the engine
+         * Why not apt: Ubuntu 24.04 ships nodejs 18.19, below the version the engine
          * needs. The official tarball is a glibc build, which matches this rootfs.
          */
         OFFICIAL_TARBALL,
@@ -300,39 +300,26 @@ object LinuxRootfsCatalog {
     }
 
     /**
-     * Node 官方预编译 tarball（glibc, arm64）。大小与 sha256 实测取自官方 SHASUMS256.txt。
-     *
-     * ⚠️ 版本必须 ≥ 24.9.0，这是引擎自己的硬要求（`@deepseek-ai/dsh/package.json`
-     * 的 `engines.node`）。真机实测：装 22.14.0 时 `node bin.js --help` **静默退出**
-     * （exit=0、无任何输出），App 侧只看到 "engine exited: status=0 signal=0 exit=0"，
-     * 极难定位；换 24.9.0 立刻正常打印 usage。Alpine 侧的 musl node 是 22.23.4 却
-     * 能跑 —— 说明引擎并非在所有版本上都硬校验，但 22.14.0 确实不行，别再降级。
+     * DSH 0.3.0-rc.1: engines.node = ^24.22.3 || >=26.13.1.
+     * Both byte counts and SHA-256 hashes verified against nodejs.org/dist/v24.23.0/
+     * and SHASUMS256.txt on 2026-12-17.
      */
     val nodeTarball = NodeTarball(
-        version = "24.9.0",
+        version = "24.23.0",
         urls = if (IS_ARM64) listOf(
-            "https://cdn.npmmirror.com/binaries/node/v24.9.0/node-v24.9.0-linux-arm64.tar.xz",
-            "https://registry.npmmirror.com/-/binary/node/v24.9.0/node-v24.9.0-linux-arm64.tar.xz",
-            "https://nodejs.org/dist/v24.9.0/node-v24.9.0-linux-arm64.tar.xz",
+            "https://cdn.npmmirror.com/binaries/node/v24.23.0/node-v24.23.0-linux-arm64.tar.xz",
+            "https://registry.npmmirror.com/-/binary/node/v24.23.0/node-v24.23.0-linux-arm64.tar.xz",
+            "https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-arm64.tar.xz",
         ) else listOf(
-            "https://cdn.npmmirror.com/binaries/node/v24.9.0/node-v24.9.0-linux-x64.tar.xz",
-            "https://registry.npmmirror.com/-/binary/node/v24.9.0/node-v24.9.0-linux-x64.tar.xz",
-            "https://nodejs.org/dist/v24.9.0/node-v24.9.0-linux-x64.tar.xz",
+            "https://cdn.npmmirror.com/binaries/node/v24.23.0/node-v24.23.0-linux-x64.tar.xz",
+            "https://registry.npmmirror.com/-/binary/node/v24.23.0/node-v24.23.0-linux-x64.tar.xz",
+            "https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.xz",
         ),
-        // 两条均取自官方 SHASUMS256.txt（2026-11-25 核，逐字）：
-        //   arm64 5a5b1dc4906e891a655d2f0689db664879724f2d9e63309486fd588172a052bc
-        //   x64   f52ec50e959d72d5c680d9731420b2661cd2a8070e94c7369b6ddfcd8b7278be
-        //
-        // ★x64 这条是 issue #132 暴露的缺口：原先只写死 arm64，x86_64 设备/模拟器
-        //   装 Ubuntu 时下到的是 arm64 版 node，落到容器里连解释器都起不来 ——
-        //   与 rootfs 本身 SIGILL（rc=132）是同一个病根的第二个症状。
         sha256 = if (IS_ARM64)
-            "5a5b1dc4906e891a655d2f0689db664879724f2d9e63309486fd588172a052bc"
+            "2887a787e600588c0bac69748f8544b5627aff1e6957634225e6f59940297d7b"
         else
-            "f52ec50e959d72d5c680d9731420b2661cd2a8070e94c7369b6ddfcd8b7278be",
-        // x64 版实测 Content-Length 32,131,120 B（2026-11-25 HEAD 取）；
-        // 该值只用于下载前估算/进度，真值由 sha256 校验。
-        bytes = if (IS_ARM64) 31_085_180L else 32_131_120L,
+            "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369",
+        bytes = if (IS_ARM64) 31_143_308L else 32_290_768L,
         installDir = "/opt/node",
     )
 

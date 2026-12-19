@@ -56,6 +56,7 @@ _dsh_byte_len() {
 # dsh_http <METHOD> <PATH> [BODY]
 #   响应体 → stdout；退出码 0=2xx，1=非 2xx，2=连接失败，3=超时
 dsh_http() {
+  DSH_EXIT_CODE=""
   _m="$1"; _p="$2"; _b="$3"
   _len=$(_dsh_byte_len "$_b")
 
@@ -111,6 +112,7 @@ dsh_http() {
     [ -z "$_line" ] && break
     case "$_line" in
       HTTP/*) _status=${_line#HTTP/* }; _status=${_status%% *} ;;
+      X-DSH-Exit-Code:*) DSH_EXIT_CODE=${_line#*: } ;;
       [Cc]ontent-[Ll]ength:*)
         # 不用 tr（容器模式下 fork+exec 出来的 bionic 二进制会 REEXEC FAIL）；
         # bash 参数展开就能剥掉空白与 CR。
@@ -131,8 +133,8 @@ dsh_http() {
     echo "dsh: 读取响应超时（${DSH_HTTP_TIMEOUT}s 内 bridge 未返回）" >&2
     echo "dsh: bridge=$DSH_BRIDGE_HOST:$DSH_BRIDGE_PORT" >&2
     echo "dsh: 可能原因与建议：" >&2
-    echo "dsh:  1) 桥正在处理耗时请求（读屏/截图/批量动作）→ 稍后重试一次即可" >&2
-    echo "dsh:  2) 引擎/无障碍服务刚重启，桥尚未就绪 → 等 2-3 秒重试" >&2
+    echo "dsh:  1) 命令可能已生效，先核对结果，不要直接重放操作" >&2
+    echo "dsh:  2) 若引擎刚重启，等待服务就绪后用只读查询确认状态" >&2
     echo "dsh:  3) 通知权限未授予（仅影响 notify）→ 到 App 设置里开通知权限" >&2
     echo "dsh:  可用 'scr dump' 快速探活；若同样超时说明桥确实没在跑" >&2
     return 3
@@ -218,7 +220,7 @@ dsh_http() {
   if [ "$_body_rc" = 1 ]; then
     echo "dsh: 响应体不完整（拿到 ${_got_bytes:-?} / 期望 $_clen 字节）" >&2
     echo "dsh: 已读部分已照常输出，可直接看内容判断桥是否在工作" >&2
-    echo "dsh: 桥可能仍在处理；稍后重试一次。持续发生请导出 App 日志" >&2
+    echo "dsh: 桥可能仍在处理；先检查当前状态，避免重复提交。持续发生请导出 App 日志" >&2
     return 3
   fi
 
@@ -231,7 +233,7 @@ dsh_http() {
     403)
       # token 由 App 进程生成、随 App 进程存活期不变（引擎重启不影响）。
       # 不匹配通常是：引擎在 App 之外启动（无 token）、或 App 刚重启还没重新拉起引擎。
-      echo "dsh: 403 未授权 —— bridge token 不匹配。" >&2
+      echo "dsh: 403 请求被拒绝；先查看响应中的授权或保护页原因。" >&2
       echo "dsh: 常见原因：引擎不是由 App 拉起的（缺 token 环境变量），或 App 刚重启。" >&2
       echo "dsh: 处理：回到 App 界面让它重新启动引擎（token 会随新 App 进程重新注入）" >&2
       return 1 ;;
@@ -239,7 +241,7 @@ dsh_http() {
       echo "dsh: 404 端点不存在 —— 可能是引擎版本与桥版本不匹配" >&2
       return 1 ;;
     5*)
-      echo "dsh: $_status 服务端错误 —— 稍后重试；持续失败请在 App 内导出日志" >&2
+      echo "dsh: $_status 服务端错误；先核对操作结果，持续失败请在 App 内导出日志" >&2
       return 1 ;;
     *) return 1 ;;
   esac

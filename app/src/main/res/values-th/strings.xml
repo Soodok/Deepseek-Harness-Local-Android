@@ -839,7 +839,7 @@
     <string name="pet_pack_source_sub">URL index.json ของ asset repo</string>
     <string name="pet_pack_delete">ลบ</string>
     <string name="pet_size">ขนาดสัตว์เลี้ยง</string>
-    <string name="pet_size_value">%1$d ต่อ</string>
+    <string name="pet_size_value">%1$d%%</string>
     <string name="pet_size_hint">ขนาดใหญ่กินหน่วยความจำมากขึ้น; จะย่อให้พอดีหน้าจอ</string>
     <string name="pet_menu_actions">การกระทำ</string>
     <string name="pet_test_bubble">ทดสอบฟองสบู่</string>
@@ -2085,4 +2085,42 @@
     <string name="file_editor_changed">ไฟล์ถูกแก้ไขบนดิสก์ โปรดโหลดใหม่ก่อนบันทึก</string>
     <string name="import_preferences_done">กู้คืนการตั้งค่าแอปแล้ว %1$d รายการ เปิดแอปอีกครั้งเพื่อให้มีผล</string>
     <string name="share_draft_failed">นำเข้ารายการที่แชร์ไม่สำเร็จ เลือกไฟล์ที่อ่านได้สูงสุด 5 ไฟล์ รวมไม่เกิน 20 MiB</string>
+    <string name="setting_display_size" formatted="false">ขนาดการแสดงผล</string>
+    <string name="setting_display_size_sub" formatted="false">ข้อความและปุ่มในการตั้งค่า แชท และการตั้งค่าเริ่มต้น</string>
+    <string name="display_size_compact" formatted="false">กะทัดรัด · 90%</string>
+    <string name="display_size_standard" formatted="false">มาตรฐาน · 100%</string>
+    <string name="display_size_relaxed" formatted="false">ใหญ่ · 110%</string>
+    <string name="action_allow">อนุญาต</string>
+    <string name="action_apply">นำไปใช้</string>
+    <string name="action_save">บันทึก</string>
+    <string name="full_repair_recheck">ตรวจสอบไม่ครบ โปรดตรวจสอบอีกครั้งเมื่อเอนจินทำงานแล้ว</string>
+    <string name="linux_err_need_ca">ไม่พบใบรับรอง CA ของ Linux โปรดซ่อมแซมส่วนประกอบที่จำเป็นของ Linux</string>
+    <string name="linux_err_node_version">Node %1$s ไม่ตรงตามข้อกำหนดของเอนจิน (%2$s) โปรดซ่อมแซมส่วนประกอบที่จำเป็นของ Linux</string>
+    <string name="ob_wait_add_provider">เพิ่มผู้ให้บริการ</string>
+    <string name="ob_wait_caps_blocked">ยังไม่เปิดใช้ %1$s เนื่องจากต้องได้รับสิทธิ์จากระบบ เปิดได้ที่การตั้งค่า → สิทธิ์</string>
+    <string name="ob_wait_connected">✓ เชื่อมต่อกับ DeepSeek แล้ว</string>
+    <string name="ob_wait_enter">เริ่มใช้งาน</string>
+    <string name="ob_wait_enter_now">เข้าใช้งานเลยและเริ่มระบบต่อในเบื้องหลัง</string>
+    <string name="ob_wait_failed">เริ่มเอนจินไม่สำเร็จ ลองอีกครั้งและดูบันทึกได้ในส่วนการบำรุงรักษา</string>
+    <string name="ob_wait_key_present">✓ บันทึกคีย์ API แล้ว</string>
+    <string name="ob_wait_key_saved">บันทึกคีย์ API แล้ว ระบบจะตรวจสอบเมื่อเริ่มแชตครั้งแรก</string>
+    <string name="ob_wait_later_hint">ตั้งค่าโมเดลได้ทุกเมื่อที่การตั้งค่า → โมเดล</string>
+    <string name="ob_wait_ready">✓ เอนจินพร้อมใช้งาน</string>
+    <string name="ob_wait_signed_in">✓ เข้าสู่ระบบแล้ว</string>
+    <string name="ob_wait_signin">เข้าสู่ระบบผ่านเบราว์เซอร์</string>
+    <string name="ob_wait_signin_again">เปิดเบราว์เซอร์อีกครั้ง</string>
+    <string name="ob_wait_signin_incomplete">ยังเข้าสู่ระบบไม่เสร็จ</string>
+    <string name="ob_wait_signin_opening">กำลังเปิดหน้าเข้าสู่ระบบในเบราว์เซอร์ เมื่อเสร็จแล้วให้กลับมาที่นี่</string>
+    <string name="ob_wait_signin_pending">กำลังรอให้เข้าสู่ระบบในเบราว์เซอร์เสร็จ…</string>
+    <string name="ob_wait_signin_retry">ตรวจสอบอีกครั้ง</string>
+    <string name="ob_wait_signin_unknown">ยังไม่สามารถยืนยันสถานะการเข้าสู่ระบบได้</string>
+    <string name="ob_wait_starting">กำลังเริ่มระบบ…</string>
+    <string name="ob_wait_sub_key">ระบบจะส่งคีย์ API ให้เอนจินเมื่อเริ่มทำงานเพื่อให้คุณแชตได้ทันที</string>
+    <string name="ob_wait_sub_later">ตั้งค่าโมเดลภายหลังได้ที่การตั้งค่า → โมเดล</string>
+    <string name="ob_wait_sub_login">เมื่อเอนจินพร้อม ให้เข้าสู่ระบบ DeepSeek ที่นี่</string>
+    <string name="ob_wait_sub_other">เมื่อเอนจินพร้อม ให้เพิ่มผู้ให้บริการที่นี่</string>
+    <string name="ob_wait_title_ready">พร้อมแล้ว</string>
+    <string name="ob_wait_title_starting">กำลังเตรียมพร้อม</string>
+    <string name="ob_wizard_done">เสร็จสิ้น</string>
+    <string name="self_check_incomplete">ตรวจสอบบางรายการไม่สำเร็จ</string>
 </resources>

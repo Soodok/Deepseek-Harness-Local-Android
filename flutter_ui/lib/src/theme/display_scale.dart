@@ -18,16 +18,13 @@ enum DshDisplaySize {
   /// all follow it because one coordinate system is scaled, not each widget.
   final double factor;
 
-  static const fallback = DshDisplaySize.standard;
+  static const fallback = DshDisplaySize.compact;
 
-  /// Stored values arrive from SharedPreferences, so anything unknown (an old
-  /// build, a manual edit, an absent key) falls back to the standard size
-  /// instead of guessing.
-  static DshDisplaySize fromWire(Object? value) =>
-      DshDisplaySize.values
-          .where((size) => size.wireValue == value)
-          .firstOrNull ??
-      fallback;
+  static DshDisplaySize fromWire(Object? value) {
+    if (value == null) return fallback;
+    return values.where((size) => size.wireValue == value).firstOrNull ??
+        DshDisplaySize.standard;
+  }
 }
 
 /// Publishes the chosen display size to the whole Flutter surface, including

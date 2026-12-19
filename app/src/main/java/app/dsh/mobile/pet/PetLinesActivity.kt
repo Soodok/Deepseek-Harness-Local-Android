@@ -1,5 +1,6 @@
 package app.dsh.mobile.pet
 
+import app.dsh.mobile.dshColor
 import android.app.Activity
 import app.dsh.mobile.ThemedActivity
 import android.content.Intent
@@ -126,10 +127,10 @@ class PetLinesActivity : ThemedActivity() {
                 minLines = 8
                 gravity = Gravity.TOP
                 setTextSize(14f)
-                setTextColor(getColor(R.color.text_primary))
+                setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
                 setHintTextColor(0xFF8A94A3.toInt())
                 setBackgroundResource(android.R.color.transparent)
-                setPadding(dp(14), dp(10), dp(14), dp(10))
+                setPadding(dp(16), dp(12), dp(16), dp(12))
             }
             editor = et
             c.addView(
@@ -158,13 +159,13 @@ class PetLinesActivity : ThemedActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
         }
         val back = TextView(this).apply {
             text = "‹"
-            textSize = 22f
-            setTextColor(getColor(R.color.text_primary))
-            setPadding(dp(10), dp(6), dp(14), dp(6))
+            textSize = 20f
+            setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
+            setPadding(dp(12), dp(8), dp(16), dp(8))
             isClickable = true
             setOnClickListener {
                 editingCat = null
@@ -174,9 +175,9 @@ class PetLinesActivity : ThemedActivity() {
         }
         val tv = TextView(this).apply {
             text = title
-            textSize = 17f
+            textSize = 16f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(getColor(R.color.text_primary))
+            setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
         }
         row.addView(back)
         row.addView(tv)
@@ -191,28 +192,28 @@ class PetLinesActivity : ThemedActivity() {
     }
 
     private fun confirmResetCategory(catId: String) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.pet_lines_reset_cat)
-            .setMessage(R.string.pet_lines_reset_cat_confirm)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.pet_lines_reset_cat)
+            .message(R.string.pet_lines_reset_cat_confirm)
+            .positive(R.string.action_reset, destructive = true) {
                 PetLines.resetCategory(this, catId)
                 editor?.setText(PetLines.lines(this, catId).joinToString("\n"))
                 toast(getString(R.string.pet_lines_reset_done))
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .negative(R.string.action_cancel)
             .show()
     }
 
     private fun confirmResetAll() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.pet_lines_reset_all)
-            .setMessage(R.string.pet_lines_reset_all_confirm)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+        app.dsh.mobile.ui.DshDialog(this)
+            .title(R.string.pet_lines_reset_all)
+            .message(R.string.pet_lines_reset_all_confirm)
+            .positive(R.string.action_reset, destructive = true) {
                 PetLines.resetAll(this)
                 toast(getString(R.string.pet_lines_reset_done))
                 render()
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .negative(R.string.action_cancel)
             .show()
     }
 
@@ -271,9 +272,9 @@ class PetLinesActivity : ThemedActivity() {
         content.addView(TextView(this).apply {
             text = title
             setTextColor(0xFF7DD3FC.toInt())
-            textSize = 13f
+            textSize = 14f
             setTypeface(typeface, Typeface.BOLD)
-            setPadding(dp(8), if (first) dp(8) else dp(18), dp(8), dp(8))
+            setPadding(dp(8), if (first) dp(8) else dp(16), dp(8), dp(8))
         })
     }
 
@@ -283,7 +284,7 @@ class PetLinesActivity : ThemedActivity() {
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { bottomMargin = dp(10) }
+        ).apply { bottomMargin = dp(12) }
     }
 
     private fun divider(): View = View(this).apply {
@@ -308,8 +309,8 @@ class PetLinesActivity : ThemedActivity() {
         }
         col.addView(TextView(this).apply {
             text = title
-            setTextColor(getColor(R.color.text_primary))
-            textSize = 15f
+            setTextColor(dshColor(R.attr.dshTextPrimary, R.color.text_primary))
+            textSize = 16f
         })
         if (subtitle.isNotBlank()) {
             col.addView(TextView(this).apply {
@@ -324,7 +325,7 @@ class PetLinesActivity : ThemedActivity() {
             text = "›"
             textSize = 16f
             setTextColor(0xFF8A94A3.toInt())
-            setPadding(dp(10), 0, 0, 0)
+            setPadding(dp(12), 0, 0, 0)
         })
         return row
     }
@@ -333,11 +334,11 @@ class PetLinesActivity : ThemedActivity() {
         this.text = text
         setTextColor(0xFF8A94A3.toInt())
         textSize = 12f
-        setPadding(dp(8), dp(6), dp(8), dp(6))
+        setPadding(dp(8), dp(8), dp(8), dp(8))
     }
 
     private fun toast(text: String) {
-        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+        notice(text)
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()

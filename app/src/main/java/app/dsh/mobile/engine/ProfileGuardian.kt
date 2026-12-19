@@ -53,17 +53,16 @@ class ProfileGuardian(private val ctx: Context) {
      * 也救不回来。现在把这些一并纳入快照/回滚/归档范围。
      * sessions/storages/tools/pet 数据目录等均为目录不是顶层文件，天然不受影响。
      */
-    private fun topLevelConfigFiles(): List<File> =
-        EngineConfig.dshHome(ctx).listFiles()
-            ?.filter {
-                it.isFile && (it.name == "settings.yaml" || it.name == "pet.json" ||
-                    it.name.endsWith(".yml") || it.name.endsWith(".yaml") || it.name.endsWith(".json")) &&
-                    // ⚠️ 插件应急总开关的意图日志必须排除（v1.4.27）：它是「怎么恢复
-                    // 插件」的唯一依据，被安全模式归档+删除就等于用户永久失去回滚目标，
-                    // 而这恰好是它最该起作用的时刻（坏插件导致的连锁崩溃）。
-                    it.name != PluginKillSwitch.LOG_NAME
-            }
-            ?: emptyList()
+    private fun topLevelConfigFiles(dir: File = EngineConfig.dshHome(ctx)): List<File> {
+        // 旧快照也要过滤：单次启动诊断和当前的插件恢复意图都不能随配置回滚。
+        val marker = PluginRecovery.markerFile(ctx).name
+        val extensions = setOf("yml", "yaml", "json")
+        return dir.listFiles()?.filter {
+            it.name != marker && it.name != PluginKillSwitch.LOG_NAME &&
+                it.extension in extensions &&
+                it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath())
+        }.orEmpty()
+    }
 
     /** 快照/归档里存放顶层配置文件的子目录名 */
     private val HOME_FILES_DIR = "__home__"
@@ -151,15 +150,17 @@ class ProfileGuardian(private val ctx: Context) {
     fun onFailure(failureSignature: String): Action {
         val st = readCrashState()
         val sameAsBefore = st.signature == failureSignature
+        // 阶段 1 只验证上一次回滚所针对的签名，不能让另一种故障继承归档资格。
+        val phase = if (sameAsBefore) st.phase else 0
         val nextStreak = if (sameAsBefore) st.streak + 1 else 1
 
         if (nextStreak < FAILURES_PER_STAGE) {
-            writeCrashState(CrashState(nextStreak, st.phase, failureSignature))
+            writeCrashState(CrashState(nextStreak, phase, failureSignature))
             return Action.NONE
         }
 
         // 同签名连续真死已达阶段阈值
-        return when (st.phase) {
+        return when (phase) {
             0 -> {
                 // 第一次定罪：能回滚就回滚；不能就先观望——绝不立刻归档。
                 // 无论哪种都切到阶段1重新计数，给处置效果完整的观察窗口。
@@ -220,16 +221,22 @@ class ProfileGuardian(private val ctx: Context) {
         val lg = lastGoodDir()
         val backupOfCurrent = File(EngineConfig.dshHome(ctx), "profiles.before-rollback")
         try {
+            val saved = lg.listFiles() ?: throw IOException("cannot read last-good")
+            if (cur.exists() && !cur.isDirectory) throw IOException("profiles is not a directory")
             backupOfCurrent.deleteRecursively()
             if (cur.isDirectory && !cur.renameTo(backupOfCurrent)) throw IOException("rename failed")
-            lg.copyRecursively(cur)
+            if (!cur.mkdirs() && !cur.isDirectory) throw IOException("cannot create profiles")
+            saved.filterNot { it.name == HOME_FILES_DIR }.forEach { f ->
+                f.copyRecursively(File(cur, f.name))
+            }
             // 顶层配置文件一并恢复（覆盖式：坏文件被好快照覆盖=修复）
-            File(lg, HOME_FILES_DIR).listFiles()?.forEach { f ->
-                runCatching { f.copyTo(File(EngineConfig.dshHome(ctx), f.name), overwrite = true) }
+            topLevelConfigFiles(File(lg, HOME_FILES_DIR)).forEach { f ->
+                f.copyTo(File(EngineConfig.dshHome(ctx), f.name), overwrite = true)
             }
             Log.w(TAG, "rolled back profiles + home configs to last-good; previous saved at ${backupOfCurrent.name}")
         } catch (e: IOException) {
             Log.e(TAG, "rollback failed: ${e.message}", e)
+            throw e
         }
     }
 

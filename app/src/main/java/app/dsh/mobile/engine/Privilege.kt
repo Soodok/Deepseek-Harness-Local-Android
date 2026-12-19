@@ -467,52 +467,28 @@ object Privilege {
         cmd: String,
         timeoutMs: Long = 10_000L,
     ): String {
-        val svc = moe.shizuku.server.IShizukuService.Stub.asInterface(
-            rikka.shizuku.Shizuku.getBinder()
-        ) ?: throw IllegalStateException(ctx.getString(R.string.error_shizuku_binder))
-        val rp = svc.newProcess(
-            arrayOf("sh", "-c", cmd),
-            arrayOf("PATH=/system/bin:/system/xbin"),
-            null,
-        )
-        val deadline = System.currentTimeMillis() + timeoutMs
-        // 读流放后台：readText() 会一直阻塞到 EOF，而 EOF 只在进程退出、管道关闭后
-        // 才出现。若进程卡住，主线程绝不能跟着卡。
-        val sb = StringBuilder()
-        val reader = Thread {
-            runCatching {
-                for (stream in arrayOf(rp.inputStream, rp.errorStream)) {
-                    android.os.ParcelFileDescriptor.AutoCloseInputStream(stream)
-                        .bufferedReader().use { br ->
-                            val buf = CharArray(4096)
-                            while (true) {
-                                val n = br.read(buf)
-                                if (n <= 0) break
-                                synchronized(sb) { sb.append(buf, 0, n) }
-                            }
-                        }
-                }
-            }
-        }.apply { isDaemon = true; name = "dsh-shizuku-read"; start() }
+        val result = shizukuExecResult(ctx, cmd, timeoutMs)
+        if (result.timedOut) return result.output + "\n[timeout after ${timeoutMs}ms]"
+        if (result.exitCode == null) throw IllegalStateException(result.error)
+        return result.output
+    }
 
-        // 等进程退出或超时；两者都不阻塞主监督循环。
-        // ⚠️ IRemoteProcess.waitFor() 是**无参数**的阻塞调用（Shizuku AIDL 接口就
-        // 这么定义），没有 Java Process 那样的 waitFor(timeout, unit) 重载。
-        // 因此这里用「后台线程调用 waitFor + 主线程按 deadline join」来做超时：
-        // 后台线程卡住也无所谓（daemon），主线程到点就返回。
-        val waiter = Thread {
-            runCatching { rp.waitFor() }
-        }.apply { isDaemon = true; name = "dsh-shizuku-wait"; start() }
-        waiter.join(maxOf(1L, deadline - System.currentTimeMillis()))
-        val finished = !waiter.isAlive
-        if (!finished) {
-            Log.w(TAG, "shizukuExec timed out after ${timeoutMs}ms; cmd=${cmd.take(120)}")
-            runCatching { rp.destroy() }
+    internal fun shizukuExecResult(ctx: android.content.Context, cmd: String, timeoutMs: Long): CommandReceipt {
+        return CommandReceipt.collect(timeoutMs) {
+            val svc = moe.shizuku.server.IShizukuService.Stub.asInterface(
+                rikka.shizuku.Shizuku.getBinder()
+            ) ?: throw IllegalStateException(ctx.getString(R.string.error_shizuku_binder))
+            val rp = svc.newProcess(
+                arrayOf("sh", "-c", cmd),
+                arrayOf("PATH=/system/bin:/system/xbin"),
+                null,
+            )
+            CommandStreams(
+                { android.os.ParcelFileDescriptor.AutoCloseInputStream(rp.inputStream) },
+                { android.os.ParcelFileDescriptor.AutoCloseInputStream(rp.errorStream) },
+                { rp.waitFor() }, { rp.destroy() },
+            )
         }
-        // 收尾：给读线程一个很短的窗口把缓冲冲出来，然后无论它在不在都返回
-        runCatching { reader.join(300L) }
-        val out = synchronized(sb) { sb.toString() }
-        return if (finished) out else out + "\n[timeout after ${timeoutMs}ms]"
     }
 
     /**
@@ -958,15 +934,75 @@ object Privilege {
             if (out == null) {
                 // 无特权通道：只要「自己修」动过手就仍有救（属主类问题才必须特权）
                 Log.w(TAG, "fixHomeOwnership: no privileged channel; self-repair only (touched=$selfFixed)")
-                return selfFixed > 0
+                // 自己改不动属主/标签时，最后一招：隔离读不了的 profile 清单并从快照还原
+                val quarantined = quarantineUnreadableProfileManifest(ctx)
+                return selfFixed > 0 || quarantined
             }
             // 自检与审计结果（issue #74）单独立日志行，远程排障直接 grep：
             //   ISLAND-SELFTEST-READ-OK/DENIED —— app uid 能否真实读到关键文件
             //   ISLAND-ROOT-LEFTOVER=<n>      —— 清单外 root 属主残留计数
             out.lineSequence().filter { it.startsWith("ISLAND-") }.forEach { Log.i(TAG, "fixHomeOwnership: $it") }
             Log.i(TAG, "fixHomeOwnership done via privileged channel")
+            // 特权通道也可能没修好（如 SELinux 标签被策略拒）：复检，仍读不了才隔离
+            quarantineUnreadableProfileManifest(ctx)
             true
         }.getOrDefault(false)
+    }
+
+    /**
+     * 无法靠 chown/chmod 修复时的兜底（issue 709664af21e8）：
+     * `profiles/web/package.json` 属主/SELinux 标签错乱、app 读不了，但它所在目录归 app，
+     * 而改名/删除只需要**目录**的写权限——不需要读这个文件。
+     *
+     * 做法：把坏文件改名为 `package.json.corrupt-<时间戳>`（保留，不删除），
+     * 再从 `profiles.last-good/web/package.json` 快照还原；没有快照就留空，
+     * 由引擎按默认 profile 重建。文件本来就能读时什么都不做（幂等）。
+     *
+     * @return 是否真的隔离了坏文件
+     */
+    internal fun quarantineUnreadableProfileManifest(ctx: Context): Boolean =
+        quarantineUnreadableProfileManifestAt(EngineConfig.dshHome(ctx))
+
+    /** 可测版本：`canOpen` 可注入（单测里无法可靠造出「属主不对」的文件）。 */
+    internal fun quarantineUnreadableProfileManifestAt(
+        home: java.io.File,
+        canOpen: (java.io.File) -> Boolean = { f ->
+            runCatching { f.inputStream().use { it.read() }; true }.getOrDefault(false)
+        },
+    ): Boolean = runCatching {
+        val dir = java.io.File(home, "profiles/web")
+        val pj = java.io.File(dir, "package.json")
+        if (!pj.exists()) return@runCatching false
+        // 与 hasUnreadableEntries 同一判据：真实 open，不信 canRead()
+        if (canOpen(pj)) return@runCatching false
+        // 目录自己也不可写就无能为力（那是属主问题，需要特权）
+        if (dir.listFiles() == null || !dir.canWrite()) {
+            Log.w(TAG, "quarantine: profiles/web not writable by app; cannot isolate package.json")
+            return@runCatching false
+        }
+        val stamp = System.currentTimeMillis()
+        val moved = java.io.File(dir, "package.json.corrupt-$stamp")
+        if (!pj.renameTo(moved)) {
+            Log.w(TAG, "quarantine: rename of unreadable package.json failed")
+            return@runCatching false
+        }
+        Log.w(TAG, "quarantine: unreadable package.json isolated as ${moved.name}")
+        // 只保留最近 2 份隔离件，防堆积
+        dir.listFiles { f -> f.name.startsWith("package.json.corrupt-") }
+            ?.sortedBy { it.name }?.dropLast(2)?.forEach { runCatching { it.delete() } }
+        val snap = java.io.File(home, "profiles.last-good/web/package.json")
+        runCatching {
+            if (snap.isFile) {
+                snap.copyTo(pj, overwrite = false)
+                Log.w(TAG, "quarantine: package.json restored from last-good snapshot")
+            } else {
+                Log.w(TAG, "quarantine: no last-good snapshot; engine will rebuild default profile")
+            }
+        }.onFailure { Log.w(TAG, "quarantine: restore failed: ${it.message}") }
+        true
+    }.getOrElse {
+        Log.w(TAG, "quarantine failed: ${it.message}")
+        false
     }
 
     /** POSIX sh 单引号转义（供 su -c 拼接） */

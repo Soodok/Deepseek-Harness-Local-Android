@@ -25,6 +25,25 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets('local file labels hide markup without swallowing code', (tester) async {
+    await pump(tester, '[报告](<docs/file name.pdf>) 和 `[示例](<a b.txt>)`');
+    expect(find.text('报告 和 [示例](<a b.txt>)'), findsOneWidget);
+  });
+
+  testWidgets('tool markup is elided without hiding examples or later prose', (tester) async {
+    await pump(
+      tester,
+      '`<tool_call>example</tool_call>`\n\n'
+      '<tool_call>hidden-call</tool_call>\n\n'
+      '<｜DSML｜function_calls>hidden-dsml</｜DSML｜function_calls>\n\n'
+      '后续正文',
+    );
+    expect(find.textContaining('hidden-'), findsNothing);
+    expect(find.textContaining('<tool_call>example</tool_call>'), findsOneWidget);
+    expect(find.textContaining('已省略'), findsNWidgets(2));
+    expect(find.text('后续正文'), findsOneWidget);
+  });
+
   testWidgets('Markdown and bare web links open only after a tap', (
     tester,
   ) async {

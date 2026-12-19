@@ -109,9 +109,13 @@ back = fn_body(code, "override fun onBackPressed()")
 check("back on the cover finishes onboarding", "finishOnboarding()" in back and "goTo(page - 1)" in back)
 
 # 5. 出口与 Root 双确认
-check("commitNow is only reached via finishOnboarding or the root dialogs",
-      code.count("commitNow()") == 5, "found %d calls" % code.count("commitNow()"))
 fin = fn_body(code, "private fun finishOnboarding()")
+# v3 合并后只有一个完成出口 finishOnboarding：无 su 直接 commitNow()，
+# Root 走两次确认后各自的 next 回调再 commitNow()，共 2 处且必须都在它体内。
+calls = len(re.findall(r"(?<!fun )commitNow\(\)", code))
+check("commitNow is only reached via finishOnboarding or the root dialogs",
+      calls == 2 and fin.count("commitNow()") == 2,
+      "found %d calls (finishOnboarding has %d)" % (calls, fin.count("commitNow()")))
 check("root needs two confirmations", "warnRoot {" in fin and "warnRootAgain {" in fin)
 check("root dialogs guard against a second commit", "if (rootConfirmPending) return" in fin)
 
@@ -129,42 +133,70 @@ if rec:
         check("recommended caps exclude %s" % banned, "CapabilityGate.%s" % banned not in rec.group(1))
 
 # 8. 选择落库与分流
-commit = fn_body(code, "private fun commitNow()")
+prepare = fn_body(code, "private fun commitNow()")
+commit = fn_body(code, "private fun enterAfterSetup()")
+check("setup completes before entering the app",
+      "readyToEnter = true" in prepare and "enterAfterSetup()" in prepare
+      and "if (!readyToEnter" in commit)
+check("an installed runtime can sign in before engine startup",
+      "StandaloneSignIn.signIn(" in prepare and "Intent.ACTION_VIEW" in prepare
+      and "rtState == RtState.READY" in prepare and "EngineService.start(" not in prepare)
+check("an opened standalone browser is not opened again by the main route",
+      "if (browserOpened || result == StandaloneSignIn.Result.STORED)" in prepare
+      and "modelSetup = OnboardingChoices.ModelSetup.LATER" in prepare)
 check("privilege mode is saved", "Privilege.setMode(this, selectedPriv)" in commit)
 check("recommended caps are applied only when chosen",
-      "if (enableRecommended)" in commit and "CapabilityGate.setEnabled(this, it, true)" in commit)
+      "if (enableRecommended)" in commit
+      and "CapabilityGate.permissionAvailable(this, cap)" in commit
+      and "CapabilityGate.setEnabled(this, cap, true)" in commit
+      and "blocked += getString(capLabel(cap))" in commit)
 check("interface choice is saved", "OnboardingChoices.setPreferNativeUi(this, preferNative)" in commit)
 check("model choice is saved", "OnboardingChoices.setModelSetup(this, modelSetup)" in commit)
 check("typed key is parked for the engine only when KEY is chosen",
-      "OnboardingChoices.setPendingDeepSeekKey(" in commit and "clearPendingDeepSeekKey(this)" in commit)
+      "if (modelSetup == OnboardingChoices.ModelSetup.KEY)" in prepare
+      and "OnboardingChoices.setPendingDeepSeekKey(" in prepare
+      and "if (!staged)" in prepare and "clearPendingDeepSeekKey(applicationContext)" in prepare)
+check("staged keys are encrypted and not retained as plaintext",
+      "AndroidKeyStore" in choices and "AES/GCM/NoPadding" in choices
+      and "putString(ENCRYPTED_KEY" in choices and "putString(KEY_PENDING_DEEPSEEK" not in choices)
 check("onboarded flag is set", "Privilege.markOnboarded(this)" in commit)
-# 2026-12-11 起拆成 peek（不清） + clearModelSetup（执行后清）：
-# 登录在引擎 URL 未就绪时不能把选择丢掉。语义仍是「模型选择只消费一次」。
-_clear = fn_body(choices, "fun clearModelSetup(")
-check("model choice is consumed once",
-      "remove(KEY_MODEL_SETUP)" in _clear or "remove(KEY_MODEL_SETUP)" in fn_body(choices, "fun consumeModelSetup("))
 route = fn_body(main, "private fun maybeRouteAfterLaunch(")
+check("model choice is consumed once", "remove(KEY_MODEL_SETUP)" in fn_body(choices, "fun clearModelSetup(")
+      and "OnboardingChoices.peekModelSetup(this)" in route and "OnboardingChoices.clearModelSetup(this)" in route)
 check("MainActivity routes only when the engine is ready",
       "!launchRoutePending || !coldEntryCoordinator.isReady(snapshot)" in route)
-# 2026-12-11 起 LOGIN 分支多行：先 startDeepSeekSignIn()，失败保留选择重试；
-# 语义仍是只发起登录、不进任何设置页。
-_login_branch = re.search(r"ModelSetup\.LOGIN\s*->\s*\{(.*?)\n\s*\}", route, re.S)
 check("LOGIN starts the engine sign-in and never opens a settings page",
-      _login_branch is not None
-      and "startDeepSeekSignIn()" in _login_branch.group(1)
-      and 'settingsIntent(this, "home")' not in route)
+      re.search(r"ModelSetup\.LOGIN -> \{\s*if \(!startDeepSeekSignIn\(\)\) return\s*OnboardingChoices\.clearModelSetup",
+                strip_comments(route)) and 'settingsIntent(this, "home")' not in route)
 check("OTHER opens the models page only for native-UI users",
       'settingsIntent(this, "models")' in route and "ob_other_provider_hint_web" in route)
 signin = fn_body(main, "private fun startDeepSeekSignIn()")
 check("sign-in opens the authorize URL in a browser", "DeepSeekSignIn.begin(" in signin and "Intent.ACTION_VIEW" in signin)
 check("MainActivity enters native UI through the cold-entry coordinator",
       "OnboardingChoices.preferNativeUi(this)" in route and "coldEntryCoordinator.request()" in route)
-# 首次启动（无 savedInstanceState）默认 pending；共享草稿 intent 不参与启动分流。
-# 旋转重建沿用 saved 值 —— 与旧判据 savedInstanceState == null 等价并多排除共享草稿。
 check("routing happens once per fresh launch",
       "launchRoutePending = savedInstanceState?.getBoolean(KEY_LAUNCH_ROUTE_PENDING)" in main
-      and "savedInstanceState == null" not in main.split("launchRoutePending =")[1][:200] or
-      "launchRoutePending = savedInstanceState?.getBoolean(KEY_LAUNCH_ROUTE_PENDING)" in main)
+      and "outState.putBoolean(KEY_LAUNCH_ROUTE_PENDING, launchRoutePending)" in main
+      and "intent?.action != NativeChatActivity.ACTION_SHARED_DRAFT" in main)
+handoff = fn_body(main, "override fun startForResult(")
+check("a launched chat consumes the startup route before Web can resume",
+      0 <= handoff.find("startActivityForResult(") < handoff.find("launchRoutePending = false")
+      < handoff.find("catch ("))
+check("native switch is remembered only after the launch succeeds",
+      0 <= handoff.find("startActivityForResult(")
+      < handoff.find("OnboardingChoices.setPreferNativeUi(") < handoff.find("catch ("))
+chat = read(os.path.join(KT, "NativeChatActivity.kt"))
+web_switch = fn_body(chat, '"openWebFallback" ->')
+check("explicit Web switch changes startup preference before returning",
+      0 <= web_switch.find("OnboardingChoices.setPreferNativeUi(this, false)")
+      < web_switch.find("openWebFallback()"))
+check("launch failure and plugin fallback are temporary",
+      "setPreferNativeUi" not in fn_body(chat, "private fun openWebFallback(")
+      and "setPreferNativeUi" not in fn_body(chat, "private fun returnToWebPluginPanel("))
+root_back = fn_body(chat, "override fun popSystemNavigator(")
+check("root Back backgrounds chat without closing settings or switching to Web",
+      "settingsEntry" in root_back and "moveTaskToBack(true)" in root_back
+      and "finish()" not in root_back and "openWebFallback()" not in root_back)
 for key in ("KEY_PAGE", "KEY_PRIV", "KEY_RECOMMENDED", "KEY_MODEL_SETUP", "KEY_PREFER_NATIVE"):
     check("%s survives recreate" % key, ("putInt(%s" % key in code or "putString(%s" % key in code
                                           or "putBoolean(%s" % key in code))
@@ -220,7 +252,11 @@ check("key field keeps the secret out of saved state", "isSaveEnabled = false" i
 sign = read(os.path.join(KT, "engine", "DeepSeekSignIn.kt"))
 for ep in ("account/getState", "account/startSignIn", "account/cancelSignIn"):
     check("sign-in client calls %s" % ep, '"%s"' % ep in sign)
-check("sign-in only opens the official /dsh/authorize page", '"/dsh/authorize"' in sign and "usageUrl" in sign)
+standalone = read(os.path.join(KT, "engine", "StandaloneSignIn.kt"))
+check("sign-in only opens the official /dsh/authorize page",
+      'StandaloneSignIn.validDestination(raw)' in sign and "usageUrl" in sign
+      and 'url.rawAuthority == "platform.deepseek.com"' in standalone
+      and 'url.rawPath == "/dsh/authorize"' in standalone)
 pend = read(os.path.join(KT, "engine", "PendingCredential.kt"))
 check("pending key lands in refs.DEEPSEEK_API_KEY with 0600", 'REF = "DEEPSEEK_API_KEY"' in pend and "0x180" in pend)
 sup = read(os.path.join(KT, "engine", "EngineSupervisor.kt"))

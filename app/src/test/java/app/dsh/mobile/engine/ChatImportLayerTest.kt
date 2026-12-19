@@ -16,6 +16,38 @@ import org.junit.Test
  * 4. 不含 CJK：`scripts/check-i18n.py` 会把 Kotlin 字符串字面量里的中文判红。
  */
 class ChatImportLayerTest {
+    @Test fun runtimeLayoutControlsWhetherWeInsertOrOverride() {
+        val root = java.nio.file.Files.createTempDirectory("chat-import-test").toFile()
+        try {
+            assertEquals(ChatImportLayer.Mode.MISSING, ChatImportLayer.detect(root))
+            val entry = java.io.File(root, ChatImportLayer.PLUGIN_ENTRY)
+            entry.parentFile.mkdirs()
+            entry.writeText("")
+            val web = java.io.File(root, "lib/node_modules/@deepseek-ai/dsh-web-app/cordis.patch.yml")
+            web.parentFile.mkdirs()
+            web.writeText("# - id: deepseek-chat-import\n- insert:\n    - id: deepseek-chat-import-other\n")
+            assertEquals(ChatImportLayer.Mode.OPTIONAL, ChatImportLayer.detect(root))
+            web.appendText("    - id: deepseek-chat-import\n      name: '@deepseek-ai/dsh-deepseek-chat-import'\n")
+            assertEquals(ChatImportLayer.Mode.BUNDLED, ChatImportLayer.detect(root))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun bundledProfileKeepsItsCacheAndRespectsBothSwitchPositions() {
+        val off = ChatImportLayer.patch(ChatImportLayer.Mode.BUNDLED, false)!!
+        assertEquals("- id: deepseek-chat-import\n  disabled: true\n", off)
+        val on = ChatImportLayer.patch(ChatImportLayer.Mode.BUNDLED, true)!!
+        assertFalse(on.contains("insert:"))
+        assertTrue(on.startsWith("- id: deepseek-chat-import\n  disabled: false\n"))
+        assertTrue(on.contains("stagingDirectory: !!js dshHomePath('cache', 'deepseek-chat-import')"))
+        assertTrue(on.contains("maxUploadBytes: 268435456"))
+        assertTrue(on.contains("maxEntryBytes: 67108864"))
+        assertNull(ChatImportLayer.patch(ChatImportLayer.Mode.MISSING, true))
+        assertNull(ChatImportLayer.patch(ChatImportLayer.Mode.OPTIONAL, false))
+        assertEquals(ChatImportLayer.body(), ChatImportLayer.patch(ChatImportLayer.Mode.OPTIONAL, true))
+    }
+
 
     @Test fun pluginPackageIsQuotedInYaml() {
         val body = ChatImportLayer.body()
