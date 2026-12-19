@@ -194,7 +194,7 @@
     <string name="import_preferences_done">已恢复 %1$d 项应用偏好，重新打开应用后生效。</string>
     <string name="import_failed">导入失败：%1$s</string>
     <string name="import_done_title">恢复完成</string>
-    <string name="import_done_body">已恢复 %1$d 个文件。重启引擎后会在会话列表里显示。</string>
+    <string name="import_done_body">已恢复 %1$d 个文件。重启引擎后生效。</string>
     <string name="import_done_restart">立即重启</string>
 <string name="plugin_center_title">社区插件</string>
     <string name="plugin_center_sub">一键安装 dsh 生态插件（npm）</string>
@@ -735,13 +735,15 @@
     <string name="setting_export_data">导出数据</string>
     <string name="setting_view_log">查看日志</string>
     <string name="setting_view_log_sub">引擎日志尾部（engine.log / boot.log），排查崩溃与无限重启时用。</string>
-    <string name="setting_export_data_sub">把对话、工作区、工作区列表和部分应用偏好打包成 .zip。不包含 API 密钥与登录态。</string>
+    <string name="setting_export_data_sub">ZIP 包含会话、附件、工作区（含自选项目）和部分应用偏好，可能涉及隐私，请妥善保管。</string>
     <string name="export_preparing">正在准备导出…</string>
     <string name="export_progress">正在导出… %1$d / %2$d 个文件</string>
     <string name="export_done">已导出对话文件 %1$d 个、工作区文件 %2$d 个</string>
+    <string name="backup_attachment_files">附件存储文件 %1$d 个</string>
+    <string name="backup_title_files">会话标题索引文件 %1$d 个</string>
     <string name="export_failed">导出失败：%1$s</string>
     <string name="export_log_hint">未保留任何备份文件。详细原因已写入 engine.log（以 [export] 开头的行）。</string>
-    <string name="export_no_creds">不包含 API 密钥与登录态，恢复后需要重新登录。</string>
+    <string name="export_no_creds">应用中保存的 API 密钥和登录状态不会导出，恢复后需重新登录。</string>
     <string name="export_no_registry">注意：未找到工作区列表（workspace.json），恢复后对话可能不会出现在列表里。</string>
     <!-- 原生终端（对齐 DSHA 的 PTY 终端页） -->
     <string name="btn_terminal">终端</string>

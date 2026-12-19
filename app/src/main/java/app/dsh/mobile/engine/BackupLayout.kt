@@ -1,5 +1,6 @@
 package app.dsh.mobile.engine
 
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -13,6 +14,8 @@ internal class BackupLayout(
     storage: File,
     appExternal: File?,
     activeWorkspaceRoot: File,
+    private val grants: BackupWorkspaceGrants = BackupWorkspaceGrants(),
+    publicAvailable: Boolean = activeWorkspaceRoot == File(storage, DOWNLOAD),
 ) {
     companion object {
         const val REGISTRY = "storages/workspace.json"
@@ -21,7 +24,7 @@ internal class BackupLayout(
         private val drive = Regex("^[A-Za-z]:")
     }
 
-    private val home = home.canonicalFile
+    val home = home.canonicalFile
     private val storageRoot = storage.canonicalFile
     private val externalRoots = listOfNotNull(
         File(storageRoot, "Documents/dshdata"),
@@ -29,6 +32,7 @@ internal class BackupLayout(
     )
     val sessions = managedRoot("sessions")
     val workspaces = managedRoot("workspaces")
+    val projects = WorkspaceBackup(this.home, storageRoot, workspaces, grants.valid, publicAvailable)
 
     // WebView downloads also live in DSH MOBILE. Only the default project belongs in the ZIP.
     private val publicDefault = if (activeWorkspaceRoot == File(storage, DOWNLOAD)) {
@@ -36,10 +40,19 @@ internal class BackupLayout(
     } else null
 
     val registry: File get() = checked(File(home, REGISTRY))
-    val exportRoots: Map<String, File> get() = mapOf(
-        "sessions" to sessions,
-        if (publicDefault != null) "workspaces/$DEFAULT" to publicDefault else "workspaces" to workspaces,
-    )
+    fun exportRoots(registryText: String?): Map<String, File> = buildMap {
+        if (registryText != null && grants.expired.isNotEmpty()) {
+            val rows = JSONObject(registryText).optJSONObject("tables")?.optJSONObject("workspaces")
+            if (rows != null) for (id in rows.keys()) {
+                val path = rows.getJSONObject(id).optString("path")
+                if (path in grants.expired) throw IOException("Select this workspace again to grant access: $path")
+            }
+        }
+        put("sessions", sessions)
+        if (publicDefault != null) put("workspaces/$DEFAULT", publicDefault) else put("workspaces", workspaces)
+        putAll(projects.exportRoots(registryText, includeDefault = publicDefault == null))
+        for (prefix in BackupAttachments.roots) put(prefix, checked(File(home, prefix)))
+    }
 
     /** Only the two links installed by EngineConfig are allowed to cross the private boundary. */
     private fun managedRoot(name: String): File {
@@ -67,13 +80,16 @@ internal class BackupLayout(
     fun resolveInside(name: String, usePublicDefault: Boolean): File? {
         if ('\u0000' in name || '\\' in name) return null
         if (name == REGISTRY) return registry
+        if (name == "workspaces/$DEFAULT/" && usePublicDefault) return publicDefault?.let(::checked)
         val prefix = when {
             name.startsWith("sessions/") -> "sessions/"
+            BackupAttachments.digest(name) != null -> ""
             usePublicDefault && name.startsWith("workspaces/$DEFAULT/") -> "workspaces/$DEFAULT/"
             name.startsWith("workspaces/") -> "workspaces/"
             else -> return null
         }
         val root = when (prefix) {
+            "" -> home
             "sessions/" -> sessions
             "workspaces/" -> workspaces
             else -> publicDefault ?: return null

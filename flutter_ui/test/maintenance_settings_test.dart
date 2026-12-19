@@ -90,6 +90,54 @@ void main() {
     expect(find.textContaining('保留 3 个现有文件'), findsOneWidget);
     expect(find.textContaining('已更新工作区分组'), findsOneWidget);
     expect(find.textContaining('已跳过 2 个不支持的条目'), findsOneWidget);
+    expect(find.textContaining('附件存储文件'), findsNothing);
+    expect(find.textContaining('会话标题索引文件'), findsNothing);
+    expect(calls.where((call) => call.method == 'backupInfo'), hasLength(2));
+  });
+
+  testWidgets('backup export separates attachment storage and title indexes', (
+    tester,
+  ) async {
+    backupResult = {
+      'status': 'done',
+      'sessions': 2,
+      'workspaces': 1,
+      'attachmentFiles': 3,
+      'titleFiles': 2,
+    };
+    await tester.pumpWidget(const MaterialApp(home: BackupSettingsPage()));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('自选项目'), findsOneWidget);
+    expect(find.textContaining('隐私'), findsOneWidget);
+    await tester.tap(find.text('导出备份'));
+    await tester.pumpAndSettle();
+    expect(calls.last.arguments, {'action': 'export'});
+    expect(
+      find.text('已导出 2 个会话文件、1 个工作区文件、3 个附件存储文件、2 个会话标题索引文件'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('import reports new attachment files and titles on their own', (
+    tester,
+  ) async {
+    backupResult = {
+      'status': 'done',
+      'sessions': 0,
+      'workspaces': 0,
+      'attachmentFiles': 2,
+      'titleFiles': 1,
+      'kept': 4,
+    };
+    await tester.pumpWidget(const MaterialApp(home: BackupSettingsPage()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导入备份'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('0 个工作区文件、2 个附件存储文件、1 个会话标题索引文件'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('保留 4 个现有文件'), findsOneWidget);
     expect(calls.where((call) => call.method == 'backupInfo'), hasLength(2));
   });
 

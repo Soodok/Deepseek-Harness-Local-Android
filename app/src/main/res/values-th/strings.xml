@@ -173,7 +173,7 @@
     <string name="import_registry_changed">อัปเดตรายการพื้นที่ทำงานแล้ว โปรดรีสตาร์ทเอนจินเพื่อใช้การเปลี่ยนแปลง</string>
     <string name="import_failed">การนำเข้าล้มเหลว: %1$s</string>
     <string name="import_done_title">คืนค่าเสร็จสมบูรณ์</string>
-    <string name="import_done_body">เรียกคืนไฟล์ %1$d แล้ว</string>
+    <string name="import_done_body">กู้คืนแล้ว %1$d ไฟล์ โปรดรีสตาร์ทเอนจินเพื่อใช้การเปลี่ยนแปลง</string>
     <string name="import_done_restart">เริ่มต้นใหม่ตอนนี้</string>
     <string name="plugin_center_title">ปลั๊กอินชุมชน</string>
     <string name="plugin_center_sub">คลิกเดียวติดตั้งปลั๊กอินระบบนิเวศ dsh (npm)</string>
@@ -696,13 +696,15 @@
     <string name="setting_export_data">ส่งออกข้อมูล</string>
     <string name="setting_view_log">ดูบันทึก</string>
     <string name="setting_view_log_sub">ท้ายบันทึกเอนจิน (engine.log / boot.log) สำหรับตรวจสอบข้อผิดพลาดและการรีสตาร์ท</string>
-    <string name="setting_export_data_sub">บันทึกการสนทนา พื้นที่ทำงาน และรายการพื้นที่ทำงานเป็น .zip</string>
+    <string name="setting_export_data_sub">ไฟล์ ZIP มีการสนทนา ไฟล์แนบ พื้นที่ทำงานรวมถึงโปรเจกต์ที่เลือก และการตั้งค่าบางส่วนของแอป โปรดเก็บไว้ในที่ปลอดภัย</string>
     <string name="export_preparing">กำลังเตรียมการส่งออก...</string>
     <string name="export_progress">กำลังส่งออก… ไฟล์ %1$d / %2$d</string>
     <string name="export_done">ส่งออกไฟล์การสนทนา %1$d และไฟล์พื้นที่ทำงาน %2$d แล้ว</string>
+    <string name="backup_attachment_files">ไฟล์จัดเก็บไฟล์แนบ %1$d ไฟล์</string>
+    <string name="backup_title_files">ไฟล์ดัชนีชื่อการสนทนา %1$d ไฟล์</string>
     <string name="export_failed">การส่งออกล้มเหลว: %1$s</string>
     <string name="export_log_hint">ไม่มีไฟล์สำรองถูกเก็บไว้</string>
-    <string name="export_no_creds">ไม่รวมคีย์ API และการเข้าสู่ระบบ</string>
+    <string name="export_no_creds">แอปจะไม่ส่งออกคีย์ API และข้อมูลการเข้าสู่ระบบที่บันทึกไว้ในแอป โปรดเข้าสู่ระบบอีกครั้งหลังจากกู้คืน</string>
     <string name="export_no_registry">คำเตือน: ไม่พบรายการพื้นที่ทำงาน (workspace.json) ดังนั้นการสนทนาอาจไม่ปรากฏในรายการหลังจากการกู้คืน</string>
     <string name="btn_terminal">เทอร์มินัล</string>
     <string name="btn_native_chat">แชท Native</string>

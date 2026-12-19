@@ -196,7 +196,7 @@
     <string name="import_registry_changed">Die Arbeitsbereichsliste wurde aktualisiert. Starte die Engine neu, um die Änderungen zu übernehmen.</string>
     <string name="import_failed">Import fehlgeschlagen: %1$s</string>
     <string name="import_done_title">Wiederherstellung abgeschlossen</string>
-    <string name="import_done_body">%1$d Datei(en) wiederhergestellt. Starte den Motor neu, damit sie in der Liste erscheinen.</string>
+    <string name="import_done_body">%1$d Datei(en) wiederhergestellt. Starte die Engine neu, um die Änderungen zu übernehmen.</string>
     <string name="import_done_restart">Jetzt neu starten</string>
 <string name="plugin_center_title">Community-Plugins</string>
     <string name="plugin_center_sub">dsh-Ökosystem-Plugins mit einem Klick installieren (npm)</string>
@@ -743,13 +743,15 @@
     <string name="setting_export_data">Daten exportieren</string>
     <string name="setting_view_log">Protokolle ansehen</string>
     <string name="setting_view_log_sub">Ende des Engine-Protokolls (engine.log / boot.log) zur Fehlersuche bei Abstürzen und Neustarts.</string>
-    <string name="setting_export_data_sub">Unterhaltungen, Arbeitsbereiche und die Arbeitsbereichsliste als .zip sichern. API-Schlüssel und Anmeldungen sind nicht enthalten.</string>
+    <string name="setting_export_data_sub">Die ZIP-Datei enthält Unterhaltungen, Anhänge, Arbeitsbereiche mit ausgewählten Projekten und einige App-Einstellungen. Bewahre sie sicher auf.</string>
     <string name="export_preparing">Export wird vorbereitet…</string>
     <string name="export_progress">Exportiere… %1$d / %2$d Dateien</string>
     <string name="export_done">%1$d Unterhaltungsdatei(en) und %2$d Arbeitsbereichsdatei(en) exportiert</string>
+    <string name="backup_attachment_files">%1$d Dateien im Anhangspeicher</string>
+    <string name="backup_title_files">%1$d Indexdateien für Unterhaltungstitel</string>
     <string name="export_failed">Export fehlgeschlagen: %1$s</string>
     <string name="export_log_hint">Es wurde keine Sicherungsdatei behalten. Details stehen in engine.log (Zeilen mit [export]).</string>
-    <string name="export_no_creds">API-Schlüssel und Anmeldungen sind nicht enthalten. Nach dem Wiederherstellen erneut anmelden.</string>
+    <string name="export_no_creds">In der App gespeicherte API-Schlüssel und Anmeldedaten werden nicht exportiert. Melde dich nach der Wiederherstellung erneut an.</string>
     <string name="export_no_registry">Hinweis: Die Arbeitsbereichsliste (workspace.json) wurde nicht gefunden. Unterhaltungen erscheinen nach dem Wiederherstellen eventuell nicht in der Liste.</string>
     <!-- Native Terminal (an DSHA PTY-Terminal angelehnt) -->
     <string name="btn_terminal">Terminal</string>

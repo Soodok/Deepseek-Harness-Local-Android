@@ -285,8 +285,14 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
       if (info['status'] == 'cancelled') return '已取消选择';
       if (info['status'] != 'done')
         throw StateError('Backup was not completed');
-      final counts =
-          '${_count(info['sessions'])} 个会话文件、${_count(info['workspaces'])} 个工作区文件';
+      final attachmentFiles = _count(info['attachmentFiles']);
+      final titleFiles = _count(info['titleFiles']);
+      final counts = [
+        '${_count(info['sessions'])} 个会话文件',
+        '${_count(info['workspaces'])} 个工作区文件',
+        if (attachmentFiles > 0) '$attachmentFiles 个附件存储文件',
+        if (titleFiles > 0) '$titleFiles 个会话标题索引文件',
+      ].join('、');
       final preferences = _count(info['preferences']);
       if (action == 'import') {
         final registry = info['registryChanged'] == true ? '。已更新工作区分组' : '';
@@ -353,7 +359,7 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
             ListTile(
               leading: const Icon(Icons.file_upload_outlined),
               title: const Text('导出备份'),
-              subtitle: const Text('会话、工作区、登记数据与部分应用偏好，不含登录凭据'),
+              subtitle: const Text('包含会话、附件、工作区（含自选项目）和部分偏好。备份可能涉及隐私，请妥善保管。'),
               enabled: enabled,
               onTap: enabled ? () => _pick('export') : null,
             ),

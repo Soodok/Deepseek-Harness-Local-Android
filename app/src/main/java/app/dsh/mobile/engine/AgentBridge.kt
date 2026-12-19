@@ -1713,9 +1713,11 @@ object AgentBridge {
             .put("bytes", out.length())
             .put("session_files", summary.sessionFiles)
             .put("workspace_files", summary.workspaceFiles)
+            .put("attachment_files", summary.attachmentFiles)
+            .put("title_files", summary.titleFiles)
             .put("has_registry", summary.hasRegistry)
             .put("skipped_links", summary.skippedLinks)
-            .put("note", "read-only export; the engine keeps running. credentials are never included")
+            .put("note", "read-only export; the engine keeps running. App profiles excluded. Attachments and workspace files may contain private data.")
             .toString()
     }
 

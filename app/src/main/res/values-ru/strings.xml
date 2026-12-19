@@ -193,7 +193,7 @@
     <string name="import_registry_changed">Список рабочих областей обновлён. Перезапустите движок, чтобы применить изменения.</string>
     <string name="import_failed">Ошибка импорта: %1$s</string>
     <string name="import_done_title">Восстановление завершено</string>
-    <string name="import_done_body">Восстановлено файлов: %1$d. Перезапустите движок, чтобы они появились в списке сеансов.</string>
+    <string name="import_done_body">Восстановлено файлов — %1$d. Перезапустите движок, чтобы применить изменения.</string>
     <string name="import_done_restart">Перезапустить сейчас</string>
 <string name="plugin_center_title">Плагины сообщества</string>
     <string name="plugin_center_sub">Установка плагинов экосистемы dsh в один клик (npm)</string>
@@ -734,13 +734,15 @@
     <string name="setting_export_data">Экспорт данных</string>
     <string name="setting_view_log">Просмотр журналов</string>
     <string name="setting_view_log_sub">Хвост журнала движка (engine.log / boot.log) для разбора сбоев и перезапусков.</string>
-    <string name="setting_export_data_sub">Сохранить диалоги, рабочие области и их список в .zip. API-ключи и данные входа не включаются.</string>
+    <string name="setting_export_data_sub">В ZIP входят диалоги, вложения, рабочие области с выбранными проектами и часть настроек приложения. Храните архив в защищённом месте.</string>
     <string name="export_preparing">Подготовка экспорта…</string>
     <string name="export_progress">Экспорт… %1$d / %2$d файлов</string>
     <string name="export_done">Экспортировано файлов диалогов: %1$d и файлов рабочих областей: %2$d</string>
+    <string name="backup_attachment_files">Файлов хранилища вложений — %1$d</string>
+    <string name="backup_title_files">Файлов индекса названий диалогов — %1$d</string>
     <string name="export_failed">Экспорт не удался: %1$s</string>
     <string name="export_log_hint">Файл резервной копии не сохранён. Подробности — в engine.log (строки, начинающиеся с [export]).</string>
-    <string name="export_no_creds">API-ключи и данные входа не включены. После восстановления войдите снова.</string>
+    <string name="export_no_creds">Приложение не экспортирует сохранённые в нём ключи API и данные для входа. После восстановления войдите снова.</string>
     <string name="export_no_registry">Внимание: список рабочих областей (workspace.json) не найден, поэтому после восстановления диалоги могут не появиться в списке.</string>
     <!-- 原生终端（对齐 DSHA 的 PTY 终端页） -->
     <string name="btn_terminal">Терминал</string>

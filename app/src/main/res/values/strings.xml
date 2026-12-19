@@ -195,7 +195,7 @@
     <string name="import_preferences_done">Restored %1$d app preferences. Reopen the app to apply them.</string>
     <string name="import_failed">Import failed: %1$s</string>
     <string name="import_done_title">Restore complete</string>
-    <string name="import_done_body">%1$d file(s) restored. Restart the engine to make them visible in the conversation list.</string>
+    <string name="import_done_body">%1$d file(s) restored. Restart the engine to apply the changes.</string>
     <string name="import_done_restart">Restart now</string>
 <string name="plugin_center_title">Community Plugins</string>
     <string name="plugin_center_sub">One-click install dsh ecosystem plugins (npm)</string>
@@ -736,13 +736,15 @@
     <string name="setting_export_data">Export data</string>
     <string name="setting_view_log">View logs</string>
     <string name="setting_view_log_sub">Engine log tail (engine.log / boot.log) for troubleshooting crashes and restarts.</string>
-    <string name="setting_export_data_sub">Save conversations, workspaces, the workspace list and selected app preferences as a .zip. API keys and logins are not included.</string>
+    <string name="setting_export_data_sub">The ZIP contains conversations, attachments, workspaces including selected projects, and some app preferences. Keep it private.</string>
     <string name="export_preparing">Preparing export…</string>
     <string name="export_progress">Exporting… %1$d / %2$d files</string>
     <string name="export_done">Exported %1$d conversation file(s) and %2$d workspace file(s)</string>
+    <string name="backup_attachment_files">%1$d attachment storage file(s)</string>
+    <string name="backup_title_files">%1$d conversation title index file(s)</string>
     <string name="export_failed">Export failed: %1$s</string>
     <string name="export_log_hint">No backup file was kept. Details are in engine.log (lines starting with [export]).</string>
-    <string name="export_no_creds">API keys and logins are not included. Sign in again after restoring.</string>
+    <string name="export_no_creds">The app excludes its saved API keys and sign-in data. You will need to sign in again after restoring.</string>
     <string name="export_no_registry">Warning: the workspace list (workspace.json) was not found, so conversations may not appear in the list after restoring.</string>
     <!-- 原生终端（对齐 DSHA 的 PTY 终端页） -->
     <string name="btn_terminal">Terminal</string>
