@@ -1,474 +1,489 @@
-# DSH Mobile
+# ![DSH Mobile · DeepSeek Harness für Android · Auf dem Smartphone entwickeln wie am PC](docs/promo/local-build-de.png)
 
-**Der vollständige Android-Port von DeepSeek Harness — die offizielle dsh-Engine läuft unverändert in der App-Sandbox. Ohne Root, ohne Termux, ohne PC.**
+<h3 align="center">Die meisten ähnlichen Projekte konzentrieren sich auf Oberfläche und Portierung.<br>DSH Mobile bringt zwei andere Dinge: <b>eine vollständige Build-Umgebung auf dem Smartphone</b> und <b>einen Agenten, der das Smartphone selbst bedienen kann</b>.</h3>
 
-<!-- 徽章区：左边看"有多少人在用"，右边看"项目是否健康"。 -->
+<p align="center">
+  <b>Nativer Start 2,3 s · Linux-Container Ende-zu-Ende 1,33 s · 2,4 ms pro Befehl in Linux<br>
+  20 Toolchains · Signiertes APK auf dem Smartphone bauen · 176 Geräterouten · Ohne Root</b><br>
+  <sub>Start: auf OnePlus 15T / Android 16 gemessen, siehe <a href="docs/STARTUP_MEASUREMENT.md">Startmessung</a> · 2,4 ms: Vergleich auf demselben Gerät (OPPO PLZ110 / Android 16), siehe <a href="docs/LOCAL_ENGINEERING.md">lokale Entwicklung</a> · Routenzahl laut Live-Ausgabe von <code>dev raw</code></sub>
+</p>
+
+<p align="center">
+  <b><a href="https://github.com/Soodok/Deepseek-Harness-Local-Android/releases/latest">Android-Stable herunterladen</a></b> ·
+  <a href="#leistung">Leistung</a> ·
+  <a href="#build-umgebung">Build-Umgebung</a> ·
+  <a href="#smartphone-steuerung">Smartphone-Steuerung</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="docs/README.md">Doku</a><br>
+  <sub><a href="README.md">简体中文</a> · <a href="README_EN.md">English</a> · Deutsch</sub>
+</p>
+
 [![Downloads](https://img.shields.io/github/downloads/Soodok/Deepseek-Harness-Local-Android/total?style=for-the-badge&label=downloads&color=2563eb)](https://github.com/Soodok/Deepseek-Harness-Local-Android/releases)
 [![Stars](https://img.shields.io/github/stars/Soodok/Deepseek-Harness-Local-Android?style=for-the-badge&color=f59e0b)](https://github.com/Soodok/Deepseek-Harness-Local-Android/stargazers)
 [![Release](https://img.shields.io/github/v/release/Soodok/Deepseek-Harness-Local-Android?style=for-the-badge&color=16a34a)](https://github.com/Soodok/Deepseek-Harness-Local-Android/releases/latest)
 
 [![CI](https://github.com/Soodok/Deepseek-Harness-Local-Android/actions/workflows/android-build.yml/badge.svg)](https://github.com/Soodok/Deepseek-Harness-Local-Android/actions/workflows/android-build.yml)
 ![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20~%2016-3ddc84?logo=android&logoColor=white)
-![Engine](https://img.shields.io/badge/engine-dsh%200.3.0--rc.1-4b5563)
-![Runtime](https://img.shields.io/badge/runtime-bionic%20Node.js-5fa04e?logo=nodedotjs&logoColor=white)
-![License](https://img.shields.io/badge/license-MIT-brightgreen)
-[![Last commit](https://img.shields.io/github/last-commit/Soodok/Deepseek-Harness-Local-Android?color=64748b)](https://github.com/Soodok/Deepseek-Harness-Local-Android/commits/main)
-[![QQ](https://img.shields.io/badge/QQ%E7%BE%A4-1128769016-12b7f5?logo=tencentqq&logoColor=white)](https://github.com/Soodok/Deepseek-Harness-Local-Android#%E5%8F%8D%E9%A6%88)
 [![Telegram](https://img.shields.io/badge/Telegram-Join_group-26A5E4?logo=telegram&logoColor=white)](https://t.me/+4VN3pYyH6i8yNDA1)
-![i18n](https://github.com/Soodok/Deepseek-Harness-Local-Android/actions/workflows/i18n-check.yml/badge.svg)
-[![Afdian](https://img.shields.io/badge/Afdian-Sponsor-946ce6?style=for-the-badge&logo=heart&logoColor=white)](https://afdian.com/a/114514soodok)
+[![Afdian](https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-%E8%B5%9E%E5%8A%A9%E4%BD%9C%E8%80%85-946ce6?style=for-the-badge&logo=heart&logoColor=white)](https://afdian.com/a/114514soodok)
+
+---
+
+## Leistung
+
+### Nativer Kaltstart
+
+| Szenario | Gerät | Kaltstart bis Engine bereit |
+|---|---|---|
+| Echtes Gerät | OnePlus 15T (Android 16) | **2,3 s** |
+| Echtes Gerät, Median aus 5 Läufen | OPPO PLZ110 (Android 16) | **3,79 s** (3,38 – 4,37 s) |
+| Mittelklasse | Verschiedene Android-Hersteller | **5 – 6 s** |
+| Speicherarmes Gerät | Unisoc-Uhr (3 GB RAM) | **13 s** |
+| Emulator | x86_64 / 2,5 GB | **2,2 – 2,7 s** |
+
+<sub>Messung: vom System-`Start proc` bis zur bestandenen Engine-Gesundheitsprüfung, ohne WebView-Erstbild. Messskript und Rohdaten pro Lauf: [docs/STARTUP_MEASUREMENT.md](docs/STARTUP_MEASUREMENT.md).</sub>
+
+### Linux-Container
+
+| Kennzahl | Gemessen |
+|---|---|
+| Von null zu Linux zu Engine bereit, Median Ende-zu-Ende | **1,33 s** (Container-Ebene 0,8%) |
+| Container-Start | **31 ms** |
+| Alpine-Kaltstart / Ubuntu-Kaltstart | 0,1-s-Bereich / 2,6 – 4,2 s |
+
+Vergleich auf demselben Gerät (OPPO PLZ110 / Android 16 / Kernel 6.12.38, siehe [lokale Entwicklung](docs/LOCAL_ENGINEERING.md)):
+
+| Kennzahl | `dsh_alpine` (ohne Root) | `chroot` (braucht Root) | `proot` (ohne Root) |
+|---|---|---|---|
+| Ein Befehl in Linux | **2,4 ms** | 1,6 ms | 19 – 33 ms |
+| Speicher beim Engine-Betrieb | 180 – 186 MB | 181 – 187 MB | — |
+| Datei-IO | etwa **30×** `proot` | — | Basis |
+| syscall | **2,7×** `proot` | — | Basis |
+
+8 – 14× schneller als `proot`, nur etwa 1 ms langsamer als das Root-only `chroot`; der Loader selbst belegt 1,8 MB RSS.
+
+---
+
+## Build-Umgebung
+
+**20 Toolchains, per Ein-Klick im Extension Center installierbar.** Die Java-/Android-Kette baut direkt auf dem Smartphone ein signiertes APK.
+
+| Kategorie | Toolchain | Binärdateien |
+|---|---|---|
+| C / C++ | Clang / LLVM | `clang` `clang++` `make` |
+| JVM | OpenJDK 17 | `java` `javac` `jar` |
+| Android-Build | android-buildtools | `aapt` `aapt2` `apksigner` `gradle` `d8` |
+| Build-System | CMake | `cmake` |
+| Rust | Rust | `rustc` `cargo` |
+| Go | Go | `go` `gofmt` |
+| Python | Python | `python3` `pip3` |
+| Weitere Sprachen | Ruby / PHP / Lua / Perl | `ruby` `gem` `php` `lua` `perl` |
+| Versionskontrolle | Git | `git` |
+| Packen | Archivers | `zip` `unzip` `xz` |
+| Medien | FFmpeg / ImageMagick | `ffmpeg` `ffprobe` `magick` `convert` |
+| Datenbank | SQLite | `sqlite3` |
+| Remote | OpenSSH / ADB | `ssh` `scp` `adb` `fastboot` |
+| Lokale Inferenz | llama.cpp | `llama-server` `llama-cli` `llama-embedding` |
+| Editor | Vim | `vim` |
+
+Zusätzliche Pakete: Reverse Engineering (radare2, jadx, binwalk), Netzwerk (tailscale, wireguard, frp), Debugging (gdb, strace, valgrind) und mehr.
+
+Repo klonen, dateiübergreifend ändern, Tests laufen lassen, lokalen Server starten und in der App über `127.0.0.1` ansehen — alles auf dem Smartphone, ohne PC, Root oder Termux. Anpassungsnotizen: [LOCAL_ENGINEERING](docs/LOCAL_ENGINEERING.md).
+
+### Laufzeitumgebungen
+
+| Was du ausführen willst | Welche Umgebung |
+|---|---|
+| Übliche Node-/Python-/Go-/Rust-/C-Toolchains | Natives bionic |
+| Vorkompilierte CLIs nur als glibc-Build | Ubuntu (`apt` für Abhängigkeiten) |
+| Systemsoftware über `apk add` / `apt install` | Alpine oder Ubuntu |
+| glibc-eigene Bibliotheken wie jemalloc / libnuma | Ubuntu (glibc 2.39) |
+
+| Distribution | libc | Paketmanager | Quelle |
+|---|---|---|---|
+| Alpine 3.22 | musl | `apk` | Im APK enthalten, offline nutzbar |
+| Ubuntu 24.04 base | glibc 2.39 | `apt` | Wird beim ersten Netzwerkzugriff geladen |
+
+Alle drei Umgebungen teilen Arbeitsbereich und Konfiguration; ein Wechsel erfordert keine Neuinstallation.
+
+---
+
+## Smartphone-Steuerung
+
+**1354 Berechtigungserklärungen · 176 HTTP-Routen · 21 unabhängige Fähigkeitsschalter**<br>
+<sub>Zahlen ändern sich mit Versionen; maßgeblich ist die Live-Ausgabe von `dev raw` und `GET /dev/help`. Schalter sind standardmäßig alle aus und werden einzeln vom Nutzer freigegeben.</sub>
+
+| Fähigkeit | Beschreibung |
+|---|---|
+| **Bildschirm lesen + bedienen** | Barrierefreiheits-Baum, Screenshots, OCR; Tippen / Langdrücken / Wischen / Ziehen / Pinch / Eingabe, mit automatischer Ergebnisprüfung |
+| **Aktionsvisualisierung** | Zeichnet auf dem Bildschirm, wo der Agent tippen wird |
+| **Virtuelle Hardware** | Registriert Tastatur-/Maus-/Medientasten-Eingabegeräte (Root) |
+| **Netz pro App trennen** | Traffic per App-UID abfragen, Netzwerk einer einzelnen App kappen (Root) |
+| **Bluetooth** | Scan, GATT, RFCOMM; Smartphone als BLE-Peripheriegerät oder als Bluetooth-Tastatur für andere Geräte |
+| **Benachrichtigungen** | Lesen, Sammelzusammenfassung, direkt antworten |
+| **Sensoren** | Beschleunigung / Gyroskop / Licht / Nähe / Schrittzähler / Magnetfeld / Luftdruck, Szenenerkennung |
+| **Persönliche Daten** | Kalender / Kontakte / SMS / Anrufliste, vier unabhängige Berechtigungen |
+| **Gerätesteuerung** | WLAN / Bluetooth / Lautstärke / Helligkeit / Taschenlampe / Vibration / Medien / Erinnerungen / Geofence / NFC-Tag lesen |
+| **Systemebene** | Vollständige Befehle für Prozesse, Dateien, Properties, Dienste, Pakete, Mounts und Logs im Root-Modus |
+
+Vollständige Listen: [Gerätefunktionen und Schalter](docs/DEVICE_REFERENCE.md) · [Berechtigungen und Umfang](docs/CAPABILITY_MAP.md) · [Barrierefreiheit und Aktionsprüfung](docs/ACCESSIBILITY.md)
+
+<details>
+<summary><b>Vollständige Fähigkeitsübersicht</b></summary>
+
+| Ebene | Fähigkeit |
+|---|---|
+| **Sehen** | Barrierefreiheits-Baum (Koordinaten / Rolle / klickbar), Screenshots (ohne MediaProjection-Abfrage), OCR-Fallback, Frame-Differenz, Bildschirmänderungs-Überwachung |
+| **Handeln** | Tippen / Langdrücken / Doppeltippen / Wischen / Ziehen / Pinch / Eingabe / Taste / App starten / Intent bauen / Scroll-Suche / Scroll-Sammeln / Warten / Bedingungen |
+| **Geschlossener Regelkreis** | Ein `PICK → ACT → VERIFY → RETRY`-Executor aus 21 Aktionsprimitiven; bei Fehlern wechselt er Anker, Aktion oder Pfad und gibt Fehlerbelege (Kandidaten, Screenshot, Grund) an die Entscheidungsschicht zurück |
+| **Visualisierung** | `dev hand` zeichnet den nächsten Tipp des Agenten auf den Bildschirm: Grün = Tippen / Orange = Langdrücken / Blau = Wischen, blendet nach 2,5 s aus, frisst keine Berührungen |
+| **Wahrnehmung** | Akku / Temperatur / Lautstärke / Speicher / Netzwerk / Vordergrund-App / Beschleunigung / Gyroskop / Licht / Nähe / Schrittzähler / Magnetfeld / Luftdruck |
+| **Kontext** | `dev context` liefert in einem Aufruf Zeit + Bildschirm + Sperre + Doze + Akku + Netzwerk + Vordergrund-App + Benachrichtigungsübersicht + ob gestört werden soll |
+| **Persönliche Daten** | Kalender / Kontakte / SMS / Anrufliste (**vier unabhängige Berechtigungen**) |
+| **Benachrichtigungen** | Liste / Zusammenfassung / **direkte Antwort (RemoteInput)** |
+| **Steuerung** | WLAN / Bluetooth / Lautstärke / Helligkeit / Taschenlampe / Vibration / Mediensitzung / Erinnerungen / Geofence / NFC-Tag lesen |
+| **Funk** | Bluetooth-Scan + Advertising + GATT + RFCOMM, Smartphone als BLE-Peripheriegerät, Smartphone als Bluetooth-Tastatur, HCI-Binärlog-Analyse, WLAN-Link und Capture |
+| **Netzwerk** | Traffic per App-UID abfragen, **Firewall-Regel pro UID einfügen** (nur die Ziel-App, nicht das Gerät selbst) |
+| **Virtuelle Hardware** | Tastatur / Maus / Medientasten über `/dev/uhid` als Eingabegeräte registrieren |
+| **Systemebene** | Das `root`-Gate-Skript bietet 19 Unterbefehle: Prozess / Datei / Property / Dienst / Paket / Einstellungen / Netzwerk / Mount / Log / beliebiger Befehl |
+
+</details>
+
+### Drei Berechtigungsmodi
+
+| Modus | Engine-Identität | Was möglich ist |
+|---|---|---|
+| **Normal** | App-Sandbox-Identität | Arbeitsbereich, Dateien, Shell, Node, PTY, Plugins, die meisten normalen Android-Fähigkeiten |
+| **Shizuku** | App-Identität + Shell-Brücke | `dumpsys` / `cmd` / `pm` / `am`, einige Systemoperationen |
+| **Root** | uid 0 | `/dev/uhid`-Virtuelleingabe, UID-Firewall, Doze-Allowlist, Systemprozesse und -dateien, Funk auf tiefer Ebene |
+
+**Vier selbst auferlegte Root-Regeln** (Projektauflagen, keine Systemgrenzen):
+
+1. `rm` / `exec` / `prop set` / `pm uninstall` sind **standardmäßig Dry-Run** und verlangen explizit `confirm=1`.
+2. Schutz kritischer Prozesse: Befehle auf `init` / `zygote` / `zygote64` / `system_server` / `surfaceflinger` / `servicemanager` / `logd` / `vold` / `netd` werden immer abgelehnt.
+3. `rm` löscht nicht wirklich: verschiebt in die Quarantäne `/data/local/tmp/dsh-root-trash/<batch>/`, wiederherstellbar mit `root undo <batch>`.
+4. **SELinux-Policies werden nie geändert**: kein `setenforce` / `supolicy` / `magiskpolicy` / `sepolicy-inject` im ausführbaren Code.
+
+---
+
+## Routenvergleich
+
+Jede Route trifft andere Kompromisse; die Tabelle vergleicht Schwerpunkte, kein Ranking. Bei UI-Reife, Portierungsabdeckung und Ökosystemgröße sind andere Projekte besser.
+
+| | Leichter Chat-Port | Handgebautes Linux | `proot`-Container | **DSH Mobile** |
+|---|---|---|---|---|
+| Stärke | Schneller Einstieg, leichte UI | Vollständige Umgebung, volle Kontrolle | Etablierter Weg, Linux ohne Root zu fahren | Build-Umgebung + Smartphone-Fähigkeiten zugleich |
+| Root nötig | Nein | Nein | Nein | Nein (voller Kanal verfügbar, wenn gerootet) |
+| Zusätzliches Linux nötig | Nein | Ja | Meist | Nein |
+| Nativer Start | In leichten Szenarien schneller | Minuten | Ab 10 s | 2,3 s<sup>1</sup> |
+| Container-Start | N/A | Minuten | Braucht volle Rootfs | 1,33 s Ende-zu-Ende (Container-Ebene 0,8%) |
+| Rootless-Container-Leistung | — | N/A | 19 – 33 ms/Befehl<sup>2</sup> | 2,4 ms/Befehl<sup>2</sup> |
+| C / C++ auf dem Smartphone | Meist nicht | Ja | Ja | Ja |
+| Java / APK auf dem Smartphone | Meist nicht | Teilweise | Teilweise | Ja (JDK 17 + gradle + aapt2 + apksigner) |
+| glibc-Kompatibilität | Nein | Ja | Ja | Optionaler Container (Alpine + Ubuntu, zwei Rootfs) |
+| Smartphone-Fähigkeiten für den Agenten | Meist über die Oberfläche | Selbst schreiben | Selbst schreiben | 176 Routen / 42 Katalogbereiche / 21 Schalter |
+| Root-Fähigkeiten | Nein | Nachrüsten | Nachrüsten | 19 Unterbefehle + vier Selbstauflagen |
+| Sofort nach Installation nutzbar | Ja | Nein | Nein | Ja |
+
+<sub><sup>1</sup> OnePlus 15T / Android 16, siehe [Startmessung](docs/STARTUP_MEASUREMENT.md). <sup>2</sup> Vergleich auf demselben Gerät (OPPO PLZ110 / Android 16), siehe [lokale Entwicklung](docs/LOCAL_ENGINEERING.md). Ausführlicher Routenvergleich: [docs/android-agent-routes.md](docs/android-agent-routes.md).</sub>
 
 <p align="center">
-  <img src="docs/promo/dsh-mobile-github.png" alt="DSH Mobile — DeepSeek Harness. Jetzt in deiner Hosentasche." width="100%">
+  <img src="docs/promo/native-sessions.png" width="30%" alt="Gespräche nach Arbeitsbereich durchsuchen und Titel suchen">
+  <img src="docs/promo/native-models.png" width="30%" alt="Modelle nach Anbieter suchen und Denkaufwand wählen">
+  <img src="docs/promo/native-devices.png" width="30%" alt="Zwischen lokalen und verbundenen Geräten wechseln und Verbindungsstatus prüfen">
 </p>
 
-[English](README_EN.md) · [中文](README.md) · [Deutsch](#einführung)
+<p align="center"><sub>Arbeitsbereiche &amp; Gespräche　·　Modell &amp; Denkaufwand　·　Gerätewechsel<br>Entwickler-Oberfläche, mit Beispieldaten.</sub></p>
 
 ---
 
-## Einführung
+## Installation
 
-DSH Mobile ist der **vollständige Android-Port von [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)**, dem quelloffenen Agent-Framework von DeepSeek. Eine vollständige Node.js-Agent-Engine läuft in der App-Sandbox und lauscht auf dem Loopback `127.0.0.1` — Sitzungen, Zugangsdaten und Arbeitsbereiche **bleiben auf deinem Smartphone**. Installieren und loslegen; deine Daten verlassen das Gerät nie.
+**Voraussetzungen: Android 8.0+, 64-Bit-ARM (`arm64-v8a`).** Modelle sind nicht im APK; die Inferenz läuft über die API oder den Modellservice, den du konfigurierst, und braucht Netzwerk.
 
-## 🎯 Was es ist · Was es nicht ist
+Wähle ein Paket unter **Assets** der [Release-Seite](https://github.com/Soodok/Deepseek-Harness-Local-Android/releases/latest) (Größen stehen dort; siehe [Paket wählen](docs/GETTING_STARTED.md#选择安装包)):
 
-**Es ist**: der **vollständige Android-Port von DeepSeek Harness** (`@deepseek-ai/dsh`). Die Engine ist der offizielle Upstream-Code (festgepinnt auf `0.3.0-rc.4`) — Plugin-System, WebUI und Werkzeugaufrufkette stammen sämtlich von Upstream. Dieses Projekt liefert die Laufzeitumgebung für Android: eine selbstgebaute bionic-Node.js-Laufzeit mit geprüftem Abhängigkeitsabschluss, Keep-Alive über einen Vordergrunddienst, Berechtigungsstufen und das Erweiterungszentrum. **Alles, was dsh am Desktop kann, kann dieses Projekt** — nur eben in der Sandbox des Smartphones.
-
-**Es ist nicht**:
-
-- ❌ **Kein selbst gebautes KI-Agent-Framework** — Agent-Logik, Plugin-System und Kontextverwaltung stammen alle von DeepSeek Harness. Dieses Projekt ist ein **Port**, kein Ersatz, und es konkurriert nicht mit dem Upstream
-- ❌ **Keine On-Device-LLM-App** — keine Modellgewichte, keine lokale Inferenz. Modelle werden über den API-Endpunkt erreicht, den du konfigurierst, genau wie bei dsh am Desktop
-- ❌ **Kein Telefon-Automations-Agent** — Screen-Reading und Tippen per Accessibility sind **eines der Werkzeuge**, die dem Agenten zur Verfügung stehen, nicht das Produkt selbst
-- ❌ **Keine proot-/Ubuntu-Container-Lösung** — kein Linux-Container, kein Distributions-rootfs. Die Node.js-Laufzeit und die gesamte Toolchain liegen als native Android-Binärdateien (bionic) direkt im APK: installieren und loslegen, ohne Container-Initialisierung
-
-In einem Satz: **Du suchst eine Möglichkeit, dsh unter Android ohne Termux zu betreiben? Genau das ist es.**
-
-## ⚡ Gemessene Leistung
-
-Alle Werte stammen aus Tests auf echten Geräten und im Emulator, nicht aus der Theorie:
-
-| Kennzahl | Gemessen | Umgebung |
-|---|---|---|
-| **Kaltstart bis Engine bereit** | **3,4 s** | OnePlus 15T (Android 16), echtes Gerät |
-| **Kaltstart, Mittelklasse** | **5 – 6 s** | Geräte verschiedener Hersteller |
-| **Kaltstart, schwächstes Gerät** | **13 s** | Unisoc-Uhr mit **3 GB RAM** |
-| **Kaltstart, Emulator** | **2,2 – 2,7 s** | x86_64 / 2,5 GB RAM |
-| **Speicher mit parallelen Diensten** | **< 400 MB** | Engine + mehrere Toolchains gleichzeitig |
-| **Android-Kompatibilität** | **8.0 → 16** | WebView ≥ Chrome 85 erforderlich |
-| **APK-Größe** | **voll ~161 MB / schlank ~34 MB** | Vollversion enthält Node.js; noruntime lädt sie beim ersten Start |
-| **Runtime-Zip** | **130,8 MB → 418,1 MB entpackt, 15292 Dateien** | Dasselbe Zip für beide Varianten |
-| **Toolchains** | **20 One-Tap-Installationen** | Python/Go/Rust/Clang/OpenJDK/FFmpeg… |
-
-### Warum es so schnell ist
-
-Die meisten Android-Agent-Lösungen können aus einem **strukturellen** Grund nicht
-schnell sein: Sie bauen erst eine Linux-Umgebung auf dem Gerät (Termux + apt),
-betreiben einen proot-Container (glibc-rootfs, 500 MB – 2 GB) oder liefern einen
-eingefrorenen Termux-Snapshot. Alle drei müssen vor dem Engine-Start viel
-*vorbereiten* — rootfs entpacken, Pseudo-Dateisysteme mounten, Paketindex aufbauen.
-
-DSH Mobile hat **keine Zwischenschicht**:
-
-| Ansatz | Was zwischen dir und der Engine liegt | Kaltstart |
-|---|---|---|
-| Termux, manuell | Perl/bash-Boot-Kette + apt + Env-Init | Minuten |
-| proot + Ubuntu | Kernel → proot → glibc → Distro → Node | ab 10 s, scheitert auf schwächeren Geräten |
-| Eingefrorener Snapshot | rootfs entpacken → Pfade fixen → Start | Dutzende Sekunden |
-| **DSH Mobile** | **— direktes `execve` von bionic Node** | **~3 s** |
-
-Die komplette Laufzeit liegt als **Android-native (bionic) Binaries im APK**. Die
-Laufzeit muss nicht „booten" — sie ist einfach da. Der Kaltstart macht nur drei
-Dinge: entpacken (nur beim ersten Start), Node starten, auf den Loopback-Port warten.
-
-Dass eine Unisoc-Uhr mit 3 GB RAM das überhaupt schafft, ist der Beweis der
-Architektur: proot + glibc würde dort nicht einmal das rootfs unterbringen.
-
-## 🔨 Kompilieren auf dem Smartphone
-
-Das ist der Teil, den wir am stärksten betonen wollen — und der Teil, an dem die meisten
-Alternativen scheitern: **das breiteste Kompilierumfeld**. Andere lassen dich entweder nur
-Skripte ausführen oder du darfst dir die Toolchain selbst mühsam zusammenbauen. Hier ist es
-ein Tipp, dann kompilierst du.
-
-**20 Toolchains, One-Tap-Installation, sofort einsatzbereit.**
-
-> Das Erweiterungszentrum umfasst **57 Einträge** in 8 Kategorien (Build, Cross-Compiling, Debugging, Reverse-Analyse, Sprachlaufzeiten, System & Multimedia, Terminal-Werkzeuge, Netzwerk). **Diese 20 Toolchains sind die kompilierrelevanten**; der Rest sind Fähigkeitspakete, die der Agent direkt aufruft — Reverse Engineering (radare2, jadx, binwalk und Verwandte), Netzwerk (tailscale, wireguard, frp), Debugging (gdb, strace, valgrind).
-
-### Nicht „kann ein Skript ausführen" — eine vollständige Build-Kette
-
-| Kategorie | Toolchain | Bereitgestellte Binärdateien |
-|---|---|---|
-| **C / C++** | Clang / LLVM | `clang` `clang++` **`make`** |
-| **JVM** | OpenJDK 17 | `java` **`javac`** `jar` |
-| **Android-Build** | android-buildtools | `aapt` `aapt2` **`apksigner`** **`gradle`** `d8` |
-| **Build-System** | CMake | `cmake` |
-| **Rust** | Rust | `rustc` `cargo` |
-| **Go** | Go | `go` `gofmt` |
-| **Python** | Python | `python3` `pip3` |
-| **Weitere Sprachen** | Ruby / PHP / Lua / Perl | `ruby` `gem` `php` `lua` `perl` |
-| **Versionsverwaltung** | Git | `git` |
-| **Archivierung** | Archivers | `zip` `unzip` `xz` |
-| **Medien** | FFmpeg / ImageMagick | `ffmpeg` `ffprobe` `magick` `convert` |
-| **Datenbank** | SQLite | `sqlite3` |
-| **Remote** | OpenSSH / ADB | `ssh` `scp` `adb` `fastboot` |
-| **Lokale Inferenz** | llama.cpp | `llama-server` `llama-cli` `llama-embedding` |
-| **Editor** | Vim | `vim` |
-
-### Drei Build-Ketten, alle auf einem echten Gerät verifiziert
-
-**① Natives C / C++** — clang + make + cmake. Erzeugt `.so`-Dateien und baut NDK-Projekte.
-
-**② Java / Android** — OpenJDK 17 + gradle + aapt2 + apksigner + d8. **Das ist eine
-wirklich vollständige Kette, die ein APK erzeugt**; wir haben damit die Erweiterungen
-dieses Projekts auf dem Smartphone gebaut.
-
-Auf diesem Weg gibt es eine Falle, die man kennen sollte: Der in `android-buildtools`
-mitgelieferte Gradle-Starter ist in Androids toybox-Umgebung **von Haus aus kaputt** —
-`/system/bin/xargs` ist die toybox-Variante und entfernt keine Anführungszeichen, gibt also
-`"-Xmx64m"` unverändert an die JVM weiter, was zu
-`Could not find or load main class "-Xmx64m"` führt. Das mitgelieferte JDK hat außerdem
-`user.home` und `java.io.tmpdir` auf feste Pfade einer externen Umgebung hartkodiert. Wir
-patchen all das bei der Installation (Issue #86); jetzt funktioniert es auf Anhieb.
-
-**③ Weitere Sprachen** — rustc / cargo, go, python, ruby, php, lua, perl. Jede installiert aus
-ihrem eigenen Abhängigkeitsabschluss, mit SHA-256-Prüfung und atomarem Veröffentlichen.
-
-### Kompatibilität: zwei Standbeine, keine Lücke
-
-Von den drei Säulen ist Kompatibilität die am leichtesten übersehene und die praktischste:
-
-| Was du ausführen willst | Welcher Weg |
+| Paket | Beschreibung |
 |---|---|
-| Übliche Node- / Python- / Go- / Rust- / C-Toolchains | **Natives bionic** (2,3 s Start, lokale Toolchain sofort nutzbar) |
-| Vorkompilierte CLIs, die nur für glibc veröffentlicht werden | **Linux-Container** (Ubuntu-rootfs, Abhängigkeiten über `apt`) |
-| Beliebige Systemsoftware über `apk add` / `apt install` | **Linux-Container** (Alpine oder Ubuntu) |
-| Nur für glibc verfügbare Bibliotheken wie jemalloc / libnuma | **Linux-Container** (vollständiger glibc-2.39-Userland) |
+| **Vollpaket** `arm64-v8a-release.apk` | Laufzeit enthalten, sofort nutzbar, startet offline. Empfohlen |
+| Lites Paket `-noruntime.apk` | Kleineres APK; lädt die Laufzeit beim ersten Start |
+| Emulator-Paket `x86_64` | Für x86_64-Emulatoren |
 
-**Beide Wege teilen denselben Engine-Code, dasselbe `$DSH_HOME` und dieselben
-Arbeitsbereiche.** Der Wechsel erfordert keine Neuinstallation, keine Neukonfiguration und
-keine zweite App.
+Erster Start: Laufzeitmodus wählen → warten, bis die Laufzeit bereit ist → Modell-API-Schlüssel konfigurieren oder anmelden → Arbeitsbereich wählen. Build-Umgebung prüfen (zuerst Clang im Extension Center installieren):
 
-Beide Wege zum Laufen zu bringen und dabei den Start im Sekundenbereich zu halten, ist der
-schwerste Teil dieses Projekts. **Wir haben beide von Anfang an lauffähig gemacht.**
+```text
+Erstelle hello.c, das Hello from Android ausgibt. Kompiliere es mit clang zu hello, führe es aus und schick mir die Befehle, den Exit-Code und die Ausgabe.
+```
 
-### Wenn du glibc brauchst: Linux Workspace
+Erwartete Ausgabe `Hello from Android`, Exit-Code `0`. [Prüfschritte](docs/GETTING_STARTED.md#试一次本地编译)
 
-**Optional, standardmäßig aus.** Es ist ein **selbstgebauter rootloser Userland-Container**:
-
-| Eigenschaft | Umsetzung |
+| Laufzeitmodus | Beschreibung |
 |---|---|
-| Kein `ptrace` | seccomp-BPF fängt ausgewählte Syscalls ab + `SIGSYS`-Handler |
-| Keine User-Namespaces | Feste Basis `0x2000000000`, `ET_EXEC` non-PIE, selbstgeschriebener ELF-Loader |
-| Kein `chroot` | Userland-Pfadübersetzung; `/proc` `/sys` `/dev` werden vom Host durchgereicht |
-| Kein Root nötig | Läuft vollständig in der App-Sandbox |
-| Bidirektionale Portzuordnung | seccomp schreibt Ports auf Guest- und Host-Seite um |
+| **Normal** | Kein Root nötig; Engine, Kompilieren, Dateien und die meisten normalen Fähigkeiten funktionieren |
+| Shizuku | Ergänzt `dumpsys` / `cmd` / `pm` / `am` und ähnliche Systemoperationen |
+| Root | Öffnet Systemebenen-Fähigkeiten: virtuelle Eingabe, Netz pro App trennen, Systemprozesse und -dateien |
 
-Beim ersten Start übernimmt der Container das Guest-Userland per `self-reexec`; danach ist
-er ein normaler Linux-Prozessbaum.
+**Barrierefreiheit muss manuell aktiviert werden:** Einstellungen → Bedienungshilfen → `DSH Screen Tap`; unter Android 13+ zusätzlich „Vollständige Gerätesteuerung erlauben" bestätigen. Die App kann sie nicht still aktivieren.
 
-Zwei rootfs zur Wahl:
-
-| Distribution | libc | Paketmanager | Quelle | Komprimiert | Entpackt |
-|---|---|---|---:|---:|---:|
-| **Alpine 3.22** | musl | `apk` | **Im APK enthalten, offline nutzbar** | 3.979.016 B | 8.510.313 B |
-| **Ubuntu 24.04 base** | glibc 2.39 | `apt` | Wird beim ersten Mal heruntergeladen | 29.936.675 B | 100.784.109 B |
-
-Gemessen: Container-Start **31 ms**; Ubuntu-Kaltstart **2,6 – 4,2 s**; Alpine-Kaltstart
-**etwa 0,1 s**. Ubuntu ist eine Größenordnung langsamer als Alpine, was am Eigenaufwand der
-Distribution (glibc + Init-Skriptkette) liegt, nicht an einem Loader-Defekt.
-
-**Hinweis**: Das ist keine Sicherheits-Sandbox. Sie liefert Kompatibilität und Performance,
-**isoliert aber keinen nicht vertrauenswürdigen Code**.
-
-### Was baut, läuft auch
-
-Bauen, dann einen lokalen Dienst starten und in der WebView der App ansehen:
-
-> „Erstelle im aktuellen Arbeitsbereich ein Projekt, kompiliere es, starte einen Dev-Server und schick mir den 127.0.0.1-Vorschaulink."
-
-Der Agent macht das tatsächlich: Verzeichnis anlegen → Code schreiben → `make` /
-`gradle build` → Dienst starten → dir den Loopback-Link geben.
-
-**Kein X11- / Wayland-Desktop**, grafische Ergebnisse laufen über lokales HTTP + WebView-Vorschau.
+**Linux-Umgebung ist optional:** In den Einstellungen in den Linux-Modus wechseln; Alpine wird offline bereitgestellt, Ubuntu lädt beim ersten Mal etwa 30 MB.
 
 ---
 
-## ✨ Was es auf einem Smartphone kann
+## Werbung · Infistar
 
-Einige vergleichbare Projekte machen manches besser als wir — poliertere Oberfläche,
-breitere Portierungsabdeckung. Das erkennen wir an. Was folgt, ist die andere Hälfte:
-**diese Fähigkeiten müssen für den Agenten wirklich aufrufbar sein** — die Schicht, in die
-wir am meisten investiert haben.
+> Der folgende Block ist eine Werbeanzeige. DSH Mobile ist an keinen Modellanbieter gebunden; ohne sie funktioniert alles.
 
-**Ein echtes PTY, in nativem C geschrieben**
-Web-Terminals wirken einfach, sind hier aber die härteste Schicht. Upstream
-`dsh-subprocess-local` scheitert zweimal an Android: Der Process-Inspector akzeptiert
-nur `linux` / `darwin` / `win32` und wirft `terminal inspection is unsupported on
-platform android` (Termux-node meldet `process.platform === "android"`, nicht
-`linux`), und `node-pty` hat keine Android-Builds, weshalb der Collector einen Stub
-einsetzt, der beim ersten Aufruf wirft. Wir patchen den Inspector so, dass `android`
-als linux gilt, und schrieben **581 Zeilen C** (`dsh_pty.c` + `dsh_pty_exec.c`,
-`posix_spawn` + `openpty`); node-pty ist ein Shim auf diesen nativen Helfer. Ergebnis:
-ein **echtes bash-Terminal** — `top`, `vim` und andere tty-Programme laufen.
+<a href="https://www.infistar.cc/register?aff=DEEPSEEKHARNESSL&amp;ref_source=link"><img src="docs/promo/infistar-zh-2x1-DSH-Mobile.png" alt="Infistar-Werbung" width="420"></a>
 
-**14 Android-Anpassungspatches — eine Desktop-Engine aufs Telefon biegen**
-Der unsichtbarste und aufwändigste Teil. Upstream setzt einen Linux-Desktop voraus,
-und jede dieser Annahmen ist auf Android ein Absturz: die PTY-Plattformprüfung;
-PTC-Worker, die `LD_LIBRARY_PATH` leeren (Android hat kein ldconfig, bionic-node
-findet `libz.so.1` nicht) plus Bootstrap-Pfad-Fallback; 14 moderne Web-APIs, die
-alten WebViews fehlen; Dateisystem-Pfad- und Rechte-Semantik; `openPath`, das
-`xdg-open` / `open` / `start` aufruft; Attachment-URI-Behandlung; bash, das bei
-installiertem Termux `/data/data/com.termux/...` liest; `bin/curl` ohne
-`LD_LIBRARY_PATH`; und die Toolchain-Variablen, ohne die Python / Perl / Git /
-ImageMagick / Rust in PTC stillschweigend ausfallen. Jeder Patch ist **fail-fast**:
-Verschiebt ein Upstream-Refactoring einen Anker, **bricht der Build ab** statt zu
-warnen — ein fehlender Patch heißt eine kaputte Funktion für Nutzer.
+Noch keine passende Drittanbieter-API? Laut Infistar genügt ein API-Schlüssel für Claude, GPT, Gemini, Grok, DeepSeek und weitere Modelle.
 
-**Runtime-Wechsel mit Two-Phase-Commit**
-Ein Runtime-Wechsel darf weder „löschen dann entpacken" sein (hinterlässt ein
-Fenster, in dem nichts läuft) noch ein naives Umbenennen aller Top-Level-Einträge
-(jede Unterbrechung hinterlässt einen gemischten Alt/Neu-Baum — und die
-Vollständigkeitsprüfung erkennt das **nicht**: neues `bin/` mit altem `lib/` kommt
-durch, weil nur Ankerdateien und Node-Architektur geprüft werden). Seit v1.4.26
-entpacken wir nach `engine.staging`, prüfen es (Anker + Executable-Bit +
-**ELF-Architektur**), schreiben ein **`.runtime-swap`-Intent-Journal**, benennen
-Einträge einzeln um, behalten `engine.old` bis die Engine erstmals Healthy erreicht,
-und erkennen beim nächsten Start einen halbfertigen Wechsel und stellen wieder her.
-Das ist Two-Phase-Commit auf einem Dateisystem; vom OEM gekillt zu werden ist auf
-Android normal — ohne das ist jedes Runtime-Update ein Glücksspiel.
-Siehe [docs/RUNTIME_SWAP.md](docs/RUNTIME_SWAP.md).
+- **Registrieren**: [über den Empfehlungslink bei Infistar anmelden](https://www.infistar.cc/register?aff=DEEPSEEKHARNESSL&ref_source=link) (der Link trägt Empfehlungsparameter). Startguthaben und ähnliche Aktionen richten sich nach den Regeln des Anbieters; dieses Projekt garantiert weder das Guthaben noch die Auszahlung.
+- **Vorlage nutzen**: In nativen Builds mit dieser Vorlage: Einstellungen → Modellkonfiguration → Infistar öffnen, „Vorbelegung" wählen, die Serveradresse prüfen und dann den API-Schlüssel dieses Anbieters eintragen, Modelle erkennen lassen und speichern.
+- **Keine Pflicht**: Du kannst auch andere Anbieter in der Modellkonfiguration eintragen oder dich bei deinem eigenen Modelldienst anmelden. API-Nutzung, Datenverarbeitung und Abrechnung richten sich nach dem gewählten Anbieter.
 
-**Vollständige Ausführung von Agent-Aufgaben**
-Gib dem Agenten Aufgaben: Dateien lesen und schreiben, Shell-Befehle ausführen, Volltextsuche, Projekte verwalten — bionic bash / ripgrep / pnpm / curl sind mit geprüftem ELF-Abhängigkeitsabschluss im APK enthalten. Echte Ausführungskraft, keine reine Chat-Hülle.
+---
 
-**Sofortige Vorschau dessen, was er baut**
-Der Agent startet einen lokalen HTTP-Server (mit dem mitgelieferten node) und übergibt dir einen `http://127.0.0.1:<Port>`-Link — antippen zum Live-Vorschauen, ein Tipp zurück zur Startseite. In der Praxis verifiziert mit Mini-Games, statischen Seiten und API-Diensten.
+## Vollständige Fähigkeitsliste
 
-**Agent-Fähigkeiten, die du nach Bedarf skalierst**
-Drei Berechtigungsstufen, jederzeit verfügbar — Normal (Sandbox, Standard) deckt den Alltag ab; im Shizuku-Modus kann der Agent Befehle auf adb-Ebene ausführen (Prozessverwaltung / Systemeigenschaften, ohne Root); der Root-Modus gewährt vollen Lese-/Schreibzugriff (doppelte Bestätigung + automatische Sicherung). Optionen, deren Fähigkeit noch nicht bereitsteht, werden automatisch ausgegraut.
+Die unten nach Gruppen aufgeführten Endpunkte, Fähigkeitsschalter, Gate-Skripte und Aktionsprimitive stammen aus früheren Versionen. Zahlen ändern sich mit Versionen; **maßgeblich ist die Live-Ausgabe von `dev` / `dev raw` und [Gerätefunktionen und Schalter](docs/DEVICE_REFERENCE.md).**
 
-**Das Smartphone steuern (nicht „blind")**
-Sobald du den Accessibility-Dienst aktivierst, kann der Agent **Bildschirminhalte lesen** (Text + Koordinaten) und gezielt nach Text oder Koordinaten tippen, um andere Apps zu automatisieren. (Accessibility muss in den Systemeinstellungen manuell eingeschaltet werden.)
+<details>
+<summary>Endpunktliste</summary>
 
-**Push-Benachrichtigung bei erledigten Aufgaben**
-Der Agent verschickt eine Android-Systembenachrichtigung, wenn eine lange Aufgabe fertig ist — so verpasst du im Hintergrund nichts.
+**Wahrnehmung**
 
-**Daten bleiben strikt lokal**
-Die Engine lauscht ausschließlich auf `127.0.0.1`; Sitzungen, Zugangsdaten und Arbeitsbereiche liegen im privaten Verzeichnis der App — beim Gerätewechsel oder Deinstallieren verschwinden sie genau dorthin, wo du es entscheidest.
+| Endpunkt | Fähigkeit |
+| --- | --- |
+| `GET /dev/status` | Geräteübersicht: Akku / Temperatur / Lautstärke / Bildschirm / Speicher / Netzwerk / Vordergrund-App |
+| `GET /dev/ping` | Ob Brücke und Barrierefreiheit online sind (schnellster Health-Check) |
+| `GET /dev/sensors` | Sensorwerte: `type=accel\|gyro\|light\|proximity\|step\|magnet\|pressure` |
+| `GET /dev/notifications` | Aktuelle Benachrichtigungen (braucht Benachrichtigungszugriff), `limit=20` |
+| `GET /dev/media` | Aktuelle Mediensitzung: Titel / Künstler / Fortschritt / Wiedergabestatus |
 
-**Selbstheilung, wenn etwas kaputtgeht**
-Fehlerhafte Plugin-Konfigurationen werden automatisch auf den letzten gesunden Snapshot zurückgesetzt; die Engine startet nach einem Absturz mit exponentiellem Backoff neu; ein Vordergrunddienst hält lange Aufgaben vor der Systembereinigung am Leben.
+**Persönliche Daten** (jeweils eigene Berechtigung)
 
-**Erweiterungszentrum: Umgebungen per One Tap**
-Das integrierte Erweiterungszentrum bietet **19 Umgebungserweiterungen** — Python, Go, Rust, Clang, OpenJDK, Git, Ruby, PHP, Perl, Lua, SQLite, FFmpeg, ImageMagick, OpenSSH, ADB, Vim und mehr — per One Tap herunterladen (und auch wieder deinstallieren), mit rot/gelb/grün Zustandsverwaltung und live Fortschrittsbalken in der Zeile. Direktverbindung zu chinesischen Mirrors (TUNA → USTC → BFSU → Termux offiziell, mit automatischem Failover), automatische Auflösung des Abhängigkeitsabschlusses, SHA-256-Prüfung und atomares Veröffentlichen. Nach der Installation wird die Shebang-Interpreter-Kette automatisch repariert (`sh`/`env`, sowie absolute Auflösung von extension-übergreifendem `perl`/`python`), sodass Skripte wie `env python3` auch ohne PATH laufen. Jede Zeile bietet **⟳ Neu installieren** (überschreibender Neu-Download, der historische Teilinstallationen repariert); die Installationsprotokolle erfassen die Eintragsanzahl pro Paket und prüfen, ob alle deklarierten Executables vorhanden sind. Die `bin`-Abhängigkeiten aller 19 Erweiterungen werden von `scripts/audit-extension-closures.py` **auf ELF-Ebene auditiert** (jede `NEEDED`-Bibliothek muss vom Abhängigkeitsabschluss abgedeckt sein, sodass Lücken in den Upstream-Metadaten früh auffallen).
+| Endpunkt | Fähigkeit |
+| --- | --- |
+| `GET /dev/calendar` | Termine abfragen; `from` / `to` als Millisekunden-Zeitstempel |
+| `GET /dev/contacts` | Kontakte suchen: `q=<Stichwort> limit=20` |
+| `GET /dev/sms` | SMS lesen: `q=<Stichwort> limit=20` |
+| `GET /dev/calls` | Anrufliste: `limit=20` (braucht `READ_CALL_LOG`) |
 
-**WebUI vom Computer öffnen (LAN)**
-Einstellungen → Erweiterungen → **LAN-WebUI-Zugriff**. Nach dem Aktivieren öffnet ein Browser im selben Netzwerk `http://<Handy-IP>:3090` und erhält die **native dsh-WebUI, die auf dem Handy läuft** — dieselbe Oberfläche, keine Nachbildung. Jedes Mal wird ein zufälliger **6-stelliger Code** erzeugt (in die Zwischenablage kopiert, einmal angezeigt), und eine dauerhafte Benachrichtigung mit **Stopp**-Schaltfläche bleibt in der Statusleiste; Stoppen beendet den Proxy-Prozess wirklich (auch im Normalmodus). Der Proxy patcht nur seine eigenen Antworten (Secure-Context-APIs, Loopback-Prüfungen, `/api`-Same-Origin, WebSocket-Upgrades) und ändert keine Engine-Dateien. Für Terminal oder Dateitransfer gibt es weiterhin SSH über die OpenSSH-Erweiterung. Siehe [docs/LAN_WEBUI.en.md](docs/LAN_WEBUI.en.md).
+**Steuerung**
 
-**Community-Plugins per One Tap**
-Einstellungen → Erweiterungen → **Community-Plugins**: dsh-Ökosystem-Plugins auf npm suchen und mit einem Tipp installieren bzw. deinstallieren — komplett in der App. Ergebnisse werden auf Kompatibilität gefiltert, Installationen zeigen Fortschritt und Fehlergrund, und Plugins erscheinen sofort im Plugin-Panel der WebUI. Beide Stores ergänzen sich: **Plugins erweitern die Fähigkeiten des Agenten, Erweiterungen liefern die Kommandozeilenumgebung.**
+| Endpunkt | Fähigkeit |
+| --- | --- |
+| `POST /dev/control` | `op=wifi\|bt\|volume\|brightness\|torch\|vibrate`; WLAN / Bluetooth liefern unter Android 10+ `user_confirmation_required` |
+| `POST /dev/clipboard` | Zwischenablage lesen / schreiben |
+| `POST /dev/media` | Mediensteuerung: `op=play\|pause\|toggle\|next\|previous\|stop\|seek\|volume\|stream-volume` |
+| `POST /dev/sms` | SMS-Editor öffnen (sendet nicht selbst; der Nutzer bestätigt) |
+| `POST /dev/notify-reply` | Auf eine beantwortbare Benachrichtigung im Namen des Nutzers antworten (RemoteInput) |
+| `POST /dev/calendar` | Termin anlegen |
 
-**Kompilieren auf dem Smartphone**
-Die Toolchains Clang / Go / Rust / Java / Ruby sind auf echten Geräten verifiziert: Kernel-Header (ndk-sysroot) sowie CPATH / LIBRARY_PATH / RUSTFLAGS / GOTMPDIR werden automatisch injiziert, sodass `clang hello.c -o hello && ./hello` einfach funktioniert; zusammen mit der namensbasierten Prozessverwaltung `psx`/`killx` und einem binärsicheren `curl` erledigt der Agent echte Entwicklungsarbeit auf dem Smartphone. **Parallele Dienste bleiben unter 400 MB Speicherbedarf.**
+**Planung**
 
-**Agent erweitert sich selbst**
-Der Agent nutzt nicht nur das Erweiterungszentrum, sondern handelt eigenständig: Er installiert in einer Sitzung Umgebungen über die lokale Bridge und aktiviert sie automatisch (und erinnert dich anschließend daran, die Engine neu zu starten). Im Root-Modus hat er sich sogar die Android-SDK-Kommandozeilenwerkzeuge selbst installiert.
+| Endpunkt | Fähigkeit |
+| --- | --- |
+| `POST /dev/remind` | Erinnerung anlegen mit `in_seconds=` oder `at=<ISO8601>`, `repeat={"kind":"once\|daily\|weekday"}`; offline und überlebt Neustarts |
+| `GET /dev/remind-list` | Alle Erinnerungen auflisten |
+| `POST /dev/remind-cancel` | Erinnerung abbrechen |
 
-## 📚 Funktionsdetails
+**Funk auf tiefer Ebene und Wahrnehmungserweiterungen**
 
-Zu jeder Fähigkeit gibt es ein eigenes Dokument (Design-Abwägungen, Messwerte, Fehlersuche):
+| Endpunkt | Fähigkeit | Root nötig |
+| --- | --- | :-: |
+| `POST /dev/bt` | Bluetooth tief: `op=status\|enable\|disable\|scan\|advertise\|connect\|services\|read\|write\|rfcomm\|log`; `log` unterstützt `format=binary` zum Parsen von HCI-Captures | Teilweise |
+| `POST /dev/wifi-radio` | WLAN tief: `op=status\|scan\|enable\|disable\|link\|capture` | Capture braucht Root |
+| `POST /dev/net` | Traffic / Netz pro App (UID) trennen; Abfrage braucht kein Root, Blockieren schon | Blockieren braucht Root |
+| `POST /dev/ble` | Smartphone als BLE-Peripheriegerät (GATT-Server), andere Geräte lesen/schreiben deine Characteristics | |
+| `POST /dev/bt-hid` | Smartphone als Bluetooth-Tastatur für andere Geräte (HID Device; manche OEMs blockieren das) | |
+| `POST /dev/pulse` | Morsecode per Vibration: Ergebnis ohne Bildschirm und Ton | |
+| `GET /dev/context` | Kontextbus: Zeit / Bildschirm / Sperre / Doze / Akku / Netzwerk / Vordergrund-App / Benachrichtigungsübersicht + `should_nudge` | |
+| `POST /dev/nudge` | Gate für proaktive Hinweise: Ruhezeiten / Bildschirm aus / gesperrt / Doze / 30-Minuten-Cooldown pro Schlüssel; jeder Treffer lehnt ab und nennt den Grund | |
+| `POST /dev/hand` | „Hand des Agenten"-Visualisierung: `op=tap\|path\|clear\|hide\|status\|debugbg` | |
+| `GET /dev/notify-digest` | Benachrichtigungsübersicht: Zählung pro App + letzter Zeitpunkt (kein Text) | |
+| `POST /dev/scene` | Szenenerkennung aus Sensoren: dark / covered / outdoor / still / moving / walking / running / altitude_change | |
+| `POST /dev/screenwatch` | Bildschirmänderung: nur `changed_ratio` / `mean_delta` / Änderungsraster, kein Video, kein Bild | |
+| `POST /dev/doze` | Self-Service für die Akku-Optimierungs-Allowlist: `op=add\|remove\|list`, meldet, ob es gewirkt hat | |
+| `GET /dev/nfc` | NFC-Hardwarestatus | |
+| `POST /dev/nfc` | NFC-Tag im Vordergrund lesen (NDEF-Text und Rohbytes); kein Schreiben, keine Kartenemulation | |
+| `POST /dev/geofence` | Geofence: `op=list\|add\|remove\|clear` | |
 
-| Dokument | Inhalt |
+**Bildschirm und Interaktion**
+
+| Endpunkt | Fähigkeit |
+| --- | --- |
+| `POST /dev/dialog` | Dialogerkennung: geometrische Heuristik (paarige Bottom-Buttons) findet Systemdialoge und sichere Buttons |
+| `POST /dev/verify` | Prüfen, ob eine Aktion wirklich gewirkt hat (Bildschirm vorher/nachher), `expect=` / `gone=true\|false` / `timeout_ms=` |
+| `GET /dev/record` | Status der Bildschirmaufnahme |
+| `POST /dev/record` | Bildschirmaufnahme; `op=audio` nimmt Audio anderer Apps auf |
+| `GET /dev/hid` | Status virtueller HID-Geräte |
+| `POST /dev/hid` | Virtuelle HID-Geräte: Tastatur / Maus / Medientasten registrieren und Tasten injizieren; `op=status\|create\|key\|tap\|text\|mouse\|destroy` |
+
+**Berechtigungs-Self-Service und Diagnose**
+
+| Endpunkt | Fähigkeit |
+| --- | --- |
+| `GET /dev/perms` | Berechtigungsübersicht: deklariert / erteilt / fehlend (plus `GET /dev/perms/status` für Details) |
+| `POST /dev/perms` | Berechtigungen erteilen, Body `{"force":true}` |
+| `POST /dev/perms/revoke` | Angegebene Berechtigungen entziehen, Body `{"perms":[...]}` |
+| `GET /diag` | Brücken-Selbstdiagnose: Port / Token / Barrierefreiheit / Fähigkeitsschalter |
+
+</details>
+
+<details>
+<summary>Fähigkeitsschalter</summary>
+
+Jede Fähigkeit braucht deine Freigabe und ist standardmäßig aus. Schalter liegen in den `capabilities`-Einstellungen mit dem Schlüsselpräfix `cap.`:
+
+| Schalter | Deckt ab |
+| --- | --- |
+| `status` | Geräteübersicht, Kontextbus |
+| `sensor` | Sensorwerte, Szenenerkennung |
+| `notify` | Proaktive Hinweise |
+| `notify_read` | Benachrichtigungsliste, Übersicht |
+| `notify_action` | Benachrichtigungen im Namen des Nutzers beantworten |
+| `clipboard` | Zwischenablage lesen / schreiben |
+| `control` | Hardwareschalter, Vibration, Doze-Allowlist, Dialogerkennung, Aktionsprüfung, „Hand des Agenten" |
+| `wifi` | WLAN tief |
+| `bt` | Bluetooth tief, BLE-Peripherie, Bluetooth-HID |
+| `sched` | Erinnerungen |
+| `media` | Mediensitzung lesen / schreiben |
+| `personal_calendar` | Kalender lesen / schreiben |
+| `personal_contacts` | Kontakte |
+| `personal_sms` | SMS lesen / schreiben |
+| `personal_calls` | Anrufliste |
+| `personal` | Hauptschalter für persönliche Daten |
+| `rf` | NFC, Geofence |
+| `screen_capture` | Bildschirmänderungs-Überwachung, Bildschirmaufnahme |
+| `hid` | Virtuelle HID-Geräte |
+| `net` | Traffic-Abfrage und Netz pro UID trennen |
+| `root` | Systemweite Gate-Skripte |
+
+</details>
+
+<details>
+<summary>Gate-Skripte</summary>
+
+Gate-Skripte sind Kommandozeilen-Einstiege, die der Agent direkt aufruft — sparsamer als `dev api` und besser skriptbar:
+
+| Gate-Skript | Zweck |
+| --- | --- |
+| `dev` | Einheitlicher selbsterklärender Einstieg: Katalog, Nutzung, Ausführung, direkte API-Aufrufe, Routentabelle |
+| `scr` | Bildschirm-Skript: dump / shot / tap / input / swipe / key / find / changed / batch |
+| `loop` | Lokaler Regelkreis-Executor: mehrstufigen Plan auf einmal, `PICK → ACT → VERIFY → RETRY` |
+| `fast` | „Denkschalter" für Barrierefreiheitsarbeit: Störungen kurz abschalten |
+| `root` | System-Unterbefehle: `info` `ps` `kill` `cat` `ls` `rm` `undo` `cp` `mv` `chmod` `chown` `prop` `svc` `pm` `settings` `net` `mount` `journal` `exec` |
+| `hid` | Einmaliger virtueller HID-Executor: `probe` / `create` / `tap` / `text` / `key` / `mouse` |
+| `mcp` | Geräte-MCP-Server (stdio JSON-RPC): `serve` / `list` / `selftest` / `probe` |
+| `psx` | Prozesse auflisten |
+| `killx` | Prozesse per PID oder Namensmuster beenden |
+| `say` | Text vorlesen |
+| `media` | Aktuell laufende Medien steuern |
+| `notify` | Benachrichtigung senden |
+| `notify-reply` | Auf eine beantwortbare Benachrichtigung im Namen des Nutzers antworten |
+| `remind` | Erinnerungen |
+| `bt-radio` | Bluetooth-Anwendungsschicht: Scan / Advertising / GATT / RFCOMM |
+| `wifi-radio` | WLAN tief (über `iw`): Scan (inkl. versteckter SSIDs) / Link / Capture |
+| `device-control` | Hardwareschalter |
+| `device-status` | Einmalige Geräteaufnahme |
+| `device-ping` | Schnellster Health-Check (Brücke + Barrierefreiheit) |
+| `dev-calendar` / `dev-clip` / `dev-contacts` / `dev-sms` / `dev-phone` | Endpunkte für persönliche Daten |
+| `dev-dialog` / `dev-verify` | Dialogerkennung und Aktionsprüfung |
+| `dev-geofence` / `dev-nfc` | Geofence und NFC |
+| `dev-record` / `dev-sensors` | Bildschirmaufnahme und Sensoren |
+| `getperm` / `grantperm` / `revokeperm` | Berechtigungen abfragen, erteilen, entziehen |
+| `_dsh_http.sh` | Gemeinsame Bibliothek: HTTP-Client über bash-eigenes `/dev/tcp`; kein eigener Einstieg |
+
+Aktionsprimitive von `loop`:
+
+`tap` `tap_text` `double_tap` `long_press` `swipe` `drag` `pinch` `input` `key` `launch` `intent` `scroll` `scroll_find` `scroll_collect` `set_switch` `collect` `repeat` `repeat_until` `back_to` `sleep` `noop`
+
+</details>
+
+---
+
+## Grenzen
+
+- **Kein On-Device-LLM**: Modelle sind nicht im APK; die Inferenz läuft über die API oder den Modellservice, den du konfigurierst.
+- **Keine Sicherheits-Sandbox**: Auch die Linux-Umgebung isoliert keinen nicht vertrauenswürdigen Code; im Root-Modus hat der Agent Lese-/Schreibzugriff auf das ganze Gerät.
+- **Manche Berechtigungen gehen nicht still**: Barrierefreiheit, Aufnahme-Freigabe, WLAN-/Bluetooth-Schalter unter Android 13+ und Ähnliches brauchen deine manuelle Bestätigung; verweigert das System, kommt `user_confirmation_required` statt eines vorgetäuschten Erfolgs.
+- **Lange Aufgaben können unterbrochen werden**: Force-Stop, aggressive Energiesparer, Hersteller-Hintergrundfreezing und Neustarts können eine Aufgabe abbrechen; neu starten.
+- **Barrierefreiheit liest nicht alles**: Reines Canvas, Spiele und einige geschützte Seiten liefern keinen brauchbaren Baum.
+- **Wofür du es nicht nutzen darfst**: keine virtuelle Eingabe, Barrierefreiheit oder Root zum Umgehen von Risikokontrollen, Täuschen anderer oder Bedienen nicht autorisierter Geräte.
+
+---
+
+## FAQ
+
+**Braucht es Root?** Nein. Der Normalmodus führt Engine, Kompilieren, Dateien und die meisten normalen Fähigkeiten schon aus; Root öffnet nur zusätzlich die Systemebene.
+
+**Braucht der Linux-Arbeitsbereich Root?** Nein. Er läuft komplett in der App-Sandbox.
+
+**Kann man wirklich ein APK auf dem Smartphone bauen?** Ja — OpenJDK 17 + gradle + aapt2 + apksigner + d8, alles nach Installation der `android-buildtools`-Erweiterung verfügbar.
+
+**Erlaubt das Vollpaket Offline-Chat?** Nein. Das Vollpaket enthält die gesamte bionic-Node-Laufzeit (418,1 MB entpackt, 15292 Dateien) und keine Modellgewichte. Cloud-Modelle brauchen weiter Netzwerk, und zusätzliche Tools laden vielleicht Abhängigkeiten.
+
+**Alpine oder Ubuntu?** Standard ist Alpine (klein, offline, schnell); nimm Ubuntu, wenn du glibc-only vorkompilierte Programme oder das `apt`-Ökosystem brauchst.
+
+**Warum finde ich den Compiler nicht?** Prüfe zuerst, ob die aktuelle Sitzung lokal oder auf einem Remote-Host läuft, und dann, in welcher Umgebung die Erweiterung installiert ist. Lass den Agenten `command -v clang` ausführen, um den aktuellen Pfad zu sehen.
+
+**Ich habe das Gerät gewechselt und meine Gespräche sind weg?** Die Gesprächsliste folgt dem aktuellen Host; wechsle zurück auf lokal, um sie wiederzusehen.
+
+**Die Fähigkeit „existiert", aber der Agent kennt sie nicht?** Alle fünf Bedingungen müssen gelten: ① Implementierung in der Brücke registriert; ② im Fähigkeitskatalog eingetragen; ③ Fähigkeitsschalter von dir freigegeben; ④ Umgebungshandbuch aktualisiert; ⑤ Engine neu gestartet. Selbstcheck:
+
+```bash
+dev
+dev api GET /dev/help
+dev api GET /dev/routes
+```
+
+**Wie öffne ich die Telefon-WebUI vom Computer?** Aktiviere LAN-WebUI in den Einstellungen, starte den Proxy und nutze den Einmalcode, siehe [LAN-WebUI](docs/LAN_WEBUI.en.md). **Das legt einen Agenten offen, der Dateien bearbeiten und Befehle ausführen kann — nur in vertrauenswürdigen Netzen nutzen und danach wieder abschalten.**
+
+**Kann ich es zusammen mit einer handgebauten Linux-Umgebung nutzen?** Ja, es läuft dieselbe Engine, der Unterschied liegt nur in der Laufzeitschicht.
+
+### Mehr ausprobieren
+
+| Aufgabe | Einstieg |
 |---|---|
-| [Barrierefreiheit & Gerätesteuerung](docs/ACCESSIBILITY.en.md) | Lesen/Tippen/Eingeben/Wischen über 21 Primitive; mehrschichtige Vision, Verifikation pro Schritt; gemessen ~1,45 s/Schritt |
-| [Designnotizen zur geschlossenen Schleife](docs/LOCAL_CLOSED_LOOP.md) | Design und Entwicklung der Entscheidungs-Engine auf dem Gerät |
-| [UI-Plugins für schmale Bildschirme](docs/NARROW_UI.en.md) | Seitenleiste über volle Breite / Einstellungen neu angeordnet / rechtes Panel bildschirmfüllend |
-| [LAN-WebUI](docs/LAN_WEBUI.en.md) | Reverse-Proxy, 6-stelliger Code, dauerhafte Erinnerung und Stopp-Kette |
-| [Spracheingabe](docs/VOICE_INPUT.en.md) | zwei Erkennungskanäle, Sende-Deduplizierung, Panel-Parking, bekanntes Problem |
-| [Desktop-Pet](docs/pet/README.md) | plugin-gesteuertes System-Overlay: Einrichtung und Grenzen ([Anleitung](docs/pet/PET_GUIDE.md)), Bridge und Interna ([Architektur](docs/pet/PET_ARCHITECTURE.md)), Funktionsumfang und nächste Schritte ([Roadmap](docs/pet/PET_ROADMAP.md)) |
-| [Benachrichtigungen & Hintergrund](docs/NOTIFICATIONS.en.md) | KI-Fortschritt, Aufgabenende, LAN-Erinnerung, sauberes Beenden |
-| [Versionshinweise (Archiv)](docs/release-notes/) | `RELEASE_NOTES_*.md` je Version (ab v1.3.0) außerhalb des Repo-Roots archiviert |
+| Offizielle DeepSeek-Gespräche importieren | [Exportformat, Einstiege und Größenlimits](docs/GETTING_STARTED.md#导入官方对话) |
+| Ein Gespräch auf einem anderen Gerät fortsetzen | [Geräte wechseln und koppeln](docs/GETTING_STARTED.md#连接其他设备) |
+| Builds nur in einem Remote-Verzeichnis ausführen | [SSH-Arbeitsbereiche](docs/SSH.md) |
+| Die Telefon-Oberfläche im Computer-Browser öffnen | [LAN-WebUI](docs/LAN_WEBUI.en.md) |
 
-## ⛔ Grenzen (bitte beachten)
+---
 
-- **WebView muss Chrome 85+ sein (ab 2020-06)**: Die App selbst unterstützt Android 8.0 → 16, aber die Oberfläche wird im System-WebView gerendert, und das Engine-Frontend nutzt moderne Syntax (`??=`, Klassenfelder) — ein **Parse-Zeit**-Merkmal, das Polyfills nicht ersetzen können. Geräte mit einem System-WebView älter als Chrome 85 zeigen eine leere Seite (das Log lässt sich in den Einstellungen exportieren: es protokolliert den `SyntaxError` und die WebView-Version). **Unter Android 8.0+ ist der WebView eine unabhängig aktualisierbare Systemkomponente** (Google Play / Hersteller-Stores), ein Update auf 85+ genügt also; die wenigen chinesischen ROMs, deren WebView sich nie aktualisieren lässt, sind eine bekannte Einschränkung.
-- **Die CSS-Untergrenze liegt höher als die JS-Untergrenze**: Die 85er-Grenze betrifft nur JavaScript (Syntax-Transpiling + API-Polyfills). Das Upstream-CSS nutzt zusätzlich `:has()` (105), `color-mix()` (111) und CSS Anchor Positioning (125), die kein Polyfill ersetzen kann; auf 85-124er-Kernels degradieren sie **still** — kein Fehler, kein weißer Bildschirm, aber einige Selektoren greifen nicht mehr, `color-mix()`-Deklarationen werden komplett verworfen, und verankerte Popover verlieren ihre Position relativ zum Auslöser (gemessen: ohne `anchor()` landet das Nutzungs-Panel an der Oberkante des Viewports, 678 px von seinem Button entfernt). Der bekannte Popover-Fall wird durch ein Client-Plugin gepatcht, der Rest ist kosmetisch. Ein Anheben von `MIN_CHROME` würde einen großen Teil der aktuellen Geräte ausschließen und ist daher eine Produktentscheidung, die wir nicht getroffen haben.
-- **Keine Desktop-Umgebung**: Linux-GUI-Desktop-Apps können nicht laufen; visuelle Ergebnisse werden über lokales HTTP + den integrierten WebView angezeigt
-- **Vorinstallierte Toolchain ist nur node/bash**: Clang, Python, Go und 16 weitere Umgebungen kommen über das integrierte **Erweiterungszentrum** per One Tap, oder der Agent installiert sie selbst (im Root-Modus mit dem Android SDK verifiziert)
-- **Tippen ist „halbblind"**: Das Screen-Reading arbeitet auf dem Accessibility-Knotenbaum (Text + Koordinaten + Klickbarkeit) und ist auf rein grafischen oder Spiel-Bildschirmen wirkungslos; komplexe UI-Automatisierung bleibt begrenzt
-- **Android 13+ verlangt eine Bestätigung beim Aktivieren von Accessibility**: Bei per Sideload installierten Apps zeigt das System einen Dialog „Vollständige Kontrolle über dein Gerät erlauben", der von Hand bestätigt werden muss; das Schreiben der Einstellung über adb wird vom System zurückgesetzt. Folge der Anleitung in der App in die System-UI.
-- **Lange Aufgaben sind nicht unsterblich**: Der Vordergrunddienst vermeidet die Systembereinigung so weit wie möglich, aber ein erzwungenes Beenden oder ein extremer Energiesparmodus kann sie dennoch unterbrechen (die Engine startet automatisch neu; laufende Aufgaben müssen neu beauftragt werden)
-- **Rechteausweitung birgt Risiken**: Im Root-Modus hat die KI vollen Lese-/Schreibzugriff auf das Gerät, und Fehlbedienungen können das System beschädigen — siehe Haftungsausschluss unten
+## Haftungsausschluss
 
-## 🌟 Das kann die Termux-Route nicht bieten
+Unabhängiges Community-Projekt, **nicht mit DeepSeek verbunden**.
 
-Derselbe dsh, andere Auslieferungsform — und jeder der folgenden Punkte ist Engineering, das dieses Projekt selbst gebaut hat. Genau deshalb heißt es **Port** und nicht Repack:
+Nur auf Geräten nutzen, die du besitzt oder für die du ausdrücklich autorisiert bist. Die Systemgrenzen von Normal / Shizuku / Root sind völlig verschieden; im Root-Modus können vom Agenten erzeugte Befehle Systemdateien, App-Daten, Netzwerkregeln und Gerätekonfiguration ändern oder löschen.
 
-**Versionsübergreifende Kompatibilität, schon bezahlt**
-Die App selbst unterstützt Android 8.0 → 16; das Rendering hängt vom System-WebView ab und **erfordert Chrome 85+ (2020-06)** — das Engine-Frontend nutzt `??=` und Ähnliches, ein Parse-Zeit-Merkmal, das Polyfills nicht ersetzen können (siehe Grenzen). Da viele chinesische ROMs ihren WebView nie aktualisieren können, injiziert der Build ein Polyfill ins Frontend (20 moderne APIs / 22 Installationen, darunter `AbortSignal.any` / `Promise.withResolvers` / `URL.parse` / `URL.canParse` / `Object.groupBy`) und senkt die **API**-Untergrenze von Chrome 126 auf 85. Diese Grenze gilt nur für JavaScript: das Upstream-CSS braucht zusätzlich `:has()` (105), `color-mix()` (111) und CSS Anchor Positioning (125), die auf 85-124er-Kernels **still degradieren** (kein Fehler, kein weißer Bildschirm, aber einige Popover verlieren ihre ankerrelative Position) - siehe Grenzen; jede `.so` ist **16-KB-seitenausgerichtet** und läuft damit auch auf Geräten mit neuerem Kernel. Auf der Termux-Route ist jedes davon ein Risiko pro Gerät.
+Risiken und Folgen trägst du selbst: Datenverlust, App- oder Systemschaden, ein nicht mehr startfähiges Gerät, Konto- oder Nutzungsbedingungen-Risiken sowie Folgen von Root / Shizuku / Barrierefreiheit / Automatisierung.
 
-**Plugins sofort nutzbar — ohne vorher Compile-Ingenieur zu spielen**
-dshs „alles ist ein Plugin"-Architektur bleibt erhalten: Hot-Loading von Plugins und Sitzungspersistenz (JSONL) funktionieren normal. Die von Plugins benötigten Sprachumgebungen (Python / Go / Rust / Clang / OpenJDK…) ergänzt das Erweiterungszentrum mit **19 One-Tap-Installationen**, wobei Abhängigkeitsabschlüsse in der CI vorab aufgelöst und auf ELF-Ebene geprüft werden. Auf der Termux-Route ist das Scheitern nativer Module wie `sharp` / `koffi` / `node-pty` der Normalfall — die Community unterhält dafür eigens Projekte mit vorcompilierten Modulen.
+API-Nutzung, Datenverarbeitung und Abrechnungsregeln der Modellanbieter bestimmt der von dir konfigurierte Dienstendpunkt.
 
-**Die Engine heilt sich selbst; du musst keine Linux-Logs lesen**
-Fehlerhafte Plugin-Konfiguration → automatisches Rollback auf den letzten gesunden Snapshot; hilft das Rollback nicht → der zweistufige Guardian versetzt das System in den sicheren Modus (defekte Konfiguration archivieren, mit leerer Konfiguration starten), alles ist wiederherstellbar; Engine-Absturz → automatischer Neustart mit exponentiellem Backoff. Auf der Termux-Route ist diese ganze Schicht gleichbedeutend mit „Logs selbst lesen und selbst reparieren".
-
-**Bleibt im Hintergrund am Leben und meldet sich bei fertigen Aufgaben**
-Ein specialUse-Vordergrunddienst plus ein Supervisor mit exponentiellem Backoff fangen die Systembereinigung ab: Lange Aufgaben laufen auch mit ausgeschaltetem Display oder im Hintergrund weiter, und bei Abschluss geht eine Systembenachrichtigung raus. Bei Termux ist das Überleben aggressiver Energiesparrichtlinien chinesischer ROMs für jeden Nutzer ein eigenes Rätsel.
-
-## 🆚 Routen, um einen Agent unter Android zu betreiben
-
-| | Termux, manuell | Termux, Ein-Klick-Skript | proot + Ubuntu | APK-Snapshot-Bundle | **DSH Mobile** |
-|---|---|---|---|---|---|
-| Installationserlebnis | Termux installieren, Umgebung einrichten, Abhängigkeiten installieren | Das Skript macht alles | Container und Distribution installieren | Installieren und fertig | **Installieren und fertig** |
-| Laufzeit | Live-Umgebung (erweiterbar) | Live-Umgebung (erweiterbar) | glibc im Container (erweiterbar) | Eingefrorener Snapshot | **Selbstgebaute bionic-Komplettmenge, in der CI gesammelt und geprüft** |
-| Lizenzkonformität | — | — | — | ⚠️ Snapshot bündelt GPL-Komponenten; Konformität fraglich | **Nur MIT/BSD/ISC/Zlib-Komponenten** |
-| Hintergrundzuverlässigkeit | Hängt vom Termux-Sitzungs-Keep-Alive ab | Wie links | Wie links | Watchdog mit Gewalt | **specialUse-Vordergrunddienst + Supervisor mit exponentiellem Backoff** |
-| Berechtigungsstufen | Keine | Keine | Keine | Keine | **Dreistufige Modi + su-Gate + Shizuku-adb-Bridge** |
-| Build-Engineering | — | Teilweise reproduzierbar | — | Keine CI, nicht aus dem Quelltext reproduzierbar | **Dual-Architektur-CI: sammeln → Abschluss prüfen → 16-KB-Ausrichtung → APK** |
-| Erststart | Minuten nach manueller Einrichtung | Minuten nach dem Skript | Minuten Container-Initialisierung | Minuten zum Entpacken des Snapshots | **Kaltstart < 10 s** (auf Gerät gemessen) |
-| Alter WebView | — | — | — | — | **Polyfill-Injektion** (API-Untergrenze 126 → 85) |
-| Termux-Abhängigkeit | Termux-App nötig | Termux-App nötig | Termux-App nötig | Snapshot *ist* Termux | **Keine** (fest verdrahtete Pfade umgelegt) |
-| Selbstheilung | Manuelle Reparatur | Manuelle Reparatur | Manuelle Reparatur | Watchdog mit Gewalt | **Konfigurations-Rollback + sicherer Modus + Speicher-Selbsttest** |
-| Umgebungserweiterungen | Manuell, erweiterbar | Manuell, erweiterbar | apt, erweiterbar | Eingefroren, nicht erweiterbar | **19 One-Tap-Erweiterungen + Selbstinstallation durch den Agenten, offizielle Icons, Dreifachstatus** |
-| Versionsübergreifende Kompatibilität | Pro Gerät ausprobieren | Wie links | Wie links | Wie links | **8.0→16 unterstützt + WebView-Polyfill + 16-KB-Ausrichtung** |
-| Plugins sofort nutzbar | Native Module einzeln bekämpfen | Hängt von der Patch-Abdeckung des Skripts ab | Wie links | Zum Buildzeitpunkt eingefroren | **In der CI vorab aufgelöster Abhängigkeitsabschluss + 19 One-Tap-Erweiterungen** |
-
-> Diese Routen ersetzen einander nicht: Termux-Lösungen **bauen eine Linux-Umgebung** unter Android und betreiben dsh darin (Vorteil: live und per pkg/apt frei erweiterbar); dieses Projekt **baut die von dsh benötigte Laufzeit direkt ins APK** (Vorteil: installieren und loslegen, keine externe Abhängigkeit). **Beide Routen betreiben dasselbe dsh** — wähle danach, welchen Einrichtungsaufwand du für eine Live-Umgebung zahlen willst.
->
-> 📄 Eine ausführliche Analyse aller fünf Routen — Mechanik, Abwägung und Auswahl — findest du in **[docs/android-agent-routes.md](docs/android-agent-routes.md)** ([中文](docs/android-agent-routes.zh.md)).
-
-## Berechtigungsmodi
-
-| | Normal | Shizuku | Root |
-|---|---|---|---|
-| Identität der Engine | App-Sandbox | App-Sandbox | uid 0, ganzes Gerät |
-| Mächt des Agenten | Befehle innerhalb der Sandbox | + Befehle auf adb-Ebene (`shz`) | Voller Lese-/Schreibzugriff |
-| Voraussetzung | Keine | [Shizuku](https://shizuku.rikka.app/) installieren und starten | Gerootetes Gerät |
-| Schutzmechanismen | su-Gate blockiert Rechteausweitung | su-Gate blockiert Rechteausweitung | Doppelte Hochrisiko-Bestätigung + automatische Sicherung vor dem Start |
-
-Normaler Modus ist der Standard; Optionen, deren Fähigkeit noch nicht bereitsteht, werden ausgegraut und sind nicht wählbar; nach einem Wechsel startet die Engine automatisch neu.
-
-## 📦 Installation
-
-**Release herunterladen (empfohlen)**: Hol dir die APK von [Releases](https://github.com/Soodok/Deepseek-Harness-Local-Android/releases) (für Smartphones `arm64-v8a` wählen).
-
-### ⚠️ Erst die ABI prüfen, dann die Datei wählen
-
-Jede Version bietet mehrere APKs. **Zuerst nach ABI wählen, dann nach Variante.**
-
-> **Smartphones nehmen `arm64-v8a`. `x86_64` ist nur für Emulatoren am Rechner.**
-
-| Dein Gerät | Diese Datei installieren | Hinweis |
-|---|---|---|
-| Smartphone (fast alle) | `arm64-v8a` | 64-Bit-ARM; jedes aktuelle Gerät ist das |
-| Emulator | `x86_64` | Android Studio / BlueStacks und ähnliche |
-| Altes 32-Bit-ARM-Smartphone | — | **Kein 32-Bit-Build veröffentlicht**, nicht installierbar |
-| Alter 32-Bit-x86-Emulator | — | Ebenso |
-
-Unsicher? Mit aktiviertem USB-Debugging:
-
-```bash
-adb shell getprop ro.product.cpu.abi
-```
-
-Die falsche ABI scheitert mit **„App ist nicht mit der CPU deines Smartphones kompatibel"** — die Meldung
-des Installers lautet `INSTALL_FAILED_NO_MATCHING_ABIS`. Nichts ist defekt; nimm einfach die andere Datei.
-Rund 7 % der bisherigen Downloads griffen versehentlich zum Emulator-Build — deshalb steht das hier separat.
-
-> 📦 **Welche Datei?**
-> - **Vollversion** (ohne `-noruntime`): enthält die Node.js-Laufzeit (~150–230 MB), offline nutzbar.
-> - **noruntime** (`*-noruntime.apk`): deutlich kleiner; lädt die Laufzeit beim ersten Start über den Link in `MANIFEST.json`. Standardmäßig über den `gh-proxy.org`-Präfixproxy (direkte GitHub-Downloads sind in einigen Regionen unzuverlässig); änderbar unter Einstellungen → Erweiterungen → Runtime-Download-Proxy, inklusive direkter Verbindung. App-Updates laden die Laufzeit nicht erneut.
->
-> Beide enthalten das integrierte SSH-Plugin; Laufzeit-Updates gibt es unter „Über → Runtime“.
-> `-debug`-Builds sind nur zum Testen; Release und Debug lassen sich nicht gegenseitig installieren.
-
-**Aus dem Quelltext bauen** (JDK 17 + Android SDK, NDK r26+, CMake 3.22.1):
-
-```bash
-# Linux/CI: einheitliche Runtime-Pipeline
-./scripts/build-runtime.sh --abi arm64-v8a --out dist/runtime-arm64-v8a.zip
-
-# Vollversion
-gradle assembleDebug -Ppackage=full -PruntimeZip="$PWD/dist/runtime-arm64-v8a.zip" \
-  -PhardsshDir="$PWD/dist/hardssh"
-# noruntime
-gradle assembleDebug -Ppackage=noruntime -PhardsshDir="$PWD/dist/hardssh"
-```
-
-Alternativ: Forke das Repository und lasse den Workflow **android-build** auf GitHub Actions in der Cloud ein APK bauen.
-
-**Systemvoraussetzungen**: Android 8.0+ (**WebView ≥ Chrome 85**) · arm64-v8a / x86_64 · **1,2 GB+ freier Speicher empfohlen** für ein gestuftes Runtime-Update (Vollversion ~150–230 MB; Laufzeit entpackt ~494 MB).
-
-## 🚀 Schnellstart
-
-1. Wähle beim ersten Start Anzeigeausrichtung und Berechtigungsmodus (im Zweifel **Normal**)
-2. Warte, bis die Laufzeit entpackt (mit echter Fortschrittsanzeige) und die Engine startet
-3. Starte ein Gespräch und gib dem Agenten Aufgaben; das Zahnradsymbol öffnet die Einstellungen; tippe auf jeden `127.0.0.1`-Link, den der Agent dir gibt, um sein Ergebnis anzusehen
-4. Spracheingabe und das schwebende Fenster sind immer verfügbar — kein Schalter nötig
-5. Damit der Agent den Bildschirm bedienen darf: aktiviere den Accessibility-Dienst **DSH Screen Tap** in den Systemeinstellungen (unter Android 13+ fragt das System „Vollständige Kontrolle über dein Gerät erlauben" — tippe auf **Allow**)
-
-## ❓ FAQ
-
-**Wird Root benötigt?** Nein. Der Normal-Modus deckt die überwältigende Mehrheit der Anwendungsfälle ab; Root und Shizuku sind optionale Ausbaustufen.
-
-**Wie verhält sich das zum Termux-Ansatz?** Parallele Routen, kein Ersatz. Die Termux-Route **baut eine Linux-Umgebung** unter Android und betreibt dsh darin; dieses Projekt **baut die Laufzeit ins APK** (Vollversion) oder lädt sie beim ersten Start (noruntime) — **beide betreiben dasselbe dsh**.
-
-**Ist der Agent selbst nachimplementiert?** Nein. Agent-Logik, Plugin-System und WebUI stammen alle vom offiziellen [`@deepseek-ai/dsh`](https://github.com/deepseek-ai/deepseek-harness); dieses Projekt liefert nur die Laufzeitumgebung für Android (bionic-Node.js-Laufzeit, Vordergrunddienst, Berechtigungsstufen, Erweiterungszentrum). Deshalb wird es als **Port** und nicht als Framework bezeichnet.
-
-**Werden meine Daten hochgeladen?** Engine, Sitzungen und Arbeitsbereich liegen vollständig lokal; ob Daten das Gerät verlassen, hängt vom von dir konfigurierten Modell-Dienstendpunkt ab.
-
-**Warum ist die APK groß?** Die Vollversion enthält die vollständige bionic-Node.js-Laufzeit (~494 MB entpackt), den Termux-Toolchain-Abschluss und dshs Abhängigkeitsbaum. Seit v1.4.20 gibt es zusätzlich ein **noruntime-Paket** ohne Laufzeit: App-Updates bleiben klein, die Laufzeit wird beim ersten Start geladen und kann separat aktualisiert werden.
-
-**Wie zeigt mir der Agent eine Webseite?** Bitte ihn, einen lokalen HTTP-Server zu starten, und er übergibt dir einen `http://127.0.0.1:<Port>`-Link; tippe darauf, um die Vorschau zu öffnen.
-
-**Warum kann ich nicht tippen?** Android verlangt, dass Accessibility-Dienste in den Systemeinstellungen manuell aktiviert werden; die Schaltfläche in der App bringt dich lediglich dorthin. Unter Android 13+ erscheint bei der ersten Aktivierung zusätzlich ein Systemdialog („Vollständige Kontrolle über dein Gerät erlauben"), der mit **Allow** bestätigt werden muss.
-
-## ⚠️ Haftungsausschluss
-
-> **Bitte lies diesen Abschnitt vor der Nutzung sorgfältig.**
-
-1. Diese Software wird ohne jede ausdrückliche oder stillschweigende Gewährleistung „wie sie ist" bereitgestellt. Der Autor haftet nicht für direkte oder indirekte Schäden aus der Nutzung, dem Missbrauch oder der Unmöglichkeit der Nutzung dieser Software.
-2. **Im Root-Modus läuft die Engine mit höchsten Rechten (uid 0), und von der KI erzeugte Befehle haben vollen Lese-/Schreibzugriff auf das gesamte Gerät.** Die KI kann fehlerhafte, unerwartete oder zerstörerische Aktionen erzeugen — einschließlich, aber nicht beschränkt auf das Löschen von Systemdateien, das Beschädigen von Partitionen oder ein Gerät, das nicht mehr startet. **Jede durch solche Aktionen entstandene Geräteschädigung, Datenverlust oder Gewährleistungsverlust liegt vollständig beim Nutzer; der Autor übernimmt keinerlei Haftung.**
-3. Im Shizuku-Modus kann der Agent Operationen auf adb-Ebene ausführen, die ein ähnliches Risiko versehentlicher Schäden tragen; bitte beachte dies und entscheide selbst.
-4. Nutze diese Software ausschließlich auf Geräten, **die dir gehören oder deren Kontrolle dir ausdrücklich erlaubt wurde**. Die Folgen der Nutzung auf nicht autorisierten Geräten oder für rechtswidrige Zwecke liegen vollständig beim Nutzer.
-5. Root- und Shizuku-Modus sind optional. Ohne sie bleibt der Agent strikt in der App-Sandbox eingeschlossen. **Wenn du keinerlei Risiko übernehmen willst, bleibe im Normal-Modus.**
-
-**Die Installation dieser App oder das Aktivieren eines Modus mit erweiterten Rechten gilt als deine Bestätigung, dass du das Vorstehende gelesen, verstanden und akzeptiert hast.**
+---
 
 ## Feedback
 
-Fehler gefunden oder eine Funktion vorgeschlagen? Eröffne ein [Issue](https://github.com/Soodok/Deepseek-Harness-Local-Android/issues). Für Absturzberichte bitte die `logcat`-Ausgabe oder das in der App zugängliche Engine-Log anhängen.
+- [Problem melden oder Funktion vorschlagen](https://github.com/Soodok/Deepseek-Harness-Local-Android/issues/new/choose) · [Sicherheitsproblem privat melden](SECURITY.md) · [Beitragen und lokal bauen](CONTRIBUTING.md)
+- QQ-Gruppe: 1128769016 · [Telegram](https://t.me/+4VN3pYyH6i8yNDA1)
 
-**QQ-Gruppe (Chinesisch): `1128769016`** — Fragen zur Nutzung, Versionsneuigkeiten und Plugin-Empfehlungen.
+Beim Issue bitte Gerätemodell, Android-Version, App-Version, Laufzeitmodus und kürzeste Reproduktionsschritte angeben und vorher Schlüssel, Konten und private Gespräche aus den Logs entfernen.
 
-**[Telegram-Gruppe](https://t.me/+4VN3pYyH6i8yNDA1)** — gleicher Zweck, besser erreichbar ausserhalb Chinas.
+## Das Projekt unterstützen
 
-Fehler bitte weiterhin als Issue melden, damit sie nicht untergehen.
+Alles ist kostenlos und Open Source. [Entwicklung über Afdian unterstützen](https://afdian.com/a/114514soodok) — Spenden finanzieren Tests auf echten Geräten und Wartung und schalten keine Funktionen frei.
 
-## 💜 Dieses Projekt unterstützen
+## Mitwirkende und Dank
 
-Dieses Projekt ist unter MIT lizenziert. Alle Funktionen sind kostenlos — keine Paywall, kein Abo, kein Lizenzschlüssel. **Eine Spende schaltet nichts frei**; sie hält die Arbeit schlicht am Laufen.
+Dank an alle Mitwirkenden; die vollständige Liste steht unter [Contributors](https://github.com/Soodok/Deepseek-Harness-Local-Android/graphs/contributors). Dank auch an Upstream und Ökosystem: DeepSeek Harness, AOSP, die bionic-Toolchain, Node.js, ripgrep, OpenSSH, SQLite, FFmpeg, llama.cpp.
 
-Wenn es dir Zeit gespart hat, kannst du dem Autor hier einen Kaffee spendieren:
-
-**[afdian.com/a/114514soodok](https://afdian.com/a/114514soodok)**
-
-Spenden fliessen in: Testgeräte und Zubehör, Build- und Signierungsinfrastruktur, Domain- und Serverkosten sowie die Wartungszeit, um Upstream-Releases weiter zu verfolgen.
-
-Nicht zu spenden ist völlig in Ordnung — ein reproduzierbarer Issue-Bericht, ehrliches Nutzungsfeedback oder ein Hinweis an jemanden, der es braucht, hilft genauso.
-
-## 🙏 Mitwirkende
-
-Dieses Projekt ist keine Ein-Personen-Arbeit. Folgende Beiträge sind im Hauptzweig enthalten:
-
-| Mitwirkende/r | Beitrag |
-|---|---|
-| [@skynit](https://github.com/skynit) | Fehlerhafte Darstellung des Anmelde-/„Loslegen"-Dialogs behoben (PR #30): Ursache war die Viewport-Skalierung gegenüber veralteten Compositor-Ebenen; Lösung: Viewport unter dem Splash finalisieren + vollflächige Neurasterisierung |
-| @henryz78 | Behoben: Engine blieb nach einem Neustart dauerhaft hängen (v1.4.9). Fand, dass das `stopping`-Flag in `start()` nie zurückgesetzt wurde, und zusätzlich die Race-Condition, bei der eine verschluckte `CancellationException` den alten Überwachungsloop den Zustand des neuen überschreiben lässt. Wegen Netzwerkproblemen als Quellcode-Archiv eingereicht |
+Die Abwägungen des modularen Ansatzes und die Abstraktionen „Endpunktvertrag / Berechtigungsbus / Fähigkeitsflächen-Registry" orientieren sich an der Modulkategorisierung im DSHA-Diskussionsentwurf „New Life Plan"; Dank an **@133563825as-ai** und das **DSHA-New-Life-Mitwirkungsteam**. Der Entwurf war zum Zitierzeitpunkt noch nicht öffentlich; Erklärung, Umfang, Zeitlinie und Entschuldigung stehen in [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md).
 
 ## Lizenz
 
-[MIT](LICENSE). Die Laufzeitkomponenten behalten ihre jeweiligen Original-Lizenzen (MIT / BSD / ISC / Zlib); `@deepseek-ai/dsh` gehört DeepSeek AI.
+Soweit nicht anders angegeben, steht der Repository-Inhalt (Kotlin, Java, XML, Skripte, Probes) unter der [MIT License](LICENSE).
 
-Dies ist ein unabhängiges Community-Projekt und steht in keiner Verbindung zu DeepSeek.
+`app/src/main/cpp/dsh_alpine.c` und seine Laufzeitimplementierung stehen ebenfalls unter der [MIT License](LICENSE), konsistent mit der Wurzel-Lizenz. Ursprüngliche Lizenzen von Drittanbietern: [NOTICE](NOTICE).
