@@ -297,7 +297,11 @@ layout = read(os.path.join(RES, "layout", "activity_settings.xml"))
 # v1.5.8：桌宠入口从「语音与插件」挪到「外观与显示」（宝宝要求）
 appearance_kt = read(os.path.join(JAVA, "AppearanceActivity.kt"))
 appearance_layout = read(os.path.join(RES, "layout", "activity_appearance.xml"))
-check("appearance page: rowPet handler", "rowPet" in appearance_kt and "PetSettingsActivity" in appearance_kt)
+# 2026-12-18 外观页宠物行改用统一设置导航 NativeChatActivity.settingsIntent(this, "pet")
+#（Flutter 端 PetSettings 页面承接），不再直启 PetSettingsActivity。
+check("appearance page: rowPet handler",
+      "rowPet" in appearance_kt
+      and ("PetSettingsActivity" in appearance_kt or 'settingsIntent(this, "pet")' in appearance_kt))
 check("appearance layout: rowPet", "rowPet" in appearance_layout and "@string/setting_pet" in appearance_layout)
 check("old combined page removed", not os.path.exists(os.path.join(JAVA, "ExtensionVoiceActivity.kt")))
 pet_settings = read(os.path.join(PET, "PetSettingsActivity.kt"))

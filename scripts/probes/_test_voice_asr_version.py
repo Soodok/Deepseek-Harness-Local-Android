@@ -70,10 +70,17 @@ src = read(KT)
 code = strip_kotlin_comments(src)
 
 # ---- V. 三态判定必须靠 versionCode ----
-check("V1 定义了最低版本常量 ASR_MIN_VERSION_CODE", "ASR_MIN_VERSION_CODE" in code,
+# 2026-12-18 常量收敛到 AsrManager.PLUGIN_ACTIONS_MIN_VERSION_CODE（唯一来源），
+# 不再在 VoiceServiceActivity 里另写 ASR_MIN_VERSION_CODE。语义不变：必须有
+# 最低版本常量且值为 32（ASR v0.8.0）；探针同时检查 AsrManager.kt。
+AM = read(os.path.join(ROOT, "app/src/main/java/app/dsh/mobile/AsrManager.kt"))
+am_code = strip_kotlin_comments(AM)
+check("V1 定义了最低版本常量（AsrManager.PLUGIN_ACTIONS_MIN_VERSION_CODE）",
+      "PLUGIN_ACTIONS_MIN_VERSION_CODE" in code or "ASR_MIN_VERSION_CODE" in code,
       "没有它就只能判'装没装'，装了旧版会误报为可用")
 check("V2 最低版本 = 32（对应 ASR v0.8.0）",
-      re.search(r"ASR_MIN_VERSION_CODE\s*=\s*32\b", code) is not None,
+      re.search(r"PLUGIN_ACTIONS_MIN_VERSION_CODE\s*=\s*32\b", am_code) is not None
+      or re.search(r"ASR_MIN_VERSION_CODE\s*=\s*32\b", code) is not None,
       "0.8.0 才引入 StatusProvider / SET_DEFAULT / CHECK；写错就一直误判")
 check("V3 读到了已装应用的 versionCode",
       re.search(r"versionCode\.toLong\(\)", code) is not None,
@@ -82,7 +89,7 @@ check("V4 有'装了但太旧'的独立判定",
       re.search(r"fun\s+asrTooOld\s*\(\s*\)\s*:\s*Boolean", code) is not None,
       "与 asrInstalled() 分开 → 三态才分得开")
 check("V5 太旧的判据是 versionCode 落在 [1, MIN) 区间",
-      re.search(r"v\s+in\s+1\s+until\s+ASR_MIN_VERSION_CODE", code) is not None,
+      re.search(r"v\s+in\s+1\s+until\s+(AsrManager\.)?(PLUGIN_ACTIONS_MIN_VERSION_CODE|ASR_MIN_VERSION_CODE)", code) is not None,
       "写成 v < MIN 会把 0（没装）也算成旧版，两态又混了")
 
 # ---- W. 旧版必须有自己的按钮分支，且提前 return ----

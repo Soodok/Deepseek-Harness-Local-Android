@@ -140,7 +140,12 @@ check("E2 外观整形只在设置体系页面生效", "usesSettingsBackground" 
 
 decorated = 0
 old_divider = []
+# 终端页（activity_terminal.xml）不是设置页：它始终深色、由 1d56935d3 的终端
+# 会话 UI 引入自绘 1dp 分隔线，不参与 M3 设置页「分段列表 + 统一外观」迁移。
+_TERMINAL_LAYOUTS = {"activity_terminal.xml"}
 for layout in sorted((RES / "layout").glob("activity_*.xml")):
+    if layout.name in _TERMINAL_LAYOUTS:
+        continue
     text = strip_comments(layout.read_text(encoding="utf-8"))
     # 旧写法：用 1dp 的 <View> 当分隔线（背景色遮住卡片底）
     for m in re.finditer(r'<View[^>]*android:layout_height="1dp"[^>]*>', text):
