@@ -78,8 +78,15 @@ jobs:
               echo "$out" | tail -25
               fail=1
             fi
-          done
+          done 2>&1 | tee /tmp/regression-probes.log
           exit $fail
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: regression-probes-log
+          path: /tmp/regression-probes.log
+          retention-days: 7
 
       # ── git 卫生（v1.4.32）───────────────────────────────────────────
       # 挡住三类历史事故：工作区脏着推、远端有新提交却直接推（会覆盖别人）、
