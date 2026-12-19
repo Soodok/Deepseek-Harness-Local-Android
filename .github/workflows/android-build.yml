@@ -1355,9 +1355,11 @@ jobs:
           name: Edge · ${{ github.sha }}
           prerelease: true
           make_latest: false
-          # 同 preview：不再分发烧 debug 包（详见 publish-preview 处的说明）
+          # 本 job 只下载 *-noruntime 工件（见上方 download-artifact pattern），
+          # apk/ 里不存在 full 形态的 *-release.apk；把那个 glob 留在这会让
+          # softprops/action-gh-release 以 "Pattern apk/*-release.apk does not match
+          # any files" 失败（47591ad1 实测）。edge 只发 noruntime release，故只列它。
           files: |
-            apk/*-release.apk
             apk/*-release-noruntime.apk
             release/update-index.json
             release/update-index.json.sig
