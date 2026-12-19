@@ -63,13 +63,20 @@ def body_of(fn_sig, text):
 
 body = body_of(r"fun readiness\s*\(", src)
 check("A1", body != "", "readiness() 函数体没找到 —— 被改名或重构了？")
+# 2026-12-16 起 readiness() 把 node/gateDeps 的静态检查收进
+# missingRuntimeDependency(option)。顺序判据要在「readiness + 它调用的 helper」
+# 合并文本上比较，才等价于原来「heal 早于静态检查」的语义。
+helper = body_of(r"fun missingRuntimeDependency\s*\(", src)
+full = body + "\n" + helper
 
 # ---- 三个关键位置的相对顺序 ----
-i_heal = body.find("SelinuxContext.healTree")
-i_sentinel = body.find("SelinuxContext.firstDrifted")
-i_gate = body.find("gateDeps.firstOrNull")            # gateDeps 的实际判据行
-i_gate_alt = body.find("val missing = gateDeps")
-i_node = body.find("val nodeRel")
+i_heal = full.find("SelinuxContext.healTree")
+i_sentinel = full.find("SelinuxContext.firstDrifted")
+i_gate = full.find("gateDeps.firstOrNull")            # gateDeps 的实际判据行
+i_gate_alt = full.find("val missing = gateDeps")
+i_node = full.find("val nodeRel")
+if i_node < 0:
+    i_node = full.find("hasNode(option)")
 
 check("A2", i_heal >= 0, "readiness() 里没有 SelinuxContext.healTree 调用")
 check("A3", i_sentinel >= 0, "readiness() 里没有 firstDrifted 探测 —— 会变成无条件全量 chcon")
@@ -93,7 +100,7 @@ if gate_pos >= 0 and i_node >= 0:
           "node 检查应仍在 gateDeps 之前（node 是硬前提，报错更具体）")
 
 # ---- 自愈还必须在 installCompatShims 之后：shim 自己也往 rootfs 写文件 ----
-i_shims = body.find("installCompatShimsPublic")
+i_shims = full.find("installCompatShimsPublic")
 check("C3", i_shims >= 0, "readiness() 里找不到 installCompatShimsPublic")
 if i_shims >= 0 and i_heal >= 0:
     check("C4", i_shims < i_heal,
@@ -101,7 +108,9 @@ if i_shims >= 0 and i_heal >= 0:
           "shim 会往 rootfs 写文件，先自愈再写等于刚修好又被写脏")
 
 # ---- 变量声明顺序：rootfs 必须在自愈之前就有 ----
-i_option = body.find("val option = env.activeOption()")
+# option 现在由函数默认参提供（option: ... = env.activeOption()），body 里只需 rootfs；
+# 两者只要在 readiness 签名 + 函数体里都出现即可。
+i_option = src.find("option: LinuxRootfsCatalog.Option")
 i_rootfs = body.find("val rootfs = env.rootfsDir(option)")
 check("C1", i_option >= 0 and i_rootfs >= 0,
       "readiness() 里找不到 option / rootfs 的声明")

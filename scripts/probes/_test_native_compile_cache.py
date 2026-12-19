@@ -171,7 +171,10 @@ ok(
 )
 
 # ---------- D. flusher 排位：--require 必须在入口 JS 之前 ----------
-spawn_body = fn_body(proc, "fun spawn(")
+# 2026-12-16 起 spawn() 内部（override 分支与 su 包装注释）变长，
+# add(entryJs.absolutePath) 落在函数起点后 ~4010 字符处，超过 fn_body 默认
+# 4000 上限会被截断。把上限放大到覆盖整个函数（不改变判据语义）。
+spawn_body = fn_body(proc, "fun spawn(", max_len=60000)
 ok(len(spawn_body) > 1000, "D1 spawn 函数体可定位（%d 字符）" % len(spawn_body))
 i_extra = spawn_body.find("addAll(extraFlags)")
 i_entry = spawn_body.find("add(entryJs.absolutePath)")
