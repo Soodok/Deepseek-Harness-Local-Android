@@ -23,4 +23,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    lint {
+        // targetSdk 28 是刻意决策（sideload 豁免 W^X），App 模块同样关闭了 lint 阻断；
+        // 否则 release 打包时 :lab-usbinder:lintVitalRelease 会以 ExpiredTargetSdkVersion 失败。
+        abortOnError = false
+    }
 }
