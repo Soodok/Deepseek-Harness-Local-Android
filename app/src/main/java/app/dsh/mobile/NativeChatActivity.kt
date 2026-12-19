@@ -698,7 +698,7 @@ class NativeChatActivity : FlutterActivity() {
     }
 
     /** 文件选择器的结果：拿到 Uri 才写，取消就丢弃待存文本。 */
-    @Deprecated("FlutterActivity 继承 android.app.Activity，结果走这个回调")
+    @Deprecated("FlutterActivity extends android.app.Activity; results arrive through this callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (workspaceBridge?.onActivityResult(requestCode, resultCode, data) == true) return
         if (maintenanceSettings.onActivityResult(requestCode, resultCode, data)) return
@@ -718,7 +718,7 @@ class NativeChatActivity : FlutterActivity() {
             }.isSuccess
             android.widget.Toast.makeText(
                 this,
-                if (ok) "已保存" else "保存失败，请换一个位置重试",
+                if (ok) "Saved" else "Save failed. Try another location.",
                 android.widget.Toast.LENGTH_LONG,
             ).show()
             return
@@ -772,7 +772,7 @@ class NativeChatActivity : FlutterActivity() {
             subject?.takeIf { it.isNotBlank() }?.let { putExtra(Intent.EXTRA_SUBJECT, it) }
         }
         return runCatching {
-            startActivity(Intent.createChooser(intent, "分享对话内容"))
+            startActivity(Intent.createChooser(intent, "Share conversation"))
             true
         }.getOrDefault(false)
     }

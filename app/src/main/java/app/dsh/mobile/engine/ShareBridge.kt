@@ -31,7 +31,7 @@ class ShareBridge(private val ctx: Context) {
 
     @android.webkit.JavascriptInterface
     fun shareText(text: String?, title: String?, fileName: String?): String {
-        if (text.isNullOrEmpty()) return "没有可分享的内容"
+        if (text.isNullOrEmpty()) return "Nothing to share"
         return try {
             val dir = File(ctx.cacheDir, "shared").apply { mkdirs() }
             val file = File(dir, safeName(fileName))
@@ -44,7 +44,7 @@ class ShareBridge(private val ctx: Context) {
                 putExtra(Intent.EXTRA_SUBJECT, title ?: "")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val chooser = Intent.createChooser(intent, title ?: "分享")
+            val chooser = Intent.createChooser(intent, title ?: "Share")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             ctx.startActivity(chooser)
             "ok"

@@ -38,7 +38,7 @@ class NativeWorkspaceBridge(
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         val scope = currentScope()
         if (closed || scope == null || !scope.matches(call.argument("domain"), call.argument("generation"))) {
-            result.error("workspace/scope-unknown", "本机引擎已变化，请重新打开目录选择", null)
+            result.error("workspace/scope-unknown", "The local engine changed. Reopen directory selection.", null)
             return
         }
         when (call.method) {
@@ -54,22 +54,22 @@ class NativeWorkspaceBridge(
             "createPrivateWorkspace" -> choosePrivate(scope, result) {
                 val base = privateRoot()
                 val parent = call.argument<String>("parent") ?: base.path
-                val name = call.argument<String>("name") ?: error("文件夹名称为空")
+                val name = call.argument<String>("name") ?: error("Folder name is empty")
                 NativeWorkspacePaths(base).createPrivate(parent, name)
             }
             "selectPrivateWorkspace" -> choosePrivate(scope, result) {
-                val path = call.argument<String>("path") ?: error("所选目录为空")
+                val path = call.argument<String>("path") ?: error("No directory selected")
                 NativeWorkspacePaths(privateRoot()).selectPrivate(path)
             }
             "validateWorkspaceDirectory" -> run(scope, result) {
-                val path = call.argument<String>("path") ?: error("所选目录为空")
+                val path = call.argument<String>("path") ?: error("No directory selected")
                 when (call.argument<String>("kind")) {
                     "private" -> directory(scope, NativeWorkspacePaths(privateRoot()).selectPrivate(path), "private")
                     "shared" -> {
-                        val uri = Uri.parse(call.argument<String>("uri") ?: error("系统目录授权已失效"))
+                        val uri = Uri.parse(call.argument<String>("uri") ?: error("The system directory grant is no longer valid"))
                         directory(scope, validateShared(scope, path, uri, allowTemporary = true), "shared", uri)
                     }
-                    else -> error("目录类型无效")
+                    else -> error("Invalid directory type")
                 }
             }
             "rememberWorkspaceDirectory" -> {
@@ -79,19 +79,19 @@ class NativeWorkspaceBridge(
                 // Capture identity before IO: a later identical re-selection is still a different choice.
                 val choice = selections.matching(scope.domain, scope.generation, path, kind, uri)
                 if (choice == null) {
-                    result.error("workspace/unreachable", "目录不是本次真实选择，请重新选择", null)
+                    result.error("workspace/unreachable", "This directory was not selected in the current picker session. Select it again.", null)
                 } else run(scope, result,
                     complete = { selected: NativeWorkspaceSelections.Choice -> remember(scope, selected) }) {
                     when (kind) {
                         "private" -> NativeWorkspacePaths(privateRoot()).selectPrivate(path)
-                        "shared" -> validateShared(scope, path, Uri.parse(uri ?: error("系统目录授权已失效")), allowTemporary = true)
-                        else -> error("目录类型无效")
+                        "shared" -> validateShared(scope, path, Uri.parse(uri ?: error("The system directory grant is no longer valid")), allowTemporary = true)
+                        else -> error("Invalid directory type")
                     }
                     choice
                 }
             }
             "validateRegisteredWorkspaceDirectory" -> run(scope, result) {
-                val path = call.argument<String>("path") ?: error("工作区目录为空")
+                val path = call.argument<String>("path") ?: error("Workspace directory is empty")
                 val hasRecord = preferences.contains(path)
                 NativeWorkspacePaths(root).validateRegistered(path, hasRecord,
                     if (hasRecord) preferences.getString(path, null) else null) { registeredPath, uri ->
@@ -100,7 +100,7 @@ class NativeWorkspaceBridge(
             }
             "pickSharedWorkspace" -> {
                 if (pending != null) {
-                    result.error("workspace/busy", "系统目录选择器已打开", null)
+                    result.error("workspace/busy", "The system directory picker is already open", null)
                     return
                 }
                 pending = PendingPick(scope, result, selections.begin())
@@ -112,7 +112,7 @@ class NativeWorkspaceBridge(
                 val opened = runCatching { activity.startActivityForResult(intent, REQUEST_TREE) }
                 if (opened.isFailure) {
                     pending = null
-                    result.error("workspace/picker-unavailable", "系统目录选择器不可用", null)
+                    result.error("workspace/picker-unavailable", "The system directory picker is unavailable", null)
                 }
             }
 
@@ -128,7 +128,7 @@ class NativeWorkspaceBridge(
         val result = pick.result
         val uri = data?.data
         if (closed || currentScope() != scope) {
-            result.error("workspace/scope-unknown", "本机引擎已变化，请重新选择目录", null)
+            result.error("workspace/scope-unknown", "The local engine changed. Select the directory again.", null)
             return true
         }
         if (resultCode != Activity.RESULT_OK || uri == null) {
@@ -140,7 +140,7 @@ class NativeWorkspaceBridge(
             directory(scope, File(choice.path), "shared", uri)
         }) {
             val flags = data.flags
-            check((flags and REQUIRED_GRANTS) == REQUIRED_GRANTS && hasTemporaryGrant(uri)) { "系统没有授予此目录的读写访问" }
+            check((flags and REQUIRED_GRANTS) == REQUIRED_GRANTS && hasTemporaryGrant(uri)) { "The system did not grant read/write access to this directory" }
             // Keep only the Activity grant until Flutter confirms Host registration.
             val mapped = sharedDirectory(uri)
             NativeWorkspaceSelections.Choice(scope.domain, scope.generation, mapped.absolutePath, "shared",
@@ -151,16 +151,16 @@ class NativeWorkspaceBridge(
 
 
     private fun sharedDirectory(uri: Uri): File {
-        check(uri.scheme == "content" && DocumentsContract.isTreeUri(uri)) { "系统返回的目录 URI 无效" }
+        check(uri.scheme == "content" && DocumentsContract.isTreeUri(uri)) { "The system returned an invalid directory URI" }
         val directAccess = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
             else activity.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED &&
                 activity.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
-        check(directAccess) { "引擎没有共享存储的直接文件访问；请到权限中心手动配置存储权限，或选择应用私有目录" }
+        check(directAccess) { "The engine has no direct file access to shared storage. Grant storage permission in Permissions, or choose an app-private directory." }
         return try {
             NativeWorkspacePaths.sharedDirectory(uri.authority.orEmpty(),
                 DocumentsContract.getTreeDocumentId(uri), Environment.getExternalStorageDirectory())
         } catch (failure: Exception) {
-            throw IllegalStateException("共享目录不可达：" + failure.message + "；请到权限中心手动配置存储权限，或选择应用私有目录", failure)
+            throw IllegalStateException("Shared directory is unreachable: " + failure.message + ". Grant storage permission in Permissions, or choose an app-private directory.", failure)
         }
     }
 
@@ -189,9 +189,9 @@ class NativeWorkspaceBridge(
         val temporary = allowTemporary && selected != null && hasTemporaryGrant(uri)
         val remembered = preferences.contains(path) && preferences.getString(path, null) == uri.toString() &&
             (persistedFlags(uri) and REQUIRED_GRANTS) == REQUIRED_GRANTS
-        check(temporary || remembered) { "系统目录授权已失效，请重新选择；也可到权限中心手动配置存储权限，或选择应用私有目录" }
+        check(temporary || remembered) { "The system directory grant expired. Select it again, grant storage permission in Permissions, or choose an app-private directory." }
         val mapped = sharedDirectory(uri)
-        check(mapped.absolutePath == path) { "共享目录路径与授权不匹配，请重新选择" }
+        check(mapped.absolutePath == path) { "The shared directory path does not match the grant. Select it again." }
         return mapped
     }
 
@@ -215,26 +215,26 @@ class NativeWorkspaceBridge(
         var recordAttempted = false
         selections.commit(choice, { !closed && currentScope() == scope }, { guard ->
             if (uri != null) {
-                check(choice.kind == "shared" && hasTemporaryGrant(uri)) { "本次系统目录授权已失效，请重新选择" }
-                check(sharedDirectory(uri).absolutePath == choice.path) { "共享目录路径与授权不匹配，请重新选择" }
+                check(choice.kind == "shared" && hasTemporaryGrant(uri)) { "This system directory grant expired. Select it again." }
+                check(sharedDirectory(uri).absolutePath == choice.path) { "The shared directory path does not match the grant. Select it again." }
                 guard()
                 if (addedFlags != 0) {
-                    check(choice.persistable) { "系统没有提供可保留的目录授权，请重新选择" }
+                    check(choice.persistable) { "The system did not provide a persistable directory grant. Select it again." }
                     grantAttempted = true
                     activity.contentResolver.takePersistableUriPermission(uri, REQUIRED_GRANTS)
                 }
                 guard()
-                check((persistedFlags(uri) and REQUIRED_GRANTS) == REQUIRED_GRANTS) { "系统未保留目录读写授权，请重新选择" }
+                check((persistedFlags(uri) and REQUIRED_GRANTS) == REQUIRED_GRANTS) { "The system did not persist read/write access to the directory. Select it again." }
                 guard()
                 recordAttempted = true
-                check(preferences.edit().putString(choice.path, uri.toString()).commit()) { "无法保存工作区授权记录，请重试" }
+                check(preferences.edit().putString(choice.path, uri.toString()).commit()) { "Could not save the workspace grant record. Try again." }
             }
         }, {
             try {
                 if (recordAttempted) {
                     val editor = preferences.edit()
                     if (previous == null) editor.remove(choice.path) else editor.putString(choice.path, previous)
-                    check(editor.commit()) { "无法回滚工作区授权记录" }
+                    check(editor.commit()) { "Could not roll back the workspace grant record" }
                 }
             } finally {
                 if (grantAttempted && uri != null && addedFlags != 0) {
@@ -248,9 +248,9 @@ class NativeWorkspaceBridge(
 
     private fun privateRoot(): File {
         val target = root
-        check(!Files.isSymbolicLink(target.toPath())) { "应用私有工作区根目录不能是符号链接" }
-        check(target.isDirectory || target.mkdir()) { "应用私有工作区根目录不可用" }
-        check(target.canonicalFile.parentFile == activity.filesDir.canonicalFile) { "应用私有工作区越界" }
+        check(!Files.isSymbolicLink(target.toPath())) { "The app-private workspace root cannot be a symbolic link" }
+        check(target.isDirectory || target.mkdir()) { "The app-private workspace root is unavailable" }
+        check(target.canonicalFile.parentFile == activity.filesDir.canonicalFile) { "App-private workspace root is outside the expected boundary" }
         return target.canonicalFile
     }
 
@@ -266,25 +266,25 @@ class NativeWorkspaceBridge(
         val queued = runCatching {
             io.execute {
                 val value = runCatching {
-                    check(!closed && currentScope() == scope) { "本机引擎已变化，请重新选择目录" }
+                    check(!closed && currentScope() == scope) { "The local engine changed. Select the directory again." }
                     val answer = action()
-                    check(!closed && currentScope() == scope) { "本机引擎已变化，请重新选择目录" }
+                    check(!closed && currentScope() == scope) { "The local engine changed. Select the directory again." }
                     answer
                 }
                 main.post {
                     if (!closed) {
                         val delivered = value.mapCatching {
-                            check(!closed && currentScope() == scope) { "本机引擎已变化，请重新选择目录" }
+                            check(!closed && currentScope() == scope) { "The local engine changed. Select the directory again." }
                             complete(it)
                         }
                         delivered.fold(result::success) {
-                            result.error("workspace/unreachable", it.message ?: "所选目录不可达", null)
+                            result.error("workspace/unreachable", it.message ?: "The selected directory is unreachable", null)
                         }
                     }
                 }
             }
         }.isSuccess
-        if (!queued) result.error("workspace/unavailable", "目录服务已关闭，请重试", null)
+        if (!queued) result.error("workspace/unavailable", "Directory service is closed. Try again.", null)
     }
 
 
@@ -292,7 +292,7 @@ class NativeWorkspaceBridge(
         if (closed) return
         closed = true
         selections.close()
-        pending?.result?.error("workspace/cancelled", "目录选择已关闭", null)
+        pending?.result?.error("workspace/cancelled", "Directory selection is closed", null)
         pending = null
         channel.setMethodCallHandler(null)
         io.shutdown()

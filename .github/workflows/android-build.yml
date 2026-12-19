@@ -431,7 +431,9 @@ jobs:
           else
             sudo rm -rf "$NDK_ROOT" || true
           fi
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
+          # AGENT_TOOLSDIRECTORY 是 /opt/hostedtoolcache：上面刚安装的 Flutter SDK 就住在这里，
+          # 删掉它会让 build-apk 的 Gradle 配置期找不到 module_plugin_loader.gradle（四腿秒败）。
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost || true
           sudo apt-get clean || true
           echo "--- after ---"
           df -h / | tail -1

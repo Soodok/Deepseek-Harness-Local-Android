@@ -55,7 +55,7 @@ class OpenBridge(private val ctx: Context) {
             intent.clipData = android.content.ClipData.newRawUri(file.name, uri)
             if (action == Intent.ACTION_SEND) intent.putExtra(Intent.EXTRA_STREAM, uri)
             val dispatch = if (action == Intent.ACTION_SEND) {
-                Intent.createChooser(intent, "分享文件").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                Intent.createChooser(intent, "Share file").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             } else intent
             ctx.startActivity(dispatch)
             true

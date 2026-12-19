@@ -93,7 +93,7 @@ TROVE=$(resolve org.jetbrains.intellij.deps trove4j)
 ANN=$(resolve org.jetbrains annotations)
 
 for pair in "kotlin-stdlib:$STD" "kotlin-reflect:$REF" "kotlin-compiler-embeddable:$KC" \
-            "kotlin-daemon-embeddable:$DM" "trove4j:$TROVE" "annotations:$ANN"; do
+            "kotlin-daemon-embeddable:$DM" "annotations:$ANN"; do
   name="${pair%%:*}"; path="${pair#*:}"
   if [ -z "$path" ]; then
     echo "SKIP  $name not found in the Gradle cache ($CACHE)"
@@ -102,6 +102,12 @@ for pair in "kotlin-stdlib:$STD" "kotlin-reflect:$REF" "kotlin-compiler-embeddab
     exit 0
   fi
 done
+if [ -z "$TROVE" ] && { [ -z "${KOTLIN_CP_FILE:-}" ] || [ ! -r "$KOTLIN_CP_FILE" ]; }; then
+  echo "SKIP  trove4j not found in the Gradle cache ($CACHE)"
+  echo "      this test needs a JDK plus a local Kotlin compiler; skip is acceptable locally."
+  echo "      in CI, pass KOTLIN_CP_FILE (see :app:printKotlinCompilerClasspath) so jars are pinned."
+  exit 0
+fi
 
 # MemoryStore.kt / MemoryCodec.kt 需要 android.content.Context、android.util.Log 与 org.json
 # 的**编译期签名**：宿主机 JVM 没有这些类，所以借 SDK 里的 android.jar 当编译 classpath。
@@ -194,7 +200,24 @@ else
   sep=":"; win() { echo "$1"; }
 fi
 
-COMPILER_CP="$(win "$KC")$sep$(win "$STD")$sep$(win "$REF")$sep$(win "$DM")$sep$(win "$TROVE")$sep$(win "$ANN")"
+if [ -n "${KOTLIN_CP_FILE:-}" ] && [ -r "$KOTLIN_CP_FILE" ]; then
+  # Use every jar Gradle resolved: Kotlin 2.x compiler-embeddable needs its own
+  # transitive deps (kotlinx-coroutines, daemon, stdlib, annotations, ...), and
+  # trove4j is no longer part of that classpath.
+  KCP_ALL=""
+  while IFS= read -r p; do
+    p="${p%$'\r'}"
+    [ -n "$p" ] || continue
+    KCP_ALL="${KCP_ALL:+${KCP_ALL}$sep}$p"
+  done < "$KOTLIN_CP_FILE"
+  if [ -n "${KCP_ALL:-}" ]; then
+    COMPILER_CP="$KCP_ALL"
+  else
+    COMPILER_CP="$(win "$KC")$sep$(win "$STD")$sep$(win "$REF")$sep$(win "$DM")$sep$(win "$TROVE")$sep$(win "$ANN")"
+  fi
+else
+  COMPILER_CP="$(win "$KC")$sep$(win "$STD")$sep$(win "$REF")$sep$(win "$DM")$sep$(win "$TROVE")$sep$(win "$ANN")"
+fi
 
 # 额外入口的真实路径（win() 已定义，这里才能算）
 # 用数组：路径里有空格（E:Deepeek harness），未加引号的变量会被拆成两个参数

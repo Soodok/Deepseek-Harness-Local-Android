@@ -8,7 +8,7 @@ import java.util.UUID
 class NativeWorkspacePaths(private val privateRoot: File) {
     fun listPrivate(path: String = privateRoot.path): List<File> {
         val dir = privateDirectory(path, probe = false)
-        val files = dir.listFiles() ?: error("应用私有目录无法列出")
+        val files = dir.listFiles() ?: error("Could not list the app-private directory")
         return files.filter { candidate ->
             runCatching { privateDirectory(candidate.path, probe = false) }.isSuccess
         }.sortedBy { it.name.lowercase() }
@@ -20,7 +20,7 @@ class NativeWorkspacePaths(private val privateRoot: File) {
     fun validateRegistered(path: String, hasSharedRecord: Boolean, sharedUri: String?,
         validateShared: (String, String) -> Unit): Boolean {
         if (hasSharedRecord) {
-            require(!sharedUri.isNullOrBlank()) { "系统目录授权记录已失效，请重新选择" }
+            require(!sharedUri.isNullOrBlank()) { "The system directory grant record is no longer valid. Select it again." }
             validateShared(path, sharedUri)
         } else if (isPrivateWorkspacePath(path)) {
             selectPrivate(path)
@@ -38,26 +38,26 @@ class NativeWorkspacePaths(private val privateRoot: File) {
     fun createPrivate(parentPath: String, name: String): File {
         require(name.isNotBlank() && name.trim() == name && name.length <= 128 &&
             name != "." && name != ".." && name.none { it == '/' || it == '\\' || it.code < 32 || it.code == 127 }) {
-            "请输入有效的文件夹名称，不能包含路径分隔符"
+            "Enter a valid folder name without path separators"
         }
         val parent = privateDirectory(parentPath, probe = true)
         val target = File(parent, name)
-        require(!Files.exists(target.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) { "同名文件夹已存在" }
-        check(target.mkdir()) { "无法新建应用私有文件夹" }
+        require(!Files.exists(target.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) { "A folder with the same name already exists" }
+        check(target.mkdir()) { "Could not create the app-private folder" }
         return privateDirectory(target.path, probe = true)
     }
 
     private fun privateDirectory(path: String, probe: Boolean): File {
         require(path.isNotBlank() && File(path).isAbsolute && path.none { it.code < 32 || it.code == 127 }) {
-            "目录必须是可访问的绝对文件路径"
+            "The directory must be an accessible absolute file path"
         }
-        check(!Files.isSymbolicLink(privateRoot.toPath())) { "应用私有工作区根目录不能是符号链接" }
+        check(!Files.isSymbolicLink(privateRoot.toPath())) { "The app-private workspace root cannot be a symbolic link" }
         val base = privateRoot.canonicalFile
         val raw = File(path).absoluteFile.toPath().normalize().toFile()
-        require(inside(base, raw) && !symlinkBelow(base, raw)) { "目录不在应用私有工作区内" }
+        require(inside(base, raw) && !symlinkBelow(base, raw)) { "The directory is outside the app-private workspace" }
         val dir = raw.canonicalFile
-        require(inside(base, dir) && dir.isDirectory) { "所选应用私有目录不存在或不可达" }
-        check(dir.list() != null && (!probe || isDirUsable(dir))) { "所选应用私有目录无法读写" }
+        require(inside(base, dir) && dir.isDirectory) { "The selected app-private directory does not exist or is unreachable" }
+        check(dir.list() != null && (!probe || isDirUsable(dir))) { "The selected app-private directory is not readable/writable" }
         return dir
     }
 
@@ -65,20 +65,20 @@ class NativeWorkspacePaths(private val privateRoot: File) {
         /** DocumentsContract tree IDs are decoded by Android before this method. */
         fun sharedDirectory(authority: String, documentId: String, storageRoot: File): File {
             require(authority == "com.android.externalstorage.documents") {
-                "此文件提供方只有 URI，当前引擎不能直接访问；请选择手机内部共享存储"
+                "This document provider exposes only a URI and cannot be accessed directly by the engine. Choose phone internal shared storage."
             }
-            require(documentId.startsWith("primary:")) { "当前引擎不能确认此存储卷的真实文件路径" }
+            require(documentId.startsWith("primary:")) { "The engine cannot resolve the real file path of this storage volume" }
             val relative = documentId.removePrefix("primary:")
             val parts = relative.split('/')
             require(relative.isNotEmpty() && parts.none { it.isEmpty() || it == "." || it == ".." ||
-                it.any { c -> c == '\\' || c.code < 32 || c.code == 127 } }) { "共享目录标识无效" }
-            require(parts.first().lowercase() != "android") { "不能使用其他应用的 Android 沙箱目录" }
+                it.any { c -> c == '\\' || c.code < 32 || c.code == 127 } }) { "Invalid shared directory document ID" }
+            require(parts.first().lowercase() != "android") { "Cannot use another app's Android sandbox directory" }
             val base = storageRoot.canonicalFile
             val raw = File(base, relative)
-            require(inside(base, raw) && !symlinkBelow(base, raw)) { "共享目录越过存储边界" }
+            require(inside(base, raw) && !symlinkBelow(base, raw)) { "Shared directory escapes the storage boundary" }
             val dir = raw.canonicalFile
-            require(inside(base, dir) && dir.isDirectory) { "所选共享目录不存在或不可达" }
-            check(isDirUsable(dir)) { "系统已授权此 URI，但引擎无法直接读写该目录" }
+            require(inside(base, dir) && dir.isDirectory) { "The selected shared directory does not exist or is unreachable" }
+            check(isDirUsable(dir)) { "The system granted this URI, but the engine cannot directly read/write the directory" }
             return dir
         }
 
@@ -90,7 +90,7 @@ class NativeWorkspacePaths(private val privateRoot: File) {
                 check(probe.readBytes().contentEquals(byteArrayOf(68, 83, 72)))
                 check(dir.list()?.contains(probe.name) == true)
             } finally {
-                check(!probe.exists() || probe.delete()) { "工作区探针清理失败" }
+                check(!probe.exists() || probe.delete()) { "Could not clean up the workspace probe file" }
             }
             true
         }.getOrDefault(false)
@@ -120,13 +120,13 @@ internal class NativeWorkspaceSelections {
     private var closed = false
 
     @Synchronized fun begin(): Long {
-        check(!closed) { "目录选择已关闭" }
+        check(!closed) { "Directory selection is closed" }
         selected = null
         return ++ticket
     }
 
     @Synchronized fun select(request: Long, choice: Choice): Choice {
-        check(!closed && request == ticket) { "目录选择已变化，请重新选择" }
+        check(!closed && request == ticket) { "Directory selection changed. Select again." }
         selected = choice
         return choice
     }
@@ -140,7 +140,7 @@ internal class NativeWorkspaceSelections {
     @Synchronized fun commit(choice: Choice, isCurrent: () -> Boolean,
         write: (() -> Unit) -> Unit, rollback: () -> Unit) {
         fun guard() {
-            check(!closed && selected === choice && isCurrent()) { "本机引擎或目录选择已变化，请重新选择" }
+            check(!closed && selected === choice && isCurrent()) { "The local engine or directory selection changed. Select again." }
         }
         guard()
         try {

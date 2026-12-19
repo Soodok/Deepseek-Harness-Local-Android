@@ -83,7 +83,7 @@ class NativePetSettings(private val activity: NativeChatActivity) {
             "petSetSize" -> reply(result) {
                 val size = number(call, "sizeDp")
                 if (size !in PetPrefs.MIN_SIZE_DP.toLong()..PetPrefs.MAX_SIZE_DP.toLong()) {
-                    fail("invalid", "桌宠大小超出范围")
+                    fail("invalid", "Pet size is out of range")
                 }
                 PetPrefs.setSizeDp(activity, size.toInt())
                 PetOverlayService.reload(activity)
@@ -94,7 +94,7 @@ class NativePetSettings(private val activity: NativeChatActivity) {
                 true
             }
             "petShowTestBubble" -> reply(result) {
-                if (!PetOverlayService.isRunning()) fail("not-running", "桌宠当前没有运行")
+                if (!PetOverlayService.isRunning()) fail("not-running", "The desktop pet is not running")
                 PetOverlayService.showTestBubble(activity.getString(R.string.pet_test_bubble_text))
                 true
             }
@@ -111,7 +111,7 @@ class NativePetSettings(private val activity: NativeChatActivity) {
             "petDownloadPack" -> reply(result) { downloadPack(call) }
             "petCancelDownload" -> reply(result) {
                 if (PetPackDownloadBus.state.value.phase != PetPackPhase.DOWNLOADING) {
-                    fail("not-downloading", "当前没有可取消的下载")
+                    fail("not-downloading", "There is no download to cancel")
                 }
                 PetPackDownloadBus.requestCancel()
                 true
@@ -132,7 +132,7 @@ class NativePetSettings(private val activity: NativeChatActivity) {
                 requireConfirmation(call)
                 io {
                     PetLines.resetAll(activity)
-                    if (PetLines.dir(activity).exists()) fail("lines", "未能恢复全部内置台词")
+                    if (PetLines.dir(activity).exists()) fail("lines", "Could not restore all built-in lines")
                 }
                 true
             }
@@ -209,7 +209,7 @@ class NativePetSettings(private val activity: NativeChatActivity) {
             PetOverlayService.stop(activity)
         } else {
             if (!io { PetPluginDetector.canEnable(activity) }) {
-                fail("gate", "请检查悬浮窗权限、桥插件和动画包是否就绪")
+                fail("gate", "Check that overlay permission, the bridge plugin and an animation pack are ready")
             }
             if (!PetOverlayService.isRunning()) {
                 val wasEnabled = PetPrefs.enabled(activity)
@@ -218,7 +218,7 @@ class NativePetSettings(private val activity: NativeChatActivity) {
                     PetOverlayService.start(activity)
                 } catch (error: Exception) {
                     PetPrefs.setEnabled(activity, wasEnabled)
-                    fail("start", "无法启动桌宠")
+                    fail("start", "Could not start the desktop pet")
                 }
             } else {
                 PetPrefs.setEnabled(activity, true)
@@ -241,13 +241,13 @@ class NativePetSettings(private val activity: NativeChatActivity) {
         importProgress != null || PetPackDownloadBus.state.value.running
 
     private fun requirePackIdle() {
-        if (packBusy()) fail("busy", "请等待当前动画包任务结束")
+        if (packBusy()) fail("busy", "Wait for the current animation pack task to finish")
     }
 
     private fun installedPack(call: MethodCall): String {
         val id = text(call, "id")
         if (PetPrefs.safeId(id) != id || !PetPrefs.hasPack(activity, id)) {
-            fail("pack", "动画包不存在")
+            fail("pack", "Animation pack does not exist")
         }
         return id
     }
@@ -259,9 +259,9 @@ class NativePetSettings(private val activity: NativeChatActivity) {
         val installedAt = number(call, "installedAt")
         io {
             if (PetPrefs.packDir(activity, id).lastModified() != installedAt) {
-                fail("pack-changed", "动画包已变化，请刷新后重新确认")
+                fail("pack-changed", "The animation pack changed. Refresh and confirm again.")
             }
-            if (!PetPrefs.removePack(activity, id)) fail("delete", "无法删除动画包")
+            if (!PetPrefs.removePack(activity, id)) fail("delete", "Could not delete the animation pack")
         }
         if (PetPrefs.packId(activity) == null) PetOverlayService.stop(activity)
         else PetOverlayService.reload(activity)
@@ -275,7 +275,7 @@ class NativePetSettings(private val activity: NativeChatActivity) {
             if (parsed?.host.isNullOrBlank() ||
                 parsed?.scheme?.lowercase() !in listOf("http", "https") ||
                 parsed?.rawUserInfo != null
-            ) fail("index", "请输入有效的 HTTP 或 HTTPS 索引地址")
+            ) fail("index", "Enter a valid HTTP or HTTPS index URL")
         }
         PetPrefs.setPackIndexUrl(activity, url)
         remotePacks = emptyMap()
@@ -285,21 +285,21 @@ class NativePetSettings(private val activity: NativeChatActivity) {
     private fun fetchPacks(result: MethodChannel.Result) = reply(result) {
         val url = PetPrefs.packIndexUrl(activity)
         val index = io { PetPackIndexClient.fetch(activity, url) }
-        if (url != PetPrefs.packIndexUrl(activity)) fail("index", "索引地址已变化，请重新加载")
+        if (url != PetPrefs.packIndexUrl(activity)) fail("index", "The index URL changed. Reload.")
         remotePacks = index.packs.associateBy { it.id }
         index.packs.map(::remotePackMap)
     }
 
     private fun downloadPack(call: MethodCall): Boolean {
         requirePackIdle()
-        val pack = remotePacks[text(call, "id")] ?: fail("index", "动画包索引已过期，请重新加载")
-        if (!PetPackDownloadService.start(activity, pack)) fail("busy", "已有动画包任务在运行")
+        val pack = remotePacks[text(call, "id")] ?: fail("index", "The animation pack index expired. Reload.")
+        if (!PetPackDownloadService.start(activity, pack)) fail("busy", "Another animation pack task is already running")
         return true
     }
 
     private fun openPackPicker(result: MethodChannel.Result) {
         if (packBusy()) {
-            result.error("pet/busy", "请等待当前动画包任务结束", null)
+            result.error("pet/busy", "Wait for the current animation pack task to finish", null)
             return
         }
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -314,7 +314,7 @@ class NativePetSettings(private val activity: NativeChatActivity) {
 
     private fun importPack(uri: Uri, result: MethodChannel.Result) {
         if (packBusy()) {
-            result.error("pet/busy", "请等待当前动画包任务结束", null)
+            result.error("pet/busy", "Wait for the current animation pack task to finish", null)
             return
         }
         importProgress = 0
@@ -350,7 +350,7 @@ class NativePetSettings(private val activity: NativeChatActivity) {
         PetPackErrors.NO_SPACE -> activity.getString(R.string.pet_pack_err_no_space)
         PetPackErrors.BUSY -> activity.getString(R.string.pet_pack_err_busy)
         PetPackErrors.ENCRYPTED -> activity.getString(R.string.pet_pack_err_encrypted)
-        else -> "无法导入动画包"
+        else -> "Could not import the animation pack"
     }
 
     private fun exportLines(result: MethodChannel.Result) {
@@ -363,7 +363,7 @@ class NativePetSettings(private val activity: NativeChatActivity) {
 
     private fun importLines(call: MethodCall, result: MethodChannel.Result) {
         if (call.argument<Any?>("confirmed") != true) {
-            result.error("pet/confirmation", "导入台词库需要确认", null)
+            result.error("pet/confirmation", "Confirmation is required to import the lines library", null)
             return
         }
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -379,20 +379,20 @@ class NativePetSettings(private val activity: NativeChatActivity) {
             while (true) {
                 val count = input.read(buffer)
                 if (count < 0) break
-                if (output.size() + count > MAX_LINES_BYTES) fail("lines", "台词文件超过 1 MB")
+                if (output.size() + count > MAX_LINES_BYTES) fail("lines", "The lines file exceeds 1 MB")
                 output.write(buffer, 0, count)
             }
             output.toString(Charsets.UTF_8.name())
-        } ?: fail("lines", "无法读取台词文件")
+        } ?: fail("lines", "Could not read the lines file")
         val saved = PetLines.importJson(activity, text)
-        if (saved == 0) fail("lines", "文件中没有可导入的台词分类")
+        if (saved == 0) fail("lines", "The file contains no importable line categories")
         return saved
     }
 
     private fun exportLinesTo(uri: Uri): Boolean {
         val bytes = PetLines.exportJson(activity).toByteArray(Charsets.UTF_8)
         activity.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
-            ?: fail("lines", "无法写入台词文件")
+            ?: fail("lines", "Could not write the lines file")
         return true
     }
 
@@ -415,8 +415,8 @@ class NativePetSettings(private val activity: NativeChatActivity) {
     private fun saveLines(call: MethodCall): Map<String, Any?> {
         val id = validCategory(call)
         val value = text(call, "text")
-        if (value.isBlank()) fail("lines", "请填写至少一句台词，或使用恢复内置台词")
-        if (value.toByteArray(Charsets.UTF_8).size > MAX_LINES_BYTES) fail("lines", "台词超过 1 MB")
+        if (value.isBlank()) fail("lines", "Enter at least one line, or restore the built-in lines")
+        if (value.toByteArray(Charsets.UTF_8).size > MAX_LINES_BYTES) fail("lines", "Lines exceed 1 MB")
         PetLines.save(activity, id, value.lines())
         return lineMap(id)
     }
@@ -424,16 +424,16 @@ class NativePetSettings(private val activity: NativeChatActivity) {
     private fun resetLines(call: MethodCall): Map<String, Any?> {
         requireConfirmation(call)
         val id = validCategory(call)
-        if (hasOverride(id) && !PetLines.resetCategory(activity, id)) fail("lines", "未能恢复内置台词")
+        if (hasOverride(id) && !PetLines.resetCategory(activity, id)) fail("lines", "Could not restore the built-in lines")
         return lineMap(id)
     }
 
     private fun validCategory(call: MethodCall): String =
         text(call, "id").takeIf { id -> PetLines.CATEGORIES.any { it.id == id } }
-            ?: fail("invalid", "未知的台词分类")
+            ?: fail("invalid", "Unknown line category")
 
     private fun requireConfirmation(call: MethodCall) {
-        if (call.argument<Any?>("confirmed") != true) fail("confirmation", "请先确认操作")
+        if (call.argument<Any?>("confirmed") != true) fail("confirmation", "Confirmation is required")
     }
 
     private fun launchPicker(
@@ -442,7 +442,7 @@ class NativePetSettings(private val activity: NativeChatActivity) {
         intent: Intent,
     ) {
         if (pendingPicker != null) {
-            result.error("pet/picker-busy", "已有文件选择操作在进行", null)
+            result.error("pet/picker-busy", "Another file picker is already open", null)
             return
         }
         pendingPicker = PendingPicker(picker, result)
@@ -450,7 +450,7 @@ class NativePetSettings(private val activity: NativeChatActivity) {
             activity.startActivityForResult(intent, picker.code)
         } catch (error: Exception) {
             pendingPicker = null
-            result.error("pet/picker", "无法打开系统文件选择器", null)
+            result.error("pet/picker", "Could not open the system file picker", null)
         }
     }
 
@@ -464,7 +464,7 @@ class NativePetSettings(private val activity: NativeChatActivity) {
                 result.error("pet/${error.code}", error.message, null)
             } catch (error: Exception) {
                 android.util.Log.w("NativePetSettings", "Pet settings operation failed", error)
-                result.error("pet/io", "桌宠设置操作失败，请重试", null)
+                result.error("pet/io", "Pet settings operation failed. Try again.", null)
             }
         }
     }
