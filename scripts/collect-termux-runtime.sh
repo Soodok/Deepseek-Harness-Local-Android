@@ -139,7 +139,7 @@ rm -rf "$ROOT/data"
 # 新增包均无原生依赖（唯一 .wasm 是 libreoffice-kit-wasm 的 soffice.wasm，
 # 由 make-lite-runtime.py 在 lite 包里剥掉），node-pty/koffi 打桩路径不变。
 # 0.3.0 moved guarded creates to dsh-util-file-operations and changed the Messages request iterator.
-DSH_VERSION="${DSH_VERSION:-0.3.0-rc.2}"
+DSH_VERSION="${DSH_VERSION:-0.3.0-rc.4}"
 mkdir -p "$WORK/bundle" && cd "$WORK/bundle"
 printf '{"name":"dsh-runtime","private":true,"dependencies":{"@deepseek-ai/dsh":"%s"}}' \
   "$DSH_VERSION" > package.json
@@ -233,16 +233,6 @@ if command -v python3 >/dev/null 2>&1; then
   # 因此用 WARN 而不是 fail-fast —— 打不上也不会让故障更严重。
   python3 "$SCRIPTS_DIR/patch-client-modules-diagnostics.py" \
     || echo "WARN: client-modules 诊断补丁失败（白屏排障信息仍缺）"
-# [dsh-client-connection] 同源栅栏的 Android/Gecko 窄化（2026-12-14）。
-# 0.3 的 isTrustedApiRequest() 见 sec-fetch-site=cross-site 直接 403；系统 WebView
-# 的 loadUrl 标 none 没事，GeckoView 的 loadUri 恒标 cross-site，内核版首页因此
-# 拿到纯文本 forbidden。只要请求带 cookie 就放行到签名校验（外站 cross-site 请求
-# 拿不到 SameSite=Strict cookie，仍在同一行被拒）。锚点逐字相同且只出现一次。
-python3 "$SCRIPTS_DIR/patch-client-connection-trust.py" "$ROOT" || {
-  echo "错误：client-connection 同源栅栏补丁失败" >&2
-  exit 1
-}
-
 fi
 
 # [koffi] FFI 库：仅 glibc/x64 预编译。真实消费方只有 dsh-subprocess-local 的
