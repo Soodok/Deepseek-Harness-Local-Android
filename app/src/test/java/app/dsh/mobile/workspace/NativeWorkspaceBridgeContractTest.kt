@@ -42,7 +42,7 @@ class NativeWorkspaceBridgeContractTest {
         assertTrue(bridge.contains("validateRegisteredWorkspaceDirectory"))
         assertTrue(bridge.contains("getSharedPreferences"))
         assertTrue(bridge.contains("checkUriPermission"))
-        assertTrue(bridge.contains("权限中心手动配置"))
+        assertTrue(bridge.contains("Grant storage permission in Permissions"))
     }
 
     @Test fun mainThreadDeliveryRejectsStaleScopeBeforeCompletingASelection() {

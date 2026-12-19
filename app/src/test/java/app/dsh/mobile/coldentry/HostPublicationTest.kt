@@ -38,8 +38,8 @@ class HostPublicationTest {
         val src=File("src/main/java/app/dsh/mobile/engine/EngineSupervisor.kt").readText()
         val spawn=src.substringAfter("val proc = withContext(Dispatchers.IO) { spawnEngine(bootId) }")
         assertTrue(spawn.contains("entryBootId == bootId"))
-        assertTrue(spawn.contains("State.SafeMode(EngineConfig.DEFAULT_PORT, tokenUrl, notice, degradedNow, bootId)"))
-        assertTrue(spawn.contains("State.Healthy(EngineConfig.DEFAULT_PORT, tokenUrl, notice, degradedNow, bootId)"))
+        assertTrue(spawn.contains("State.SafeMode(LocalPorts.web, tokenUrl, notice, degradedNow, bootId)"))
+        assertTrue(spawn.contains("State.Healthy(LocalPorts.web, tokenUrl, notice, degradedNow, bootId)"))
         for(anchor in listOf("fun stop(graceMs:","fun stopForMaintenance(")) {
             val stop=src.substringAfter(anchor).substringBefore("fun ")
             assertTrue(stop.indexOf("entryBootId = null") in 0 until stop.indexOf("proc?.stop(").takeIf { it>=0 }.let { it?:stop.indexOf("proc.stop(") })
