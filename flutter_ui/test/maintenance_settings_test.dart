@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 void main() {
   const channel = MethodChannel('app.dsh.mobile/native_chat');
   final calls = <MethodCall>[];
+  late Map<String, Object> backupResult;
   final messenger =
       TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
 
@@ -28,6 +29,7 @@ void main() {
 
   setUp(() {
     calls.clear();
+    backupResult = {'status': 'cancelled'};
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
       return switch (call.method) {
@@ -40,7 +42,7 @@ void main() {
           'chatImportAvailable': true,
           'workspacePath': '/app/workspaces',
         },
-        'backupPick' => {'status': 'cancelled'},
+        'backupPick' => backupResult,
         'aboutInfo' => aboutInfo,
         'updateSnapshot' => <String, Object>{},
         'aboutSetReportDisabled' => true,
@@ -68,6 +70,27 @@ void main() {
     expect(calls.last.arguments, {'action': 'import'});
     expect(find.text('已取消选择'), findsOneWidget);
     expect(find.text('重启引擎'), findsNothing);
+  });
+
+  testWidgets('registry-only import reports changes and refreshes settings', (
+    tester,
+  ) async {
+    backupResult = {
+      'status': 'done',
+      'sessions': 0,
+      'workspaces': 0,
+      'kept': 3,
+      'registryChanged': true,
+      'skipped': 2,
+    };
+    await tester.pumpWidget(const MaterialApp(home: BackupSettingsPage()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导入备份'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('保留 3 个现有文件'), findsOneWidget);
+    expect(find.textContaining('已更新工作区分组'), findsOneWidget);
+    expect(find.textContaining('已跳过 2 个不支持的条目'), findsOneWidget);
+    expect(calls.where((call) => call.method == 'backupInfo'), hasLength(2));
   });
 
   testWidgets('about page saves privacy switch to the host', (tester) async {

@@ -290,7 +290,8 @@ internal class NativeMaintenanceSettings(private val activity: NativeChatActivit
             }
             val summary = withEngineStopped { DataExport.import(activity, temp, ::updateProgress) }
             return mapOf("status" to "done", "sessions" to summary.sessionFiles, "workspaces" to summary.workspaceFiles,
-                "kept" to summary.overwritten, "preferences" to summary.preferenceCount)
+                "kept" to summary.overwritten, "preferences" to summary.preferenceCount,
+                "registryChanged" to summary.registryChanged, "skipped" to summary.skipped.size)
         } finally {
             temp.delete()
         }

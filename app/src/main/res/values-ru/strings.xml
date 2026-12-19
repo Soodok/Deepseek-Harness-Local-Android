@@ -188,7 +188,9 @@
     <string name="import_err_encrypted">Зашифрованные архивы не поддерживаются. Распакуйте копию и упакуйте заново без пароля.</string>
     <string name="import_preparing">Чтение резервной копии…</string>
     <string name="import_progress">Восстановление %1$d / %2$d файлов…</string>
-    <string name="import_done">Восстановлено %1$d сеансов, %2$d файлов рабочей области (сохранено существующих: %3$d)</string>
+    <string name="import_done">Восстановлено файлов диалогов: %1$d, файлов рабочей области: %2$d (сохранено существующих файлов: %3$d)</string>
+    <string name="import_skipped">Пропущено записей с небезопасными или неподдерживаемыми путями: %1$d.</string>
+    <string name="import_registry_changed">Список рабочих областей обновлён. Перезапустите движок, чтобы применить изменения.</string>
     <string name="import_failed">Ошибка импорта: %1$s</string>
     <string name="import_done_title">Восстановление завершено</string>
     <string name="import_done_body">Восстановлено файлов: %1$d. Перезапустите движок, чтобы они появились в списке сеансов.</string>

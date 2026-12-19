@@ -811,7 +811,9 @@
     <string name="import_err_encrypted">Arquivos compactados criptografados não são aceitos. Extraia o backup e compacte-o novamente sem senha.</string>
     <string name="import_preparing">Lendo backup…</string>
     <string name="import_progress">Restaurando %1$d / %2$d arquivos…</string>
-    <string name="import_done">%1$d conversas e %2$d arquivos de espaço de trabalho restaurados (%3$d existentes mantidos)</string>
+    <string name="import_done">%1$d arquivos de conversa e %2$d arquivos do espaço de trabalho restaurados (%3$d arquivos existentes mantidos)</string>
+    <string name="import_skipped">%1$d itens ignorados por terem caminhos inseguros ou sem suporte.</string>
+    <string name="import_registry_changed">A lista de espaços de trabalho foi atualizada. Reinicie o motor para aplicar as alterações.</string>
     <string name="import_failed">Falha na importação: %1$s</string>
     <string name="import_done_title">Restauração concluída</string>
     <string name="import_done_body">%1$d arquivo(s) restaurado(s). Reinicie o motor para que apareçam na lista de conversas.</string>

@@ -28,30 +28,36 @@ def check(name, ok, detail=""):
 
 
 src = io.open(SRC, encoding="utf-8").read()
+paths = io.open(os.path.join(os.path.dirname(SRC), "BackupLayout.kt"), encoding="utf-8").read()
+merge = io.open(os.path.join(os.path.dirname(SRC), "WorkspaceRegistryMerge.kt"), encoding="utf-8").read()
 
 print("=== 1. 实现存在性 ===")
 check("有 import 方法", "fun import(" in src)
 check("有 ImportSummary", "data class ImportSummary" in src)
 check("有 ImportException", "class ImportException" in src)
-check("有 resolveInside（zip-slip 防护）", "private fun resolveInside(" in src)
-check("有注册表合并", "private fun mergeRegistry(" in src)
+check("有 resolveInside（zip-slip 防护）", "fun resolveInside(" in paths and src.count("layout.resolveInside(") >= 2)
+check("有注册表合并", "WorkspaceRegistryMerge.merge(" in src)
 check("入口数上限", "MAX_ENTRIES" in src)
 check("单条目上限", "MAX_ENTRY_BYTES" in src)
 check("总量上限", "MAX_TOTAL_BYTES" in src)
 
 print("\n=== 2. 安全判定 ===")
-check("拒绝 .. 穿越", 'it == ".."' in src)
-check("拒绝 Windows 盘符", 'Regex("^[A-Za-z]:")' in src)
-check("拒绝 NUL 字节", "\\u0000" in src)
-check("canonicalPath 前缀校验", "startsWith(home.canonicalPath" in src)
+check("拒绝 .. 穿越", 'part == ".."' in paths)
+check("拒绝 Windows 盘符", 'Regex("^[A-Za-z]:")' in paths and 'drive.containsMatchIn(relative)' in paths)
+check("拒绝 NUL 字节", "\\u0000" in paths)
+check("只接受应用管理的外置根", "externalRoots.none { File(it, name) == target }" in paths)
+check("子路径逐层拒绝软链并核对真实路径", "Files.isSymbolicLink(dest.toPath())" in paths
+      and "it.canonicalFile == it" in paths)
 check("路径白名单（sessions/workspaces）",
-      '"sessions/"' in src and '"workspaces/"' in src)
-check("非白名单条目被跳过（profiles/engine 不写入）", "allowedRoots.none" in src)
+      '"sessions/"' in paths and '"workspaces/"' in paths)
+check("非白名单条目被跳过（profiles/engine 不写入）", "else -> return null" in paths and "dest == null -> skipped" in src)
 
 print("\n=== 3. 合并语义（不覆盖现有数据） ===")
 check("目标已存在则跳过并计数", "if (dest.exists()) { overwritten++; continue }" in src)
-check("注册表按并集合并（追加新 id）", "if (it !in list) list.add(it)" in src)
-check("注册表遇到内容相同不覆盖局部条目", "if (!local.has(k)) local.put(k, inc.get(k))" in src)
+check("按本地优先顺序合并工作区", "listOfNotNull(localText, backupText)" in merge
+      and "if (order.add(id)) workspaces.put(" in merge)
+check("补齐同 ID 缺失会话，不重复认领", "if (claimed.add(session)) destination.put(session)" in merge)
+check("登记预检先于文件写入", 0 < src.find("WorkspaceRegistryMerge.merge(") < src.find("Files.newOutputStream("))
 check("先全量校验后写入（先校验注释 + 两段循环）",
       "全量校验" in src and "写入（合并式" in src)
 
@@ -62,12 +68,14 @@ def resolve_inside(home: str, name: str):
     """复刻 Kotlin resolveInside 的判定（POSIX 语义）。"""
     if name.startswith("/") or name.startswith("\\"):
         return None
-    n = name.lstrip("/")
+    n = name.replace(chr(92), "/")
     if not n or "\x00" in n:
         return None
     if re.match(r"^[A-Za-z]:", n):
         return None
-    if any(p == ".." for p in n.split("/")):
+    if any(p in ("", ".", "..") for p in n.split("/")):
+        return None
+    if re.match(r"^[A-Za-z]:", n.partition("/")[2]):
         return None
     dest = os.path.normpath(os.path.join(home, n))
     home_c = os.path.normpath(home)
@@ -88,6 +96,9 @@ CASES = [
     ("C:/Windows/system32/x.dll", False),
     ("sessions/a\x00b", False),
     ("sessions//../../x", False),
+    ("sessions/C:/x", False),
+    (r"workspaces/..\profiles/creds", False),
+    ("workspaces/deepseek-harness/default-workspace/doc.md", True),
     ("sessions/ok/../../../x", False),
 ]
 for name, expect in CASES:

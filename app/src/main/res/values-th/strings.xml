@@ -168,7 +168,9 @@
     <string name="import_err_encrypted">ไม่รองรับไฟล์สำรองที่เข้ารหัส กรุณาแตกไฟล์และสร้างใหม่โดยไม่มีรหัสผ่าน</string>
     <string name="import_preparing">กำลังอ่านข้อมูลสำรอง...</string>
     <string name="import_progress">กำลังกู้คืนไฟล์ %1$d / %2$d...</string>
-    <string name="import_done">กู้คืนการสนทนา %1$d ไฟล์พื้นที่ทำงาน %2$d (%3$d เก็บไว้อยู่แล้ว)</string>
+    <string name="import_done">กู้คืนไฟล์การสนทนา %1$d ไฟล์ และไฟล์พื้นที่ทำงาน %2$d ไฟล์ (เก็บไฟล์เดิมไว้ %3$d ไฟล์)</string>
+    <string name="import_skipped">ข้าม %1$d รายการเนื่องจากเส้นทางไม่ปลอดภัยหรือไม่รองรับ</string>
+    <string name="import_registry_changed">อัปเดตรายการพื้นที่ทำงานแล้ว โปรดรีสตาร์ทเอนจินเพื่อใช้การเปลี่ยนแปลง</string>
     <string name="import_failed">การนำเข้าล้มเหลว: %1$s</string>
     <string name="import_done_title">คืนค่าเสร็จสมบูรณ์</string>
     <string name="import_done_body">เรียกคืนไฟล์ %1$d แล้ว</string>
