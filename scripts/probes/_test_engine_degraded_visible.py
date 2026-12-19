@@ -169,9 +169,16 @@ def main():
         ok("degraded.affected.size" in b and "degraded_plugins_body" in b
            and "missingServices.ifEmpty { failedEntries }" in sup,
            "[C5b] plugin-only failures do not report zero missing capabilities")
-        ok("MaintenanceActivity" in b,
-           "[C6] offers a way to act on it (maintenance center)")
-        ok("AlertDialog" in b,
+        # 2026-12-18 源码改用 DshDialog + NativeChatActivity.settingsIntent(...)
+        # 统一玻璃弹窗与设置二级页；旧断言盯 MaintenanceActivity / AlertDialog 已过期，
+        # 但「有行动入口」「说清哪里坏了」两个语义不变：必须仍指到 diagnostics 页，
+        # 仍展示 degraded_title + degraded_body/plugins_body 文案。
+        ok(("settingsIntent" in b and "\"diagnostics\"" in b)
+           or "MaintenanceActivity" in b,
+           "[C6] offers a way to act on it (diagnostics settings entry)")
+        ok(("DshDialog" in b or "AlertDialog" in b)
+           and "degraded_title" in b
+           and ("degraded_body" in b or "degraded_plugins_body" in b),
            "[C7] explains what is wrong, not just a status word")
     ok("lastDegradedKey" in main,
        "[C8] the dedup key is a field (survives recomposition)")
