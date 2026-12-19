@@ -77,7 +77,10 @@ check(
     "容器分组只列真正装好的形态（按 flavor，不按 family）",
     "usableCatalog" in ov_code and "flavorPackagesReady" in ov_code,
 )
-check("没有可用的 Linux 时给下载入口", "LinuxActivity" in ov_code)
+# 2026-12-18 下载入口改用统一设置导航 NativeChatActivity.settingsIntent(act, "containers")
+#（Flutter 侧容器设置页承接），不再直启 LinuxActivity。
+check("没有可用的 Linux 时给下载入口",
+      "LinuxActivity" in ov_code or 'settingsIntent(act, "containers")' in ov_code)
 check(
     "选完用弹窗问是否立刻重启",
     "R.string.run_mode_restart_q" in ov_code and "supervisor.restart()" in ov_code,

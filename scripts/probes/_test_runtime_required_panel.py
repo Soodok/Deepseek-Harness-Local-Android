@@ -65,9 +65,11 @@ main_src = read(MAIN)
 layout = read(LAYOUT)
 
 # ── 1. 判重（不再弹两次） ────────────────────────────────────────────
+# 2026-12-18 改用统一玻璃弹窗 DshDialog（android.app.Dialog 引用，不再是 AlertDialog），
+# 判重/不可取消语义不变。
 check(
     "holds a runtime setup dialog reference",
-    "private var runtimeSetupDialog: AlertDialog?" in main_src,
+    re.search(r"private var runtimeSetupDialog:\s*(android\.app\.)?(Alert)?Dialog\?", main_src) is not None,
 )
 check(
     "bails out when the dialog is already showing",
@@ -84,10 +86,15 @@ check(
 )
 
 # ── 2. 不可取消、无负面出口 ─────────────────────────────────────────
-check("dialog is not cancelable", ".setCancelable(false)" in main_src)
+# DshDialog 统一处理：链式 .cancelable(false) 在 create() 里同时 setCancelable(false)
+# 与 setCanceledOnTouchOutside(false)（见 DshDialog.kt create()）。
+check("dialog is not cancelable",
+      ".setCancelable(false)" in main_src
+      or (".cancelable(false)" in main_src and "setCancelable(cancelable)" in read(os.path.join(ROOT, "app/src/main/java/app/dsh/mobile/ui/DshDialog.kt"))))
 check(
     "dialog ignores outside taps",
-    "setCanceledOnTouchOutside(false)" in main_src,
+    "setCanceledOnTouchOutside(false)" in main_src
+    or (".cancelable(false)" in main_src and "setCanceledOnTouchOutside(cancelable)" in read(os.path.join(ROOT, "app/src/main/java/app/dsh/mobile/ui/DshDialog.kt"))),
 )
 check(
     "dialog swallows the back key",
@@ -127,7 +134,8 @@ check("splash uses actual transfer fraction", "install.fraction" in ctrl_src)
 check("splash scales fraction to 10000", "progress * 10000" in ctrl_src and "setProgressCompat" in ctrl_src)
 
 # 代码里的 progress 写入口径必须都是 *10000（不能混 0..1 或 0..100）
-writes = re.findall(r"\.progress\s*=\s*([^\n]+)", main_src)
+# 排除比较表达式（==），只收真正的赋值写入。
+writes = re.findall(r"(?:^|[;}\s])\w+\.progress\s*=\s*([^=\n][^\n]*)", main_src)
 check("there is at least one progress write", len(writes) > 0)
 bad = [w for w in writes if "10000" not in w]
 check("every progress write uses the 0..10000 scale", not bad)

@@ -105,8 +105,10 @@ check("L5b success judged by directory gone, not by command output",
 # 时确认：dpkg -i 的 rc 明文不作判据 + configure 对未解包包返回 0，两者叠加
 # 会让「28 个 deb 一个都没解出来」被判成装成功，进而写下永久成功标记。
 env_apt = envmgr[envmgr.index("private fun installPackagesAptLocked"):]
+# 2026-12-16 签名新增 option 首参（verifyAptInstalled(option, packages)），
+# 语义不变：返回成功前必须活体核对 dpkg 数据库 + configureOk && missing.isEmpty()。
 check("L6a apt install verifies against dpkg database before reporting success",
-      "verifyAptInstalled(packages)" in env_apt
+      "verifyAptInstalled(option, packages)" in env_apt
       and "configureOk && missing.isEmpty()" in env_apt)
 check("L6b verification uses dpkg Status field, not exit code",
       "private fun verifyAptInstalled" in envmgr
