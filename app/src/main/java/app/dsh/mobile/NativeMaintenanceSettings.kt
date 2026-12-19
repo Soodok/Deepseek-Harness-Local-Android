@@ -272,9 +272,7 @@ internal class NativeMaintenanceSettings(private val activity: NativeChatActivit
     }
 
     private fun export(uri: Uri): Map<String, Any> = try {
-        val summary = checkNotNull(activity.contentResolver.openOutputStream(uri)).use { out ->
-            DataExport.export(activity, out, ::updateProgress)
-        }
+        val summary = DataExport.exportDocument(activity, uri, ::updateProgress)
         mapOf("status" to "done", "sessions" to summary.sessionFiles, "workspaces" to summary.workspaceFiles,
             "attachmentFiles" to summary.attachmentFiles, "titleFiles" to summary.titleFiles,
             "registry" to summary.hasRegistry, "preferences" to summary.preferenceCount)

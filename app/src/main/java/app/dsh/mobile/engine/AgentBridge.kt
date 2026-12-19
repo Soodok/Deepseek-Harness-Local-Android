@@ -1700,7 +1700,7 @@ object AgentBridge {
                 .put("hint", "the parent directory must already exist and be writable by the app").toString()
         }
         val summary = runCatching {
-            out.outputStream().buffered().use { stream -> DataExport.export(ctx, stream) }
+            out.outputStream().buffered().use { stream -> DataExport.export(ctx, stream, out) }
         }.getOrElse { e ->
             runCatching { out.delete() }
             return 500 to JSONObject().put("ok", false)

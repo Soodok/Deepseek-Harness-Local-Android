@@ -164,6 +164,59 @@ class WorkspaceBackupTest {
         assertThrows(IOException::class.java) { plan().restore(local, text, sequenceOf(entry)) }
     }
 
+    @Test fun exportInsideGrantedProjectExcludesOnlyTheOutputZip() {
+        val project = storage.resolve("Documents/Project").dir()
+        val layout = BackupLayout(home, storage, null, legacy, BackupWorkspaceGrants(setOf(project.path)))
+        layout.registry.parentFile.mkdirs()
+        layout.registry.writeText(registry("p" to project))
+        val zip = project.resolve("backup.zip")
+        project.resolve("other").dir().resolve(zip.name).writeText("keep me")
+        val summary = zip.outputStream().use {
+            DataExport.exportTo(layout, it, "app", "engine", outputFile = zip)
+        }
+        assertEquals(1, summary.workspaceFiles)
+        ZipFile(zip).use { z ->
+            val copy = z.entries().asSequence().single { it.name.endsWith("/backup.zip") }
+            assertTrue(copy.name.endsWith("/other/backup.zip"))
+            assertEquals("keep me", z.getInputStream(copy).bufferedReader().use { it.readText() })
+        }
+    }
+
+    @Test fun changedWorkspaceDestinationAbortsBeforeRegistryAndTitleWritesAndAllowsRetry() {
+        val layout = BackupLayout(home, storage, null, legacy)
+        val source = native.resolve("source").dir()
+        source.resolve("note").writeText("saved")
+        layout.registry.parentFile.mkdirs()
+        layout.registry.writeText(registry("p" to source))
+        // An unrelated session supplies a real title checkpoint without requiring Node to move a header.
+        layout.sessions.resolve("_no-cwd/s").dir().resolve("session.v4.jsonl").writeText(
+            """{"type":"session","id":"s","version":4,"createdAt":1,"isSeeded":false,"delegationDepth":0}""" + "\n")
+        val title = home.resolve("storages/session_projcache/sessions/s.json")
+        assertTrue(SessionListCache.put(home, "s", """{"version":7,"record":{
+            "identity":{"formatVersion":4,"createdAt":1},"rows":{"title":{"ver":1,"seq":0,"val":"Saved"}}}}"""))
+        val zip = tmp.newFile()
+        assertEquals(1, zip.outputStream().use { DataExport.exportTo(layout, it, "app", "engine") }.titleFiles)
+        assertTrue(title.delete())
+
+        val a = native.resolve("A").dir()
+        val b = native.resolve("B").dir()
+        val latest = registry("p" to b)
+        layout.registry.writeText(registry("p" to a))
+        assertThrows(IOException::class.java) {
+            DataExport.importFrom(layout, zip, onProgress = { done, _ ->
+                if (done == 1) layout.registry.writeText(latest)
+            })
+        }
+        assertEquals(latest, layout.registry.readText())
+        assertFalse(a.resolve("note").exists())
+        assertFalse(b.resolve("note").exists())
+        assertFalse(title.exists())
+        val retry = DataExport.importFrom(layout, zip)
+        assertEquals(b.path, layout.registry.readText().path("p"))
+        assertEquals("saved", b.resolve("note").readText())
+        assertEquals(1, retry.titleFiles)
+    }
+
     @Test fun mixedArchiveRoundTripIncludesAllRootsAndEmptyProjectsOnce() {
         val selected = storage.resolve("Documents/UserProject").dir()
         val privateDir = native.resolve("MyProject").dir()

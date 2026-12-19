@@ -319,16 +319,12 @@ class BackupActivity : ThemedActivity() {
         Thread({
             var lastShown = 0L
             val result = runCatching {
-                val out = contentResolver.openOutputStream(uri)
-                    ?: throw java.io.IOException("cannot open $uri")
-                out.use { stream ->
-                    app.dsh.mobile.engine.DataExport.export(this, stream) { done, total ->
-                        // 节流：最多每 200ms 刷新一次文字，最后一个文件必刷
-                        val now = System.currentTimeMillis()
-                        if (done == total || now - lastShown >= 200) {
-                            lastShown = now
-                            runOnUiThread { exportSub?.text = getString(R.string.export_progress, done, total) }
-                        }
+                app.dsh.mobile.engine.DataExport.exportDocument(this, uri) { done, total ->
+                    // 节流：最多每 200ms 刷新一次文字，最后一个文件必刷
+                    val now = System.currentTimeMillis()
+                    if (done == total || now - lastShown >= 200) {
+                        lastShown = now
+                        runOnUiThread { exportSub?.text = getString(R.string.export_progress, done, total) }
                     }
                 }
             }

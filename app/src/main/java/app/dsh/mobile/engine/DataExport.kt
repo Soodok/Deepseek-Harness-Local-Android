@@ -1,7 +1,9 @@
 package app.dsh.mobile.engine
 
 import android.content.Context
+import android.net.Uri
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.util.Log
 import app.dsh.mobile.engine.BackupLayout.Companion.REGISTRY
 import org.json.JSONArray
@@ -73,6 +75,25 @@ object DataExport {
 
     class ExportException(message: String) : IOException(message)
 
+    /** The system picker creates the document before the scan, possibly in a selected project. */
+    internal fun exportDocument(ctx: Context, uri: Uri, onProgress: (Int, Int) -> Unit): Summary {
+        // Only use a known provider's local document ID for exclusion. Never open that path.
+        val output = when (uri.authority) {
+            "com.android.externalstorage.documents" -> runCatching {
+                val id = DocumentsContract.getDocumentId(uri)
+                if (id.startsWith("primary:")) File(Environment.getExternalStorageDirectory(), id.removePrefix("primary:"))
+                else null
+            }.getOrNull()
+            "com.android.providers.downloads.documents" -> runCatching {
+                val id = DocumentsContract.getDocumentId(uri)
+                if (id.startsWith("raw:/")) File(id.removePrefix("raw:")) else null
+            }.getOrNull()
+            else -> null
+        }
+        val out = ctx.contentResolver.openOutputStream(uri) ?: throw IOException("cannot open $uri")
+        return out.use { export(ctx, it, output, onProgress) }
+    }
+
     /**
      * 把用户数据写成 zip 到 [out]（调用方负责打开与关闭 [out]）。
      * 同步执行，调用方放到后台线程。
@@ -82,6 +103,7 @@ object DataExport {
     fun export(
         ctx: Context,
         out: OutputStream,
+        outputFile: File?,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): Summary {
         return try {
@@ -89,6 +111,7 @@ object DataExport {
                 layout(ctx), out, appVersion(ctx), engineVersion(ctx),
                 readPreferences = { ctx.getSharedPreferences(it, Context.MODE_PRIVATE).all },
                 onProgress = onProgress,
+                outputFile = outputFile,
                 trace = { log(ctx, it) },
             )
         } catch (e: Throwable) {
@@ -104,12 +127,14 @@ object DataExport {
         engineVersion: String,
         readPreferences: (String) -> Map<String, *> = { emptyMap<String, Any>() },
         onProgress: (Int, Int) -> Unit = { _, _ -> },
+        outputFile: File? = null,
         trace: (String) -> Unit = {},
     ): Summary {
         // 1) 先列清单：总数驱动进度，计数写进 manifest。目录项以 "/" 结尾（保留空目录）。
         data class Entry(val name: String, val file: File)
         val entries = mutableListOf<Entry>()
         val counts = mutableMapOf<String, Int>()
+        val destination = outputFile?.canonicalFile
         var skippedLinks = 0
         val registryText = readRegistry(layout, ::ExportException)
         val roots = layout.exportRoots(registryText)
@@ -134,6 +159,7 @@ object DataExport {
                 val rel = "$prefix/" + f.relativeTo(root).invariantSeparatorsPath
                 when {
                     link -> skippedLinks++
+                    f == destination -> Unit
                     f.isDirectory -> {
                         if (f.list() == null) throw ExportException("cannot list $rel/")
                         if (!attachment) entries += Entry("$rel/", f)
@@ -392,6 +418,14 @@ object DataExport {
             fun projects(local: String?) =
                 layout.projects.restore(local, incoming, entries.asSequence().map { it.name }, publicDefault)
             val mapped = projects(original)
+            fun checkedProjects(latest: String?): WorkspaceBackup.Restore {
+                if (latest == original) return mapped
+                val updated = projects(latest)
+                if (!mapped.sameDestinations(updated)) {
+                    throw ImportException("workspace location changed during restore; retry")
+                }
+                return updated
+            }
             fun merge(mapping: WorkspaceBackup.Restore) = mapping.registry?.let {
                 val text = WorkspaceRegistryMerge.merge(mapping.local, it).toString()
                 if (text.toByteArray().size > MAX_REGISTRY_BYTES) throw ImportException("merged workspace registry too large")
@@ -439,7 +473,11 @@ object DataExport {
             var done = 0
             val total = plan.count { !it.first.isDirectory }
             for ((entry, dest) in plan) {
-                if (!entry.isDirectory) onProgress(++done, total)
+                if (!entry.isDirectory) {
+                    onProgress(++done, total)
+                    // Preparing compressed session headers can take time. Recheck before writing data.
+                    if (done == 1 && incoming != null) checkedProjects(readRegistry(layout, ::ImportException))
+                }
                 val name = entry.name
                 if (resolve(name) != dest) throw ImportException("restore path changed: $name")
                 if (entry.isDirectory) {
@@ -486,7 +524,7 @@ object DataExport {
             // ③ 引擎仍可能在写本机登记。若已有更新，基于最新内容重新合并。
             val changed = if (merged != null) {
                 val latest = readRegistry(layout, ::ImportException)
-                val text = if (latest == original) merged else requireNotNull(merge(projects(latest)))
+                val text = if (latest == original) merged else requireNotNull(merge(checkedProjects(latest)))
                 val needsWrite = latest == null || JSONObject(latest).toString() != text
                 if (needsWrite) writeRegistry(layout.registry, text)
                 needsWrite

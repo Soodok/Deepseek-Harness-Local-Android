@@ -106,6 +106,9 @@ internal class WorkspaceBackup(
         private val roots: Map<String, File>,
         val sessionMoves: Map<String, SessionHeaderMove.Move> = emptyMap(),
     ) {
+        fun sameDestinations(other: Restore): Boolean =
+            roots == other.roots && sessionMoves == other.sessionMoves
+
         /** Pass raw ZIP names, preserving the trailing slash on directories. Recheck before writing. */
         fun resolve(name: String): File? {
             val prefix = prefix(name) ?: return null
