@@ -55,8 +55,9 @@ def view_bounds(node):
     return None
 
 
-def tap_onboarding(page_id, target_id, *, timeout=30, scroll=False, checked_id=None):
+def tap_onboarding(page_id, target_id, *, timeout=30, scroll=False, selected_id=None):
     deadline = time.monotonic() + timeout
+    state = {}
     while time.monotonic() < deadline:
         raw = adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)
         xml = re.search(r"<hierarchy\b.*?</hierarchy>", raw, re.S)
@@ -69,11 +70,13 @@ def tap_onboarding(page_id, target_id, *, timeout=30, scroll=False, checked_id=N
 
         page = nodes.get(f"{PACKAGE}:id/{page_id}")
         target = nodes.get(f"{PACKAGE}:id/{target_id}")
-        selected = nodes.get(f"{PACKAGE}:id/{checked_id}")
-        verified = checked_id is None or (selected is not None and selected.get("checked") == "true")
+        selected = nodes.get(f"{PACKAGE}:id/{selected_id}")
+        verified = selected_id is None or (selected is not None and selected.get("selected") == "true")
+        enabled = target is not None and target.get("enabled") == "true"
+        state = {"page_visible": page is not None, "target_enabled": enabled, "selection_ok": verified}
         if page is not None:
             bounds = view_bounds(target)
-            if bounds and verified and target.get("enabled") == "true":
+            if bounds and verified and enabled:
                 left, top, right, bottom = bounds
                 adb("shell", "input", "tap", (left + right) // 2, (top + bottom) // 2)
                 return
@@ -84,7 +87,7 @@ def tap_onboarding(page_id, target_id, *, timeout=30, scroll=False, checked_id=N
                     x, span = (left + right) // 2, bottom - top
                     adb("shell", "input", "swipe", x, top + span * 4 // 5, top + span // 4, 350)
         time.sleep(1)
-    raise AssertionError(f"Onboarding did not reach enabled control {page_id}/{target_id}")
+    raise AssertionError(f"Onboarding did not reach enabled control {page_id}/{target_id}: {state}")
 
 
 def onboard():
@@ -93,7 +96,7 @@ def onboard():
     tap_onboarding("pagePermissions", "btnNext")
     tap_onboarding("pageModel", "obModelLater", scroll=True)
     tap_onboarding("pageInterface", "obUiWeb", scroll=True)
-    tap_onboarding("pageInterface", "btnNext", checked_id="obUiWeb")
+    tap_onboarding("pageInterface", "btnNext", selected_id="obUiWeb")
     tap_onboarding("obDoneOverlay", "obDoneEnter", timeout=270)
     for _ in range(25):
         top = adb("shell", "dumpsys", "activity", "activities")

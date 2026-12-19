@@ -19,8 +19,8 @@ def screen(page, *nodes):
         "obDoneEnter": "[48,1320][672,1410]",
     }
     views = (f'<node resource-id="app.dsh.mobile:id/{name}" enabled="{enabled}" '
-             f'checked="{checked[0] if checked else "false"}" bounds="{bounds[name]}" />'
-             for name, enabled, *checked in nodes)
+             f'checked="false" selected="{selected[0] if selected else "false"}" '
+             f'bounds="{bounds[name]}" />' for name, enabled, *selected in nodes)
     return (f'UI dump\n<hierarchy rotation="0"><node resource-id="app.dsh.mobile:id/{page}" '
             'scrollable="true" bounds="[0,0][720,1500]">'
             + "".join(views) + "</node></hierarchy>\n")
