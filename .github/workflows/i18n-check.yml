@@ -79,7 +79,10 @@ jobs:
               fail=1
             fi
           done 2>&1 | tee /tmp/regression-probes.log
-          exit $fail
+          # tee 在管道右侧，fail 的赋值发生在左侧子 shell 里主 shell 看不到，
+          # 所以用 PIPESTATUS 之外的方式：从日志里数 FAIL 行。
+          grep -q "^FAIL  " /tmp/regression-probes.log && exit 1
+          exit 0
 
       - uses: actions/upload-artifact@v4
         if: failure()
