@@ -1519,6 +1519,7 @@ class LanguageSettingsPage extends StatefulWidget {
 class _LanguageSettingsPageState extends State<LanguageSettingsPage> {
   static const _languages = {
     'zh': '简体中文',
+    'zh-TW': '繁體中文（台灣）',
     'en': 'English',
     'de': 'Deutsch',
     'pt': 'Português',

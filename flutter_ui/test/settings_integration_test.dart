@@ -1136,10 +1136,20 @@ void main() {
         reason: destination.name,
       );
       if (destination == SettingsDestination.language) {
+        final traditional = find.byKey(
+          const ValueKey('settings-language-zh-TW'),
+        );
+        await tester.ensureVisible(traditional);
+        await tester.tap(traditional);
+        await settle(tester);
+        expect(languages, ['zh-TW']);
+        expect(tester.widget<ListTile>(traditional).selected, isTrue);
+
         final language = find.byKey(const ValueKey('settings-language-zh'));
+        await tester.ensureVisible(language);
         await tester.tap(language);
         await settle(tester);
-        expect(languages, ['zh']);
+        expect(languages, ['zh-TW', 'zh']);
         expect(tester.widget<ListTile>(language).selected, isTrue);
       }
       await tester.pageBack();
