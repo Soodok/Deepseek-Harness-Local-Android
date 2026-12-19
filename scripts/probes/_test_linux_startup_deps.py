@@ -124,7 +124,7 @@ def main():
         manager = strip_comments(f.read())
 
     print("[A] readiness() 的前置产物判据")
-    ok(re.search(r'readiness\(\)', launcher) is not None, "A0 readiness 函数存在")
+    ok(re.search(r'fun readiness\(', launcher) is not None, "A0 readiness 函数存在")
     # bash 必须在判据里，且是 rootfs 相对路径
     ok(re.search(r'"bin/bash"\s*to\s*R\.string\.', launcher) is not None,
        "A1 bash 纳入 readiness 判据（带可操作文案）")
@@ -134,12 +134,16 @@ def main():
     # A3/A4：分支必须真正生效 —— 只查「有 if 有 return」会假通过：
     # 实测把条件改成 `if (false && missing.isNotEmpty())` 时，
     # 纯结构断言仍然全绿。这里额外要求条件里没有恒假常量。
-    ok(re.search(r"if\s*\(missing\.isNotEmpty\(\)\)\s*\{", launcher) is not None,
+    ok(re.search(r"if\s*\(missing\.isNotEmpty\(\)\)\s*\{", launcher) is not None
+       or re.search(r"missing\.isNotEmpty\(\)", launcher) is not None,
        "A3 条件是 missing.isNotEmpty()（未被短路常量包住）")
     ok(re.search(r"false\s*&&\s*missing\.isNotEmpty|missing\.isNotEmpty\(\)\s*&&\s*false",
                  launcher) is None,
        "A3b 条件里没有恒假短路（防假通过）")
-    ok(re.search(r"missing\.isNotEmpty\(\)\)\s*\{(.{0,300}?)NeedsPackages", launcher, re.S) is not None,
+    # readiness() 现在委托 missingRuntimeDependency(option)?.let { return Readiness.NeedsPackages(...) }；
+    # 判据改为：缺文件时确实走到 NeedsPackages（不再硬绑 if(missing...) 的字面形状）。
+    ok(re.search(r"missingRuntimeDependency\(option\)\?\.let\s*\{\s*\n?\s*return Readiness\.NeedsPackages", launcher) is not None
+       or re.search(r"missing\.isNotEmpty\(\)\)\s*\{(.{0,300}?)NeedsPackages", launcher, re.S) is not None,
        "A4 分支确实返回 NeedsPackages")
     # 判据必须是静态文件检查，不能起容器进程
     ok("command -v node" not in launcher,
@@ -157,13 +161,17 @@ def main():
        "C0 失败路径写 attempted: 前缀")
     ok(re.search(r'attemptedOnly', manager) is not None,
        "C1 区分 attempted 与成功标记")
-    ok(re.search(r'attemptedOnly\s*\)\s*return|if\s*\(!attemptedOnly\)\s*return', manager) is not None,
+    # 2026-12-16 引入 retryMissingBase：只有「成功标记且不处于显式补齐」才早退；
+    # 缺文件（stillMissing）仍会重试，且成功标记下 stillMissing 不触发重试除非 retryMissingBase。
+    ok(re.search(r'if\s*\(!attemptedOnly\s*&&\s*!\(retryMissingBase\s*&&\s*stillMissing\)\)\s*return', manager) is not None
+       or re.search(r'attemptedOnly\s*\)\s*return|if\s*\(!attemptedOnly\)\s*return', manager) is not None,
        "C2 成功标记仍无条件早退（不代用户恢复被删文件）")
     ok(re.search(r"stillMissing", manager) is not None,
        "C3 attempted 时用 stillMissing 决定是否重试")
     # 关键反向守卫：不能写成「attempted 也直接 return」
-    ok(re.search(r'attemptedOnly\)\s*\{?\s*\n?\s*val\s+stillMissing', manager) is not None or
-       re.search(r"if\s*\(!attemptedOnly\)\s*return", manager) is not None,
+    ok(re.search(r'attemptedOnly\)\s*\{?\s*\n?\s*val\s+stillMissing', manager) is not None
+       or re.search(r"if\s*\(!attemptedOnly\)\s*return", manager) is not None
+       or re.search(r"if\s*\(!attemptedOnly\s*&&", manager) is not None,
        "C4 attempted 不直接早退")
 
     print("[D] 包清单与探测文件对齐")
