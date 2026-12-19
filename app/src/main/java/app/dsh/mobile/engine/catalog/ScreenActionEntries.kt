@@ -196,6 +196,15 @@ internal val screenActionGroups: List<Triple<String, String, List<EndpointCatalo
                     limits = "① 纯展示层，FLAG_NOT_TOUCHABLE，永不吃触摸事件。\n② 用户可能在设置里关掉悬浮窗，此时 available=false。\n③ op=expand 展开到看得见提问的档位（AI 要等人回答时用）；op=show 只把窗口叫回来不改档位；响应里的 state 带真实档位与可见性，用它判断是否生效。",
                 ),
                 e(
+                    "overlay-available", "GET", "/overlay/available",
+                    "查询状态悬浮窗 / 提问抽屉此刻能否被看到（只读，不改状态）",
+                    perm = "无障碍服务（DSH Screen Control）已启用；悬浮窗权限（SYSTEM_ALERT_WINDOW）",
+                    examples = listOf(
+                        "dev api GET /overlay/available",
+                    ),
+                    limits = "① available=无障碍服务在跑且窗口权限可用；mounted=窗口已挂载；shown=当前可见；panel=提问抽屉处于挂载态。\n② 只读：不展开、不隐藏、不改文案，给 ask-bridge 接管提问前判断。\n③ 用户收起球或关掉悬浮窗时 available/mounted 可能为 false，先 /ask 或 /overlay op=show 再确认。",
+                ),
+                e(
                     "notify", "POST", "/notify",
                     "发一条系统通知（AI 主动汇报进度的主要方式）",
                     params = "title=<必填>；body=<必填>；channel=<可选渠道 id>；id=<可选，同 id 覆盖否则新建>",
