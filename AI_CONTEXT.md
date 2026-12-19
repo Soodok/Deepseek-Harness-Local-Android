@@ -7,7 +7,7 @@
 - 本批修复（按提交顺序）：28466eb9 恢复 EngineConfig.kt 三处门脚本清单里的 dev-jobs/report（合并丢项），values-night/colors.xml 补 term_* 9 色；d187fc8d 端点目录与 golden.txt 补登记 GET /overlay/available（目录 178 条目 / 193 路由无漂移）；c1c5f2a7 用 NDK 28.2 重编双 ABI libdsh_alpine.so 并把 12 个隔离 syscall 编号补进 scripts/syscall_numbers.json（aarch64 46 / x86_64 72）；be779164 恢复 MainActivity.kt 合并中丢失的 IslandPanelShadowView 面板投影与 handleHit 透明命中层接线（删除旧 applyHandleTouchTarget/TouchDelegate 死代码）；其余为把过期探针断言同步到现行契约（DshDialog、NativeChatActivity.settingsIntent、LocalPorts.web、verifyAptInstalled(option, packages)、missingRuntimeDependency、peekModelSetup/clearModelSetup、polyfill 夹具 def(...) 标记等）。
 - 本地全量探针复跑（scripts/probes/_test_*.py，跳过需 runtime zip 的 corepack_hardlink/steer_patch/runtime_chain）：185 PASS / 1 FAIL；唯一失败 _test_fetch_runtime_freshness.py 是 Windows nul 文件环境差异（WinError 1），CI Linux 上通过。
 - 证据与日志：/e/tmp/linux-audit/probes_*/regression-probes.log（nightly.link artifact 下载）、/e/tmp/linux-audit/runs.py（列运行）、/e/tmp/wt-sync-1218/scripts/gen_bpf_tree.py、scripts/probes/_test_dsh_alpine_source_sync.py（checks=156 failed=0，有/无 DSH_NO_NDK=1 两条路径都跑过）。
-- 待观测：0bd4b9d5f 的 android-build 是否全绿（含 4 个 build-apk 腿与 publish-edge）；尚未 push 到任何其他分支、未合并回 main、未发版。
+- **最终状态（e572e75f）**：`i18n-check` success（run 50460779890）、`probe-assertions` success（run 50460779886）、`android-build` success（run 50460779901：jvm-behaviour、guard-frozen-release、fetch-runtime×2、build-hardssh、pack-profile-plugins×2、4 个 build-apk 腿、publish-edge 全 success）。本地全量探针 185 PASS / 1 Windows 环境失败。尚未合并回 main、未发版。
 
 ## 2026-12-14 原生聊天重构复核与主线同步
 
