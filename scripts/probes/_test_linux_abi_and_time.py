@@ -218,7 +218,11 @@ if inst:
     chk(_lim is not None and int(_lim.group(1)) >= 3,
         "E1c2 轮次上限 >= 3（真机实测全新 rootfs 装 python3 到第 3 轮才收敛，"
         "上限 2 会让链路必失败）")
-    chk("verifyAptInstalled(packages)" in inst,
+    # 4 轮循环里 verifyAptInstalled 带 option 参数（option, packages），旧的
+    # 子串判据会因多了 option, 而假红；语义是「循环体内每轮重新核对 missing」。
+    _loop_start = inst.find("while (missing.isNotEmpty()")
+    _loop_body = inst[_loop_start:inst.find("// ⑥ 最后核对", _loop_start)] if _loop_start >= 0 else ""
+    chk("verifyAptInstalled(" in _loop_body and "missing = verifyAptInstalled(" in _loop_body,
         "E1d 每轮都重新核对（不能只在循环外查一次）")
     # 循环体内必须**同时**有 dpkg -i 与 configure
     loop = inst[inst.find("while (missing.isNotEmpty()"):]
