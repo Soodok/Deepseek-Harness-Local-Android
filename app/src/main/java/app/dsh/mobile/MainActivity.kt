@@ -1790,17 +1790,25 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         val overlay = findViewById<View>(R.id.statusBarOverlay) ?: return
         val row = findViewById<View>(R.id.statusBarRow) ?: return
         val handle = findViewById<View>(R.id.handleBar) ?: return
-        val bottom = islandDock == IslandDock.BOTTOM
+        val hit = findViewById<View>(R.id.handleHit)
         val side = islandDock == IslandDock.LEFT || islandDock == IslandDock.RIGHT
+        val bottom = islandDock == IslandDock.BOTTOM
         val panelOpen = sidePanelOpen
-        val showOverlay = !bottom && !side && !islandCollapsed
+        val showOverlay = !side && !bottom && !islandCollapsed
         val showHandle = !bottom && !panelOpen && (side || islandCollapsed)
         overlay.visibility = if (showOverlay) View.VISIBLE else View.GONE
         row.visibility = if (showOverlay) View.VISIBLE else View.GONE
         handle.visibility = if (showHandle) View.VISIBLE else View.GONE
+        // 触控层与把手同进同退：它是独立 View，不跟随可见性会变成吃触摸的幽灵区。
+        hit?.visibility = if (showHandle) View.VISIBLE else View.GONE
         // 收起态把手的透明度复位：动画收尾失败时它可能停在 0f（同样会「看不见」）
         if (showHandle && handle.alpha < 1f) handle.alpha = 1f
-        if (showHandle) handle.post { applyHandleTouchTarget(handle, handle.width) }
+        if (showHandle) {
+            // GONE 期间布局不参与计算，显示后重新应用 insets。
+            handle.requestApplyInsets()
+            // 布局要等一帧才落定，触控层的位置依赖把手的 left/top/width/height
+            handle.post { placeHandleHit() }
+        }
     }
 
     /**
@@ -2027,8 +2035,8 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         ).apply {
             gravity = if (islandDock == IslandDock.LEFT)
-                android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
-            else android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL
+                android.view.Gravity.START or android.view.Gravity.TOP
+            else android.view.Gravity.END or android.view.Gravity.TOP
         })
         val dm = resources.displayMetrics
         // ⚠️ 面板高度必须按**内容**量出来再夹到 70% 屏高。
@@ -2056,7 +2064,46 @@ runCatching { (application as DshApp).supervisor.webUrl() }
         // 面板内容自己量出来的宽高（m）apply 到 content 上
         (content.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let { clp ->
             clp.width = m.w; clp.height = m.h
+            // 纵向位置直接落到 m.y（clamp 后的真实值），不再让 FrameLayout 居中重算
+            clp.topMargin = m.y
             content.layoutParams = clp
+        }
+        // v1.7.14：边缘投影（用户要求「加一层边缘阴影，不描边」）。
+        // 单独一块比面板更大的视图垫在最底层：Drawable 只能画在自身边界内，
+        // 阴影要落到面板外面就必须另起一层，且预留边要 >= 模糊半径，否则外沿被切平。
+        // 贴屏幕那一侧不投（inset 取 0），只往屏幕内侧铺 —— 那里本来就出屏，
+        // 画了看不见，还会在部分机型沿边缘露出半像素暗线。
+        val pal = islandPal()
+        if (pal.panelShadow != 0) {
+            val blur = dpV(18).toFloat()
+            val dy = dpV(4).toFloat()
+            val extra = (blur + dy).toInt() + dpV(2)
+            val dockLeft = islandDock == IslandDock.LEFT
+            val shadow = IslandPanelShadowView(
+                this,
+                dockLeft = dockLeft,
+                insetLeft = if (dockLeft) 0 else extra,
+                insetTop = extra,
+                insetRight = if (dockLeft) extra else 0,
+                insetBottom = extra,
+                radiusPx = IslandChrome.outerRadiusPx(expanded = true, density = dm.density).toFloat(),
+                blurPx = blur,
+                dyPx = dy,
+                fillColor = pal.panel,
+                shadowColor = pal.panelShadow,
+            )
+            // 加在索引 0：垫在 scrim 与面板之下，不参与点击。
+            // 用 margin 精确对齐 m.y - extra，不要用 CENTER_VERTICAL 蒙：
+            // 面板高度被 70% 上限截断或内容较短时，y 是 clamp 出来的，
+            // 不一定垂直居中 —— 那时阴影会和面板错开一条缝。
+            host.addView(shadow, 0, android.widget.FrameLayout.LayoutParams(
+                m.w + extra, m.h + extra * 2,
+            ).apply {
+                gravity = if (dockLeft)
+                    android.view.Gravity.TOP or android.view.Gravity.START
+                else android.view.Gravity.TOP or android.view.Gravity.END
+                topMargin = m.y - extra
+            })
         }
         host.visibility = View.VISIBLE
         host.alpha = 0f
@@ -2886,38 +2933,6 @@ runCatching { (application as DshApp).supervisor.webUrl() }
      * 横屏时挖孔通常在左侧或右侧，此时 `displayCutout` 的 left/right 会大于 0、
      * top 可能为 0；岛是水平居中的，因此只需保证 top 安全，横向由居中布局自行避开。
      */
-    /**
-     * 把收起态正圆的**触控区**扩到 48dp 见方（v1.4.59）。
-     *
-     * ## 为什么需要
-     * 摄像头中心离屏幕顶端只有 67px（真机），圆要完整可见就不能超过 134px 直径
-     * —— 视觉上刚刚好，但换算成 dp 只有 38dp，**低于 Android 的 48dp 最小触控
-     * 尺寸**。用户实测「我都点不到」。
-     *
-     * 单纯把 View 放大不行：直径超过「圆心到屏幕顶距离 × 2」就会溢出屏幕，
-     * 而 clamp 到 top=0 又会把圆心推下去（用户报的「溢出 + 位置下移」）。
-     *
-     * ## 做法
-     * View 尺寸保持视觉正确（贴住顶部、罩住摄像头），用 [TouchDelegate] 把可点
-     * 区域向外扩到 48dp。父容器（FrameLayout）负责把落在扩展区的触摸事件转发
-     * 给这个 View —— 这是 Android 官方支持的「小控件大热区」做法。
-     *
-     * 扩展区会超出父容器边界时（圆贴顶），TouchDelegate 的 rect 允许负数起点，
-     * 父容器仍会按坐标命中；超出屏幕的部分自然无效，不影响可用性。
-     */
-    private fun applyHandleTouchTarget(handle: android.view.View, dotSize: Int) {
-        val minTouch = (48 * resources.displayMetrics.density).toInt()
-        if (dotSize >= minTouch) return   // 已经够大，不需要扩展
-        val parent = handle.parent as? android.view.ViewGroup ?: return
-        val grow = (minTouch - dotSize) / 2
-        val rect = android.graphics.Rect(
-            -grow,
-            -grow,
-            handle.width + grow,
-            handle.height + grow,
-        )
-        parent.touchDelegate = android.view.TouchDelegate(rect, handle)
-    }
 
     /**
      * 上一次应用的底部让位高度（物理 px）。
@@ -3026,7 +3041,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
             // 现在的做法是**分离视觉尺寸与触控尺寸**：
             //   · 视觉直径 = min(孔尺寸 + 余量, 圆心到屏幕顶距离 × 2)
             //     —— 保证圆完整可见、不溢出，同时比摄像头大一圈（真机 134px）；
-            //   · 触控区由 TouchDelegate 额外扩到 48dp 见方（见 applyHandleTouchTarget）。
+            //   · 触控区由独立的透明命中层扩到 48dp 见方（见 placeHandleHit）。
             // 这样「看起来比摄像头大一圈、贴住顶部、手指点得中」三者同时成立。
             val coverPad = (4 * d).toInt()
             val holeSize = maxOf(cutHoleW, cutHoleH) + coverPad
@@ -3139,7 +3154,7 @@ runCatching { (application as DshApp).supervisor.webUrl() }
                 if (dirty) {
                     handle.layoutParams = lp
                     // 布局变了 → 触控区要跟着重算（等一次布局完成后再装）
-                    handle.post { applyHandleTouchTarget(handle, wantDot) }
+                    handle.post { placeHandleHit() }
                 }
             }
             // 工具栏用 wantRowTop（贴顶），圆用 wantTop（对齐孔中心）—— 两者不再混用。

@@ -76,7 +76,7 @@ check('toggleToolbar dispatches to toggleSidePanel when docked',
 # v1.7.13: applyDock routes visibility through the state-driven renderer.
 check('side dock hides the top XML capsule via state-driven visibility',
       'renderIslandVisibility()' in main
-      and 'val showOverlay = !bottom && !side && !islandCollapsed' in main
+      and ('val showOverlay = !side && !bottom && !islandCollapsed' in main or 'val showOverlay = !bottom && !side && !islandCollapsed' in main)
       and 'overlay.visibility = if (showOverlay) View.VISIBLE else View.GONE' in main)
 check('applyDock restores the XML handle gravity for TOP',
       'Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL' in main)

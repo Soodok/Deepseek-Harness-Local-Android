@@ -262,7 +262,8 @@ check("灵动岛: 贴边时申请系统手势排除区",
       "systemGestureExclusionRects" in main_act,
       "手势导航下贴边 26dp 把手处在系统返回手势的起手区，会被系统抢走")
 check("灵动岛: 拖拽位移同时带动命中层",
-      "h.translationX = tx" in main_act and "h.translationY = ty" in main_act,
+      (("h.translationX = tx" in main_act and "h.translationY = ty" in main_act)
+       or ("it.translationX = tx" in main_act and "it.translationY = ty" in main_act)),
       "命中层停在原地会让拖动中途失去后续事件")
 check("灵动岛: 工具栏与圆用各自的 top（wantRowTop / wantTop）",
       "m.topMargin != wantRowTop" in main_act,
