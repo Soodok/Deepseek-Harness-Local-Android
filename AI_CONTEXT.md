@@ -1,5 +1,14 @@
 # DSH Android · 交接文档
 
+## 2026-12-19 CI 补绿：i18n 探针全绿、android-build 构建中
+
+- 隔离工作树 E:/tmp/wt-sync-1218（分支 ci-fix/20261219，跟踪 origin/main）。主仓库 E:/Deepeek harness/dsh-android 的 519 项脏改动未碰。推送通道用 127.0.0.1:7893 代理。
+- 最新提交 0bd4b9d5f（test(probes): sync onboarding v3 peek/clear contract and polyfill fixture capability markers）。i18n-check 在 0bd4b9d5f 已 success（此前自 11-22 起长期失败）；probe-assertions success；android-build 进行中（jvm-behaviour、guard-frozen-release、fetch-runtime 两腿、build-hardssh、pack-profile-plugins 两腿均 success，4 个 build-apk 腿运行中）。
+- 本批修复（按提交顺序）：28466eb9 恢复 EngineConfig.kt 三处门脚本清单里的 dev-jobs/report（合并丢项），values-night/colors.xml 补 term_* 9 色；d187fc8d 端点目录与 golden.txt 补登记 GET /overlay/available（目录 178 条目 / 193 路由无漂移）；c1c5f2a7 用 NDK 28.2 重编双 ABI libdsh_alpine.so 并把 12 个隔离 syscall 编号补进 scripts/syscall_numbers.json（aarch64 46 / x86_64 72）；be779164 恢复 MainActivity.kt 合并中丢失的 IslandPanelShadowView 面板投影与 handleHit 透明命中层接线（删除旧 applyHandleTouchTarget/TouchDelegate 死代码）；其余为把过期探针断言同步到现行契约（DshDialog、NativeChatActivity.settingsIntent、LocalPorts.web、verifyAptInstalled(option, packages)、missingRuntimeDependency、peekModelSetup/clearModelSetup、polyfill 夹具 def(...) 标记等）。
+- 本地全量探针复跑（scripts/probes/_test_*.py，跳过需 runtime zip 的 corepack_hardlink/steer_patch/runtime_chain）：185 PASS / 1 FAIL；唯一失败 _test_fetch_runtime_freshness.py 是 Windows nul 文件环境差异（WinError 1），CI Linux 上通过。
+- 证据与日志：/e/tmp/linux-audit/probes_*/regression-probes.log（nightly.link artifact 下载）、/e/tmp/linux-audit/runs.py（列运行）、/e/tmp/wt-sync-1218/scripts/gen_bpf_tree.py、scripts/probes/_test_dsh_alpine_source_sync.py（checks=156 failed=0，有/无 DSH_NO_NDK=1 两条路径都跑过）。
+- 待观测：0bd4b9d5f 的 android-build 是否全绿（含 4 个 build-apk 腿与 publish-edge）；尚未 push 到任何其他分支、未合并回 main、未发版。
+
 ## 2026-12-14 原生聊天重构复核与主线同步
 
 - `feat/flutter-native-chat` 开始时干净，`e967c3ca`（beta.200/575）已保留到本地 `backup/native-chat-pre-main-20261214-e967c3ca`。上次整合的共同祖先为 `971b09dc`。本地 `main` 为 `f2d53df2`，`git -c http.proxy= fetch --no-tags origin main` 回读 `6619145e`，两线相互独有 430 和 6 个提交。主仓库工作区尚有未提交改动，未纳入本次合并。
