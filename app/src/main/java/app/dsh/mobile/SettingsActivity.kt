@@ -348,14 +348,10 @@ class SettingsActivity : ThemedActivity() {
             startActivity(Intent(this, MaintenanceActivity::class.java))
         }
 
-        // —— 其他：语言 Language（v1.2.120：en/de/zh 三选一，默认 en）——
-        // 语言名一律用该语言自身的写法（endonym）：中文恒为「中文」、德语恒为
-        // 「Deutsch」、葡语恒为「Português」，泰语恒为「ไทย」。这样无论当前界面是哪种语言，用户在
-        // 列表里都能靠母语认出自己要选的那一项（旧实现按当前 locale 翻译成
-        // 「Chinese / Chinesisch / Chinês」，中文用户看到的反而是外语）。
-        val langCodes = listOf("en", "de", "zh", "pt", "th", "ru")
+        // 语言名使用该语言自己的写法，无论当前界面语言是什么都能找到。
         fun langLabel(code: String): String = when (code) {
             "zh" -> getString(R.string.lang_zh)
+            LocaleHelper.TRADITIONAL_CHINESE -> getString(R.string.lang_zh_tw)
             "de" -> getString(R.string.lang_de)
             "pt" -> getString(R.string.lang_pt)
             "th" -> getString(R.string.lang_th)
@@ -371,13 +367,13 @@ class SettingsActivity : ThemedActivity() {
         }
         // 副标题常显当前语言：refreshLangSub 以前只定义、从没调用，副标题一直重复标题（设置页核查）
         refreshLangSub()
-        // 语言：行内展开（issue #111）。点行就在下面铺开 6 个语言项，
+        // 语言：行内展开（issue #111）。点行就在下面铺开语言项，
         // 当前项加粗 + 打勾 —— 弹窗的形式看不到「现在用的是哪个」，这是它被换掉的原因。
         val rowLanguage = findViewById<LinearLayout>(R.id.rowLanguage)
         val langHost = SettingUi.rowContainer(rowLanguage) ?: return
         rowLanguage.setOnClickListener {
             val panel = InlinePanels.attach(langHost, rowLanguage) { p ->
-                for (code in langCodes) {
+                for (code in LocaleHelper.SUPPORTED) {
                     p.addView(
                         InlinePanels.radioRow(
                             this,
@@ -386,7 +382,7 @@ class SettingsActivity : ThemedActivity() {
                             accent = code == LocaleHelper.get(this),
                         ) {
                             if (code == LocaleHelper.get(this)) return@radioRow
-                            LocaleHelper.set(this, code)
+                            if (!LocaleHelper.set(this, code)) return@radioRow
                             // 立即生效：本页原地重建（recreate 会重走 attachBaseContext →
                             // 按新语言重新 inflate 布局），用户马上看到文案变化。
                             //

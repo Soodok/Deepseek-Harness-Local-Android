@@ -4,13 +4,9 @@
 Run locally:  python3 scripts/check-i18n.py
 In CI:        .github/workflows/i18n-check.yml (pull_request + push)
 
-The app ships English as the DEFAULT locale (res/values/strings.xml) and
-translates into German (res/values-de/) and Simplified Chinese
-(res/values-zh-rCN/). The in-app switcher offers exactly these three
-languages, with English as the default (v1.2.120; the old "follow system"
-option was removed). These checks guard that split: no CJK may leak into
-the default locale, into layout literals, or into Kotlin string literals,
-and every locale must stay in sync with the base one.
+English is the base locale (res/values/strings.xml). Full locales must match
+its keys; partial locales may fall back but cannot introduce unknown keys or
+change format placeholders.
 
 Exit code 0 = all checks passed.
 """
@@ -24,7 +20,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(ROOT, "app", "src", "main")
 
 BASE_VALUES = os.path.join(APP, "res", "values")
-LOCALE_DIRS = ["values-de", "values-zh-rCN", "values-pt-rBR", "values-th", "values-ru"]
+LOCALE_DIRS = ["values-de", "values-zh-rCN", "values-zh-rTW", "values-pt-rBR", "values-th", "values-ru"]
+PARTIAL_LOCALE_DIRS = {"values-zh-rTW"}
 
 # CJK ideographs, Kangxi/compat, CJK symbols & punctuation, fullwidth forms.
 CJK = re.compile(r"[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]")
@@ -260,14 +257,15 @@ def check_duplicate_keys():
 # endonyms are therefore data, not translation, and the CJK guard must let
 # them through in the English default locale too.
 ALLOWED_CJK_BASE_STRINGS = {
-    "lang_zh": "中文",
+    "lang_zh": "简体中文",
+    "lang_zh_tw": "繁體中文（台灣）",
 }
 
 # 语言名必须恒为该语言自己的写法，与当前 UI 语言无关。任何 locale 里把
 # lang_de 译成「德语」、把 lang_th 译成「泰语」，用户就分不清哪一行是自己
 # 的语言（v1.4.76 葡语、2026-11-01 泰语两次踩过同一个坑），所以这里硬锁。
 ENDONYM_LANG_NAMES = {
-    "lang_zh": "中文",
+    **ALLOWED_CJK_BASE_STRINGS,
     "lang_en": "English",
     "lang_de": "Deutsch",
     "lang_pt": "Português",
@@ -465,8 +463,9 @@ def check_locale_parity():
         locs = load_strings(loc_dir)
         if locs is None:
             continue
-        for name in sorted(set(base) - set(locs)):
-            fail("'%s' missing from %s/strings.xml" % (name, loc))
+        if loc not in PARTIAL_LOCALE_DIRS:
+            for name in sorted(set(base) - set(locs)):
+                fail("'%s' missing from %s/strings.xml" % (name, loc))
         for name in sorted(set(locs) - set(base)):
             fail("'%s' only in %s/strings.xml, not in the default locale"
                  % (name, loc))

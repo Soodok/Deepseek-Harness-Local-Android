@@ -227,6 +227,8 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
   Locale? _localeFromWire(String? value) {
     final code = value?.trim().toLowerCase();
     if (code == null || code.isEmpty) return null;
+    // The Android app has Taiwan translations; Flutter still shares the zh strings.
+    if (code == 'zh-tw') return const Locale('zh', 'TW');
     return Locale(code);
   }
 
@@ -565,7 +567,7 @@ class _DshAppState extends State<DshApp> with WidgetsBindingObserver {
             builder: (context, child) => DshChatLocale(
               languageCode: _locale?.languageCode ?? 'zh',
               onLanguageChanged: (code) =>
-                  setState(() => _locale = Locale(code)),
+                  setState(() => _locale = _localeFromWire(code)),
               child: AnnotatedRegion<SystemUiOverlayStyle>(
                 value: _transparentSystemBars(Theme.of(context).brightness),
                 child: LaunchFade(

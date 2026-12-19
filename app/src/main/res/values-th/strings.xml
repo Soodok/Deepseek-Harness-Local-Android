@@ -377,7 +377,8 @@
     <string name="webview_gate_no_browser">ไม่พบเบราว์เซอร์บนอุปกรณ์นี้สำหรับเปิดอินเทอร์เฟซ</string>
     <string name="app_language_sub">ภาษาที่แสดงของ UI ของแอป (WebUI เป็นไปตามระบบ)</string>
     <string name="app_language_sub_current">ภาษาที่แสดง · ปัจจุบัน: %1$s</string>
-    <string name="lang_zh">中文</string>
+    <string name="lang_zh">简体中文</string>
+    <string name="lang_zh_tw">繁體中文（台灣）</string>
     <string name="lang_en">English</string>
     <string name="lang_de">Deutsch</string>
     <string name="lang_pt">Português</string>
