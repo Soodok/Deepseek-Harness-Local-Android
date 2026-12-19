@@ -34,7 +34,7 @@ on:
       dsh_version:
         description: "Upstream dsh version to embed"
         required: true
-        default: "0.3.0-rc.2"
+        default: "0.3.0-rc.4"
       force:
         description: "跳过资产/指纹检查，强制重建"
         type: boolean
@@ -71,7 +71,7 @@ concurrency:
 
 env:
   TZ: Asia/Shanghai
-  DEFAULT_DSH_VERSION: "0.3.0-rc.2"
+  DEFAULT_DSH_VERSION: "0.3.0-rc.4"
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -305,7 +305,7 @@ jobs:
       # 现在坏包在源头就被挡住，滚动 tag 里不会再出现「打包必挂」的运行时。
       # 断言必须与 build.gradle.kts 的 ptcOk / polyOk 保持逐字一致。
       # ---------------------------------------------------------------------
-      - name: Test DSH 0.3 file writes, directory reads and WASM image conversion
+      - name: 验证 DSH 0.3 的 Android 兼容性（配置、鉴权、Bash、文件与图片）
         if: startsWith(needs.decide.outputs.dsh_version, '0.3.')
         env:
           ENGINE_VERSION: ${{ needs.decide.outputs.dsh_version }}
