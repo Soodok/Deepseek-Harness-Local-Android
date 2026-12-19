@@ -76,7 +76,7 @@ check('toggleToolbar dispatches to toggleSidePanel when docked',
 # v1.7.13: applyDock routes visibility through the state-driven renderer.
 check('side dock hides the top XML capsule via state-driven visibility',
       'renderIslandVisibility()' in main
-      and 'val showOverlay = !side && !bottom && !islandCollapsed' in main
+      and 'val showOverlay = !bottom && !side && !islandCollapsed' in main
       and 'overlay.visibility = if (showOverlay) View.VISIBLE else View.GONE' in main)
 check('applyDock restores the XML handle gravity for TOP',
       'Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL' in main)
@@ -111,7 +111,11 @@ check('panel: installed plugins come from PluginCenter.installedVersions',
 check('panel: empty state text when no plugins',
       'R.string.island_side_no_plugins' in panel)
 check('panel: plugin count footer', 'R.string.island_side_plugin_count' in panel)
-check('panel: extension center row', 'ExtensionStoreActivity::class.java' in panel)
+# 2026-12-18 起扩展中心行改用统一设置导航 NativeChatActivity.settingsIntent(..., "extensions")
+#（Flutter 侧 SettingsDestination.extensions 承接），不再直启 ExtensionStoreActivity。
+check('panel: extension center row',
+      ('ExtensionStoreActivity::class.java' in panel
+       or ('settingsIntent(act, "extensions")' in panel)))
 check('panel: settings row', 'SettingsActivity::class.java' in panel)
 check('panel: scrollable when content exceeds 70% height',
       'ScrollView(act)' in panel)
