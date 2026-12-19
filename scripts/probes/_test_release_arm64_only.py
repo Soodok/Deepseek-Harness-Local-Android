@@ -111,11 +111,18 @@ def main() -> int:
         )
 
         # 3) files glob 只收 release 变体
+        # publish-edge 只下载 *-noruntime 工件（pattern: dsh-android-apk-*-noruntime），
+        # apk/ 里没有 full 形态的 *-release.apk；要求两个 glob 都出现会让
+        # softprops/action-gh-release 因 unmatched pattern 失败（47591ad1 实测）。
+        # preview/release 仍要求 full + noruntime 两个 glob 都在。
         files_part = block[block.find("files:") :] if "files:" in block else ""
+        needs_full = job_name != "publish-edge"
+        has_glob = "apk/*-release-noruntime.apk" in files_part and (
+            not needs_full or "apk/*-release.apk" in files_part
+        )
         check(
             f"{job_name} files 只收 release 变体",
-            "apk/*-release.apk" in files_part
-            and "apk/*-release-noruntime.apk" in files_part,
+            has_glob,
             "files 段缺 release glob",
         )
         check(
