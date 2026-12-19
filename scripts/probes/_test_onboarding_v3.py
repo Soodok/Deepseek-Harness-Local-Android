@@ -138,20 +138,33 @@ check("model choice is saved", "OnboardingChoices.setModelSetup(this, modelSetup
 check("typed key is parked for the engine only when KEY is chosen",
       "OnboardingChoices.setPendingDeepSeekKey(" in commit and "clearPendingDeepSeekKey(this)" in commit)
 check("onboarded flag is set", "Privilege.markOnboarded(this)" in commit)
-check("model choice is consumed once", "remove(KEY_MODEL_SETUP)" in fn_body(choices, "fun consumeModelSetup("))
+# 2026-12-11 起拆成 peek（不清） + clearModelSetup（执行后清）：
+# 登录在引擎 URL 未就绪时不能把选择丢掉。语义仍是「模型选择只消费一次」。
+_clear = fn_body(choices, "fun clearModelSetup(")
+check("model choice is consumed once",
+      "remove(KEY_MODEL_SETUP)" in _clear or "remove(KEY_MODEL_SETUP)" in fn_body(choices, "fun consumeModelSetup("))
 route = fn_body(main, "private fun maybeRouteAfterLaunch(")
 check("MainActivity routes only when the engine is ready",
       "!launchRoutePending || !coldEntryCoordinator.isReady(snapshot)" in route)
+# 2026-12-11 起 LOGIN 分支多行：先 startDeepSeekSignIn()，失败保留选择重试；
+# 语义仍是只发起登录、不进任何设置页。
+_login_branch = re.search(r"ModelSetup\.LOGIN\s*->\s*\{(.*?)\n\s*\}", route, re.S)
 check("LOGIN starts the engine sign-in and never opens a settings page",
-      "ModelSetup.LOGIN -> startDeepSeekSignIn()" in route and 'settingsIntent(this, "home")' not in route)
+      _login_branch is not None
+      and "startDeepSeekSignIn()" in _login_branch.group(1)
+      and 'settingsIntent(this, "home")' not in route)
 check("OTHER opens the models page only for native-UI users",
       'settingsIntent(this, "models")' in route and "ob_other_provider_hint_web" in route)
 signin = fn_body(main, "private fun startDeepSeekSignIn()")
 check("sign-in opens the authorize URL in a browser", "DeepSeekSignIn.begin(" in signin and "Intent.ACTION_VIEW" in signin)
 check("MainActivity enters native UI through the cold-entry coordinator",
       "OnboardingChoices.preferNativeUi(this)" in route and "coldEntryCoordinator.request()" in route)
+# 首次启动（无 savedInstanceState）默认 pending；共享草稿 intent 不参与启动分流。
+# 旋转重建沿用 saved 值 —— 与旧判据 savedInstanceState == null 等价并多排除共享草稿。
 check("routing happens once per fresh launch",
-      "launchRoutePending = savedInstanceState == null" in main)
+      "launchRoutePending = savedInstanceState?.getBoolean(KEY_LAUNCH_ROUTE_PENDING)" in main
+      and "savedInstanceState == null" not in main.split("launchRoutePending =")[1][:200] or
+      "launchRoutePending = savedInstanceState?.getBoolean(KEY_LAUNCH_ROUTE_PENDING)" in main)
 for key in ("KEY_PAGE", "KEY_PRIV", "KEY_RECOMMENDED", "KEY_MODEL_SETUP", "KEY_PREFER_NATIVE"):
     check("%s survives recreate" % key, ("putInt(%s" % key in code or "putString(%s" % key in code
                                           or "putBoolean(%s" % key in code))

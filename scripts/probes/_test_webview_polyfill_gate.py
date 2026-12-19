@@ -112,8 +112,14 @@ def run_gate(index_html: str, src_block: str = block) -> tuple[bool, str]:
         return False, str(e)
 
 
-V4 = '<html><!-- [dsh-android] legacy-webview polyfill v4 --><script>if(!Promise.withResolvers){} if(!AbortSignal.any){} function throwIfAborted(){}</script></html>'
-V5 = '<html><!-- [dsh-android] legacy-webview polyfill v5 --><script>if(!Promise.withResolvers){} if(!AbortSignal.any){} function throwIfAborted(){}</script></html>'
+# 校验点断言的是「定义动作」而不是 API 名字（2026-12-07 假绿教训）：
+# 夹具必须带 def(...) 定义标记，否则即使版本正确也会被判「缺能力标记」。
+_DEFS = ("def(AbortSignal.prototype, 'throwIfAborted', function(){});"
+         "def(AbortSignal, 'any', function(){});"
+         "def(Promise, 'withResolvers', function(){});"
+         "function throwIfAborted(){} /* AbortSignal.any Promise.withResolvers */")
+V4 = '<html><!-- [dsh-android] legacy-webview polyfill v4 --><script>' + _DEFS + '</script></html>'
+V5 = '<html><!-- [dsh-android] legacy-webview polyfill v5 --><script>' + _DEFS + '</script></html>'
 V9 = V5.replace("polyfill v5", "polyfill v99")
 NONE = "<html><script>console.log(1)</script></html>"
 WEAK = '<html><!-- [dsh-android] legacy-webview polyfill v5 --><script>function throwIfAborted(){}</script></html>'
