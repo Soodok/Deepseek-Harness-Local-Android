@@ -26,7 +26,7 @@
 
 ## 污点从哪来
 
-1. `DataExport.mergeRegistry`（备份恢复）按 `workspaceIds` 取**并集**、`tables`
+1. 旧版 `DataExport.mergeRegistry`（备份恢复）按 `workspaceIds` 取**并集**、`tables`
    里「缺失的才加」。于是「本机的 A」与「备份里的 B」即使 path 完全相同也会
    两条都留 —— 恢复当时看起来成功，**下次启动才炸**。
 2. `ChatRecovery.recover`（会话恢复）按 cwd 找 workspace，key 用 canonicalPath；
@@ -36,9 +36,8 @@
 
 A 段：`WorkspaceDedupe` 的合并规则（赢家=顺序表靠前、会话取并集、时间戳取极值、
       幂等）。
-B 段：**接线必须真的存在** —— 两个污点源头各调一次，且 `healWorkspaceRegistry`
-      里 dedupe 必须在「按 basename 兜底」**之前**（顺序反了会让已合并掉的 id
-      又被兜底逻辑摸到）。
+B 段：**接线必须真的存在** —— 导入时合并登记，启动时先合并旧记录，
+      在 guest 翻译或 basename 兜底重指路径后，还要再次合并才可写盘。
 C 段：上游约束不许被「绕过去」—— 不允许把 path 改写成别的值来躲校验（那会让
       引擎在错误目录里建工作区）。判据：合并后赢家的 path 原样不变。
 D 段：JVM 断言真的被调起来（定义了不调 = 一条都没跑）。
@@ -122,6 +121,8 @@ def strip_comments(s):
 dedupe = read(DEDUPE)
 dedupe_nc = strip_comments(dedupe)
 engine_nc = strip_comments(read(ENGINE))
+repair_nc = strip_comments(read(os.path.join(os.path.dirname(ENGINE), "WorkspaceRegistryDedupe.kt")))
+merge_nc = strip_comments(read(os.path.join(os.path.dirname(ENGINE), "WorkspaceRegistryMerge.kt")))
 export_nc = strip_comments(read(EXPORT))
 jvm = read(JVM)
 script = read(SCRIPT)
@@ -182,48 +183,44 @@ chk("val changed: Boolean get() = merges.isNotEmpty()" in dedupe_nc,
 print()
 print("[B] 两个污点源头都要接上（否则修了等于没修）")
 
-chk("dedupeWorkspaceRegistry" in engine_nc, "B1  EngineConfig 里有 dedupeWorkspaceRegistry")
 i_heal = engine_nc.find("private fun healWorkspaceRegistry")
-chk(i_heal >= 0, "B1b healWorkspaceRegistry 存在")
-if i_heal >= 0:
-    body = engine_nc[i_heal:i_heal + 2500]
-    i_call = body.find("dedupeWorkspaceRegistry(root, tables)")
-    chk(i_call >= 0, "B1c healWorkspaceRegistry 里真的调了 dedupeWorkspaceRegistry")
-    i_base = body.find("val replacement = File(wsRoot, name)")
-    chk(i_call >= 0 and i_base >= 0 and i_call < i_base,
-        "B1d dedupe 在 basename 兜底之前（顺序反了会让已合并掉的 id 又被兜底逻辑摸到）")
+body = engine_nc[i_heal:i_heal + 2500]
+chk(i_heal >= 0 and 0 <= body.find("WorkspaceRegistryDedupe.healPaths(") < body.find("tmp.writeText("),
+    "B1  EngineConfig 修复完成后才写回登记表")
+i_paths = repair_nc.find("fun healPaths(")
+i_apply = repair_nc.find("fun apply(")
+paths = repair_nc[i_paths:i_apply]
+i_before = paths.find("apply(root, warn)")
+i_guest = paths.find('ws.put("path", dir.absolutePath)')
+i_base = paths.find('ws.put("path", replacement.absolutePath)')
+i_after = paths.rfind("apply(root, warn)")
+chk(0 <= i_paths < i_apply and 0 <= i_before < i_guest < i_base < i_after,
+    "B1b 首次合并之后翻译 guest 路径、按 basename 兜底，最后再次合并新冲突")
+chk("if (repointed == 0) return merged" in paths and paths.count("repointed++") == 2,
+    "B1c 两种重指均能触发再次合并，无重指时不重复扫描")
+seg = repair_nc[i_apply:]
+chk('root.optJSONObject("tables")?.optJSONObject("workspaces")' in seg,
+    "B1d 合并的是 tables.workspaces 而非外层 tables")
+chk('put("path"' not in seg, "B1e 合并时保留赢家原路径")
+chk("tables.remove(m.loser)" in seg, "B1f 被并的 id 真的从 tables 里删掉")
+chk('global.put("workspaceIds"' in seg,
+    "B1g 顺序表也重写（只删 tables 不删 order 会撞 order references missing workspace）")
+chk('global.put("defaultWorkspaceId", m.winner)' in seg,
+    "B1h 只有默认工作区被并掉时才让默认 id 跟随赢家")
 
-i_dedupe = engine_nc.find("private fun dedupeWorkspaceRegistry")
-if i_dedupe >= 0:
-    seg = engine_nc[i_dedupe:i_dedupe + 3000]
-    chk('ws.put("path", r.path)' in seg,
-        "B1e 合并后写回的 path 就是原 path（绝不改写路径来躲上游校验）")
-    chk("tables.remove(m.loser)" in seg,
-        "B1f 被并的 id 真的从 tables 里删掉")
-    chk('global.put("workspaceIds"' in seg,
-        "B1g 顺序表也重写（只删 tables 不删 order 会撞 order references missing workspace）")
-else:
-    chk(False, "B1e dedupeWorkspaceRegistry 定义找不到")
-
-chk("dedupeMergedRegistry" in export_nc, "B2  DataExport 里有 dedupeMergedRegistry")
-i_merge = export_nc.find("private fun mergeRegistry")
-chk(i_merge >= 0, "B2b mergeRegistry 存在")
-if i_merge >= 0:
-    body = export_nc[i_merge:i_merge + 3500]
-    # ★必须精确到**带实参的调用**：只找 `dedupeMergedRegistry(` 会把紧跟其后的
-    #   函数**定义**也命中，于是删掉调用照样绿（本探针第一次就这么假绿）。
-    i_call = body.find("dedupeMergedRegistry(current")
-    i_write = body.find("targetFile.writeText(")
-    chk(i_call >= 0, "B2c mergeRegistry 里真的调了 dedupeMergedRegistry")
-    chk(i_call >= 0 and i_write >= 0 and i_call < i_write,
-        "B2d dedupe 在写盘之前（先写后改会留下一次坏状态）")
-else:
-    chk(False, "B2c mergeRegistry 定义找不到")
+i_merge = export_nc.find("WorkspaceRegistryMerge.merge(")
+i_write = re.search(r"(?<!fun )\bwriteRegistry\(", export_nc)
+chk(i_merge >= 0 and i_write is not None and i_merge < i_write.start(),
+    "B2  DataExport 确实调了登记合并并且在写盘之前")
+i_call = merge_nc.find("WorkspaceRegistryDedupe.apply(current)")
+chk(0 <= merge_nc.find("fun merge(") < i_call < merge_nc.find("return current"),
+    "B2b 导入和启动修复调用同一个登记合并实现")
 
 print()
 print("[C] 规则只有一处真相，且不许靠「改 path」绕过上游约束")
-chk("WorkspaceDedupe.plan(" in engine_nc and "WorkspaceDedupe.plan(" in export_nc,
-    "C1  两处都走同一个纯函数")
+chk(seg.count("WorkspaceDedupe.plan(") == 1 and
+    all("WorkspaceDedupe.plan(" not in code for code in [engine_nc, export_nc, merge_nc]),
+    "C1  共用的登记表合并函数只走同一个纯函数")
 chk(dedupe_nc.count("object WorkspaceDedupe") == 1,
     "C1b 只有一份实现（复制粘贴两份必然漂移）")
 

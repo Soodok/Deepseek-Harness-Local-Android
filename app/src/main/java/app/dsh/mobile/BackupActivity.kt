@@ -269,15 +269,20 @@ class BackupActivity : ThemedActivity() {
             runOnUiThread {
                 importing = false
                 result.onSuccess { s ->
+                    val restored = s.sessionFiles + s.workspaceFiles
+                    val details = buildString {
+                        if (s.preferenceCount > 0) append("\n").append(getString(R.string.import_preferences_done, s.preferenceCount))
+                        if (s.skipped.isNotEmpty()) append("\n").append(getString(R.string.import_skipped, s.skipped.size))
+                    }
                     importSub?.text = getString(
                         R.string.import_done, s.sessionFiles, s.workspaceFiles, s.overwritten,
-                    ) + if (s.preferenceCount > 0) {
-                        "\n" + getString(R.string.import_preferences_done, s.preferenceCount)
-                    } else ""
-                    if (s.sessionFiles > 0 || s.workspaceFiles > 0) {
+                    ) + details
+                    if (restored > 0 || s.registryChanged) {
+                        val body = if (restored == 0) getString(R.string.import_registry_changed)
+                            else getString(R.string.import_done_body, restored)
                         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                             .setTitle(R.string.import_done_title)
-                            .setMessage(getString(R.string.import_done_body, s.sessionFiles + s.workspaceFiles))
+                            .setMessage(body + details)
                             .setPositiveButton(R.string.import_done_restart) { _, _ ->
                                 (application as DshApp).supervisor.restart()
                             }

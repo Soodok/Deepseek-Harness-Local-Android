@@ -189,7 +189,9 @@
     <string name="import_err_encrypted">Encrypted archives are not supported. Unpack the backup and repack it without a password.</string>
     <string name="import_preparing">Reading backup…</string>
     <string name="import_progress">Restoring %1$d / %2$d files…</string>
-    <string name="import_done">Restored %1$d conversations, %2$d workspace files (%3$d existing kept)</string>
+    <string name="import_done">Restored %1$d conversation files and %2$d workspace files (%3$d existing files kept)</string>
+    <string name="import_skipped">Skipped %1$d entries with unsafe or unsupported paths.</string>
+    <string name="import_registry_changed">The workspace list was updated. Restart the engine to apply the changes.</string>
     <string name="import_preferences_done">Restored %1$d app preferences. Reopen the app to apply them.</string>
     <string name="import_failed">Import failed: %1$s</string>
     <string name="import_done_title">Restore complete</string>
