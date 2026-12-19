@@ -1998,12 +1998,12 @@ method=POST
 path=/dev/backup
 cap=
 perm=
-summary=导出用户数据 zip（sessions + workspaces + 注册表），只读导出不停引擎
+summary=导出用户数据 zip（会话与标题、附件、工作区、注册表及部分偏好），导出时引擎继续运行
 params=path=<目标 zip 绝对路径，可选>；overwrite=true（覆盖已有文件时才需要）
 body={"path":"/sdcard/Download/dsh-backup.zip"}
 example0=dev api POST /dev/backup '{}'
 example1=dev api POST /dev/backup '{"path":"/data/local/tmp/b.zip"}'
-limits=① 不给 path 就落到 $DSH_HOME/backups/dsh-backup-<时间戳>.zip。\n② 目标已存在且没给 overwrite=true 时回 409，不覆盖。\n③ 父目录必须已存在且可写（不会替你造目录）。\n④ 不含凭据：凭据从来不进备份包，这是有意的。\n⑤ 引擎运行中导出的是**当时的快照**，导出期间新写入的会话不在包里。
+limits=① 不给 path 就落到 $DSH_HOME/backups/dsh-backup-<时间戳>.zip。\n② 目标已存在且没给 overwrite=true 时回 409，不覆盖。\n③ 父目录必须已存在且可写（不会替你造目录）。\n④ 不导出应用保存的凭据，附件和工作区文件可能含有隐私信息，请妥善保管。\n⑤ 引擎运行中导出的是**当时的快照**，导出期间新写入的会话不在包里。
 --
 id=peersync
 method=GET
