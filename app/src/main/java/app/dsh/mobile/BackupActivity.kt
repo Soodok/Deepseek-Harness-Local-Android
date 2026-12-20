@@ -7,6 +7,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import app.dsh.mobile.engine.BackupLimits
+import app.dsh.mobile.engine.BackupSizeException
 import app.dsh.mobile.engine.ChatImportLayer
 import app.dsh.mobile.engine.ChatRecovery
 import app.dsh.mobile.engine.EngineConfig
@@ -271,7 +273,7 @@ class BackupActivity : ThemedActivity() {
                 val cache = java.io.File(cacheDir, "restore-${System.currentTimeMillis()}.zip")
                 try {
                     contentResolver.openInputStream(uri)?.use { ins ->
-                        cache.outputStream().use { outs -> ins.copyTo(outs, 128 * 1024) }
+                        BackupLimits.cache(ins, cache)
                     } ?: throw java.io.IOException("cannot open $uri")
                     var lastShown = 0L
                     app.dsh.mobile.engine.DataExport.import(this, cache) { done, total ->
@@ -313,7 +315,7 @@ class BackupActivity : ThemedActivity() {
                     }
                 }.onFailure { e ->
                     val msg = e.message.orEmpty()
-                    val text = when (msg) {
+                    val text = sizeError(e) ?: when (msg) {
                         "not_a_zip" -> getString(R.string.import_err_not_zip)
                         "encrypted_zip" -> getString(R.string.import_err_encrypted)
                         app.dsh.mobile.engine.BackupSessionFormat.ERROR -> getString(R.string.import_err_session_format)
@@ -323,6 +325,12 @@ class BackupActivity : ThemedActivity() {
                 }
             }
         }, "data-import").apply { isDaemon = true }.start()
+    }
+
+    private fun sizeError(error: Throwable): String? = when ((error as? BackupSizeException)?.reason) {
+        "backup_memory" -> getString(R.string.backup_memory)
+        "backup_space" -> getString(R.string.backup_space)
+        else -> null
     }
 
     /**
@@ -365,7 +373,7 @@ class BackupActivity : ThemedActivity() {
                             .show()
                     }
                 }.onFailure { e ->
-                    val failed = getString(R.string.export_failed, e.message ?: e.javaClass.simpleName)
+                    val failed = getString(R.string.export_failed, sizeError(e) ?: e.message ?: e.javaClass.simpleName)
                     exportSub?.text = failed
                     // 失败也弹窗：只改行内小字很容易看漏（真机实测反馈）
                     if (!isFinishing && !isDestroyed) {

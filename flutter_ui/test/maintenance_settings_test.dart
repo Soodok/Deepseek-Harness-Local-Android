@@ -81,6 +81,30 @@ void main() {
     expect(find.text('重启引擎'), findsNothing);
   });
 
+  for (final error in const {
+    'backup_memory': '备份索引所需内存不足',
+    'backup_space': '可用存储空间不足',
+  }.entries) {
+    testWidgets('backup reports ${error.key}', (tester) async {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'backupPick') {
+          throw PlatformException(
+            code: 'settings_operation_failed',
+            message: error.key,
+          );
+        }
+        return call.method == 'backupInfo' ? <String, Object>{} : null;
+      });
+      await tester.pumpWidget(const MaterialApp(home: BackupSettingsPage()));
+      await tester.pumpAndSettle();
+      final isImport = error.key == 'backup_space';
+      await tester.tap(find.text(isImport ? '导入备份' : '导出备份'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(error.value), findsOneWidget);
+      expect(find.text('重启引擎'), findsNothing);
+    });
+  }
+
   testWidgets('backup cancellation does not report an import', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: BackupSettingsPage()));
     await tester.pumpAndSettle();
