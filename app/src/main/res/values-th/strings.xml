@@ -167,6 +167,8 @@
     <string name="import_err_not_zip">ไฟล์นี้ไม่ใช่ .zip สำรองที่ถูกต้อง รองรับเฉพาะ .zip เท่านั้น</string>
     <string name="import_err_encrypted">ไม่รองรับไฟล์สำรองที่เข้ารหัส กรุณาแตกไฟล์และสร้างใหม่โดยไม่มีรหัสผ่าน</string>
     <string name="import_err_session_format">รูปแบบบันทึกเซสชันไม่รองรับ ยังไม่ได้นำเข้าข้อมูลใด ๆ โปรดเก็บไฟล์สำรองเดิมไว้และส่งออกใหม่โดยใช้บันทึก Zstd (.jsonl.zstd)</string>
+    <string name="backup_memory">หน่วยความจำไม่พอสำหรับดัชนีข้อมูลสำรอง โปรดปิดแอปอื่นแล้วลองอีกครั้ง</string>
+    <string name="backup_space">พื้นที่จัดเก็บไม่เพียงพอ โปรดเพิ่มพื้นที่ว่างหรือเปลี่ยนตำแหน่งส่งออกแล้วลองอีกครั้ง</string>
     <string name="import_preparing">กำลังอ่านข้อมูลสำรอง...</string>
     <string name="import_progress">กำลังกู้คืนไฟล์ %1$d / %2$d...</string>
     <string name="import_done">กู้คืนไฟล์การสนทนา %1$d ไฟล์ และไฟล์พื้นที่ทำงาน %2$d ไฟล์ (เก็บไฟล์เดิมไว้ %3$d ไฟล์)</string>

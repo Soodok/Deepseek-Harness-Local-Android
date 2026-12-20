@@ -7,6 +7,8 @@ import android.graphics.Canvas
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.os.SystemClock
+import app.dsh.mobile.engine.BackupLimits
+import app.dsh.mobile.engine.BackupSizeException
 import app.dsh.mobile.engine.ChatImportLayer
 import app.dsh.mobile.engine.ChatRecovery
 import app.dsh.mobile.engine.DataExport
@@ -285,7 +287,7 @@ internal class NativeMaintenanceSettings(private val activity: NativeChatActivit
         val temp = File.createTempFile("restore-", ".zip", activity.cacheDir)
         try {
             checkNotNull(activity.contentResolver.openInputStream(uri)).use { input ->
-                temp.outputStream().use { output -> input.copyTo(output) }
+                BackupLimits.cache(input, temp)
             }
             val summary = withEngineStopped { DataExport.import(activity, temp, ::updateProgress) }
             return mapOf("status" to "done", "sessions" to summary.sessionFiles, "workspaces" to summary.workspaceFiles,
@@ -311,7 +313,10 @@ internal class NativeMaintenanceSettings(private val activity: NativeChatActivit
             val response = runCatching(operation)
             activity.runOnUiThread {
                 finished()
-                response.fold(onSuccess) { result.error("settings_operation_failed", it.message, null) }
+                response.fold(onSuccess) { error ->
+                    val message = (error as? BackupSizeException)?.reason ?: error.message
+                    result.error("settings_operation_failed", message, null)
+                }
             }
         }
     }

@@ -4,7 +4,7 @@
 DataExport.import 是**会写用户数据**的路径，安全断言必须自动化。这里用 Python
 复刻 Kotlin 的判定逻辑做语义验证 + 静态断言源码实现，两层都查：
 
-  1. 源码层：确认 resolveInside / 白名单 / 上限 / 合并逻辑都在；
+  1. 源码层：确认 resolveInside / 白名单 / 资源检查 / 合并逻辑都在；
   2. 语义层：用同规则的 Python 实现跑一组恶意与正常条目，断言结论一致。
 
 运行: python scripts/probes/_test_data_import.py
@@ -37,9 +37,11 @@ check("有 ImportSummary", "data class ImportSummary" in src)
 check("有 ImportException", "class ImportException" in src)
 check("有 resolveInside（zip-slip 防护）", "fun resolveInside(" in paths and src.count("layout.resolveInside(") >= 2)
 check("有注册表合并", "WorkspaceRegistryMerge.merge(" in src)
-check("入口数上限", "MAX_ENTRIES" in src)
-check("单条目上限", "MAX_ENTRY_BYTES" in src)
-check("总量上限", "MAX_TOTAL_BYTES" in src)
+limits = io.open(os.path.join(os.path.dirname(SRC), "BackupLimits.kt"), encoding="utf-8").read()
+check("解包前检查索引内存", 0 < src.find("BackupLimits.checkIndex(zf.size())") < src.find("zf.entries()"))
+check("单项精确流式校验", "e.size < 0" in src and "var remaining = entry.size" in src and "invalid entry size" in src)
+check("累计溢出防护", "BackupLimits.add(totalUnpacked, e.size)" in src and "Long.MAX_VALUE - size" in limits)
+check("恢复写入前检查实际空间", 0 < src.find("BackupLimits.checkSpace(missing,") < src.find("Files.newOutputStream("))
 
 print("\n=== 2. 安全判定 ===")
 check("拒绝 .. 穿越", 'part == ".."' in paths)

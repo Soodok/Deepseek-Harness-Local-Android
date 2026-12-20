@@ -170,6 +170,7 @@ object DataExport {
                         n++
                     }
                 }
+                if (entries.size % 1024 == 0) BackupLimits.checkIndex(entries.size)
             }
             if (!complete) throw ExportException("too many entries under $dir/")
             counts[dir] = (counts[dir] ?: 0) + n
@@ -186,7 +187,7 @@ object DataExport {
         }
         val extra = titles.size + (if (preferenceCount > 0) 1 else 0) + (if (registryText != null) 1 else 0)
         val total = entries.count { !it.name.endsWith("/") } + extra
-        if (entries.size + extra + 1 > MAX_ENTRIES) throw ExportException("too many entries in backup")
+        BackupLimits.checkIndex(entries.size + extra + 1)
 
         val manifest = JSONObject()
             .put("schemaVersion", SCHEMA_VERSION)
@@ -212,7 +213,11 @@ object DataExport {
         // 2) 写包。会话文件本身已是 zstd 压缩，用最快档位即可。
         var done = 0
         var bytes = 0L
-        val zip = ZipOutputStream(out.buffered())
+        // Check actual compressed bytes for local destinations. Remote document
+        // providers enforce their own quotas and may not expose a local path.
+        val directory = destination?.parentFile?.takeIf { it.isDirectory && it.canRead() }
+        val available: (() -> Long)? = directory?.let { dir -> { dir.usableSpace } }
+        val zip = ZipOutputStream(BackupLimits.ArchiveOutput(out, available).buffered(128 * 1024))
         zip.setLevel(Deflater.BEST_SPEED)
         val manifestBytes = manifest.toString(2).toByteArray(Charsets.UTF_8)
         zip.putNextEntry(ZipEntry("manifest.json"))
@@ -220,10 +225,7 @@ object DataExport {
         zip.closeEntry()
         onProgress(0, total)
         fun reserve(size: Long) {
-            if (size > MAX_ENTRY_BYTES || bytes + size + manifestBytes.size > MAX_TOTAL_BYTES) {
-                throw ExportException("backup exceeds restore size limit")
-            }
-            bytes += size
+            bytes = BackupLimits.add(bytes, size)
         }
         fun writeJson(name: String, content: ByteArray) {
             reserve(content.size.toLong())
@@ -258,6 +260,8 @@ object DataExport {
                             left -= n
                         }
                     }
+                } catch (e: BackupSizeException) {
+                    throw e
                 } catch (e: IOException) {
                     throw ExportException("cannot read $name: ${e.message}")
                 }
@@ -343,8 +347,7 @@ object DataExport {
      *  · **路径白名单**：仅恢复会话、列表摘要、附件、工作区、注册表和单独解析的应用偏好。
      *    其余（尤其 `profiles/`、`engine/`）即使出现在包里也跳过 —— 备份包里本不该有，
      *    出现了说明是构造的包，不能让它写进敏感位置；
-     *  · **先全量校验再写入**：条目数 / 单条目 / 总量都有上限，超限直接失败，
-     *    不会先写一半再报错。
+     *  · **先全量校验再写入**：写文件前检查索引内存、大小溢出和可用空间。
      *
      * 同步执行，调用方放后台线程。
      */
@@ -392,10 +395,10 @@ object DataExport {
         val skipped = mutableListOf<String>()
 
         ZipFile(zip).use { zf ->
-            if (zf.size() > MAX_ENTRIES) {
-                throw ImportException("archive has ${zf.size()} entries (limit $MAX_ENTRIES)")
-            }
-            val entries = zf.entries().asSequence().toList()
+            BackupLimits.checkIndex(zf.size())
+            val entries = zf.entries().asSequence().onEachIndexed { index, _ ->
+                if (index % 1024 == 0) BackupLimits.checkIndex(zf.size())
+            }.toList()
             val publicDefault = entries.none { it.name.startsWith(WorkspaceBackup.PUBLIC) } &&
                 layout.usePublicDefault(entries.asSequence().filterNot { it.isDirectory }.map { it.name })
 
@@ -403,13 +406,10 @@ object DataExport {
             var totalUnpacked = 0L
             val seen = hashSetOf<String>()
             for (e in entries) {
-                if (e.size !in 0..MAX_ENTRY_BYTES || !seen.add(e.name)) {
+                if (e.size < 0 || !seen.add(e.name)) {
                     throw ImportException("invalid size or duplicate entry: ${e.name}")
                 }
-                totalUnpacked += e.size
-                if (totalUnpacked > MAX_TOTAL_BYTES) {
-                    throw ImportException("archive too large when unpacked (limit ${MAX_TOTAL_BYTES / 1048576}MB)")
-                }
+                totalUnpacked = BackupLimits.add(totalUnpacked, e.size)
             }
             val preferences = zf.getEntry(BackupPreferences.ENTRY)?.let { readPreferences(zf, it) }.orEmpty()
             val incoming = zf.getEntry(REGISTRY)?.let { entry ->
@@ -468,6 +468,17 @@ object DataExport {
                 }
             }
 
+            // The cached ZIP is already on disk. Only charge missing files, including
+            // filesystem block rounding. Existing files will not be overwritten.
+            if (cacheDir != null) {
+                var missing = 0L
+                for ((entry, dest) in plan) {
+                    if (entry.isDirectory || dest.exists()) continue
+                    val rounded = BackupLimits.add(entry.size, 4095) / 4096 * 4096
+                    missing = BackupLimits.add(missing, rounded)
+                }
+                BackupLimits.checkSpace(missing, cacheDir.usableSpace)
+            }
             val patches = SessionHeaderMove.prepare(zf, moves, node, cacheDir)
             // ② 写入（合并式，不覆盖已存在的本地文件）。落盘前再次检查路径。
             val logs = mutableMapOf<String, File>()
@@ -600,7 +611,4 @@ object DataExport {
     }
 
     private const val MAX_REGISTRY_BYTES = 16L * 1024 * 1024
-    private const val MAX_ENTRIES = 200_000
-    private const val MAX_ENTRY_BYTES = 256L * 1024 * 1024
-    private const val MAX_TOTAL_BYTES = 2L * 1024 * 1024 * 1024
 }
