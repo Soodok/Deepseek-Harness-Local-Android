@@ -76,8 +76,18 @@ object DataExport {
 
     class ExportException(message: String) : IOException(message)
 
+    internal fun workspaceChoices(ctx: Context) = workspaceChoices(layout(ctx))
+
+    internal fun workspaceChoices(layout: BackupLayout): List<WorkspaceChoice> {
+        val text = readRegistry(layout, ::ExportException)
+        val roots = layout.exportRoots(text, emptySet())
+        return WorkspaceSelection(layout, roots, text, null).choices
+    }
+
     /** The system picker creates the document before the scan, possibly in a selected project. */
-    internal fun exportDocument(ctx: Context, uri: Uri, onProgress: (Int, Int) -> Unit): Summary {
+    internal fun exportDocument(
+        ctx: Context, uri: Uri, request: WorkspaceExportRequest?, onProgress: (Int, Int) -> Unit,
+    ): Summary {
         // Only use a known provider's local document ID for exclusion. Never open that path.
         val output = when (uri.authority) {
             "com.android.externalstorage.documents" -> runCatching {
@@ -92,7 +102,7 @@ object DataExport {
             else -> null
         }
         val out = ctx.contentResolver.openOutputStream(uri) ?: throw IOException("cannot open $uri")
-        return out.use { export(ctx, it, output, onProgress) }
+        return out.use { export(ctx, it, output, request, onProgress) }
     }
 
     /**
@@ -106,6 +116,14 @@ object DataExport {
         out: OutputStream,
         outputFile: File?,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): Summary = export(ctx, out, outputFile, null, onProgress)
+
+    private fun export(
+        ctx: Context,
+        out: OutputStream,
+        outputFile: File?,
+        request: WorkspaceExportRequest?,
+        onProgress: (done: Int, total: Int) -> Unit,
     ): Summary {
         return try {
             exportTo(
@@ -113,6 +131,8 @@ object DataExport {
                 readPreferences = { ctx.getSharedPreferences(it, Context.MODE_PRIVATE).all },
                 onProgress = onProgress,
                 outputFile = outputFile,
+                request = request,
+                node = EngineConfig.nodeBin(ctx), cacheDir = ctx.cacheDir,
                 trace = { log(ctx, it) },
             )
         } catch (e: Throwable) {
@@ -129,6 +149,9 @@ object DataExport {
         readPreferences: (String) -> Map<String, *> = { emptyMap<String, Any>() },
         onProgress: (Int, Int) -> Unit = { _, _ -> },
         outputFile: File? = null,
+        request: WorkspaceExportRequest? = null,
+        node: File? = null,
+        cacheDir: File? = null,
         trace: (String) -> Unit = {},
     ): Summary {
         // 1) 先列清单：总数驱动进度，计数写进 manifest。目录项以 "/" 结尾（保留空目录）。
@@ -138,26 +161,48 @@ object DataExport {
         val destination = outputFile?.canonicalFile
         var skippedLinks = 0
         val registryText = readRegistry(layout, ::ExportException)
-        val roots = layout.exportRoots(registryText)
+        val originalRoots = layout.exportRoots(registryText, request?.selected)
+        val selection = request?.let {
+            val current = WorkspaceSelection(layout, originalRoots, registryText, it.selected)
+            if (current.choices.map { row -> row.id }.toSet() != it.candidates ||
+                (it.scoped && it.selected.isEmpty())) {
+                throw ExportException("Workspace selection changed before export; retry")
+            }
+            current
+        }
+        val snapshot = selection?.takeIf { request?.scoped == true }?.snapshot(registryText)
+        val roots = if (snapshot == null) originalRoots else layout.projects.selectedRoots(originalRoots, snapshot.projects)
+        val logStamps = mutableMapOf<File, Pair<Long, Long>>()
+        // BackupLayout enumerates sessions first. Collect references once, before walking
+        // the shared attachment store. An empty selection must never fall back to all.
+        val selectedDigests by lazy {
+            SelectedAttachments.collect(logStamps.keys.toList(), node, cacheDir)
+        }
         for ((prefix, root) in roots) {
             val isProject = prefix.startsWith(WorkspaceBackup.PREFIX)
             val dir = if (isProject) "workspaces" else prefix.substringBefore('/')
             val attachment = dir == "attachments"
+            val chats = dir == "sessions"
+            val filter = selection.takeIf { dir == "workspaces" }
+            if (filter != null && !filter.traverse(root)) continue
             // walkNoFollow 对列不出内容的目录是静默跳过的；导出不能接受「看似成功、其实缺数据」，
             // 所以悬空软链 / 读不了的目录在这里显式报错。
             if (EngineConfig.isSymbolicLink(root) && !root.exists()) {
                 throw ExportException("$dir/ points to a missing location")
             }
             if (root.exists() && root.list() == null) throw ExportException("cannot list $dir/")
-            if (isProject || (prefix == "workspaces/${BackupLayout.DEFAULT}" && root.isDirectory)) {
+            if ((isProject || (prefix == "workspaces/${BackupLayout.DEFAULT}" && root.isDirectory)) &&
+                filter?.include(root) != false) {
                 entries += Entry("$prefix/", root)
             }
             var n = 0
-            val complete = EngineConfig.walkNoFollow(
+            val complete = walkSelected(filter, snapshot?.sessions?.takeIf { chats },
                 root,
                 skipDir = { it.name == "node_modules" },
             ) { f, link ->
-                val rel = "$prefix/" + f.relativeTo(root).invariantSeparatorsPath
+                val relative = f.relativeTo(root).invariantSeparatorsPath
+                val rel = "$prefix/$relative"
+                if (chats && snapshot != null && !snapshot.includeSession(relative)) return@walkSelected
                 when {
                     link -> skippedLinks++
                     f == destination -> Unit
@@ -165,7 +210,15 @@ object DataExport {
                         if (f.list() == null) throw ExportException("cannot list $rel/")
                         if (!attachment) entries += Entry("$rel/", f)
                     }
-                    f.isFile && (!attachment || BackupAttachments.digest(rel) != null) -> {
+                    f.isFile -> {
+                        if (attachment) {
+                            val hash = BackupAttachments.digest(rel) ?: return@walkSelected
+                            if (snapshot != null && hash !in selectedDigests) return@walkSelected
+                        }
+                        if (snapshot != null && chats && f.name.startsWith("session.") &&
+                            (f.name.endsWith(".jsonl.zstd") || f.name.endsWith(".jsonl"))) {
+                            logStamps[f] = f.length() to f.lastModified()
+                        }
                         entries += Entry(rel, f)
                         n++
                     }
@@ -204,6 +257,8 @@ object DataExport {
                     .put("appPreferences", preferenceCount),
             )
             .put("skippedSymlinks", skippedLinks)
+            .put("workspaceFilesFiltered", request?.partial == true)
+            .put("sessionsFiltered", snapshot != null)
             .put(
                 "excluded",
                 JSONArray(listOf("profiles/", "engine/extensions/", "node_modules/", "symlinks")),
@@ -245,6 +300,11 @@ object DataExport {
                     f.inputStream().use { input ->
                         // 防止追着位于工作区中的输出 ZIP 无限读取。
                         var left = input.channel.size()
+                        logStamps[f]?.let { stamp ->
+                            if (stamp.first != left || stamp.second != f.lastModified()) {
+                                throw ExportException("Session changed during export; retry")
+                            }
+                        }
                         reserve(left)
                         val digest = BackupAttachments.digest(name)
                         if (digest != null) {
@@ -267,10 +327,12 @@ object DataExport {
         }
         // 登记表由引擎原子替换。允许会话列表变化，但不能让新项目只进登记表、不进备份。
         val latest = readRegistry(layout, ::ExportException)
-        if ((latest == null) != (registryText == null) || (latest != registryText && layout.exportRoots(latest) != roots)) {
+        if ((latest == null) != (registryText == null) || (latest != registryText &&
+            (request?.partial == true || layout.exportRoots(latest, request?.selected) != originalRoots))) {
             throw ExportException("workspace selection changed during export; retry")
         }
-        if (latest != null) writeJson(REGISTRY, latest.toByteArray())
+        val archivedRegistry = if (snapshot != null) snapshot.registry else latest
+        if (archivedRegistry != null) writeJson(REGISTRY, archivedRegistry.toByteArray())
         zip.finish()
         zip.flush()
 
