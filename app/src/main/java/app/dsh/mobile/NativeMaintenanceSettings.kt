@@ -272,10 +272,9 @@ internal class NativeMaintenanceSettings(private val activity: NativeChatActivit
     }
 
     private fun export(uri: Uri): Map<String, Any> = try {
-        val summary = checkNotNull(activity.contentResolver.openOutputStream(uri)).use { out ->
-            DataExport.export(activity, out, ::updateProgress)
-        }
+        val summary = DataExport.exportDocument(activity, uri, ::updateProgress)
         mapOf("status" to "done", "sessions" to summary.sessionFiles, "workspaces" to summary.workspaceFiles,
+            "attachmentFiles" to summary.attachmentFiles, "titleFiles" to summary.titleFiles,
             "registry" to summary.hasRegistry, "preferences" to summary.preferenceCount)
     } catch (error: Exception) {
         runCatching { DocumentsContract.deleteDocument(activity.contentResolver, uri) }
@@ -290,7 +289,9 @@ internal class NativeMaintenanceSettings(private val activity: NativeChatActivit
             }
             val summary = withEngineStopped { DataExport.import(activity, temp, ::updateProgress) }
             return mapOf("status" to "done", "sessions" to summary.sessionFiles, "workspaces" to summary.workspaceFiles,
-                "kept" to summary.overwritten, "preferences" to summary.preferenceCount)
+                "attachmentFiles" to summary.attachmentFiles, "titleFiles" to summary.titleFiles,
+                "kept" to summary.overwritten, "preferences" to summary.preferenceCount,
+                "registryChanged" to summary.registryChanged, "skipped" to summary.skipped.size)
         } finally {
             temp.delete()
         }

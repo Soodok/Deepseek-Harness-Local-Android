@@ -655,13 +655,15 @@
     <string name="setting_export_data">Exportar dados</string>
     <string name="setting_view_log">Ver registros</string>
     <string name="setting_view_log_sub">Final do log do mecanismo (engine.log / boot.log) para diagnosticar falhas e reinícios.</string>
-    <string name="setting_export_data_sub">Salva conversas, espaços de trabalho e a lista de espaços de trabalho em um .zip. Chaves de API e logins não são incluídos.</string>
+    <string name="setting_export_data_sub">O ZIP contém conversas, anexos, espaços de trabalho com os projetos escolhidos e algumas preferências do app. Guarde-o em local seguro.</string>
     <string name="export_preparing">Preparando exportação…</string>
     <string name="export_progress">Exportando… %1$d / %2$d arquivos</string>
     <string name="export_done">%1$d arquivo(s) de conversa e %2$d arquivo(s) de espaço de trabalho exportado(s)</string>
+    <string name="backup_attachment_files">%1$d arquivo(s) de armazenamento de anexos</string>
+    <string name="backup_title_files">%1$d arquivo(s) de índice de títulos de conversas</string>
     <string name="export_failed">Falha na exportação: %1$s</string>
     <string name="export_log_hint">Nenhum arquivo de backup foi mantido. Os detalhes estão em engine.log (linhas que começam com [export]).</string>
-    <string name="export_no_creds">Chaves de API e logins não são incluídos. Entre na sua conta novamente após restaurar.</string>
+    <string name="export_no_creds">O app não exporta as chaves de API e os dados de login que salvou. Entre na sua conta novamente após a restauração.</string>
     <string name="export_no_registry">Aviso: a lista de espaços de trabalho (workspace.json) não foi encontrada; por isso, as conversas talvez não apareçam na lista após a restauração.</string>
     <string name="btn_terminal">Terminal</string>
     <string name="btn_native_chat">Chat nativo</string>
@@ -812,10 +814,12 @@
     <string name="import_err_encrypted">Arquivos compactados criptografados não são aceitos. Extraia o backup e compacte-o novamente sem senha.</string>
     <string name="import_preparing">Lendo backup…</string>
     <string name="import_progress">Restaurando %1$d / %2$d arquivos…</string>
-    <string name="import_done">%1$d conversas e %2$d arquivos de espaço de trabalho restaurados (%3$d existentes mantidos)</string>
+    <string name="import_done">%1$d arquivos de conversa e %2$d arquivos do espaço de trabalho restaurados (%3$d arquivos existentes mantidos)</string>
+    <string name="import_skipped">%1$d itens ignorados por terem caminhos inseguros ou sem suporte.</string>
+    <string name="import_registry_changed">A lista de espaços de trabalho foi atualizada. Reinicie o motor para aplicar as alterações.</string>
     <string name="import_failed">Falha na importação: %1$s</string>
     <string name="import_done_title">Restauração concluída</string>
-    <string name="import_done_body">%1$d arquivo(s) restaurado(s). Reinicie o motor para que apareçam na lista de conversas.</string>
+    <string name="import_done_body">%1$d arquivo(s) restaurado(s). Reinicie o motor para aplicar as alterações.</string>
     <string name="import_done_restart">Reiniciar agora</string>
     <string name="plugin_engine_too_old_body">Este plugin requer o motor dsh >= %1$s, mas este app inclui a versão %2$s. O plugin não tem problema — nosso motor integrado é apenas mais antigo do que a versão exigida pelo plugin. Ele funcionará após uma atualização do app que inclua um motor mais recente.</string>
     <string name="plugin_engine_old_title">O plugin precisa de um motor mais recente</string>

@@ -1,16 +1,25 @@
 package app.dsh.mobile.engine
 
 import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.provider.DocumentsContract
 import android.util.Log
+import app.dsh.mobile.engine.BackupLayout.Companion.REGISTRY
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 /**
@@ -19,9 +28,12 @@ import java.util.zip.ZipOutputStream
  * ## 包里有什么
  *   manifest.json                  schemaVersion / 版本号 / 导出时间 / 各目录文件数
  *   sessions/...                   对话（dsh-home/sessions，通常是指向公开目录的软链）
- *   workspaces/...                 工作区文件
- *   storages/workspace.json        工作区注册表 —— 漏了它，恢复后会话文件在、列表里没有
+ *   workspaces/...                 兼容旧包的工作区文件
+ *   workspace-projects/...         已登记的私有、共享项目和与旧目录并存的公共默认项目
+ *   attachments/v1/...             图片、文件对象和带原始文件名的副本
+ *   storages/session_projcache/... 与会话对应的标题和列表元数据
  *   app-preferences.json           可迁移的界面偏好（白名单）
+ *   storages/workspace.json        工作区注册表 —— 漏了它，恢复后会话文件在、列表里没有
  *
  * ## 刻意不包含
  *   · profiles/（API key、登录态）：zip 会被随手转发，凭据不能默认进包；
@@ -41,19 +53,46 @@ object DataExport {
     const val SCHEMA_VERSION = 2
 
     private const val TAG = "DataExport"
-    private const val REGISTRY = "storages/workspace.json"
-    private val DIRS = listOf("sessions", "workspaces")
+    private fun layout(ctx: Context): BackupLayout {
+        val storage = Environment.getExternalStorageDirectory()
+        return BackupLayout(
+            EngineConfig.dshHome(ctx), storage, ctx.getExternalFilesDir(null),
+            EngineConfig.workspaces(ctx), BackupWorkspaceGrants.read(ctx, storage),
+            publicAvailable = EngineConfig.publicFilesRoot(ctx) != null,
+        )
+    }
 
     data class Summary(
         val sessionFiles: Int,
         val workspaceFiles: Int,
         val hasRegistry: Boolean,
+        val preferenceCount: Int,
         val skippedLinks: Int,
         val bytes: Long,
-        val preferenceCount: Int,
+        val attachmentFiles: Int,
+        val titleFiles: Int,
     )
 
     class ExportException(message: String) : IOException(message)
+
+    /** The system picker creates the document before the scan, possibly in a selected project. */
+    internal fun exportDocument(ctx: Context, uri: Uri, onProgress: (Int, Int) -> Unit): Summary {
+        // Only use a known provider's local document ID for exclusion. Never open that path.
+        val output = when (uri.authority) {
+            "com.android.externalstorage.documents" -> runCatching {
+                val id = DocumentsContract.getDocumentId(uri)
+                if (id.startsWith("primary:")) File(Environment.getExternalStorageDirectory(), id.removePrefix("primary:"))
+                else null
+            }.getOrNull()
+            "com.android.providers.downloads.documents" -> runCatching {
+                val id = DocumentsContract.getDocumentId(uri)
+                if (id.startsWith("raw:/")) File(id.removePrefix("raw:")) else null
+            }.getOrNull()
+            else -> null
+        }
+        val out = ctx.contentResolver.openOutputStream(uri) ?: throw IOException("cannot open $uri")
+        return out.use { export(ctx, it, output, onProgress) }
+    }
 
     /**
      * 把用户数据写成 zip 到 [out]（调用方负责打开与关闭 [out]）。
@@ -64,138 +103,188 @@ object DataExport {
     fun export(
         ctx: Context,
         out: OutputStream,
+        outputFile: File?,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
-    ): Summary = exportArchive(
-        EngineConfig.dshHome(ctx), out, appVersion(ctx), engineVersion(ctx),
-        readPreferences = { ctx.getSharedPreferences(it, Context.MODE_PRIVATE).all },
-        onProgress = onProgress,
-        log = { log(ctx, it) },
-    )
+    ): Summary {
+        return try {
+            exportTo(
+                layout(ctx), out, appVersion(ctx), engineVersion(ctx),
+                readPreferences = { ctx.getSharedPreferences(it, Context.MODE_PRIVATE).all },
+                onProgress = onProgress,
+                outputFile = outputFile,
+                trace = { log(ctx, it) },
+            )
+        } catch (e: Throwable) {
+            log(ctx, "FAILED: ${e.javaClass.simpleName}: ${e.message}")
+            throw e
+        }
+    }
 
-    internal fun exportArchive(
-        home: File,
+    internal fun exportTo(
+        layout: BackupLayout,
         out: OutputStream,
         appVersion: String,
         engineVersion: String,
-        readPreferences: (String) -> Map<String, *>,
+        readPreferences: (String) -> Map<String, *> = { emptyMap<String, Any>() },
         onProgress: (Int, Int) -> Unit = { _, _ -> },
-        log: (String) -> Unit = {},
+        outputFile: File? = null,
+        trace: (String) -> Unit = {},
     ): Summary {
-        log("start: home=${home.absolutePath}")
-        try {
-            // 1) 先列清单：总数驱动进度，计数写进 manifest。目录项以 "/" 结尾（保留空目录）。
-            val entries = mutableListOf<Pair<String, File>>()
-            val counts = mutableMapOf<String, Int>()
-            var skippedLinks = 0
-            for (dir in DIRS) {
-                val root = File(home, dir)
-                // walkNoFollow 对列不出内容的目录是静默跳过的；导出不能接受「看似成功、其实缺数据」，
-                // 所以悬空软链 / 读不了的目录在这里显式报错。
-                if (EngineConfig.isSymbolicLink(root) && !root.exists()) {
-                    throw ExportException("$dir/ points to a missing location")
-                }
-                if (root.exists() && root.list() == null) throw ExportException("cannot list $dir/")
-                var n = 0
-                val complete = EngineConfig.walkNoFollow(
-                    root,
-                    skipDir = { it.name == "node_modules" },
-                ) { f, link ->
-                    val rel = "$dir/" + f.relativeTo(root).invariantSeparatorsPath
-                    when {
-                        link -> skippedLinks++
-                        f.isDirectory -> {
-                            if (f.list() == null) throw ExportException("cannot list $rel/")
-                            entries += "$rel/" to f
-                        }
-                        f.isFile -> { entries += rel to f; n++ }
+        // 1) 先列清单：总数驱动进度，计数写进 manifest。目录项以 "/" 结尾（保留空目录）。
+        data class Entry(val name: String, val file: File)
+        val entries = mutableListOf<Entry>()
+        val counts = mutableMapOf<String, Int>()
+        val destination = outputFile?.canonicalFile
+        var skippedLinks = 0
+        val registryText = readRegistry(layout, ::ExportException)
+        val roots = layout.exportRoots(registryText)
+        for ((prefix, root) in roots) {
+            val isProject = prefix.startsWith(WorkspaceBackup.PREFIX)
+            val dir = if (isProject) "workspaces" else prefix.substringBefore('/')
+            val attachment = dir == "attachments"
+            // walkNoFollow 对列不出内容的目录是静默跳过的；导出不能接受「看似成功、其实缺数据」，
+            // 所以悬空软链 / 读不了的目录在这里显式报错。
+            if (EngineConfig.isSymbolicLink(root) && !root.exists()) {
+                throw ExportException("$dir/ points to a missing location")
+            }
+            if (root.exists() && root.list() == null) throw ExportException("cannot list $dir/")
+            if (isProject || (prefix == "workspaces/${BackupLayout.DEFAULT}" && root.isDirectory)) {
+                entries += Entry("$prefix/", root)
+            }
+            var n = 0
+            val complete = EngineConfig.walkNoFollow(
+                root,
+                skipDir = { it.name == "node_modules" },
+            ) { f, link ->
+                val rel = "$prefix/" + f.relativeTo(root).invariantSeparatorsPath
+                when {
+                    link -> skippedLinks++
+                    f == destination -> Unit
+                    f.isDirectory -> {
+                        if (f.list() == null) throw ExportException("cannot list $rel/")
+                        if (!attachment) entries += Entry("$rel/", f)
+                    }
+                    f.isFile && (!attachment || BackupAttachments.digest(rel) != null) -> {
+                        entries += Entry(rel, f)
+                        n++
                     }
                 }
-                if (!complete) throw ExportException("too many entries under $dir/")
-                counts[dir] = n
-                log(
-                    "scan $dir: $n file(s) (path=${root.absolutePath}, " +
-                        "symlink=${EngineConfig.isSymbolicLink(root)})",
-                )
             }
-            val registry = File(home, REGISTRY).takeIf { it.isFile }
-            if (registry != null) {
-                entries += REGISTRY to registry
-            } else {
-                log("warning: $REGISTRY not found; exporting without the workspace registry")
-            }
-            val preferences = BackupPreferences.encode(readPreferences)
-            val preferenceCount = preferences.keys().asSequence().sumOf {
-                preferences.getJSONObject(it).length()
-            }
-            val preferenceBytes = preferences.toString().toByteArray(Charsets.UTF_8)
-                .takeIf { preferenceCount > 0 }
-            val total = entries.count { !it.first.endsWith("/") } +
-                if (preferenceBytes != null) 1 else 0
+            if (!complete) throw ExportException("too many entries under $dir/")
+            counts[dir] = (counts[dir] ?: 0) + n
+            trace(
+                "scan $dir: $n file(s) (path=${root.absolutePath}, " +
+                    "symlink=${EngineConfig.isSymbolicLink(root)})",
+            )
+        }
+        if (registryText == null) trace("warning: $REGISTRY not found; exporting without the workspace registry")
+        val titles = SessionListCache.export(layout.home, entries.asSequence().map { it.name to it.file })
+        val preferences = BackupPreferences.encode(readPreferences)
+        val preferenceCount = preferences.keys().asSequence().sumOf {
+            preferences.getJSONObject(it).length()
+        }
+        val extra = titles.size + (if (preferenceCount > 0) 1 else 0) + (if (registryText != null) 1 else 0)
+        val total = entries.count { !it.name.endsWith("/") } + extra
+        if (entries.size + extra + 1 > MAX_ENTRIES) throw ExportException("too many entries in backup")
 
-            val manifest = JSONObject()
-                .put("schemaVersion", SCHEMA_VERSION)
-                .put("appVersion", appVersion)
-                .put("engineVersion", engineVersion)
-                .put("exportedAt", java.time.Instant.now().toString())
-                .put(
-                    "counts",
-                    JSONObject()
-                        .put("sessions", counts["sessions"] ?: 0)
-                        .put("workspaces", counts["workspaces"] ?: 0)
-                        .put("workspaceRegistry", if (registry != null) 1 else 0)
-                        .put("appPreferences", preferenceCount),
-                )
-                .put("skippedSymlinks", skippedLinks)
-                .put(
-                    "excluded",
-                    JSONArray(listOf("profiles/", "engine/extensions/", "node_modules/", "symlinks")),
-                )
+        val manifest = JSONObject()
+            .put("schemaVersion", SCHEMA_VERSION)
+            .put("appVersion", appVersion)
+            .put("engineVersion", engineVersion)
+            .put("exportedAt", java.time.Instant.now().toString())
+            .put(
+                "counts",
+                JSONObject()
+                    .put("sessions", counts["sessions"] ?: 0)
+                    .put("workspaces", counts["workspaces"] ?: 0)
+                    .put("attachments", counts["attachments"] ?: 0)
+                    .put("sessionTitles", titles.size)
+                    .put("workspaceRegistry", if (registryText != null) 1 else 0)
+                    .put("appPreferences", preferenceCount),
+            )
+            .put("skippedSymlinks", skippedLinks)
+            .put(
+                "excluded",
+                JSONArray(listOf("profiles/", "engine/extensions/", "node_modules/", "symlinks")),
+            )
 
-            // 2) 写包。会话文件本身已是 zstd 压缩，用最快档位即可。
-            var done = 0
-            var bytes = 0L
-            val zip = ZipOutputStream(out.buffered())
-            zip.setLevel(Deflater.BEST_SPEED)
-            zip.putNextEntry(ZipEntry("manifest.json"))
-            zip.write(manifest.toString(2).toByteArray(Charsets.UTF_8))
+        // 2) 写包。会话文件本身已是 zstd 压缩，用最快档位即可。
+        var done = 0
+        var bytes = 0L
+        val zip = ZipOutputStream(out.buffered())
+        zip.setLevel(Deflater.BEST_SPEED)
+        val manifestBytes = manifest.toString(2).toByteArray(Charsets.UTF_8)
+        zip.putNextEntry(ZipEntry("manifest.json"))
+        zip.write(manifestBytes)
+        zip.closeEntry()
+        onProgress(0, total)
+        fun reserve(size: Long) {
+            if (size > MAX_ENTRY_BYTES || bytes + size + manifestBytes.size > MAX_TOTAL_BYTES) {
+                throw ExportException("backup exceeds restore size limit")
+            }
+            bytes += size
+        }
+        fun writeJson(name: String, content: ByteArray) {
+            reserve(content.size.toLong())
+            zip.putNextEntry(ZipEntry(name))
+            zip.write(content)
             zip.closeEntry()
-            onProgress(0, total)
-            if (preferenceBytes != null) {
-                zip.putNextEntry(ZipEntry(BackupPreferences.ENTRY))
-                zip.write(preferenceBytes)
-                zip.closeEntry()
-                bytes += preferenceBytes.size
+            onProgress(++done, total)
+        }
+        if (preferenceCount > 0) writeJson(BackupPreferences.ENTRY, preferences.toString().toByteArray())
+        for ((name, content) in titles) writeJson(name, content)
+        val buffer = ByteArray(64 * 1024)
+        for ((name, f) in entries) {
+            zip.putNextEntry(ZipEntry(name).apply { time = f.lastModified() })
+            if (!name.endsWith("/")) {
+                try {
+                    if (f.canonicalFile != f || EngineConfig.isSymbolicLink(f)) {
+                        throw ExportException("source changed: $name")
+                    }
+                    f.inputStream().use { input ->
+                        // 防止追着位于工作区中的输出 ZIP 无限读取。
+                        var left = input.channel.size()
+                        reserve(left)
+                        val digest = BackupAttachments.digest(name)
+                        if (digest != null) {
+                            BackupAttachments.verify(input, left, digest, buffer, zip)
+                            return@use
+                        }
+                        while (left > 0) {
+                            val n = input.read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
+                            if (n < 0) throw ExportException("source truncated: $name")
+                            zip.write(buffer, 0, n)
+                            left -= n
+                        }
+                    }
+                } catch (e: IOException) {
+                    throw ExportException("cannot read $name: ${e.message}")
+                }
                 onProgress(++done, total)
             }
-            for ((name, f) in entries) {
-                zip.putNextEntry(ZipEntry(name).apply { time = f.lastModified() })
-                if (!name.endsWith("/")) {
-                    try {
-                        f.inputStream().use { bytes += it.copyTo(zip) }
-                    } catch (e: IOException) {
-                        throw ExportException("cannot read $name: ${e.message}")
-                    }
-                    onProgress(++done, total)
-                }
-                zip.closeEntry()
-            }
-            zip.finish()
-            zip.flush()
-
-            val summary = Summary(
-                sessionFiles = counts["sessions"] ?: 0,
-                workspaceFiles = counts["workspaces"] ?: 0,
-                hasRegistry = registry != null,
-                skippedLinks = skippedLinks,
-                bytes = bytes,
-                preferenceCount = preferenceCount,
-            )
-            log("done: $summary")
-            return summary
-        } catch (e: Throwable) {
-            log("FAILED: ${e.javaClass.simpleName}: ${e.message}")
-            throw e
+            zip.closeEntry()
         }
+        // 登记表由引擎原子替换。允许会话列表变化，但不能让新项目只进登记表、不进备份。
+        val latest = readRegistry(layout, ::ExportException)
+        if ((latest == null) != (registryText == null) || (latest != registryText && layout.exportRoots(latest) != roots)) {
+            throw ExportException("workspace selection changed during export; retry")
+        }
+        if (latest != null) writeJson(REGISTRY, latest.toByteArray())
+        zip.finish()
+        zip.flush()
+
+        val summary = Summary(
+            sessionFiles = counts["sessions"] ?: 0,
+            workspaceFiles = counts["workspaces"] ?: 0,
+            hasRegistry = registryText != null,
+            attachmentFiles = counts["attachments"] ?: 0,
+            titleFiles = titles.size,
+            preferenceCount = preferenceCount,
+            skippedLinks = skippedLinks,
+            bytes = bytes,
+        )
+        trace("done: $summary")
+        return summary
     }
 
     private fun appVersion(ctx: Context): String = runCatching {
@@ -224,7 +313,10 @@ object DataExport {
         val hasRegistry: Boolean,
         val overwritten: Int,
         val skipped: List<String>,
+        val registryChanged: Boolean,
         val preferenceCount: Int,
+        val attachmentFiles: Int,
+        val titleFiles: Int,
     )
 
     class ImportException(message: String) : IOException(message)
@@ -245,9 +337,9 @@ object DataExport {
      *
      * ## 安全
      *
-     *  · **zip-slip 防护**：条目解析后必须落在 dshHome 之内；绝对路径、`..`、
+     *  · **zip-slip 防护**：条目必须落在选定的数据根目录内，禁止跨越子级软链接；绝对路径、`..`、
      *    Windows 盘符一律拒绝；
-     *  · **路径白名单**：只接受会话、工作区、注册表和单独解析的应用偏好。
+     *  · **路径白名单**：仅恢复会话、列表摘要、附件、工作区、注册表和单独解析的应用偏好。
      *    其余（尤其 `profiles/`、`engine/`）即使出现在包里也跳过 —— 备份包里本不该有，
      *    出现了说明是构造的包，不能让它写进敏感位置；
      *  · **先全量校验再写入**：条目数 / 单条目 / 总量都有上限，超限直接失败，
@@ -259,126 +351,230 @@ object DataExport {
         ctx: Context,
         zip: File,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
-    ): ImportSummary = importArchive(
-        EngineConfig.dshHome(ctx), zip, restorePreferences = { BackupPreferences.restore(ctx, it) },
-        onProgress = onProgress,
-        log = { log(ctx, it) },
-    )
-
-    internal fun importArchive(
-        directory: File,
-        zip: File,
-        restorePreferences: (Map<String, Map<String, Any>>) -> Int,
-        onProgress: (Int, Int) -> Unit = { _, _ -> },
-        log: (String) -> Unit = {},
     ): ImportSummary {
-        val home = directory.canonicalFile
-        log("import start: zip=${zip.absolutePath} home=${home.absolutePath}")
-        requireZipContainer(zip)
-
-        val allowedRoots = listOf("sessions/", "workspaces/").map { home.resolve(it).canonicalPath }
-        val registryTarget = home.resolve(REGISTRY).canonicalPath
-
-        var sessionFiles = 0
-        var workspaceFiles = 0
-        var overwritten = 0
-        var hasRegistry = false
-        var preferenceCount = 0
-        val skipped = mutableListOf<String>()
-
         try {
-            java.util.zip.ZipFile(zip).use { zf ->
-                val entries = zf.entries().toList()
-                if (entries.size > MAX_ENTRIES) {
-                    throw ImportException("archive has ${entries.size} entries (limit $MAX_ENTRIES)")
-                }
-
-                val preferences = entries.filter { it.name == BackupPreferences.ENTRY }
-                if (preferences.size > 1) throw ImportException("duplicate app preferences")
-                val restored = preferences.singleOrNull()?.let { entry ->
-                    val limit = BackupPreferences.MAX_BYTES
-                    if (entry.size !in 0L..limit.toLong()) throw ImportException("app preferences too large")
-                    val bytes = ByteArray(entry.size.toInt())
-                    DataInputStream(zf.getInputStream(entry)).use {
-                        it.readFully(bytes)
-                        if (it.read() != -1) throw ImportException("invalid app preferences size")
-                    }
-                    try {
-                        BackupPreferences.decode(bytes)
-                    } catch (_: JSONException) {
-                        throw ImportException("invalid app preferences")
-                    }
-                }.orEmpty()
-
-                // ① 全量校验（不写任何东西）
-                var totalUnpacked = 0L
-                for (e in entries) {
-                    if (e.isDirectory || e.name == BackupPreferences.ENTRY) continue
-                    val name = e.name.replace('\\', '/')
-                    val dest = resolveInside(home, name)
-                    if (dest == null) { skipped += name; continue }
-                    if (e.size > MAX_ENTRY_BYTES) {
-                        throw ImportException("entry too large: $name (${e.size} bytes)")
-                    }
-                    totalUnpacked += e.size
-                    if (totalUnpacked > MAX_TOTAL_BYTES) {
-                        throw ImportException(
-                            "archive too large when unpacked (limit ${MAX_TOTAL_BYTES / 1048576}MB)",
-                        )
-                    }
-                    val path = dest.canonicalPath
-                    if (path == registryTarget) { hasRegistry = true; continue }
-                    if (allowedRoots.none { path.startsWith(it + File.separator) }) {
-                        skipped += name   // profiles/ engine/ 等：包里不该有
-                    }
-                }
-                log("import validated: ${entries.size} entries, ${skipped.size} skipped, registry=$hasRegistry")
-
-                // ② 写入（合并式：不覆盖已有文件）
-                val files = entries.filter { !it.isDirectory }
-                var done = 0
-                for (e in files) {
-                    done++
-                    onProgress(done, files.size)
-                    if (e.name == BackupPreferences.ENTRY) continue
-                    val name = e.name.replace('\\', '/')
-                    val dest = resolveInside(home, name) ?: continue
-                    val path = dest.canonicalPath
-                    if (path == registryTarget) continue           // 注册表最后单独合并
-                    if (allowedRoots.none { path.startsWith(it + File.separator) }) continue
-                    if (dest.exists()) { overwritten++; continue }
-                    dest.parentFile?.mkdirs()
-                    zf.getInputStream(e).use { ins ->
-                        dest.outputStream().use { outs -> ins.copyTo(outs, 64 * 1024) }
-                    }
-                    when {
-                        name.startsWith("sessions/") -> sessionFiles++
-                        name.startsWith("workspaces/") -> workspaceFiles++
-                    }
-                }
-
-                // ③ 注册表并集合并
-                if (hasRegistry) {
-                    files.firstOrNull { it.name.replace('\\', '/') == REGISTRY }?.let { entry ->
-                        mergeRegistry(registryTarget, zf.getInputStream(entry).use { it.readBytes() }, log)
-                    }
-                }
-                if (restored.isNotEmpty()) preferenceCount = restorePreferences(restored)
-            }
-            val sum = ImportSummary(sessionFiles, workspaceFiles, hasRegistry, overwritten, skipped, preferenceCount)
-            log(
-                "import done: sessions=$sessionFiles workspaces=$workspaceFiles " +
-                    "overwritten=$overwritten skipped=${skipped.size} preferences=$preferenceCount",
+            val sum = importFrom(
+                layout(ctx), zip,
+                restorePreferences = { BackupPreferences.restore(ctx, it) },
+                rebuild = { SessionListRebuild.run(ctx, it) },
+                node = EngineConfig.nodeBin(ctx), cacheDir = ctx.cacheDir,
+                onProgress = onProgress,
             )
+            log(ctx, "import done: sessions=${sum.sessionFiles} workspaces=${sum.workspaceFiles} " +
+                "attachments=${sum.attachmentFiles} titles=${sum.titleFiles} preferences=${sum.preferenceCount} overwritten=${sum.overwritten} skipped=${sum.skipped.size} registryChanged=${sum.registryChanged}")
             return sum
         } catch (e: Exception) {
-            log("import FAILED: ${e.javaClass.simpleName}: ${e.message}")
+            log(ctx, "import FAILED: ${e.javaClass.simpleName}: ${e.message}")
             // 加密 zip：JDK 只会抛 "encrypted ZIP entry not supported"，
             // 换成稳定原因码，UI 侧好映射成本地化文案。
             if (e.message.orEmpty().contains("encrypted", ignoreCase = true)) {
                 throw ImportException("encrypted_zip")
             }
             throw e
+        }
+    }
+
+    internal fun importFrom(
+        layout: BackupLayout,
+        zip: File,
+        restorePreferences: (Map<String, Map<String, Any>>) -> Int = { 0 },
+        rebuild: ((List<File>) -> Int)? = null,
+        node: File? = null,
+        cacheDir: File? = null,
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
+    ): ImportSummary {
+        requireZipContainer(zip)
+        var sessionFiles = 0
+        var workspaceFiles = 0
+        var attachmentFiles = 0
+        var overwritten = 0
+        val skipped = mutableListOf<String>()
+
+        ZipFile(zip).use { zf ->
+            if (zf.size() > MAX_ENTRIES) {
+                throw ImportException("archive has ${zf.size()} entries (limit $MAX_ENTRIES)")
+            }
+            val entries = zf.entries().asSequence().toList()
+            val publicDefault = entries.none { it.name.startsWith(WorkspaceBackup.PUBLIC) } &&
+                layout.usePublicDefault(entries.asSequence().filterNot { it.isDirectory }.map { it.name })
+
+            // ① 全量校验路径、大小与登记文件。在第一份用户文件落盘前拒绝无效的登记。
+            var totalUnpacked = 0L
+            val seen = hashSetOf<String>()
+            for (e in entries) {
+                if (e.size !in 0..MAX_ENTRY_BYTES || !seen.add(e.name)) {
+                    throw ImportException("invalid size or duplicate entry: ${e.name}")
+                }
+                totalUnpacked += e.size
+                if (totalUnpacked > MAX_TOTAL_BYTES) {
+                    throw ImportException("archive too large when unpacked (limit ${MAX_TOTAL_BYTES / 1048576}MB)")
+                }
+            }
+            val preferences = zf.getEntry(BackupPreferences.ENTRY)?.let { readPreferences(zf, it) }.orEmpty()
+            val incoming = zf.getEntry(REGISTRY)?.let { entry ->
+                zf.getInputStream(entry).use { readRegistry(it, entry.size, ::ImportException) }
+            }
+            val original = if (incoming != null) readRegistry(layout, ::ImportException) else null
+            fun projects(local: String?) =
+                layout.projects.restore(local, incoming, entries.asSequence().map { it.name }, publicDefault)
+            val mapped = projects(original)
+            fun checkedProjects(latest: String?): WorkspaceBackup.Restore {
+                if (latest == original) return mapped
+                val updated = projects(latest)
+                if (!mapped.sameDestinations(updated)) {
+                    throw ImportException("workspace location changed during restore; retry")
+                }
+                return updated
+            }
+            fun merge(mapping: WorkspaceBackup.Restore) = mapping.registry?.let {
+                val text = WorkspaceRegistryMerge.merge(mapping.local, it).toString()
+                if (text.toByteArray().size > MAX_REGISTRY_BYTES) throw ImportException("merged workspace registry too large")
+                text
+            }
+            val merged = merge(mapped)
+            val sessions = BackupSessionPaths(mapped.sessionMoves).apply { index(seen) }
+            val moves = mutableMapOf<String, SessionHeaderMove.Move>()
+            fun resolve(name: String): File? = when {
+                name.startsWith(WorkspaceBackup.PREFIX) -> mapped.resolve(name)
+                publicDefault && name == "workspaces/${BackupLayout.DEFAULT}/" -> layout.resolveInside(name, true)
+                else -> layout.resolveInside(sessions.destination(name).removeSuffix("/"), publicDefault)
+            }
+            val plan = mutableListOf<Pair<ZipEntry, File>>()
+            val buffer = ByteArray(64 * 1024)
+            for (e in entries) {
+                val name = e.name
+                if (name == "manifest.json" || name == REGISTRY || name == BackupPreferences.ENTRY ||
+                    SessionListCache.isEntry(name)) continue
+                // 只为工作区保留空目录，避免空 sessions、附件和元数据目录扩大写入范围。
+                if (e.isDirectory && !name.startsWith(WorkspaceBackup.PREFIX) &&
+                    !(name.startsWith("workspaces/") && (!publicDefault || name.startsWith("workspaces/${BackupLayout.DEFAULT}/")))) continue
+                val dest = resolve(name)
+                when {
+                    dest == null -> skipped += name
+                    else -> {
+                        val digest = BackupAttachments.digest(name)
+                        if (digest != null) zf.getInputStream(e).use { BackupAttachments.verify(it, e.size, digest, buffer) }
+                        sessions.move(name)?.let { move ->
+                            val prior = layout.resolveInside(name, false)
+                            if (prior != dest && prior?.exists() == true) {
+                                throw ImportException("session already exists in its original workspace: ${move.id}")
+                            }
+                            if (!dest.exists()) moves[name] = move
+                        }
+                        plan += e to dest
+                    }
+                }
+            }
+
+            val patches = SessionHeaderMove.prepare(zf, moves, node, cacheDir)
+            // ② 写入（合并式，不覆盖已存在的本地文件）。落盘前再次检查路径。
+            val logs = mutableMapOf<String, File>()
+            val newlyRestored = mutableSetOf<String>()
+            var done = 0
+            val total = plan.count { !it.first.isDirectory }
+            for ((entry, dest) in plan) {
+                if (!entry.isDirectory) {
+                    onProgress(++done, total)
+                    // Preparing compressed session headers can take time. Recheck before writing data.
+                    if (done == 1 && incoming != null) checkedProjects(readRegistry(layout, ::ImportException))
+                }
+                val name = entry.name
+                if (resolve(name) != dest) throw ImportException("restore path changed: $name")
+                if (entry.isDirectory) {
+                    if (!dest.isDirectory && !dest.mkdirs()) throw ImportException("cannot restore directory: $name")
+                    continue
+                }
+                val session = name.startsWith("sessions/")
+                if (session) logs[name] = dest
+                if (dest.exists()) { overwritten++; continue }
+                dest.parentFile?.mkdirs()
+                zf.getInputStream(entry).use { input ->
+                    Files.newOutputStream(dest.toPath(), StandardOpenOption.CREATE_NEW).use { output ->
+                        try {
+                            var remaining = entry.size
+                            patches[name]?.let { patch ->
+                                DataInputStream(input).readFully(buffer, 0, patch.skip)
+                                output.write(patch.bytes)
+                                remaining -= patch.skip
+                            }
+                            while (remaining > 0) {
+                                val n = input.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+                                if (n < 0) throw ImportException("source truncated: $name")
+                                output.write(buffer, 0, n)
+                                remaining -= n
+                            }
+                            if (input.read() != -1) throw ImportException("invalid entry size: $name")
+                        } catch (error: IOException) {
+                            dest.delete()
+                            throw error
+                        }
+                    }
+                }
+                when {
+                    session -> { sessionFiles++; newlyRestored += name }
+                    name.startsWith(BackupAttachments.PREFIX) -> {
+                        // The engine treats content-addressed objects and aliases as immutable.
+                        Files.setPosixFilePermissions(dest.toPath(), setOf(java.nio.file.attribute.PosixFilePermission.OWNER_READ))
+                        attachmentFiles++
+                    }
+                    else -> workspaceFiles++
+                }
+            }
+
+            // ③ 引擎仍可能在写本机登记。若已有更新，基于最新内容重新合并。
+            val changed = if (merged != null) {
+                val latest = readRegistry(layout, ::ImportException)
+                val text = if (latest == original) merged else requireNotNull(merge(checkedProjects(latest)))
+                val needsWrite = latest == null || JSONObject(latest).toString() != text
+                if (needsWrite) writeRegistry(layout.registry, text)
+                needsWrite
+            } else false
+            val titleFiles = SessionListCache.restore(layout.home, zf, logs, newlyRestored, mapped.sessionMoves, rebuild)
+            val preferenceCount = if (preferences.isEmpty()) 0 else restorePreferences(preferences)
+            return ImportSummary(
+                sessionFiles, workspaceFiles, incoming != null, overwritten, skipped, changed, preferenceCount,
+                attachmentFiles, titleFiles,
+            )
+        }
+    }
+
+    private fun readPreferences(zip: ZipFile, entry: ZipEntry): Map<String, Map<String, Any>> {
+        if (entry.size !in 0L..BackupPreferences.MAX_BYTES.toLong()) {
+            throw ImportException("app preferences too large")
+        }
+        val bytes = ByteArray(entry.size.toInt())
+        DataInputStream(zip.getInputStream(entry)).use {
+            it.readFully(bytes)
+            if (it.read() != -1) throw ImportException("invalid app preferences size")
+        }
+        return try {
+            BackupPreferences.decode(bytes)
+        } catch (_: JSONException) {
+            throw ImportException("invalid app preferences")
+        }
+    }
+
+    private fun readRegistry(layout: BackupLayout, failure: (String) -> IOException): String? =
+        layout.registry.takeIf { it.exists() }?.inputStream()?.use { readRegistry(it, it.channel.size(), failure) }
+
+    // ZIP 声明的大小和本地文件快照都必须与实际读取的字节数一致。
+    private fun readRegistry(input: InputStream, size: Long, failure: (String) -> IOException): String {
+        if (size !in 0L..MAX_REGISTRY_BYTES) throw failure("workspace registry too large")
+        val bytes = ByteArray(size.toInt())
+        DataInputStream(input).readFully(bytes)
+        if (input.read() != -1) throw failure("invalid workspace registry size")
+        return bytes.decodeToString(throwOnInvalidSequence = true)
+    }
+
+    private fun writeRegistry(target: File, text: String) {
+        val dir = requireNotNull(target.parentFile)
+        dir.mkdirs()
+        val tmp = File.createTempFile(".workspace-", ".tmp", dir)
+        try {
+            tmp.writeText(text)
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            tmp.delete()
         }
     }
 
@@ -396,136 +592,7 @@ object DataExport {
         if (!ok) throw ImportException("not_a_zip")
     }
 
-    /**
-     * 注册表按 **workspaceIds 并集** 合并：保留现有的、追加备份里新的；
-     * workspaces 表里已存在的条目以当前设备为准（不覆盖）。
-     */
-    private fun mergeRegistry(target: String, incomingBytes: ByteArray, log: (String) -> Unit) {
-        val targetFile = File(target)
-        val incoming = runCatching { JSONObject(incomingBytes.toString(Charsets.UTF_8)) }.getOrNull()
-            ?: run { log("registry: backup copy unparseable, skipped"); return }
-        val current = runCatching {
-            if (targetFile.isFile) JSONObject(targetFile.readText()) else JSONObject()
-        }.getOrElse {
-            log("registry: local copy unparseable, using backup copy")
-            JSONObject()
-        }
-
-        fun idsOf(o: JSONObject?): MutableList<String> {
-            val arr = o?.optJSONArray("workspaceIds") ?: return mutableListOf()
-            return (0 until arr.length())
-                .mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
-                .toMutableList()
-        }
-
-        val g = current.optJSONObject("global") ?: JSONObject()
-        val mergedIds = idsOf(g).also { list ->
-            idsOf(incoming.optJSONObject("global")).forEach { if (it !in list) list.add(it) }
-        }
-        g.put("workspaceIds", JSONArray(mergedIds))
-        current.put("global", g)
-
-        val tables = current.optJSONObject("tables") ?: JSONObject()
-        incoming.optJSONObject("tables")?.optJSONObject("workspaces")?.let { inc ->
-            val local = tables.optJSONObject("workspaces") ?: JSONObject()
-            inc.keys().forEach { k -> if (!local.has(k)) local.put(k, inc.get(k)) }
-            tables.put("workspaces", local)
-        }
-        current.put("tables", tables)
-
-        // ★「同一个 path 被两个 workspace 认领」必须在**写入前**就并掉。
-        //
-        // 这不是可选的美化：上游 `dsh-workspace` 的 `validateStoredState` 把
-        // 「一个 path 只能一个 workspace」当硬约束，违反直接 throw 在 cordis.init
-        // 里 —— 于是 workspace / storage-domain / session-persistence 三个服务全
-        // failed，session-controller / workspace-controller / ui-deliverables 连带
-        // pending，用户看到「恢复成功但会话全没了」。
-        // 磁盘上 128 个会话文件一个都没少，坏的只是这张表。
-        //
-        // 污点正是本函数的合并口径造成的：按 workspaceIds 取并集 + tables 里
-        // 「缺失才加」，于是「本机的 workspace A」与「备份里的 workspace B」
-        // 即使 path 完全相同也会两条都留。恢复当时看不出来，下次启动才炸。
-        val deduped = runCatching {
-            dedupeMergedRegistry(current, tables, globalIn = current.optJSONObject("global"))
-        }.onFailure { log("registry dedupe failed: ${it.message}") }.getOrDefault(0)
-        if (deduped > 0) log("registry dedupe: merged $deduped duplicate path(s)")
-
-        targetFile.parentFile?.mkdirs()
-        targetFile.writeText(current.toString())
-        log("registry merged: ${mergedIds.size} workspace id(s)")
-    }
-
-    /**
-     * 合并恢复进来的注册表后，把「同 path 多认领」就地并掉。
-     *
-     * 规则全部在 [WorkspaceDedupe]（纯函数、JVM 可断言）；这里只搬 JSON。
-     * @return 实际合并掉的条目数（0 = 本来就干净）
-     */
-    private fun dedupeMergedRegistry(
-        root: JSONObject,
-        tables: JSONObject,
-        globalIn: JSONObject?,
-    ): Int {
-        val orderArr = globalIn?.optJSONArray("workspaceIds")
-        val order = if (orderArr == null) {
-            emptyList()
-        } else {
-            (0 until orderArr.length()).mapNotNull { orderArr.optString(it).takeIf(String::isNotBlank) }
-        }
-        val records = ArrayList<WorkspaceDedupe.Record>(tables.length())
-        for (id in tables.keys().asSequence().toList()) {
-            val ws = tables.optJSONObject(id) ?: continue
-            val path = ws.optString("path").takeIf { it.isNotBlank() } ?: continue
-            records += WorkspaceDedupe.Record(
-                id = id,
-                path = path,
-                title = ws.optString("title"),
-                sessionIds = buildList {
-                    ws.optJSONArray("sessionIds")?.let { arr ->
-                        for (i in 0 until arr.length()) {
-                            arr.optString(i).takeIf(String::isNotBlank)?.let(::add)
-                        }
-                    }
-                },
-                createdAt = ws.optString("createdAt"),
-                updatedAt = ws.optString("updatedAt"),
-            )
-        }
-        if (records.size < 2) return 0
-        val plan = WorkspaceDedupe.plan(order, records)
-        if (!plan.changed) return 0
-
-        for (m in plan.merges) tables.remove(m.loser)
-        for (r in plan.keep) {
-            val ws = tables.optJSONObject(r.id) ?: JSONObject().also { tables.put(r.id, it) }
-            ws.put("path", r.path)
-            ws.put("title", r.title)
-            ws.put("sessionIds", JSONArray().apply { r.sessionIds.forEach { put(it) } })
-            if (r.createdAt.isNotBlank()) ws.put("createdAt", r.createdAt)
-            if (r.updatedAt.isNotBlank()) ws.put("updatedAt", r.updatedAt)
-        }
-        globalIn?.put("workspaceIds", JSONArray().apply { plan.order.forEach { put(it) } })
-        return plan.merges.size
-    }
-
-    /**
-     * zip 条目名 → dshHome 内的安全路径。
-     * @return null = 不安全（绝对路径 / `..` / 逃出 home / 盘符 / NUL）
-     */
-    private fun resolveInside(home: File, name: String): File? {
-        // 绝对路径直接拒绝（v1.4.29 测试发现）：旧实现用 trimStart('/') 会把
-        // "/etc/passwd" 归一成 "etc/passwd" 而接受 —— 结果虽仍落在 home 内（无害），
-        // 但语义上这是「构造的包」，不该被当成正常条目。
-        if (name.startsWith("/") || name.startsWith("\\")) return null
-        val n = name.trimStart('/')
-        if (n.isEmpty() || n.contains('\u0000')) return null
-        if (Regex("^[A-Za-z]:").containsMatchIn(n)) return null
-        if (n.split('/').any { it == ".." }) return null
-        val dest = File(home, n)
-        val canonical = runCatching { dest.canonicalPath }.getOrNull() ?: return null
-        return if (canonical.startsWith(home.canonicalPath + File.separator)) dest else null
-    }
-
+    private const val MAX_REGISTRY_BYTES = 16L * 1024 * 1024
     private const val MAX_ENTRIES = 200_000
     private const val MAX_ENTRY_BYTES = 256L * 1024 * 1024
     private const val MAX_TOTAL_BYTES = 2L * 1024 * 1024 * 1024

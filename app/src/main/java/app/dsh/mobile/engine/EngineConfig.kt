@@ -855,7 +855,7 @@ object EngineConfig {
      *   → workspaceRegistry 解析失败 → workspace / storageDomain 起不来
      *   → directoryPickerController 缺失 → 选工作区直接报 unavailable
      *
-     * 仅转换 [GuestPaths] 有明确映射且目标目录存在的路径，再合并重复登记。
+     * 仅修复有明确挂载映射的路径和已迁移的受管默认项目，要求目标目录存在，再合并重复登记。
      * 缺失的目录或仅在容器内可见的路径不能凭同名推断。0 表示没有可安全写回的改动。
      *
      * [FullRepair] 在引擎停止后调用，读写及解析失败必须传给其 runStep。
@@ -917,130 +917,7 @@ object EngineConfig {
         registry: File,
         validateJson: (String) -> Unit = {},
         mapGuest: (String) -> String?,
-    ): Int {
-        val file = registry.toPath()
-        val noFollow = java.nio.file.LinkOption.NOFOLLOW_LINKS
-        if (Files.notExists(file, noFollow)) return 0
-        check(Files.isRegularFile(file, noFollow)) { "Workspace registry is not a readable regular file" }
-        val original = Files.readAllBytes(file)
-        val text = original.decodeToString(throwOnInvalidSequence = true)
-        var changed = 0
-        val updated = try {
-            validateJson(text)
-            val input = org.json.JSONTokener(text)
-            val root = input.nextValue() as? org.json.JSONObject
-                ?: error("Invalid workspace registry: expected an object")
-            check('\u0000' !in text && input.nextClean() == '\u0000') { "Trailing data in workspace registry" }
-            val tables = root.getJSONObject("tables").getJSONObject("workspaces")
-            for (id in tables.keys()) {
-                val ws = tables.getJSONObject(id)
-                val path = ws.opt("path")
-                check(id.isNotBlank() && path is String && path.isNotBlank() && '\u0000' !in path) {
-                    "Invalid workspace id or path"
-                }
-                if (!GuestPaths.isGuest(path)) continue
-                val mapped = mapGuest(path) ?: continue
-                if (mapped == path || !File(mapped).isDirectory) continue
-                ws.put("path", mapped)
-                changed++
-            }
-            // /ws/X、/dsh/workspaces/X 和宿主路径可能在映射后才相同。
-            changed += dedupeWorkspaceRegistry(root, tables)
-            if (changed == 0) return 0
-            (root.toString(2) + "\n").encodeToByteArray(throwOnInvalidSequence = true)
-        } catch (e: org.json.JSONException) {
-            // Android JSONException.message 可能包含整份注册表，不能直接进入修复报告。
-            throw IllegalArgumentException("Invalid workspace registry JSON or schema", e)
-        }
-
-        val parent = requireNotNull(registry.parentFile)
-        fun writeSynced(target: File, bytes: ByteArray) {
-            target.outputStream().use { out ->
-                out.write(bytes)
-                out.fd.sync()
-            }
-        }
-        val backup = File.createTempFile("workspace.json.before-heal-", ".bak", parent)
-        try {
-            writeSynced(backup, original)
-        } catch (e: Exception) {
-            backup.delete()
-            throw e
-        }
-        val tmp = File.createTempFile(".workspace.json.", ".tmp", parent)
-        try {
-            writeSynced(tmp, updated)
-            check(Files.isRegularFile(file, noFollow) && original.contentEquals(Files.readAllBytes(file))) {
-                "Workspace registry changed during repair"
-            }
-            Files.move(
-                tmp.toPath(), file,
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-            )
-        } finally {
-            tmp.delete()
-        }
-        return changed
-    }
-
-    /**
-     * 把「同一个 path 被多个 workspace 认领」的表合并掉。
-     *
-     * 只改内存里的 [root]/[tables]，不写文件 —— 写与备份由调用方统一做（它已经
-     * 有一次原子写，不要写两遍）。返回改动条数（0 = 本来干净）。
-     *
-     * 先校验全部记录再执行 [WorkspaceDedupe] 的计划。字段类型错误时整次中止，
-     * 不能把读不出来的会话当成空数组再删掉原记录。
-     */
-    private fun dedupeWorkspaceRegistry(
-        root: org.json.JSONObject,
-        tables: org.json.JSONObject,
-    ): Int {
-        fun ids(obj: org.json.JSONObject, key: String): List<String> {
-            val arr = obj.getJSONArray(key)
-            return List(arr.length()) { i ->
-                val value = arr.get(i)
-                check(value is String && value.isNotBlank()) { "Invalid $key entry at $i" }
-                value
-            }
-        }
-
-        val global = root.getJSONObject("global")
-        val order = ids(global, "workspaceIds")
-        check(order.all { tables.has(it) }) { "Workspace order references a missing record" }
-        val records = ArrayList<WorkspaceDedupe.Record>(tables.length())
-        for (id in tables.keys()) {
-            val ws = tables.getJSONObject(id)
-            fun field(key: String): String {
-                if (!ws.has(key)) return ""
-                return ws.get(key) as? String ?: error("Invalid workspace $key")
-            }
-            records += WorkspaceDedupe.Record(
-                id = id,
-                path = ws.getString("path"),
-                title = field("title"),
-                sessionIds = ids(ws, "sessionIds"),
-                createdAt = field("createdAt"),
-                updatedAt = field("updatedAt"),
-            )
-        }
-
-        val plan = WorkspaceDedupe.plan(order, records)
-        if (!plan.changed && plan.order == order) return 0
-        val winners = plan.merges.mapTo(mutableSetOf()) { it.winner }
-        for (r in plan.keep) {
-            if (r.id !in winners) continue
-            val ws = tables.getJSONObject(r.id)
-            if (r.title.isNotBlank()) ws.put("title", r.title)
-            ws.put("sessionIds", org.json.JSONArray(r.sessionIds))
-            if (r.createdAt.isNotBlank()) ws.put("createdAt", r.createdAt)
-            if (r.updatedAt.isNotBlank()) ws.put("updatedAt", r.updatedAt)
-        }
-        for (m in plan.merges) tables.remove(m.loser)
-        global.put("workspaceIds", org.json.JSONArray(plan.order))
-        return plan.merges.size.coerceAtLeast(1)
-    }
+    ): Int = WorkspaceRegistryDedupe.heal(registry, validateJson, mapGuest)
 
     /** $DSH_HOME（凭证、会话、配置）—— 保持私有；sessions/ 由 ensureUserDataExternal 外置 */
     fun dshHome(ctx: android.content.Context): File =
@@ -1134,7 +1011,7 @@ object EngineConfig {
     }
 
     private fun probeFilesRoot(): File? = runCatching {
-        val dir = File(android.os.Environment.getExternalStorageDirectory(), "Download/DSH MOBILE")
+        val dir = File(android.os.Environment.getExternalStorageDirectory(), BackupLayout.DOWNLOAD)
         if (!(dir.exists() || dir.mkdirs())) return@runCatching null
         if (!isDirUsable(dir, requireManager = true)) return@runCatching null
         dir

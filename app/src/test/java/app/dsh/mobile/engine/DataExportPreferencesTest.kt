@@ -15,6 +15,8 @@ import java.util.zip.ZipOutputStream
 class DataExportPreferencesTest {
     @get:Rule val files = TemporaryFolder()
 
+    private fun layout(home: File) = BackupLayout(home, files.root, null, home.resolve("workspaces"))
+
     @Test
     fun portablePreferencesRoundTripWithoutOverwritingLocalSettings() {
         val source = files.newFolder()
@@ -26,7 +28,7 @@ class DataExportPreferencesTest {
             "native_chat_drafts" to mapOf("session-id" to "private draft"),
         )
         val summary = archive.outputStream().use {
-            DataExport.exportArchive(source, it, "test", "test", { settings[it].orEmpty() })
+            DataExport.exportTo(layout(source), it, "test", "test", { settings[it].orEmpty() })
         }
         assertEquals(4, summary.preferenceCount)
         ZipFile(archive).use { zip ->
@@ -39,7 +41,7 @@ class DataExportPreferencesTest {
         }
 
         val local = mutableMapOf("native_chat_ui" to mutableMapOf<String, Any>("mode" to "dark"))
-        val restored = DataExport.importArchive(files.newFolder(), archive, { incoming ->
+        val restored = DataExport.importFrom(layout(files.newFolder()), archive, { incoming ->
             BackupPreferences.merge(incoming, { local[it].orEmpty() }) { store, values ->
                 local.getOrPut(store) { mutableMapOf() }.putAll(values)
             }
@@ -54,7 +56,7 @@ class DataExportPreferencesTest {
     fun schemaOneStillRestoresSessionFiles() {
         val destination = files.newFolder()
         val archive = zip("manifest.json" to """{"schemaVersion":1}""", "sessions/old" to "history")
-        val restored = DataExport.importArchive(destination, archive, { error("unexpected preference write") })
+        val restored = DataExport.importFrom(layout(destination), archive, { error("unexpected preference write") })
         assertEquals(0, restored.preferenceCount)
         assertEquals(1, restored.sessionFiles)
         assertEquals("history", File(destination, "sessions/old").readText())
@@ -67,7 +69,7 @@ class DataExportPreferencesTest {
              "native_chat_ui":{"mode":true,"mood":"arbitrary","displaySize":"compact"},
              "other":{"token":"private"}}
         """.trimIndent())
-        val restored = DataExport.importArchive(files.newFolder(), archive, {
+        val restored = DataExport.importFrom(layout(files.newFolder()), archive, {
             assertEquals(mapOf("native_chat_ui" to mapOf("displaySize" to "compact")), it)
             1
         })
@@ -79,7 +81,7 @@ class DataExportPreferencesTest {
         for (mood in listOf("mist", "plum", "system", "gblue", "ggreen", "gneutral", "mono")) {
             val archive = zip("app-preferences.json" to """{"native_chat_ui":{"mood":"$mood"}}""")
             var restored: Map<String, Map<String, Any>>? = null
-            DataExport.importArchive(files.newFolder(), archive, { restored = it; 1 })
+            DataExport.importFrom(layout(files.newFolder()), archive, { restored = it; 1 })
             assertEquals(mood, mapOf("native_chat_ui" to mapOf("mood" to mood)), restored)
         }
     }
@@ -90,7 +92,7 @@ class DataExportPreferencesTest {
         for (invalid in listOf("{", " ".repeat(BackupPreferences.MAX_BYTES + 1))) {
             val archive = zip("sessions/new" to "history", "app-preferences.json" to invalid)
             assertThrows(DataExport.ImportException::class.java) {
-                DataExport.importArchive(destination, archive, { error("unexpected preference write") })
+                DataExport.importFrom(layout(destination), archive, { error("unexpected preference write") })
             }
             assertFalse(File(destination, "sessions/new").exists())
         }
