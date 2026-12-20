@@ -725,6 +725,7 @@ class OnboardingActivity : ThemedActivity() {
             this, null, androidx.appcompat.R.attr.borderlessButtonStyle,
         )
         box.addView(laterButton.apply {
+            id = R.id.obModelLater
             text = getString(R.string.ob_model_later)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -820,7 +821,7 @@ class OnboardingActivity : ThemedActivity() {
             optionCard(box, getString(R.string.ob_ui_web), getString(R.string.ob_ui_web_desc), R.drawable.ic_globe) {
                 preferNative = false
                 refreshSelection()
-            },
+            }.apply { id = R.id.obUiWeb },
         )
     }
 

@@ -694,14 +694,16 @@ android {
         // v1.6.0-beta.215 (2026-12-15 16:31 JST): Compact default, sticky chat surface and sortable panel shortcuts.
         // v1.6.0-beta.216 (2026-12-15 17:16 JST): Restore settings category tints and compact web panel shortcuts.
         // v1.6.0-beta.217 (2026-12-15 18:36 JST): Add a direct model price comparison and verification partner link.
-        versionCode = 592
+        // v1.6.0-beta.218 (2026-12-20 00:03 JST): Verify the explicit WebUI onboarding path in CI.
+        // v1.6.0-beta.219 (2026-12-20 00:21 JST): Verify the selected state exposed by the onboarding card.
+        versionCode = 594
         // v1.5.0 起进入 1.5 系列：设备能力（蓝牙报文/WiFi 底层/定时提醒）+ AI 开关 UI。
         // versionName 允许带后缀（Android 不校验格式）。v1.5.0 起 CI 支持两种 tag 形态
         // （见 android-build.yml:68-86）：v1.5.0（正式版，prerelease: false）与
         // v1.5.0-beta.2（试发行，prerelease: true），但 tag 必须与 versionName 完全拼得上
         // （publish-release 的 `test "$GITHUB_REF_NAME" = "v$V"`），所以打 tag 前先确认这里。
         // 2026-11-16 17:40: conversation body excludes internal context; readable turn failures.
-        versionName = "1.6.0-beta.217"
+        versionName = "1.6.0-beta.219"
 
         ndk {
             abiFilters += listOf(targetAbi)
