@@ -33,6 +33,7 @@ internal class BackupLayout(
     )
     val sessions = managedRoot("sessions")
     val workspaces = managedRoot("workspaces")
+    val activeWorkspaces = if (activeWorkspaceRoot == File(storage, DOWNLOAD)) storageRoot.resolve(DOWNLOAD) else workspaces
     val projects = WorkspaceBackup(this.home, storageRoot, workspaces, grants.valid, publicAvailable)
 
     // WebView downloads also live in DSH MOBILE. Only the default project belongs in the ZIP.
@@ -41,12 +42,14 @@ internal class BackupLayout(
     } else null
 
     val registry: File get() = checked(File(home, REGISTRY))
-    fun exportRoots(registryText: String?): Map<String, File> = buildMap {
+    val expiredWorkspaces get() = grants.expired
+
+    fun exportRoots(registryText: String?, selected: Set<String>? = null): Map<String, File> = buildMap {
         if (registryText != null && grants.expired.isNotEmpty()) {
             val rows = JSONObject(registryText).optJSONObject("tables")?.optJSONObject("workspaces")
             if (rows != null) for (id in rows.keys()) {
                 val path = rows.getJSONObject(id).optString("path")
-                if (path in grants.expired) throw IOException("Select this workspace again to grant access: $path")
+                if (path in grants.expired && (selected == null || path in selected)) throw IOException("Select this workspace again to grant access: $path")
             }
         }
         put("sessions", sessions)

@@ -189,6 +189,13 @@
     <string name="setting_import_data_sub">Backup-.zip wiederherstellen (nur .zip) — führt zusammen, überschreibt nie</string>
     <string name="import_err_not_zip">Das ist kein gültiges .zip-Backup. Es werden nur zip-Archive unterstützt.</string>
     <string name="import_err_encrypted">Verschlüsselte Archive werden nicht unterstützt. Bitte entpacken und ohne Passwort neu packen.</string>
+    <string name="backup_choose_title">Arbeitsbereiche auswählen</string>
+    <string name="backup_choose_hint">Gesichert werden die Dateien, Chats und Anhänge der ausgewählten Arbeitsbereiche. Einige App-Einstellungen sind immer enthalten.</string>
+    <string name="backup_choose_empty">Keine Arbeitsbereiche verfügbar. Alle Chats, Anhänge, Arbeitsbereichseinträge und einige App-Einstellungen werden gesichert.</string>
+    <string name="backup_choose_all_chats">Alle Chats, Anhänge und Arbeitsbereichseinträge einschließen</string>
+    <string name="backup_choose_required">Wähle einen Arbeitsbereich aus oder schließe alle Chats ein.</string>
+    <string name="backup_choose_count">%1$d von %2$d ausgewählt · %3$s</string>
+    <string name="backup_choose_none">Alle abwählen</string>
     <string name="import_err_session_format">Inkompatible Sitzungsprotokolle. Es wurde nichts importiert. Behalte die Sicherung und exportiere eine neue mit Zstd-Protokollen (.jsonl.zstd).</string>
     <string name="import_preparing">Backup wird gelesen…</string>
     <string name="import_progress">%1$d / %2$d Dateien werden wiederhergestellt…</string>

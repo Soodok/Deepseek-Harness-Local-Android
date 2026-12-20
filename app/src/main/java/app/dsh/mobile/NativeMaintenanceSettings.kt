@@ -13,6 +13,7 @@ import app.dsh.mobile.engine.DataExport
 import app.dsh.mobile.engine.EngineConfig
 import app.dsh.mobile.engine.OpenBridge
 import app.dsh.mobile.engine.RepoConfig
+import app.dsh.mobile.engine.WorkspaceExportRequest
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
@@ -31,7 +32,13 @@ import org.json.JSONObject
 internal class NativeMaintenanceSettings(private val activity: NativeChatActivity) {
     private val app get() = activity.application as DshApp
     private val io = Executors.newSingleThreadExecutor()
-    private var picker: Pair<String, MethodChannel.Result>? = null
+    private val workspacePicker = WorkspaceExportPicker(activity)
+    private data class PendingPick(
+        val action: String,
+        val result: MethodChannel.Result,
+        val selected: WorkspaceExportRequest? = null,
+    )
+    private var picker: PendingPick? = null
     private var recovery: List<ChatRecovery.Orphan>? = null
     private var versionTaps = 0
     private var firstVersionTap = 0L
@@ -232,30 +239,48 @@ internal class NativeMaintenanceSettings(private val activity: NativeChatActivit
 
     @Suppress("DEPRECATION")
     private fun pick(action: String?, result: MethodChannel.Result) {
-        if (action !in setOf("export", "import") || picker != null) {
+        if (action !in setOf("export", "import") || picker != null || workspacePicker.busy) {
             result.error("backup_unavailable", null, null)
             return
         }
         checkNotNull(action)
-        val intent = Intent(if (action == "export") Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
-            .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("application/zip")
-        if (action == "export") {
-            val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-            intent.putExtra(Intent.EXTRA_TITLE, "dsh-backup-$stamp.zip")
+        picker = PendingPick(action, result)
+        fun launch(selected: WorkspaceExportRequest?) {
+            val intent = Intent(if (action == "export") Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/zip")
+            if (action == "export") {
+                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+                intent.putExtra(Intent.EXTRA_TITLE, "dsh-backup-$stamp.zip")
+            }
+            picker = PendingPick(action, result, selected)
+            runCatching { activity.startActivityForResult(intent, REQUEST_BACKUP) }.onFailure {
+                picker = null
+                result.error("backup_picker", null, null)
+            }
         }
-        picker = action to result
-        runCatching { activity.startActivityForResult(intent, REQUEST_BACKUP) }.onFailure {
-            picker = null
-            result.error("backup_picker", null, null)
+        if (action == "export") {
+            workspacePicker.show(
+                onFailure = { error ->
+                    picker = null
+                    result.error("settings_operation_failed", error.message, null)
+                },
+                onCancel = {
+                    picker = null
+                    result.success(mapOf("status" to "cancelled"))
+                },
+                onConfirm = ::launch,
+            )
+        } else {
+            launch(null)
         }
     }
 
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
         if (requestCode != REQUEST_BACKUP) return false
-        val (action, result) = picker ?: return true
+        val (action, result, selected) = picker ?: return true
         val uri = data?.data
-        if (resultCode != Activity.RESULT_OK || uri == null) {
+        if (resultCode != Activity.RESULT_OK || uri == null || (action == "export" && selected == null)) {
             picker = null
             result.success(mapOf("status" to "cancelled"))
             return true
@@ -263,7 +288,7 @@ internal class NativeMaintenanceSettings(private val activity: NativeChatActivit
         background(result, finished = { picker = null }) {
             progress = mapOf("done" to 0, "total" to 0)
             try {
-                if (action == "export") export(uri) else restore(uri)
+                if (action == "export") export(uri, checkNotNull(selected)) else restore(uri)
             } finally {
                 progress = null
             }
@@ -271,8 +296,8 @@ internal class NativeMaintenanceSettings(private val activity: NativeChatActivit
         return true
     }
 
-    private fun export(uri: Uri): Map<String, Any> = try {
-        val summary = DataExport.exportDocument(activity, uri, ::updateProgress)
+    private fun export(uri: Uri, selected: WorkspaceExportRequest): Map<String, Any> = try {
+        val summary = DataExport.exportDocument(activity, uri, selected, ::updateProgress)
         mapOf("status" to "done", "sessions" to summary.sessionFiles, "workspaces" to summary.workspaceFiles,
             "attachmentFiles" to summary.attachmentFiles, "titleFiles" to summary.titleFiles,
             "registry" to summary.hasRegistry, "preferences" to summary.preferenceCount)
@@ -317,6 +342,8 @@ internal class NativeMaintenanceSettings(private val activity: NativeChatActivit
     }
 
     fun close() {
+        workspacePicker.close()
+        picker = null
         io.shutdown()
     }
 
