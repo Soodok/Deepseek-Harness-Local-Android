@@ -400,6 +400,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Run the multi-frame session restore tests with the same Node as the bundled engine.
+      - uses: actions/setup-node@v4
+        if: matrix.abi == 'arm64-v8a' && matrix.package == 'noruntime'
+        with:
+          node-version: "24.24.0"
+
       - name: 安装 Flutter 3.50.0
         uses: subosito/flutter-action@v2
         with:
