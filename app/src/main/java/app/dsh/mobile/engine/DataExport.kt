@@ -452,6 +452,7 @@ object DataExport {
                 when {
                     dest == null -> skipped += name
                     else -> {
+                        BackupSessionFormat.checkEntry(zf, e, name)
                         val digest = BackupAttachments.digest(name)
                         if (digest != null) zf.getInputStream(e).use { BackupAttachments.verify(it, e.size, digest, buffer) }
                         sessions.move(name)?.let { move ->

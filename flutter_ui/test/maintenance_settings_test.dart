@@ -62,6 +62,25 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('incompatible session logs give recovery guidance', (tester) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'backupPick') {
+        throw PlatformException(
+          code: 'settings_operation_failed',
+          message: 'incompatible_session_format',
+        );
+      }
+      return call.method == 'backupInfo' ? <String, Object>{} : null;
+    });
+    await tester.pumpWidget(const MaterialApp(home: BackupSettingsPage()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导入备份'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('未导入任何数据'), findsOneWidget);
+    expect(find.textContaining('.jsonl.zstd'), findsOneWidget);
+    expect(find.text('重启引擎'), findsNothing);
+  });
+
   testWidgets('backup cancellation does not report an import', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: BackupSettingsPage()));
     await tester.pumpAndSettle();

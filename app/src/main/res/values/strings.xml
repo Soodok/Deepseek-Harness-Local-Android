@@ -187,6 +187,7 @@
     <string name="setting_import_data_sub">Restore a backup .zip (zip only) — merges, never overwrites</string>
     <string name="import_err_not_zip">That file is not a valid .zip backup. Only .zip archives are supported.</string>
     <string name="import_err_encrypted">Encrypted archives are not supported. Unpack the backup and repack it without a password.</string>
+    <string name="import_err_session_format">Incompatible session logs. Nothing was imported. Keep this backup and export a new one with Zstd session logs (.jsonl.zstd).</string>
     <string name="import_preparing">Reading backup…</string>
     <string name="import_progress">Restoring %1$d / %2$d files…</string>
     <string name="import_done">Restored %1$d conversation files and %2$d workspace files (%3$d existing files kept)</string>

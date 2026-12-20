@@ -186,6 +186,7 @@
     <string name="setting_import_data_sub">Восстановление из резервной копии .zip (только zip) — данные объединяются, никогда не перезаписываются</string>
     <string name="import_err_not_zip">Это не корректная резервная копия .zip. Поддерживаются только архивы .zip.</string>
     <string name="import_err_encrypted">Зашифрованные архивы не поддерживаются. Распакуйте копию и упакуйте заново без пароля.</string>
+    <string name="import_err_session_format">Несовместимый формат журналов сеансов. Данные не импортированы. Сохраните копию и экспортируйте новую с журналами Zstd (.jsonl.zstd).</string>
     <string name="import_preparing">Чтение резервной копии…</string>
     <string name="import_progress">Восстановление %1$d / %2$d файлов…</string>
     <string name="import_done">Восстановлено файлов диалогов: %1$d, файлов рабочей области: %2$d (сохранено существующих файлов: %3$d)</string>

@@ -26,14 +26,14 @@ class SessionWorkspaceRestoreTest {
         val key = cwd.path.trimStart('/').replace('/', '-').replace(Regex("[^A-Za-z0-9._-]")) {
             "~%04X".format(it.value.single().code)
         }
-        return layout.sessions.resolve("--${key.take(251)}--/$id/session.v4.jsonl")
+        return layout.sessions.resolve("--${key.take(251)}--/$id/session.v4.jsonl.zstd")
     }
 
     private fun cache(layout: BackupLayout) = layout.home.resolve("storages/session_projcache/sessions/$id.json")
     private val body get() = """
         {"type":"turn/start","seq":0,"time":11,"data":{"turn":1}}
         {"type":"user/message","seq":1,"time":12,"data":{"id":"m1","role":"user","source":{"kind":"user"},"content":[{"type":"text","text":${JSONObject.quote(project.path)}}]},"surfaceOp":"append"}
-        {"type":"turn/end","seq":2,"time":13,"data":{"turn":1,"reason":null}}
+        {"type":"turn/end","seq":2,"time":13,"data":{"turn":1,"reason":{"kind":"completed"}}}
         {"type":"session/title","seq":3,"time":14,"data":{"title":"原标题","messageSeqs":[],"source":{"kind":"user"}}}
     """.trimIndent() + "\n"
 
@@ -51,7 +51,7 @@ class SessionWorkspaceRestoreTest {
                 "createdAt":"2026-01-01T09:00:00Z","updatedAt":"2026-01-01T10:00:00Z"}}}}""")
         log(layout, project).apply {
             parentFile.mkdirs()
-            writeText("""{"type":"session","version":4,"id":"$id","createdAt":10,"cwd":$cwd,"isSeeded":false,"delegationDepth":0}""" + "\n" + body)
+            writeBytes(testSessionFrame("""{"type":"session","version":4,"id":"$id","createdAt":10,"cwd":$cwd,"isSeeded":false,"delegationDepth":0}""" + "\n") + testSessionFrame(body))
         }
         cache(layout).apply {
             parentFile.mkdirs()
@@ -71,6 +71,8 @@ class SessionWorkspaceRestoreTest {
         val node = System.getenv("PATH").orEmpty().split(File.pathSeparator)
             .map { File(it, "node") }.firstOrNull { it.canExecute() }
         assumeTrue("requires a host Node runtime", node != null)
+        assumeTrue("requires Node with Zstandard", ProcessBuilder(requireNotNull(node).path, "-e",
+            "process.exit(require('node:zlib').zstdDecompressSync ? 0 : 1)").start().waitFor() == 0)
         val zip = backup()
         fun restore() = DataExport.importFrom(destination, zip,
             node = requireNotNull(node).canonicalFile, cacheDir = tmp.root)
@@ -86,27 +88,33 @@ class SessionWorkspaceRestoreTest {
         assertEquals("saved", note.readText())
         val log = log(destination, moved)
         val bytes = log.readBytes()
-        val start = bytes.indexOf(10.toByte()) + 1
-        val header = JSONObject(bytes.decodeToString(endIndex = start))
+        val compressedBody = testSessionFrame(body)
+        val start = bytes.size - compressedBody.size
+        val decode = ProcessBuilder(requireNotNull(node).path, "-e",
+            "process.stdout.write(require('node:zlib').zstdDecompressSync(require('node:fs').readFileSync(0)))").start()
+        decode.outputStream.use { it.write(bytes, 0, start) }
+        val text = decode.inputStream.bufferedReader().use { it.readText() }
+        assertEquals(0, decode.waitFor())
+        val header = JSONObject(text)
         assertEquals(id, header.getString("id"))
         assertEquals(moved.path, header.getString("cwd"))
-        assertArrayEquals(body.toByteArray(), bytes.copyOfRange(start, bytes.size))
+        assertArrayEquals(compressedBody, bytes.copyOfRange(start, bytes.size))
         val cache = cache(destination)
         val record = JSONObject(cache.readText()).getJSONObject("record")
         assertEquals(moved.path, record.getJSONObject("identity").getString("cwd"))
         assertEquals("原标题", record.getJSONObject("rows").getJSONObject("title").getString("val"))
 
-        val localLog = bytes.decodeToString().replace("原标题", "本机标题")
+        val localLog = bytes.copyOf(start) + testSessionFrame(body.replace("原标题", "本机标题"))
         val localCache = cache.readText().replace("原标题", "本机标题")
         note.writeText("local")
-        log.writeText(localLog)
+        log.writeBytes(localLog)
         cache.writeText(localCache)
         val again = restore()
         assertEquals(0, again.workspaceFiles)
         assertEquals(0, again.sessionFiles)
         assertEquals(0, again.titleFiles)
         assertEquals("local", note.readText())
-        assertEquals(localLog, log.readText())
+        assertArrayEquals(localLog, log.readBytes())
         assertEquals(localCache, cache.readText())
         assertEquals(listOf(log), destination.sessions.walkTopDown().filter { it.isFile }.toList())
         assertFalse(source.exists())

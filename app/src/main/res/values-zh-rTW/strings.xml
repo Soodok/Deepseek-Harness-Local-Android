@@ -215,4 +215,5 @@
     <string name="ob_wizard_next">下一步</string>
     <string name="ob_wizard_start">開始使用</string>
     <string name="status_degraded">引擎降級運作 · %1$d 項無法使用</string>
+    <string name="import_err_session_format">工作階段記錄格式不相容，未匯入任何資料。請保留原備份，使用支援 Zstd 的版本重新匯出（.jsonl.zstd）。</string>
 </resources>

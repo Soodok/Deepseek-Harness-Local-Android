@@ -189,6 +189,7 @@
     <string name="setting_import_data_sub">Backup-.zip wiederherstellen (nur .zip) — führt zusammen, überschreibt nie</string>
     <string name="import_err_not_zip">Das ist kein gültiges .zip-Backup. Es werden nur zip-Archive unterstützt.</string>
     <string name="import_err_encrypted">Verschlüsselte Archive werden nicht unterstützt. Bitte entpacken und ohne Passwort neu packen.</string>
+    <string name="import_err_session_format">Inkompatible Sitzungsprotokolle. Es wurde nichts importiert. Behalte die Sicherung und exportiere eine neue mit Zstd-Protokollen (.jsonl.zstd).</string>
     <string name="import_preparing">Backup wird gelesen…</string>
     <string name="import_progress">%1$d / %2$d Dateien werden wiederhergestellt…</string>
     <string name="import_done">%1$d Gesprächsdateien und %2$d Arbeitsbereichsdateien wiederhergestellt (%3$d vorhandene Dateien behalten)</string>

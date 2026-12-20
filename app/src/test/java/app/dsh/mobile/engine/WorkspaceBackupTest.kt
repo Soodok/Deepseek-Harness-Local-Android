@@ -189,8 +189,8 @@ class WorkspaceBackupTest {
         layout.registry.parentFile.mkdirs()
         layout.registry.writeText(registry("p" to source))
         // An unrelated session supplies a real title checkpoint without requiring Node to move a header.
-        layout.sessions.resolve("_no-cwd/s").dir().resolve("session.v4.jsonl").writeText(
-            """{"type":"session","id":"s","version":4,"createdAt":1,"isSeeded":false,"delegationDepth":0}""" + "\n")
+        layout.sessions.resolve("_no-cwd/s").dir().resolve("session.v4.jsonl.zstd").writeBytes(testSessionFrame(
+            """{"type":"session","id":"s","version":4,"createdAt":1,"isSeeded":false,"delegationDepth":0}""" + "\n"))
         val title = home.resolve("storages/session_projcache/sessions/s.json")
         assertTrue(SessionListCache.put(home, "s", """{"version":7,"record":{
             "identity":{"formatVersion":4,"createdAt":1},"rows":{"title":{"ver":1,"seq":0,"val":"Saved"}}}}"""))
