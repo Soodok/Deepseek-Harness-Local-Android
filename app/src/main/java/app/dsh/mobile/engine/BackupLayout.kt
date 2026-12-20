@@ -16,6 +16,7 @@ internal class BackupLayout(
     activeWorkspaceRoot: File,
     private val grants: BackupWorkspaceGrants = BackupWorkspaceGrants(),
     publicAvailable: Boolean = activeWorkspaceRoot == File(storage, DOWNLOAD),
+    val validateRegistry: (String) -> Unit = {},
 ) {
     companion object {
         const val REGISTRY = "storages/workspace.json"

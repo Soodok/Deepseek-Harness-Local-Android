@@ -23,7 +23,8 @@ class BackupLayoutTest {
     private val home get() = tmp.root.resolve("home").apply { mkdirs() }
     private val legacy get() = home.resolve("workspaces")
 
-    private fun layout(active: File = legacy) = BackupLayout(home, storage, appExternal, active)
+    private fun layout(active: File = legacy) = BackupLayout(home, storage, appExternal, active,
+        validateRegistry = ::validateRegistryFixture)
     private fun File.put(text: String) = apply { parentFile.mkdirs(); writeText(text) }
     private fun link(path: File, to: File) {
         path.parentFile.mkdirs()
@@ -161,6 +162,23 @@ class BackupLayoutTest {
         assertFalse(home.resolve("sessions/new").exists())
         assertEquals("invalid-local", before.readText())
     }
+
+    private fun rejectDuplicateRegistryKey(duplicateInBackup: Boolean) {
+        val valid = """{"global":{"workspaceIds":[]},"tables":{"workspaces":{}}}"""
+        val duplicate = """{"global":{"workspaceIds":["lost"]},${valid.drop(1)}"""
+        val original = if (duplicateInBackup) valid else duplicate
+        val dirs = layout()
+        val before = dirs.registry.put(original)
+        val zip = archive("sessions/new" to "body",
+            BackupLayout.REGISTRY to if (duplicateInBackup) duplicate else valid)
+        val error = assertThrows(DataExport.ImportException::class.java) { DataExport.importFrom(dirs, zip) }
+        assertEquals("invalid workspace registry JSON", error.message)
+        assertFalse(home.resolve("sessions/new").exists())
+        assertEquals(original, before.readText())
+    }
+
+    @Test fun duplicateBackupRegistryKeyCannotDiscardHistory() = rejectDuplicateRegistryKey(true)
+    @Test fun duplicateLocalRegistryKeyCannotDiscardHistory() = rejectDuplicateRegistryKey(false)
 
     @Test fun registryOnlyRestoreRepairsMissingUnitAndSignalsRestartOnce() {
         val json = """{"global":{"workspaceIds":[]},"tables":{"workspaces":{}}}"""

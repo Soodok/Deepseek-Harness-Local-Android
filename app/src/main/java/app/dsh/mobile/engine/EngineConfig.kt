@@ -886,7 +886,7 @@ object EngineConfig {
     }
 
     // Android 的 JSONTokener 允许非标准语法，且同名键会被后值覆盖（包括整条会话列表）。
-    private fun validateWorkspaceRegistryJson(text: String) {
+    internal fun validateWorkspaceRegistryJson(text: String) = try {
         android.util.JsonReader(text.reader()).use { reader ->
             fun readValue(depth: Int) {
                 check(depth <= 128) { "Workspace registry JSON is too deeply nested" }
@@ -911,6 +911,9 @@ object EngineConfig {
             readValue(0)
             check(reader.peek() == android.util.JsonToken.END_DOCUMENT) { "Trailing data in workspace registry" }
         }
+    } catch (_: java.io.IOException) {
+        // JsonReader errors can include the surrounding user data.
+        throw IllegalArgumentException("Invalid workspace registry JSON")
     }
 
     internal fun healWorkspaceRegistry(

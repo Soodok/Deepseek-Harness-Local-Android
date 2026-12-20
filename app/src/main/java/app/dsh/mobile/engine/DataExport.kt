@@ -59,6 +59,7 @@ object DataExport {
             EngineConfig.dshHome(ctx), storage, ctx.getExternalFilesDir(null),
             EngineConfig.workspaces(ctx), BackupWorkspaceGrants.read(ctx, storage),
             publicAvailable = EngineConfig.publicFilesRoot(ctx) != null,
+            validateRegistry = EngineConfig::validateWorkspaceRegistryJson,
         )
     }
 
@@ -412,7 +413,7 @@ object DataExport {
             }
             val preferences = zf.getEntry(BackupPreferences.ENTRY)?.let { readPreferences(zf, it) }.orEmpty()
             val incoming = zf.getEntry(REGISTRY)?.let { entry ->
-                zf.getInputStream(entry).use { readRegistry(it, entry.size, ::ImportException) }
+                zf.getInputStream(entry).use { layout.readRegistry(it, entry.size, ::ImportException) }
             }
             val original = if (incoming != null) readRegistry(layout, ::ImportException) else null
             fun projects(local: String?) =
@@ -556,15 +557,20 @@ object DataExport {
     }
 
     private fun readRegistry(layout: BackupLayout, failure: (String) -> IOException): String? =
-        layout.registry.takeIf { it.exists() }?.inputStream()?.use { readRegistry(it, it.channel.size(), failure) }
+        layout.registry.takeIf { it.exists() }?.inputStream()?.use { layout.readRegistry(it, it.channel.size(), failure) }
 
     // ZIP 声明的大小和本地文件快照都必须与实际读取的字节数一致。
-    private fun readRegistry(input: InputStream, size: Long, failure: (String) -> IOException): String {
+    private fun BackupLayout.readRegistry(input: InputStream, size: Long, failure: (String) -> IOException): String {
         if (size !in 0L..MAX_REGISTRY_BYTES) throw failure("workspace registry too large")
         val bytes = ByteArray(size.toInt())
         DataInputStream(input).readFully(bytes)
         if (input.read() != -1) throw failure("invalid workspace registry size")
-        return bytes.decodeToString(throwOnInvalidSequence = true)
+        // Android JSONObject silently replaces duplicate keys, including whole session lists.
+        return try {
+            bytes.decodeToString(throwOnInvalidSequence = true).also(validateRegistry)
+        } catch (_: Exception) {
+            throw failure("invalid workspace registry JSON")
+        }
     }
 
     private fun writeRegistry(target: File, text: String) {

@@ -12,6 +12,16 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+// Host org.json rejects duplicate keys; Android needs the same strict reader used at startup.
+internal fun validateRegistryFixture(text: String) {
+    if (System.getProperty("java.vm.name") == "Dalvik") {
+        EngineConfig.validateWorkspaceRegistryJson(text)
+    } else {
+        val input = org.json.JSONTokener(text)
+        require(input.nextValue() is JSONObject && input.nextClean() == '\u0000')
+    }
+}
+
 class WorkspaceRegistryRepairTest {
     @get:Rule val temp = TemporaryFolder()
     private val registry get() = File(temp.root, "storages/workspace.json")
@@ -19,7 +29,7 @@ class WorkspaceRegistryRepairTest {
     private fun mapGuest(path: String) =
         GuestPaths.toHost(path, temp.root, workspaces, File(temp.root, "engine"))
 
-    private fun heal() = EngineConfig.healWorkspaceRegistry(registry, mapGuest = ::mapGuest)
+    private fun heal() = EngineConfig.healWorkspaceRegistry(registry, ::validateRegistryFixture, ::mapGuest)
 
     private fun write(text: String) {
         registry.parentFile!!.mkdirs()
