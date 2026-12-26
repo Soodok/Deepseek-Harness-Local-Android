@@ -296,13 +296,11 @@ class WipeChatsActivity : ThemedActivity() {
             var removed = 0
             try {
                 sup.stopForMaintenance()
-                removed = runCatching {
-                    if (mode == "clear-all") ChatWiper.clearAllIds(this, ids)
+                removed = if (mode == "clear-all") ChatWiper.clearAllIds(this, ids)
                     else ChatWiper.delete(this, ids)
-                }.getOrDefault(0)
                 // 顺手清掉过期回收站，避免删了几百个之后 trash 无限长
                 runCatching { ChatWiper.purgeTrash(this) }
-                ok = true
+                ok = removed > 0
             } catch (e: Exception) {
                 android.util.Log.e("WipeChats", "wipe failed: ${e.message}", e)
             } finally {
