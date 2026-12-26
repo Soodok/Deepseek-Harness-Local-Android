@@ -23,6 +23,7 @@ import '../ui/native_workspace_directory_sheet.dart';
 import '../ui/session_drawer.dart';
 import '../ui/settings/settings_home.dart';
 import 'host_bridge.dart';
+import 'native_prompt_journal.dart';
 import 'native_workspace_directories.dart';
 import 'native_workspace_policy.dart';
 import 'web_panel_shortcuts.dart';
@@ -173,6 +174,16 @@ class EngineHome extends StatefulWidget {
 
 class _EngineHomeState extends State<EngineHome> {
   final _devices = DeviceDirectory();
+  // A device switch replaces the Navigator. Remote drafts must remain in
+  // memory and scoped to that exact login, even for identical session IDs.
+  final _remoteQueues = Expando<Map<String, SessionPromptQueue>>();
+  final _localQueues = <String, Map<String, SessionPromptQueue>>{};
+
+  Map<String, SessionPromptQueue> get _activeQueues {
+    final device = _remote;
+    if (device != null) return _remoteQueues[device] ??= {};
+    return _localQueues.putIfAbsent(widget.host.workspaceDomain, () => {});
+  }
   DeviceConnection? _remote;
   final _peers = <DshRpcConnection>{};
   int _generation = 0;
@@ -267,6 +278,7 @@ class _EngineHomeState extends State<EngineHome> {
             child: _EngineHomeContent(
               host: widget.host,
               remote: _remote,
+              queues: _activeQueues,
               pickDevice: _pickDevice,
               rpc: _catalogRpc,
               error: _error,
@@ -286,6 +298,7 @@ class _EngineHomeContent extends StatefulWidget {
     required this.host,
     required this.remote,
     required this.pickDevice,
+    required this.queues,
     required this.rpc,
     required this.error,
     required this.createPeer,
@@ -294,6 +307,7 @@ class _EngineHomeContent extends StatefulWidget {
   });
   final HostInfo host;
   final DeviceConnection? remote;
+  final Map<String, SessionPromptQueue> queues;
   final Future<void> Function(BuildContext, ValueListenable<bool>) pickDevice;
   final DshRpcConnection? rpc;
   final String? error;
@@ -310,8 +324,18 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
   NativeConversationActions? _actions;
   NativeFileDeliveryService? _fileDelivery;
   NativeTurnChanges? _turnChanges;
-  final _queues = <String, SessionPromptQueue>{};
   final _pendingReceiptIds = Expando<String>();
+
+  SessionPromptQueue _queueFor(String id) => widget.queues.putIfAbsent(
+    id,
+    () => _remote
+        ? SessionPromptQueue(memoryOnlyNotice: '远程待发消息仅保留到本次登录结束，退出前请先发送。')
+        : SessionPromptQueue(
+      journal: NativePromptJournal(widget.host.workspaceDomain, id),
+      readMarker: () => HostBridge.readAttachmentMarker(id),
+      writeMarker: (pending) => HostBridge.writeAttachmentMarker(id, pending),
+    ),
+  );
 
   bool get _remote => widget.remote != null;
   late final _panelShortcuts = NativeWebPanelShortcuts(
@@ -1172,7 +1196,7 @@ class _EngineHomeContentState extends State<_EngineHomeContent> {
           });
         },
       ),
-      queue: _queues.putIfAbsent(row.id, SessionPromptQueue.new),
+      queue: _queueFor(row.id),
     );
     _closeChatPeer();
     _chatRpc = rpc;

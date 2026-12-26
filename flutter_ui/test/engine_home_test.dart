@@ -1,10 +1,17 @@
 import 'dart:async';
 
+import 'package:dsh_native_chat/src/model/chat_model.dart';
+import 'package:dsh_native_chat/src/state/chat_controller.dart';
+import 'package:dsh_native_chat/src/state/composer_draft.dart';
+import 'package:dsh_native_chat/src/transport/dsh_transport.dart';
+
 import 'package:dsh_native_chat/src/bridge/engine_sessions_native.dart';
 import 'package:dsh_native_chat/src/bridge/engine_sessions_stub.dart' as stub;
 import 'package:dsh_native_chat/src/bridge/host_bridge.dart';
+import 'package:dsh_native_chat/src/bridge/native_prompt_journal.dart';
 import 'package:dsh_native_chat/src/bridge/web_panel_shortcuts.dart';
 import 'package:dsh_native_chat/src/model/composer_model.dart';
+import 'package:dsh_native_chat/src/state/session_prompt_queue.dart';
 import 'package:dsh_native_chat/src/state/settings_controller.dart';
 import 'package:dsh_native_chat/src/transport/dsh_rpc_connection.dart';
 import 'package:dsh_native_chat/src/transport/native_session_transport.dart';
@@ -361,6 +368,30 @@ Future<void> _groupWorkspaceCreate(WidgetTester tester, String id) async {
   await _settle(tester);
 }
 
+class _DeliveryTransport extends Fake
+    implements DshTransport, ComposerTransport, SteeringTransport {
+  final frames = StreamController<ChatEvent>.broadcast(sync: true);
+  final sent = <PromptSubmission>[];
+  bool loseReceipt = false;
+  @override
+  Stream<ChatEvent> get events => frames.stream;
+  @override
+  bool get isFixture => false;
+  @override
+  List<ComposerModel> get models => const [];
+  @override
+  Future<void> connect() async {
+    frames.add(const ChatEvent.snapshot(generation: 1, sequence: 0, messages: []));
+  }
+  @override
+  Future<void> sendSubmission(PromptSubmission submission) async {
+    sent.add(submission);
+    if (loseReceipt) throw const PromptOutcomeUnknown();
+  }
+  @override
+  Future<void> close() => frames.close();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const nativeChannel = MethodChannel('app.dsh.mobile/native_chat');
@@ -504,6 +535,7 @@ void main() {
           fail('A previous host must not open a local panel');
         }
         if (call.method == 'readSessionDraft') {
+          if ((call.arguments as Map)['attachmentMarker'] == true) return null;
           draftReads.add((call.arguments as Map)['id'] as String);
           return '手机草稿';
         }
@@ -2711,6 +2743,245 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  test('direct retries survive queue reconstruction without automatic replay', () async {
+    String? ticket;
+    Uint8List? fingerprintInput;
+    var denyWrite = false;
+    var denyList = false;
+    nativeMessenger.setMockMethodCallHandler(nativeChannel, (call) async {
+      final args = call.arguments as Map;
+      switch (args['action']) {
+        case 'list':
+          if (denyList) throw PlatformException(code: 'cannot-list');
+          return {'ids': <String>[], 'receipt': ticket};
+        case 'prepare':
+          if (denyWrite) return false;
+          expect(args['previous'], ticket);
+          if (ticket != null && args['retry'] == true) {
+            expect(args['body'], orderedEquals(fingerprintInput!));
+            return ticket;
+          }
+          fingerprintInput = args['body'] as Uint8List;
+          ticket = args['id'] as String;
+          return ticket;
+        case 'complete':
+          expect(args['id'], ticket);
+          ticket = null;
+          return true;
+        default:
+          throw StateError('Unexpected sender action');
+      }
+    });
+    Future<ChatController> open(_DeliveryTransport host) async {
+      final queue = SessionPromptQueue(journal: NativePromptJournal('local', 'test'));
+      await queue.ready;
+      final controller = ChatController(host, queue: queue);
+      await controller.start();
+      return controller;
+    }
+    final original = _DeliveryTransport()..loseReceipt = true;
+    final first = await open(original);
+    expect(await first.sendPrompt('lost'), isFalse);
+    final id = original.sent.single.requestId;
+    expect(ticket, id);
+    first.dispose();
+
+    final next = _DeliveryTransport();
+    denyList = true;
+    final second = await open(next);
+    addTearDown(second.dispose);
+    expect(second.queueRestoreFailed, isTrue);
+    expect(second.canSend, isFalse);
+    expect(await second.sendPrompt('lost'), isFalse);
+    await second.retryQueueRestore();
+    expect(await second.sendPrompt('lost', steer: true), isFalse);
+    expect(next.sent, isEmpty);
+    expect(ticket, id);
+    denyList = false;
+    await second.retryQueueRestore();
+    expect(second.queueRestoreFailed, isFalse);
+    expect(next.sent, isEmpty);
+    expect(second.hasReceipt, isTrue);
+    expect(await second.sendPrompt('lost'), isTrue);
+    expect(next.sent.single.requestId, id);
+    expect(ticket, isNull);
+    expect(await second.sendPrompt('lost'), isTrue);
+    expect(next.sent.last.requestId, isNot(id));
+    next.loseReceipt = true;
+    expect(await second.sendPrompt('new draft'), isFalse);
+    final unconfirmed = ticket;
+    await second.forgetReceipt();
+    expect(ticket, isNull);
+    next.loseReceipt = false;
+    expect(await second.sendPrompt('new draft'), isTrue);
+    expect(next.sent.last.requestId, isNot(unconfirmed));
+    denyWrite = true;
+    expect(await second.sendPrompt('blocked'), isFalse);
+    expect(next.sent.last.text, 'new draft');
+    denyWrite = false;
+
+    // Lose a steering receipt, rebuild the journal, then re-select the
+    // same bytes through a new file handle after the turn has ended.
+    PromptAttachment attachment(String handle) => PromptAttachment(
+      id: handle, name: 'doc.txt', bytes: Uint8List.fromList([5, 6, 7]),
+    );
+    final steering = _DeliveryTransport()..loseReceipt = true;
+    final third = await open(steering);
+    steering.frames.add(const ChatEvent.delta(
+      generation: 1, sequence: 1, messageId: 'stream', role: ChatRole.assistant,
+      text: 'running', done: false,
+    ));
+    third.addAttachments([attachment('first-handle')]);
+    expect(await third.sendPrompt('plus file', steer: true), isFalse);
+    final prior = steering.sent.single;
+    expect(prior.steer, isTrue);
+    expect(ticket, prior.requestId);
+    third.dispose();
+    final fresh = _DeliveryTransport();
+    final fourth = await open(fresh);
+    addTearDown(fourth.dispose);
+    expect(fourth.attachments, isEmpty);
+    expect(fresh.sent, isEmpty);
+    fourth.addAttachments([attachment('new-handle')]);
+    expect(await fourth.sendPrompt('plus file'), isTrue);
+    expect(fresh.sent.single.steer, isFalse);
+    expect(fresh.sent.single.requestId, prior.requestId);
+    expect(ticket, isNull);
+  });
+
+  test('a failed directory read must not downgrade to a missing bridge', () async {
+    Object? reply = {'ids': null, 'receipt': null};
+    nativeMessenger.setMockMethodCallHandler(nativeChannel, (call) async => reply);
+    final queue = SessionPromptQueue(journal: NativePromptJournal('local', 'test'));
+    await queue.ready;
+    expect(queue.restorationFailed, isTrue);
+    reply = null;
+    await queue.retryRestore();
+    expect(queue.restorationFailed, isTrue);
+    reply = {'ids': <String>[], 'receipt': 'native-q-1'};
+    await queue.retryRestore();
+    expect(queue.restorationFailed, isFalse);
+    expect(queue.hasReceipt, isTrue);
+    expect(queue.tracksDelivery, isTrue);
+  });
+
+  test('damaged outbox row stays on disk, good and new records remain usable', () async {
+    final disk = <String, Uint8List>{};
+    nativeMessenger.setMockMethodCallHandler(nativeChannel, (call) async {
+      final args = call.arguments as Map;
+      if (args['action'] == 'list') return disk.keys.toList();
+      final key = args['id'] as String;
+      if (args['action'] == 'read') return disk[key];
+      if (args['action'] == 'save') {
+        disk[key] = args['payload'] as Uint8List;
+        return true;
+      }
+      throw StateError('Unexpected method');
+    });
+    PromptSubmission item(String text) => PromptSubmission(
+      requestId: PromptSubmission.nextRequestId(),
+      text: text, permission: ComposerPermission.readOnly, modelId: null,
+    );
+    final journal = NativePromptJournal('d', 's');
+    await journal.save(item('first'));
+    await journal.save(item('second'));
+    final firstKey = disk.keys.first;
+    final original = disk[firstKey]!;
+    disk[firstKey] = Uint8List(0);
+    final queue = SessionPromptQueue(journal: NativePromptJournal('d', 's'));
+    await queue.ready;
+    expect(queue.restorationFailed, isFalse);
+    expect(queue.unreadable, 1);
+    expect(queue.items.single.text, 'second');
+    expect(await queue.enqueue(item('third')), isTrue);
+    expect(disk[firstKey], isEmpty);
+    disk[firstKey] = original;
+    await queue.retryRestore();
+    expect(queue.unreadable, 0);
+    expect(queue.items.map((item) => item.text), ['first', 'second', 'third']);
+  });
+
+  test('a late enqueue clears only the submitted revision of the original draft', () {
+    final draft = ComposerDraft(initialText: 'A');
+    final accepted = draft.clearOnAcceptance('A');
+    accepted();
+    expect(draft.text, isEmpty);
+    draft.record('A');
+    final stale = draft.clearOnAcceptance('A');
+    draft.record('B');
+    draft.record('A');
+    stale();
+    expect(draft.text, 'A');
+    final afterClosing = draft.clearOnAcceptance('A');
+    draft.dispose();
+    afterClosing();
+  });
+
+  test('queued drafts recover their files and ticket before manual dispatch', () async {
+    final disk = <String, Uint8List>{};
+    var reject = false;
+    nativeMessenger.setMockMethodCallHandler(nativeChannel, (call) async {
+      expect(call.method, 'queuedPrompt');
+      final args = call.arguments as Map;
+      expect(args['domain'], 'device');
+      expect(args['sessionId'], 'local');
+      if (args['action'] == 'list') return disk.keys.toList();
+      final id = args['id'] as String;
+      switch (args['action']) {
+        case 'save':
+          if (reject) return false;
+          disk[id] = args['payload'] as Uint8List;
+          return true;
+        case 'read':
+          return disk[id];
+        case 'remove':
+          expect(args['shared'], ['batch/0']);
+          disk.remove(id);
+          return true;
+        default:
+          throw StateError('Unexpected queue method');
+      }
+    });
+    SessionPromptQueue open() => SessionPromptQueue(
+      journal: NativePromptJournal('device', 'local'),
+    );
+    final first = open();
+    final item = PromptSubmission(
+      requestId: PromptSubmission.nextRequestId(),
+      text: '保留待发',
+      modelId: 'model',
+      reasoningEffort: 'high',
+      permission: ComposerPermission.readOnly,
+      applyPermission: false,
+      attachments: [
+        PromptAttachment(id: 'shared:batch/0', name: '记录.txt', bytes: Uint8List.fromList([1, 2, 3])),
+      ],
+    );
+    reject = true;
+    expect(await first.enqueue(item), isFalse);
+    expect(first.items, isEmpty);
+    reject = false;
+    expect(await first.enqueue(item), isTrue);
+    expect(disk, hasLength(1));
+    final second = open();
+    await second.ready;
+    final restored = second.items.single;
+    expect(second.sending, isFalse);
+    expect(restored.requestId, item.requestId);
+    expect(restored.asSteer().requestId, item.requestId);
+    expect(restored.text, item.text);
+    expect(restored.applyPermission, isFalse);
+    expect(restored.attachments.single.bytes, [1, 2, 3]);
+    expect(restored.attachments.single.name, '记录.txt');
+    expect(second.begin(), same(restored));
+    await second.finish(restored, error: 'unconfirmed');
+    expect(disk, hasLength(1));
+    expect(second.begin(), same(restored));
+    await second.finish(restored);
+    expect(disk, isEmpty);
+    expect(second.items, isEmpty);
+  });
 
   testWidgets(
     'a local queue follows its session through the drawer and lost receipts',
