@@ -621,7 +621,9 @@ object LinuxDnsProxy {
                     //
                     // ★代际保护：只有「自己还是当前代」才允许改共享标志。
                     // 否则 stop()→start() 期间被关闭的旧线程会污染新代理（见 generation 注释）。
-                    if (generation.get() == myGen) socketsAlive.set(false)
+                    synchronized(this) {
+                        if (generation.get() == myGen) socketsAlive.set(false)
+                    }
                 }
                 break
             }
@@ -669,7 +671,9 @@ object LinuxDnsProxy {
                     // 永远幂等短路，musl 侧表现为 nslookup 超时/ECONNREFUSED。
                     //
                     // ★代际保护：只有「自己还是当前代」才允许改共享标志。
-                    if (generation.get() == myGen) socketsAlive.set(false)
+                    synchronized(this) {
+                        if (generation.get() == myGen) socketsAlive.set(false)
+                    }
                     log('w', "udp loop died: $exitReason — listener will be rebuilt on next start()")
                 }
                 break

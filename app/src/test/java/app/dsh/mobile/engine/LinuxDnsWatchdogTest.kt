@@ -25,9 +25,18 @@ class LinuxDnsWatchdogTest {
         assertEquals(0, proxy.currentPort())
         tick()
         assertEquals(2, retries)
+        // A tick must retry immediately, even if the OS has not released the old sockets yet.
+        val deadline = System.nanoTime() + 2_000_000_000L
+        while (proxy.currentPort() == 0 && System.nanoTime() < deadline) {
+            Thread.sleep(10)
+            val before = retries
+            tick()
+            assertEquals(before + 1, retries)
+        }
         assertEquals(original, proxy.currentPort())
+        val recovered = retries
         tick()
-        assertEquals(2, retries)
+        assertEquals(recovered, retries)
     }
 
     @Test fun stopCancelsOutstandingRetry() {
