@@ -599,19 +599,19 @@ node -e '
 const fs = require("fs");
 const p = process.argv[1];
 let s = fs.readFileSync(p, "utf8");
-const oldImport = "import { link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, stat, truncate } from \"node:fs/promises\";";
+// 0.4 also imports rename for session removal. Keep that separate binding.
+const imports = s.match(/^import \{ link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, (?:rename, )?rm, stat, truncate \} from "node:fs\/promises";$/gm);
 // rename 以 link 别名导入：0.2.0 里 link 的引用点不止一处 —— 既有
 // link(tmp,finalPath) 调用，也有 defaultFileSystem 的 shorthand 属性 `link,`。
 // 逐个调用点替换会漏（v1.2.29 内测踩坑：漏掉 shorthand → "link is not
 // defined" → session-persistence-jsonl 导入失败 → 7 个插件 pending）。
 // 别名导入让所有 link 引用自动获得 rename 行为；硬链接在 Android 上本被
 // SELinux 禁止（EACCES），rename 的原子发布语义是合法替代。
-const newImport = "import { rename as link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, stat, truncate } from \"node:fs/promises\";";
-if (!s.includes(oldImport)) {
+if (imports?.length !== 1) {
   console.error("session persistence patch failed: fs/promises import shape changed");
   process.exit(1);
 }
-s = s.replace(oldImport, newImport);
+s = s.replace(imports[0], imports[0].replace("{ link,", "{ rename as link,"));
 fs.writeFileSync(p, s);
 const out = fs.readFileSync(p, "utf8");
 if (!out.includes("rename as link")) {
