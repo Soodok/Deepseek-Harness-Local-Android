@@ -94,6 +94,12 @@ if got != want:
     raise SystemExit(f"node architecture mismatch: e_machine={got}, expected {want}")
 PY
 
+  # 仅在显式构建 0.4 时执行包内的 Android 行为测试。
+  # --check 可接收外部 ZIP，保持静态校验，不在宿主机执行包内代码。
+  if [[ -z "$CHECK" && "$DSH_VERSION" == 0.4.* ]]; then
+    node --no-global-search-paths "$SCRIPT_DIR/verify-engine-android.mjs" "$tmp" "$DSH_VERSION"
+  fi
+
   # 补丁标记（Gradle 只校验，不现场打）
   python3 - "$zip" <<'PY'
 import re, sys, zipfile
