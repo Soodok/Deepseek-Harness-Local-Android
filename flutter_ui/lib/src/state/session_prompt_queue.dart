@@ -32,8 +32,8 @@ class SessionPromptQueue extends ChangeNotifier {
     PromptJournal? journal,
     this.memoryOnlyNotice,
     Future<bool> Function()? readMarker,
-    Future<bool> Function(bool pending)? writeMarker,
-  }) : _journal = journal, _writeMarker = writeMarker {
+    this._writeMarker,
+  }) : _journal = journal {
     ready = journal == null ? Future<void>.value() : _restore(journal);
     if (readMarker != null) {
       _loadingMarker = true;
