@@ -124,7 +124,13 @@ check("D3 start 仅在 socket 和监听循环健康时复用端口，否则停�
       start_block is not None and re.search(
           r"if \(running\.get\(\) && port > 0\) \{\s*"
           r"if \(socketsAlive\.get\(\) && loopAlive\.get\(\)\) return port"
-          r"[\s\S]*?\bstop\(\)", start_block.group(1)) is not None)
+          r"[\s\S]*?\bcloseListeners\(\)", start_block.group(1)) is not None
+      and "wanted.set(true)" in start_block.group(1)
+      and re.search(r"fun stop\(\) \{\s*wanted.set\(false\)\s*closeListeners\(\)", dns)
+      and "while (wanted.get())" in dns
+      and "observed != generation.get()" in dns
+      and "private fun closeListeners()" in dns
+      and "running.set(false)" in dns.split("private fun closeListeners()", 1)[1].split("\n    }", 1)[0])
 for name, loop, operation in (("D4", "acceptLoop", "ss.accept()"),
                               ("D5", "udpLoop", "us.receive(pkt)")):
     block = re.search(r"private fun %s\([^\n]*\) \{([\s\S]*?)\n    \}" % loop, dns)
