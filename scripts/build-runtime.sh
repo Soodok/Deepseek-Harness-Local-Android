@@ -253,6 +253,8 @@ if 'case "android-arm64"' not in marker:
 print("verify: sharp wasm fallback " + wasm[0].rsplit("/", 1)[-1])
 PY
 
+  # 对最终解包目录检查两种 Linux 容器的原生图片依赖，不在构建机加载目标架构的库。
+  node --no-global-search-paths "$SCRIPT_DIR/test-linux-sharp.cjs" "$tmp" "$ABI"
   echo "verify OK: $zip ($ABI)"
 }
 
