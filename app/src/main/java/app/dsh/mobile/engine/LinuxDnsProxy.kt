@@ -7,7 +7,6 @@ import java.io.File
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
-import java.net.InetSocketAddress
 import java.net.URL
 import java.net.ServerSocket
 import java.net.Socket
@@ -63,15 +62,14 @@ import kotlin.concurrent.thread
  * 而容器与 App 共享同一个 network namespace（实测容器内能连上宿主的
  * `127.0.0.1:18080`）。所以：
  *
- * 1. App 内起一个 TCP+UDP 监听的 DNS 代理，绑 `127.0.0.1:<随机高位端口>`
- * 2. 容器的 `/etc/resolv.conf` 写 `nameserver 127.0.0.1:<那个端口>`
- * 3. 代理收到查询后，用 `InetAddress`（走 Android 的 netd，bionic 侧 DNS 正常）
- *    解析，再按 DNS 报文格式回包
+ * 1. App 内在 127.0.0.1 的同一个端口监听 TCP 和 UDP。
+ * 2. 容器的 resolv.conf 写 nameserver 127.0.0.1，loader 根据 DSH_DNS_PORT 双向改写端口。
+ * 3. 代理转发 DNS 报文，保持查询 ID 和记录类型。
  *
  * ## 为什么不用 53 端口
  *
  * 实测 App uid **绑不上 53**（`bind 53: FAIL`），因为 <1024 是特权端口。
- * 5353 及更高可以绑。所以用高位端口 + `nameserver ip:port` 的形式。
+ * 容器 loader 根据 DSH_DNS_PORT 将 53 双向改写到本机的高位端口。
  *
  * ## 设计：纯转发器，不是自己合成应答
  *
@@ -214,33 +212,14 @@ object LinuxDnsProxy {
      */
     private const val PREFERRED_PORT = 15353
 
-    /**
-     * 真正要绑的端口。
-     *
-     * ★必须绑 **53**，不能用高位端口。实测（musl 1.2 / Alpine 3.22）：
-     * ```
-     * # resolv.conf 写 nameserver 127.0.0.1:15353
-     * 实际发到 53 端口: 144 字节     ← musl 忽略了端口
-     * 发到 15353:      0 字节
-     * ```
-     * musl 的 `getaddrinfo` 把 DNS 端口**写死成 53**（它按 nameserver 只解析
-     * IP，冒号后缀整个扔掉），所以只有 busybox 的 `nslookup`（自带解析器）
-     * 才会认端口。`wget` / `apk` / `nc` / node 全走 getaddrinfo，只认 53。
-     *
-     * 而 53 是特权端口（`ip_unprivileged_port_start=1024`），App uid 绑不上
-     * （实测 `UDP bind 53 ERR: EACCES`）。唯一办法是**有 root 时**把这个
-     * sysctl 调低（实测调到 53 后 App uid 立刻能绑）。
-     *
-     * 所以：有 root → 绑 53，Alpine 的 DNS 真正可用；无 root → 退回高位端口，
-     * 只有 `nslookup` 这类自带解析器能通，`wget`/`apk` 仍然失败
-     * （这是平台限制，不是实现缺陷，会在 UI 上如实提示）。
-     */
+    // Guarded by start/stop. Keep across watchdog retries, even if a rebind fails.
+    private var publishedPort = 0
     private const val DNS_PORT = 53
 
     /** 单例状态 */
     private var server: ServerSocket? = null
     private var udp: DatagramSocket? = null
-    private var port = 0
+    @Volatile private var port = 0
     private val running = AtomicBoolean(false)
 
     /**
@@ -280,6 +259,8 @@ object LinuxDnsProxy {
 
     /** 看门狗线程是否已启动，避免重复起线程。 */
     private val watchdogRunning = AtomicBoolean(false)
+    // Listener state is transient. Only public stop() cancels automatic recovery.
+    private val wanted = AtomicBoolean(false)
 
     /**
      * 最近一次 start() 拿到的 Context，供看门狗自愈重绑时使用。
@@ -365,180 +346,49 @@ object LinuxDnsProxy {
                 "listener is dead (running=$running, port=$port, socketsAlive=${socketsAlive.get()}, " +
                     "loopAlive=${loopAlive.get()}) — rebinding",
             )
-            stop()
+            closeListeners()
         }
         log('i', "start() called; ctx=${ctx != null} preferPort=$PREFERRED_PORT")
         return try {
-            val loopback = InetAddress.getByName("127.0.0.1")
-
-            // ---- 第一步：尽量拿到 53 ----
-            // 只有绑上 53，musl 的 getaddrinfo 才会把查询送到这里（它把端口写死）。
-            // 53 是特权端口，需要先把 ip_unprivileged_port_start 调低；
-            // 那需要 root。没有 root 就退到高位端口（只有 nslookup 能用）。
-            var boundPort = -1
-            var server: ServerSocket? = null
-            var datagram: DatagramSocket? = null
-
-            // ★端口策略（不需要 53，也不需要 root）：
-            //   容器内的 loader 做**双向**端口改写（见 dsh_alpine.c，DSH_DNS_PORT 环境变量）：
-            //     出程 sendto/sendmsg   127.0.0.1:53  ->  127.0.0.1:<这里绑的端口>
-            //     回程 recvfrom/recvmsg 来源 <该端口>   ->  改回 53
-            //   回程不能省：musl 的 __res_msend_rc 校验应答来源端口必须等于它发的目标端口，
-            //   只改出程会让它把应答整包丢弃（sendto 成功、我们这边也 replied 了，
-            //   但 getaddrinfo 仍 EAI_AGAIN —— 实测踩了两轮才定位）。
-            //   改写只针对回环（外部 DNS 本就被 Android 按 uid 拦，改了没用还掩盖问题）。
-            //   所以**不再需要特权端口**：优先绑固定的 [PREFERRED_PORT]（配置稳定，
-            //   App 重启后端口不变），被占才退回随机高位端口。
-            val tries = mutableListOf(PREFERRED_PORT, 0, DNS_PORT)
-            for (candidate in tries) {
-                if (candidate == DNS_PORT) {
-                    // 先试直接绑（万一 sysctl 已经是低值）
-                    runCatching {
-                        datagram = DatagramSocket(InetSocketAddress(loopback, DNS_PORT))
-                        server = ServerSocket(DNS_PORT, 8, loopback)
-                        boundPort = DNS_PORT
-                    }
-                    if (boundPort != DNS_PORT && ctx != null) {
-                        // 直接绑失败 → 借用 root 把 sysctl 调下来，然后**无条件**重试绑定。
-                        //
-                        // ★不能拿「读回 sysctl 值」当门禁：untrusted_app 域读不了
-                        //   /proc/sys/net/ipv4/ip_unprivileged_port_start（返回 null），
-                        //   于是会误判「没生效」而跳过重试 —— 实测就是这样：sysctl 明明
-                        //   已经是 53，代码却走了 `if (false)` 分支，白费一次 root 调用。
-                        //   改成「跑完 su 就重试」，用**绑定成功与否**做唯一判据。
-                        runCatching { datagram?.close(); server?.close() }
-                        datagram = null; server = null
-                        lowerUnprivilegedPortStart(ctx)
-                        runCatching {
-                            datagram = DatagramSocket(InetSocketAddress(loopback, DNS_PORT))
-                            server = ServerSocket(DNS_PORT, 8, loopback)
-                            boundPort = DNS_PORT
-                        }
-                    }
-                    if (boundPort != DNS_PORT) {
-                        runCatching { server?.close() }
-                        runCatching { datagram?.close() }
-                        server = null; datagram = null
-                        log('w', "cannot bind 53 (no root?); musl getaddrinfo will not reach us")
-                    }
-                    continue
-                }
-                if (boundPort > 0) break
-                // v1.7.13：拆开 TCP/UDP 两次绑定并**记下具体异常**。
-                // 旧代码两条 bind 放同一个 runCatching，任何一条抛错整组静默吞掉，
-                // 日志里只看到 start() called 然后直接跳到 cannot bind 53 ——
-                // 15353 到底为什么绑不上完全不可见（真机本轮实测就是这种哑巴失败）。
-                // 拆开后单独失败也能记录原因；TCP 失败但 UDP 成功时仍用 UDP 端口
-                // （musl 走 UDP 改写，TCP 只是 curl 备路）。
-                var udpPort = -1
-                var tcpPort = -1
+            val listener = try {
+                LinuxDnsListener.bind(PREFERRED_PORT, publishedPort)
+            } catch (failure: java.io.IOException) {
+                // Keep the existing cold-start fallback. Never change a live guest's port.
+                if (publishedPort != 0) throw failure
                 try {
-                    // ★固定端口抢不到时要**重试同一个端口**，不能立刻换下一个候选。
-                    //
-                    // 真机实测：看门狗自愈时刚 stop() 关掉旧 socket，紧接着重绑 15353
-                    // 会拿到 EADDRINUSE（内核还没完全释放），于是循环落到候选 53 ——
-                    // 端口从 15353 变成 53。容器 env（DSH_DNS_PORT）与 rootfs 的
-                    // resolv.conf 都是按「固定端口」写死的，端口漂移等于把这条契约
-                    // 悄悄作废，排查时完全看不出。这里对固定端口重试几次，
-                    // 让它有机会等内核释放。
-                    if (candidate == PREFERRED_PORT) {
-                        var attempt = 0
-                        while (attempt < 5) {
-                            attempt++
-                            val us = DatagramSocket(null as java.net.SocketAddress?)
-                            runCatching { us.reuseAddress = true }
-                            try {
-                                us.bind(InetSocketAddress(loopback, PREFERRED_PORT))
-                                udpPort = us.localPort
-                                try {
-                                    val ss = ServerSocket()
-                                    runCatching { ss.reuseAddress = true }
-                                    ss.bind(InetSocketAddress(loopback, PREFERRED_PORT), 8)
-                                    tcpPort = ss.localPort
-                                    server = ss
-                                } catch (te: Exception) {
-                                    log('w', "tcp bind $PREFERRED_PORT failed: " + te.javaClass.simpleName + ": " + te.message)
-                                    us.close()
-                                    udpPort = -1
-                                }
-                                if (tcpPort > 0) {
-                                    datagram = us
-                                    boundPort = tcpPort
-                                } else if (udpPort > 0) {
-                                    datagram = us
-                                    boundPort = udpPort
-                                    log('w', "udp-only bind on $PREFERRED_PORT (tcp refused; musl still works)")
-                                }
-                                if (boundPort > 0) break
-                            } catch (ue: Exception) {
-                                runCatching { us.close() }
-                                if (attempt == 5) {
-                                    log('w', "udp bind $PREFERRED_PORT failed after $attempt tries: " + ue.javaClass.simpleName + ": " + ue.message)
-                                } else {
-                                    Thread.sleep(150)
-                                }
-                            }
-                        }
-                        if (boundPort <= 0) {
-                            Log.w(TAG, "bind $candidate failed, trying next")
-                        }
-                        continue
-                    }
-                    val us = DatagramSocket(InetSocketAddress(loopback, candidate))
-                    udpPort = us.localPort
-                    try {
-                        val ss = ServerSocket(candidate, 8, loopback)
-                        tcpPort = ss.localPort
-                        server = ss
-                    } catch (te: Exception) {
-                        log('w', "tcp bind " + candidate + " failed: " + te.javaClass.simpleName + ": " + te.message)
-                        us.close()
-                    }
-                    if (tcpPort > 0) {
-                        datagram = us
-                        boundPort = tcpPort
-                    } else if (candidate == 0) {
-                        us.close()
-                    } else if (udpPort > 0) {
-                        datagram = us
-                        boundPort = udpPort
-                        log('w', "udp-only bind on " + candidate + " (tcp refused; musl still works)")
-                    }
-                } catch (ue: Exception) {
-                    log('w', "udp bind " + candidate + " failed: " + ue.javaClass.simpleName + ": " + ue.message)
-                }
-                if (boundPort <= 0) {
-                    Log.w(TAG, "bind " + candidate + " failed, trying next")
+                    LinuxDnsListener.bind(PREFERRED_PORT, DNS_PORT)
+                } catch (denied: java.io.IOException) {
+                    if (ctx == null) throw denied
+                    lowerUnprivilegedPortStart(ctx)
+                    LinuxDnsListener.bind(PREFERRED_PORT, DNS_PORT)
                 }
             }
-
-            if (boundPort <= 0 || server == null || datagram == null) {
-                log('w', "could not bind any port")
-                stop()
-                return 0
+            val ssFinal = listener.tcp
+            val usFinal = listener.udp
+            this.server = ssFinal
+            this.udp = usFinal
+            this.port = listener.port
+            if (publishedPort == 0 && listener.port != PREFERRED_PORT) {
+                log('w', "preferred port $PREFERRED_PORT unavailable, using ${listener.port} for TCP and UDP")
             }
-
-            this.server = server
-            this.udp = datagram
-            this.port = boundPort
+            publishedPort = listener.port
             running.set(true)
             socketsAlive.set(true)
             loopAlive.set(true)
             probeFails.set(0)
             lastProbeOkAt.set(0)
 
-            val ssFinal = server!!
-            val usFinal = datagram!!
             val myGen = generation.incrementAndGet()
             thread(name = "dns-tcp", isDaemon = true) { acceptLoop(ssFinal, myGen) }
             thread(name = "dns-udp", isDaemon = true) { udpLoop(usFinal, myGen) }
 
-            log('i', "listening 127.0.0.1:$port (tcp+udp, muslUsable=${port == DNS_PORT})")
+            wanted.set(true)
             startWatchdog()
+            log('i', "listening 127.0.0.1:$port (tcp+udp)")
             port
         } catch (e: Exception) {
-            Log.w(TAG, "DNS proxy start failed: ${e.message}")
-            stop()
+            log('w', "DNS proxy start failed (published=$publishedPort): ${e.message}")
+            closeListeners()
             0
         }
     }
@@ -578,6 +428,14 @@ object LinuxDnsProxy {
 
     @Synchronized
     fun stop() {
+        wanted.set(false)
+        closeListeners()
+        publishedPort = 0
+    }
+
+    private fun closeListeners() {
+        generation.incrementAndGet()
+        probeFails.set(0)
         running.set(false)
         socketsAlive.set(false)
         loopAlive.set(false)
@@ -605,10 +463,8 @@ object LinuxDnsProxy {
     /**
      * 周期性自检：往自己的监听端口发一个保留域名查询，确认 udpLoop 真的在收包。
      *
-     * 一旦连续 PROBE_FAILS_TO_REBIND 次拿不到应答，就把 loopAlive 置 false
-     * 并主动 stop()，让下一次 start()（LinuxContainerRunner 每次执行前都会调
-     * 一次）重新绑定。这样即便收包线程在完全没有异常的情况下消失，链路也能在
-     * 20~40 秒内自愈，而不是等用户杀掉 App。
+     * 连续探测失败时丢弃监听器，保留发布给容器的端口并重新绑定。
+     * 端口仍被占用时下一轮继续尝试，直到 stop() 明确停止。
      *
      * 线程本身是 daemon 且全局只起一份（watchdogRunning 抱着），
      * 随进程存活，不额外持有 Context。
@@ -616,54 +472,46 @@ object LinuxDnsProxy {
     private fun startWatchdog() {
         if (!watchdogRunning.compareAndSet(false, true)) return
         thread(name = "dns-watchdog", isDaemon = true) {
-            while (true) {
-                try {
+            try {
+                while (wanted.get()) {
                     Thread.sleep(WATCHDOG_INTERVAL_MS)
-                } catch (_: InterruptedException) {
-                    return@thread
+                    watchdogTick(::probeOnce) { start(appCtx) }
                 }
-                if (!running.get()) {
-                    // 已经停了：让位给下一次 start() 重新拉起点火。
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } finally {
+                synchronized(this@LinuxDnsProxy) {
                     watchdogRunning.set(false)
-                    return@thread
-                }
-                if (probeOnce()) {
-                    probeFails.set(0)
-                    lastProbeOkAt.set(System.currentTimeMillis())
-                    if (!loopAlive.get()) {
-                        // 之前误判过（比如系统冻结后又恢复），把标志扶正。
-                        loopAlive.set(true)
-                        log('i', "watchdog: loop recovered")
-                    }
-                } else {
-                    val n = probeFails.incrementAndGet()
-                    log('w', "watchdog: probe failed ($n/$PROBE_FAILS_TO_REBIND)")
-                    if (n >= PROBE_FAILS_TO_REBIND) {
-                        log('w', "watchdog: udp loop is unresponsive - rebinding listener now")
-                        probeFails.set(0)
-                        // 自己就地重绑，而不是只把 socket 丢掉等下一次外部调用。
-                        //
-                        // ★为什么不能只 stop()：真机实测过 —— stop() 之后端口确实没了，
-                        // 但**没有任何东西会主动把它拉起来**。LinuxContainerRunner /
-                        // LinuxPackageManager 只在「用户发起容器操作」时才调 start()，
-                        // 于是代理一直缺席，容器内所有解析照旧超时，用户看到的仍然是
-                        // 那个 "temporary error (try again later)"。自愈必须是自驱的。
-                        //
-                        // stop() 清掉 running/socketsAlive/port 并关闭两个 socket，
-                        // 紧接着 start() 会走完整绑定流程并拉起新的两条监听循环。
-                        loopAlive.set(false)
-                        stop()
-                        val fresh = runCatching { start(appCtx) }.getOrDefault(0)
-                        // 判据用 >0 而不是 >1023：53 是本代理的**合法**绑定结果
-                        // （有 root 时能绑，muslUsable=true，比 15353 更好）。
-                        if (fresh > 0) {
-                            log('i', "watchdog: rebind OK on port $fresh")
-                        } else {
-                            log('w', "watchdog: rebind failed (start() returned $fresh); will retry next tick")
-                        }
-                    }
+                    if (wanted.get()) startWatchdog()
                 }
             }
+        }
+    }
+
+    // A slow loopback probe runs outside the lock. A concurrent start/stop
+    // invalidates its result before it can invalidate a newer listener.
+    internal fun watchdogTick(probe: () -> Boolean, rebind: () -> Int) {
+        if (!wanted.get()) return
+        val observed = generation.get()
+        val listening = running.get() && socketsAlive.get()
+        val ok = listening && runCatching { probe() }.getOrDefault(false)
+        synchronized(this) {
+            if (!wanted.get() || observed != generation.get()) return
+            if (ok) {
+                probeFails.set(0)
+                lastProbeOkAt.set(System.currentTimeMillis())
+                loopAlive.set(true)
+                return
+            }
+            if (listening) {
+                val failures = probeFails.incrementAndGet()
+                log('w', "watchdog: probe failed ($failures/$PROBE_FAILS_TO_REBIND)")
+                if (failures < PROBE_FAILS_TO_REBIND) return
+            }
+            closeListeners()
+            val fresh = runCatching { rebind() }.getOrDefault(0)
+            if (fresh > 0) log('i', "watchdog: rebind OK on port $fresh")
+            else log('w', "watchdog: rebind failed; will retry next tick")
         }
     }
 
