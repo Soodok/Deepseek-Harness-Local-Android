@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:dsh_native_chat/src/bridge/host_bridge.dart';
+import 'package:dsh_native_chat/src/bridge/native_prompt_journal.dart';
 import 'package:dsh_native_chat/src/bridge/shared_draft_inbox.dart';
 import 'package:dsh_native_chat/src/model/composer_model.dart';
 import 'package:dsh_native_chat/src/state/chat_controller.dart';
@@ -7,10 +9,50 @@ import 'package:dsh_native_chat/src/state/composer_draft.dart';
 import 'package:dsh_native_chat/src/state/session_prompt_queue.dart';
 import 'package:dsh_native_chat/src/transport/fixture_transport.dart';
 import 'package:dsh_native_chat/src/ui/composer.dart';
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('retrying the journal rechecks a deferred Android share once', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const native = MethodChannel('app.dsh.mobile/native_chat');
+    var fails = true;
+    final listed = <String>[];
+    messenger.setMockMethodCallHandler(native, (call) async {
+      if (fails) throw PlatformException(code: 'cannot-list');
+      return {'ids': <String>[], 'receipt': null};
+    });
+    messenger.setMockMethodCallHandler(sharedDraftChannel, (call) async {
+      expect(call.method, 'list');
+      listed.add((call.arguments as Map)['sessionId'] as String);
+      return <Object?>[];
+    });
+    HostBridge.sharedFilesFor.value = 'session-a';
+    addTearDown(() {
+      HostBridge.sharedFilesFor.value = null;
+      messenger.setMockMethodCallHandler(native, null);
+      messenger.setMockMethodCallHandler(sharedDraftChannel, null);
+    });
+    final queue = SessionPromptQueue(journal: NativePromptJournal('local', 'session-a'));
+    final controller = ChatController(FixtureTransport(), queue: queue);
+    final draft = ComposerDraft();
+    addTearDown(controller.dispose);
+    addTearDown(draft.dispose);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Composer(
+      controller: controller, draft: draft, sharedSessionId: 'session-a',
+    ))));
+    await tester.pump();
+    expect(controller.queueRestoreFailed, isTrue);
+    expect(listed, isEmpty);
+    fails = false;
+    await tester.tap(find.byKey(const ValueKey('retry-prompt-restore')));
+    await tester.pump();
+    await tester.pump();
+    expect(controller.queueRestoreFailed, isFalse);
+    expect(listed, ['session-a']);
+  });
+
   testWidgets('sharing into an occupied composer preserves text and only appends files', (tester) async {
     final transport = FixtureTransport();
     final controller = ChatController(transport);
