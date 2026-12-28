@@ -812,6 +812,13 @@
     <string name="setting_import_data_sub">Restaure um backup .zip (somente zip) — mescla os dados, nunca substitui os existentes</string>
     <string name="import_err_not_zip">Este arquivo não é um backup .zip válido. Somente arquivos .zip são aceitos.</string>
     <string name="import_err_encrypted">Arquivos compactados criptografados não são aceitos. Extraia o backup e compacte-o novamente sem senha.</string>
+    <string name="backup_choose_title">Selecionar espaços de trabalho</string>
+    <string name="backup_choose_hint">O backup inclui os arquivos, conversas e anexos dos espaços selecionados. Algumas preferências do app sempre são salvas.</string>
+    <string name="backup_choose_empty">Nenhum espaço disponível. Serão salvos todas as conversas, anexos, registros dos espaços e algumas preferências do app.</string>
+    <string name="backup_choose_all_chats">Incluir todas as conversas, anexos e registros dos espaços</string>
+    <string name="backup_choose_required">Selecione um espaço ou inclua todas as conversas.</string>
+    <string name="backup_choose_count">%1$d de %2$d selecionados · %3$s</string>
+    <string name="backup_choose_none">Desmarcar tudo</string>
     <string name="import_err_session_format">Registros de sessão incompatíveis. Nada foi importado. Guarde o backup e exporte um novo com registros em Zstd (.jsonl.zstd).</string>
     <string name="import_preparing">Lendo backup…</string>
     <string name="import_progress">Restaurando %1$d / %2$d arquivos…</string>

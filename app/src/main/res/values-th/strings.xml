@@ -166,6 +166,13 @@
     <string name="setting_import_data_sub">กู้คืนไฟล์ zip สำรอง - ผสานรวมและไม่ต้องเขียนทับ</string>
     <string name="import_err_not_zip">ไฟล์นี้ไม่ใช่ .zip สำรองที่ถูกต้อง รองรับเฉพาะ .zip เท่านั้น</string>
     <string name="import_err_encrypted">ไม่รองรับไฟล์สำรองที่เข้ารหัส กรุณาแตกไฟล์และสร้างใหม่โดยไม่มีรหัสผ่าน</string>
+    <string name="backup_choose_title">เลือกพื้นที่ทำงาน</string>
+    <string name="backup_choose_hint">ระบบจะสำรองไฟล์ แชต และไฟล์แนบของพื้นที่ทำงานที่เลือก พร้อมการตั้งค่าแอปบางส่วนเสมอ</string>
+    <string name="backup_choose_empty">ไม่มีพื้นที่ทำงานให้เลือก ระบบจะสำรองแชต ไฟล์แนบ และข้อมูลลงทะเบียนพื้นที่ทำงานทั้งหมด พร้อมการตั้งค่าแอปบางส่วน</string>
+    <string name="backup_choose_all_chats">รวมแชต ไฟล์แนบ และข้อมูลลงทะเบียนพื้นที่ทำงานทั้งหมด</string>
+    <string name="backup_choose_required">เลือกพื้นที่ทำงานหรือเลือกให้รวมแชตทั้งหมด</string>
+    <string name="backup_choose_count">เลือกแล้ว %1$d จาก %2$d · %3$s</string>
+    <string name="backup_choose_none">ยกเลิกการเลือกทั้งหมด</string>
     <string name="import_err_session_format">รูปแบบบันทึกเซสชันไม่รองรับ ยังไม่ได้นำเข้าข้อมูลใด ๆ โปรดเก็บไฟล์สำรองเดิมไว้และส่งออกใหม่โดยใช้บันทึก Zstd (.jsonl.zstd)</string>
     <string name="import_preparing">กำลังอ่านข้อมูลสำรอง...</string>
     <string name="import_progress">กำลังกู้คืนไฟล์ %1$d / %2$d...</string>

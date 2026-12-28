@@ -215,5 +215,13 @@
     <string name="ob_wizard_next">下一步</string>
     <string name="ob_wizard_start">開始使用</string>
     <string name="status_degraded">引擎降級運作 · %1$d 項無法使用</string>
+    <string name="backup_choose_title">選擇備份工作區</string>
+    <string name="backup_choose_hint">預設備份所選工作區的檔案、相關對話和附件。每次備份都會儲存部分應用程式偏好設定。</string>
+    <string name="backup_choose_empty">目前沒有可選的工作區。將備份全部對話、附件、工作區登記資訊和部分應用程式偏好設定。</string>
+    <string name="backup_choose_all_chats">包含全部對話、附件和工作區登記資訊</string>
+    <string name="backup_choose_required">請選擇工作區，或勾選包含全部對話。</string>
+    <string name="backup_choose_count">已選 %1$d/%2$d · %3$s</string>
+    <string name="backup_choose_none">全部取消</string>
+    <string name="wipe_chats_select_all">全選</string>
     <string name="import_err_session_format">工作階段記錄格式不相容，未匯入任何資料。請保留原備份，使用支援 Zstd 的版本重新匯出（.jsonl.zstd）。</string>
 </resources>

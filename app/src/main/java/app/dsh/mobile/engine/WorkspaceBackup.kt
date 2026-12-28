@@ -100,6 +100,27 @@ internal class WorkspaceBackup(
         }
     }
 
+    // Give a selected child its own ZIP root when its registered parent is omitted.
+    // Only rebase inside the already verified private/SAF roots. A grant on a parent
+    // need not be duplicated on every child; no grant is transferred on restore.
+    fun selectedRoots(roots: Map<String, File>, selected: Map<String, File>): Map<String, File> {
+        val authorized = roots.filterKeys { it.startsWith(PRIVATE) || it.startsWith(SHARED) }
+            .entries.associate { it.value to it.key }
+        val byPath = linkedMapOf<File, String>()
+        for ((id, dir) in selected) byPath.putIfAbsent(dir, id)
+        return buildMap {
+            putAll(roots.filterKeys { !it.startsWith(PRIVATE) && !it.startsWith(SHARED) })
+            for ((dir, id) in byPath) {
+                val chain = generateSequence(dir) { it.parentFile }
+                val root = chain.firstOrNull { it in authorized } ?: continue
+                if (chain.drop(1).any { it in byPath }) continue
+                val kind = if (authorized.getValue(root).startsWith(PRIVATE)) PRIVATE else SHARED
+                if (!dir.safe() || !dir.isDirectory) throw IOException("Workspace changed: $dir")
+                put(kind + key(id), dir)
+            }
+        }
+    }
+
     class Restore(
         val local: String?,
         val registry: String?,
