@@ -952,6 +952,26 @@ rm -rf "$NM/@deepseek-ai/libreoffice-kit-linux-x64-glibc" \
        "$ROOT/lib/node_modules/@img/sharp-libvips-linux-x64" \
        "$ROOT/lib/node_modules/node-addon-require-builtin-linux-x64-gnu" 2>/dev/null || true
 
+# #153 / #161：Alpine 与 Ubuntu 共享 /eng。按目标 CPU 同时带上两种 libc 的
+# sharp 和 libvips。用 npm pack 避免宿主系统筛掉跨平台可选依赖。
+# 版本由本次安装的 sharp 决定，Android 的 bionic 仍走上面的 WASM 回退。
+(
+  mkdir -p "$WORK/sharp-guests"
+  cd "$WORK/sharp-guests"
+  for name in "sharp-libvips-linuxmusl-$NODE_ARCH" "sharp-linuxmusl-$NODE_ARCH" \
+              "sharp-libvips-linux-$NODE_ARCH" "sharp-linux-$NODE_ARCH"; do
+    version=$(node -p 'require(process.argv[1]).optionalDependencies[process.argv[2]]' \
+      "$NM/sharp/package.json" "@img/$name")
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+      echo "sharp does not pin @img/$name to an exact version" >&2
+      exit 1
+    }
+    archive=$(npm pack --ignore-scripts --silent "@img/$name@$version")
+    mkdir -p "$NM/@img/$name"
+    tar -xzf "$archive" --strip-components=1 -C "$NM/@img/$name"
+  done
+)
+
 # ---- 4.5 内置 SSH 远程工作区插件（v1.4.20 起已解耦）----
 # 插件不再进入 runtime.zip：运行时会被云端单独更新/重装，而重装会清 engine/lib，
 # 插件若在里面就会随运行时更新被删（或反之把运行时绑死在插件版本上）。
