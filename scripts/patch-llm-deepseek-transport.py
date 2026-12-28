@@ -142,6 +142,25 @@ def patch_iterator_payload(text: str) -> tuple[str, list[str]]:
     return text, ["request-local UTF-8 body size (0.3)"]
 
 
+def patch_reading_payload(text: str) -> tuple[str, list[str]]:
+    # 0.4 shares a per-request reading between generate() and request().
+    # Keep size separate from reading.identity, which is spread into LlmError
+    # facts (cause, requestId and traceId). Preserve the original error guard.
+    fetch = "const response = await fetch(messagesURL, {"
+    edits = [
+        (fetch, "reading.requestBodyBytes = Buffer.byteLength(extensions.payload);\n\t\t\t\t" + fetch),
+        ('"DeepSeek Messages transport failed", "TRANSPORT", facts)',
+         '"DeepSeek Messages transport failed: " + transportDetail(error) + '
+         '" · request body " + formatBodyBytes(reading.requestBodyBytes), "TRANSPORT", facts)'),
+        (HELPER_ANCHOR, HELPER + BODY_HELPER + HELPER_ANCHOR),
+    ]
+    for before, after in edits:
+        if text.count(before) != 1:
+            raise SystemExit(f"Unexpected Messages transport layout: {before[:70]}")
+        text = text.replace(before, after, 1)
+    return text, ["transport detail and request-local UTF-8 body size (0.4)"]
+
+
 def patch_payload_bytes(text: str) -> tuple[str, list[str]]:
     """第二层：采集请求体字节并拼进 TRANSPORT 文案（幂等）。"""
     if TRANSPORT_TAIL_MARKER in text:
@@ -176,6 +195,8 @@ def patch_text(text: str) -> tuple[str, list[str]]:
     if "function transportDetail(error)" in text:
         # 第一层已在（我们打的，或上游 0.2.2-rc.3 自带），继续补第二层。
         return patch_payload_bytes(text)
+    if "async *request(options, connection, signal, activity, reading) {" in text:
+        return patch_reading_payload(text)
     if ANCHOR not in text:
         raise SystemExit(
             "错误：找不到 TRANSPORT 抛出点（上游形态已变？）\n"
