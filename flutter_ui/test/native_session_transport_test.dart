@@ -6,6 +6,7 @@ import 'package:dsh_native_chat/src/model/composer_model.dart';
 import 'package:dsh_native_chat/src/state/chat_controller.dart';
 import 'package:dsh_native_chat/src/state/chat_reducer.dart';
 import 'package:dsh_native_chat/src/state/chat_state.dart';
+import 'package:dsh_native_chat/src/state/session_prompt_queue.dart';
 import 'package:dsh_native_chat/src/transport/dsh_rpc_connection.dart';
 import 'package:dsh_native_chat/src/transport/native_session_transport.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -428,6 +429,44 @@ void main() {
     expect(transport, isA<SteeringTransport>());
   });
 
+  test('retrying an unconfirmed interjection after reopening uses its ID', () async {
+    final queue = SessionPromptQueue();
+    final original = PromptSubmission(
+      text: 'continue',
+      modelId: null,
+      requestId: PromptSubmission.nextRequestId(),
+      permission: ComposerPermission.workspaceWrite,
+      modelRevision: 17,
+      permissionRevision: 18,
+      steer: true,
+    );
+    queue.recordAttempt(queue.startAttempt(), unconfirmed: original);
+    host.onFrame = (r) {
+      if (r.frame['type'] == 'open') {
+        host.item(r, snapshot(0, [user(0, 'initial')], values: {
+          'permissions': {'currentValue': 'read-only'},
+        }));
+      }
+    };
+    final controller = ChatController(
+      NativeSessionTransport(rpc: rpc, sessionId: 'parent'), queue: queue,
+    );
+    addTearDown(controller.dispose);
+    await controller.start();
+    await Future<void>.delayed(Duration.zero);
+    expect(await controller.sendPrompt('continue'), isTrue);
+    final prompt = request(
+      host.requests.singleWhere((r) => r.endpoint == 'session/prompt'),
+    );
+    expect(prompt['mode'], 'queue');
+    expect(prompt['requestId'], original.requestId);
+    expect(host.requests.where((r) => r.endpoint == 'commands/execute'), isEmpty);
+    expect(queue.unconfirmedDraft, isNull);
+    expect(await controller.sendPrompt('continue'), isTrue);
+    final last = host.requests.lastWhere((r) => r.endpoint == 'session/prompt');
+    expect(request(last)['requestId'], isNot(original.requestId));
+  });
+
   test('retry after a lost prompt receipt keeps the same request identity', () async {
     host.onFrame = (r) {
       if (r.frame['type'] == 'open') {
@@ -464,6 +503,100 @@ void main() {
     expect(error, contains('尚未确认'));
     expect(await controller.sendPrompt('keep this draft'), isTrue);
     expect(accepted, hasLength(2));
+  });
+
+  test('an intervening prompt expires the unconfirmed identity', () async {
+    host.onFrame = (r) {
+      if (r.frame['type'] == 'open') {
+        host.item(r, snapshot(0, [user(0, 'initial')], values: {
+          'permissions': {'currentValue': 'read-only'},
+        }));
+      }
+    };
+    final original = host.onCall!;
+    final accepted = <Object?>{};
+    host.onCall = (r) async {
+      if (r.endpoint == 'session/prompt') {
+        accepted.add(request(r)['requestId']);
+        host.wrongRpcId = host.requests.where(
+          (call) => call.endpoint == 'session/prompt',
+        ).length == 1;
+        return {'accepted': true};
+      }
+      return original(r);
+    };
+    final live = NativeSessionTransport(rpc: rpc, sessionId: 'parent');
+    addTearDown(live.close);
+    final controller = ChatController(live);
+    addTearDown(controller.dispose);
+    await controller.start();
+    expect(await controller.sendPrompt('keep this draft'), isFalse);
+    host.wrongRpcId = false;
+    await controller.reconnect();
+    expect(await controller.sendPrompt('different prompt'), isTrue);
+    expect(await controller.sendPrompt('keep this draft'), isTrue);
+    expect(accepted, hasLength(3));
+  });
+
+  test('draft file selection stays with a session when its screen closes', () async {
+    final markers = <bool>[];
+    final queue = SessionPromptQueue(
+      writeMarker: (pending) async {
+        markers.add(pending);
+        return true;
+      },
+    );
+    ChatController open() => ChatController(
+      NativeSessionTransport(rpc: rpc, sessionId: 'parent'), queue: queue,
+    );
+    final first = open();
+    final file = PromptAttachment(id: 'f', name: 'chart.png', bytes: Uint8List(8));
+    first.addAttachments([file]);
+    first.dispose();
+    final second = open();
+    addTearDown(second.dispose);
+    expect(second.attachments.single, same(file));
+    expect(SessionPromptQueue().files, isEmpty);
+    second.removeAttachment('f');
+    await Future<void>.delayed(Duration.zero);
+    expect(markers, [true, false]);
+    expect(queue.files, isEmpty);
+    expect(host.requests.where((r) => r.endpoint == 'session/prompt'), isEmpty);
+  });
+
+  test('late failure cannot revive a superseded retry', () {
+    final queue = SessionPromptQueue();
+    final old = queue.startAttempt();
+    final current = queue.startAttempt();
+    queue.recordAttempt(current);
+    queue.recordAttempt(old, unconfirmed: PromptSubmission(
+      text: 'old', modelId: null, permission: ComposerPermission.readOnly,
+    ));
+    expect(queue.unconfirmedDraft, isNull);
+  });
+
+  test('restored draft cannot send without checking missing files', () async {
+    final marker = Completer<bool>();
+    final queue = SessionPromptQueue(readMarker: () => marker.future);
+    final live = NativeSessionTransport(rpc: rpc, sessionId: 'parent');
+    final controller = ChatController(live, queue: queue);
+    addTearDown(controller.dispose);
+    host.onFrame = (r) {
+      if (r.frame['type'] == 'open') {
+        host.item(r, snapshot(0, [user(0, 'initial')], values: {
+          'permissions': {'currentValue': 'read-only'},
+        }));
+      }
+    };
+    await controller.start();
+    expect(controller.canSend, isFalse);
+    marker.complete(true);
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.needsAttachmentReselection, isTrue);
+    expect(await controller.sendPrompt('caption only'), isFalse);
+    expect(host.requests.where((r) => r.endpoint == 'session/prompt'), isEmpty);
+    controller.acknowledgeAttachmentSelection();
+    expect(controller.canSend, isTrue);
   });
 
   test('a prompt that times out is not automatically replayed', () async {

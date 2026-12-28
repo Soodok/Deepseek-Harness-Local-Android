@@ -445,6 +445,22 @@ class HostBridge {
   static Future<bool> writeSessionDraft(String id, String text) =>
       _open('writeSessionDraft', {'id': id, 'text': text});
 
+  static Future<bool> readAttachmentMarker(String id) async {
+    try {
+      final value = await _channel.invokeMethod<String>('readSessionDraft', {
+        'id': id, 'attachmentMarker': true,
+      });
+      return value == '1';
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<bool> writeAttachmentMarker(String id, bool pending) =>
+      _open('writeSessionDraft', {
+        'id': id, 'text': pending ? '1' : '', 'attachmentMarker': true,
+      });
+
   static Future<bool> writeDisplaySize(String size) =>
       _open('writeDisplaySize', {'size': size});
 

@@ -28,6 +28,7 @@ class _ComposerShareInboxState extends State<ComposerShareInbox> {
   static final Map<String, Set<String>> _removing = {};
   bool _running = false, _again = false;
   bool _deferred = false;
+  bool _waitingForQueue = false;
   int _revision = 0;
   bool get _current => mounted && identical(_active, this);
 
@@ -55,11 +56,18 @@ class _ComposerShareInboxState extends State<ComposerShareInbox> {
   }
 
   Set<String> _sharedIds() => {
-    for (final file in widget.controller.attachments)
+    for (final file in [
+      ...widget.controller.attachments,
+      for (final item in widget.controller.queuedSubmissions) ...item.attachments,
+    ])
       if (file.id.startsWith('shared:')) file.id.substring(7),
   };
 
   void _observe() {
+    if (_waitingForQueue && !widget.controller.queueRestoreFailed) {
+      _waitingForQueue = false;
+      unawaited(_refresh());
+    }
     final next = _sharedIds();
     final removed = _attached.difference(next);
     _attached = next;
@@ -111,8 +119,15 @@ class _ComposerShareInboxState extends State<ComposerShareInbox> {
     final session = widget.sessionId;
     final controller = widget.controller;
     final revision = _revision;
-    bool current() => _current && !widget.editing && _revision == revision && identical(widget.controller, controller);
+    bool current() => _current && !widget.editing && widget.sessionId == session &&
+        _revision == revision && identical(widget.controller, controller);
     try {
+      await controller.queueReady;
+      if (!current()) return;
+      if (controller.queueRestoreFailed) {
+        _waitingForQueue = true;
+        return;
+      }
       final raw = await sharedDraftChannel.invokeListMethod<Object?>('list', {'sessionId': session});
       if (!current() || raw == null) return;
       final rows = raw.map(SharedDraftFile.fromWire);

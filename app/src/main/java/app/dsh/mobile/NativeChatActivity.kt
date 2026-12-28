@@ -387,6 +387,17 @@ class NativeChatActivity : FlutterActivity() {
                             result.success(true)
                         }
                     }
+                    "queuedPrompt" -> {
+                        draftIo.execute {
+                            val answer = runCatching { NativePromptOutbox.run(noBackupFilesDir, call) }
+                            handler.post {
+                                answer.fold(
+                                    { result.success(it) },
+                                    { result.error("outbox/io", "Could not access the local outbox", null) },
+                                )
+                            }
+                        }
+                    }
                     "readSessionDraft", "writeSessionDraft" -> {
                         val id = call.argument<String>("id")
                         val text = call.argument<String>("text")
@@ -394,14 +405,21 @@ class NativeChatActivity : FlutterActivity() {
                         if (id.isNullOrBlank() || id.length > 256 || (writing && (text == null || text.length > 1048576))) {
                             result.error("draft/invalid", "Invalid session draft", null)
                         } else {
-                            val prefs = getSharedPreferences("native_chat_drafts", MODE_PRIVATE)
+                            // Keep missing-selection notices out of the text draft namespace.
+                            // No attachment bytes, filenames or access paths are persisted here.
+                            val marker = call.argument<Boolean>("attachmentMarker") == true
+                            val prefs = getSharedPreferences(
+                                if (marker) "native_chat_attachment_markers" else "native_chat_drafts",
+                                MODE_PRIVATE,
+                            )
                             draftIo.execute {
                                 val value: Any? = runCatching {
                                     if (!writing) prefs.getString(id, null)
                                     else prefs.edit().apply {
-                                        if (text.isNullOrEmpty()) remove(id) else putString(id, text)
+                                        if (text.isNullOrEmpty()) remove(id)
+                                        else putString(id, if (marker) "1" else text)
                                     }.commit()
-                                }.getOrElse { if (writing) false else null }
+                                }.getOrElse { if (writing) false else if (marker) "1" else null }
                                 handler.post { result.success(value) }
                             }
                         }

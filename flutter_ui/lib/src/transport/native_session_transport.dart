@@ -1082,7 +1082,9 @@ class NativeSessionTransport
           'The inherited session permission changed while configuring the model; explicitly select a permission before sending',
         );
       }
-      final requestId = _unconfirmedSubmissions[submission] ?? _requestId();
+      final requestId = submission.requestId ??
+          _unconfirmedSubmissions[submission] ??
+          _requestId();
       try {
         await _sendContent(
           content,

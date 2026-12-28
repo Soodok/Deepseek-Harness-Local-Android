@@ -43,17 +43,26 @@ class ChatController extends ChangeNotifier {
       _pendingAction == requestId || _stopInFlight;
 
   ChatState get state => _state;
-  final List<PromptAttachment> _attachments = [];
+  bool get loadingAttachmentMarker => _queue.loadingMarker;
+  bool get needsAttachmentReselection => _queue.needsReselection;
+  bool get attachmentMarkerSaveFailed => _queue.markerSaveFailed;
+  void acknowledgeAttachmentSelection() => _queue.acknowledgeReselection();
   final SessionPromptQueue _queue;
   List<PromptSubmission> get queuedSubmissions => _queue.items;
   String? get queueNotice => _queue.notice;
+  bool get queueRestoreFailed => _queue.restorationFailed;
+  int get unreadablePrompts => _queue.unreadable;
+  bool get hasReceipt => _queue.hasReceipt;
+  bool get invalidReceipt => _queue.invalidReceipt;
+  Future<void> retryQueueRestore() => _queue.retryRestore();
+  Future<void> forgetReceipt() => _queue.forgetReceipt();
+  Future<void> get queueReady => _queue.ready;
   bool canRemoveQueued(PromptSubmission item) =>
       !_disposed && _queue.canRemove(item);
   void removeQueued(PromptSubmission item) {
     if (!_disposed) _queue.remove(item);
   }
 
-  PromptSubmission? _unconfirmedDraft;
   String? _modelId;
   String? _reasoningEffort;
   ComposerPermission _permission = ComposerPermission.workspaceWrite;
@@ -193,7 +202,7 @@ class ChatController extends ChangeNotifier {
   int _permissionRevision = 0;
   // Pending submissions may outlive this controller and its draft selections.
   static int _nextSelectionRevision = 0;
-  List<PromptAttachment> get attachments => List.unmodifiable(_attachments);
+  List<PromptAttachment> get attachments => _queue.files;
   static const maxFiles = 5;
   static const maxAttachmentBytes = 20 * 1024 * 1024;
   void selectModel(String id, {String? reasoningEffort}) {
@@ -234,7 +243,7 @@ class ChatController extends ChangeNotifier {
   void addAttachments(List<PromptAttachment> files) {
     if (_disposed) return;
     if (!supportsAttachments) throw const TransportException('当前引擎尚未接入附件');
-    final next = [..._attachments, ...files];
+    final next = [...attachments, ...files];
     if (next.length > maxFiles ||
         next.fold<int>(0, (sum, f) => sum + f.bytes.length) >
             maxAttachmentBytes) {
@@ -242,13 +251,11 @@ class ChatController extends ChangeNotifier {
     }
     if (next.map((f) => f.id).toSet().length != next.length)
       throw ArgumentError('附件标识重复');
-    _attachments.addAll(files);
-    notifyListeners();
+    _queue.replaceFiles(next);
   }
 
   void removeAttachment(String id) {
-    _attachments.removeWhere((f) => f.id == id);
-    if (!_disposed) notifyListeners();
+    if (!_disposed) _queue.replaceFiles(attachments.where((f) => f.id != id));
   }
 
   static bool _hasSession(ChatStatus status) => switch (status) {
@@ -261,6 +268,8 @@ class ChatController extends ChangeNotifier {
   };
 
   bool get canSend =>
+      !_queue.restorationFailed &&
+      !_queue.loadingMarker && !_queue.needsReselection && !_queue.submitting &&
       permissionKnown &&
       !_permissionWriteInFlight &&
       _hasSession(_state.status);
@@ -293,10 +302,12 @@ class ChatController extends ChangeNotifier {
   }
 
   /// Whether a message can join the running turn now (DSH steering).
-  bool get canSteer => isBusy && transport is SteeringTransport;
+  bool get canSteer =>
+      !_queue.restorationFailed && isBusy && transport is SteeringTransport;
 
   bool get canDispatchQueued =>
-      !_queue.sending &&
+      !_queue.restorationFailed &&
+      !_queue.submitting && !_queue.loadingMarker && !_queue.sending &&
       _queue.first != null &&
       queuedDispatchError == null &&
       _state.status == ChatStatus.ready;
@@ -323,13 +334,36 @@ class ChatController extends ChangeNotifier {
     }
   }
 
+  // A file provider can issue a fresh handle for exactly the same bytes.
+  bool _sameFiles(List<PromptAttachment> before, List<PromptAttachment> after) {
+    if (before.length != after.length) return false;
+    for (var i = 0; i < before.length; i++) {
+      if (before[i].name != after[i].name ||
+          !listEquals(before[i].bytes, after[i].bytes)) return false;
+    }
+    return true;
+  }
+
   /// Sends [text]. While a turn runs it waits for the next turn, unless
   /// [steer] asks to join the running one and the Host supports that.
   Future<bool> sendPrompt(String text, {bool steer = false}) async {
     if (!canSend || _disposed) return false;
     final steering = steer && canSteer;
-    final current = PromptSubmission(
+    final pending = _queue.unconfirmedDraft;
+    // A replacement controller starts with revision zero. It has not made
+    // a new choice, even if the old screen explicitly selected one.
+    final retry =
+        pending != null &&
+        pending.text == text.trim() &&
+        (_modelRevision == 0 || pending.modelRevision == _modelRevision) &&
+        (_permissionRevision == 0 ||
+            pending.permissionRevision == _permissionRevision) &&
+        _sameFiles(pending.attachments, attachments);
+    // Keep today's selection and delivery mode. Never reapply a permission
+    // captured by a controller that is no longer on screen.
+    var submission = PromptSubmission(
       text: text.trim(),
+      requestId: retry ? pending.requestId : PromptSubmission.nextRequestId(),
       modelId: _modelId,
       reasoningEffort: _reasoningEffort,
       permission: _permission,
@@ -339,42 +373,76 @@ class ChatController extends ChangeNotifier {
       modelRevision: _modelRevision,
       permissionRevision: _permissionRevision,
       steer: steering,
-      attachments: _attachments,
+      attachments: attachments,
     );
-    final pending = _unconfirmedDraft;
-    final retry =
-        pending != null &&
-        pending.steer == current.steer &&
-        pending.text == current.text &&
-        pending.modelRevision == current.modelRevision &&
-        pending.permissionRevision == current.permissionRevision &&
-        listEquals(pending.attachments, current.attachments);
-    final submission = retry ? pending : current;
     if (submission.text.isEmpty && submission.attachments.isEmpty) return false;
+    // A different send ends the old retry. A later identical sentence may be
+    // a new instruction and must receive a new host request id.
+    final attempt = _queue.startAttempt(retry: retry);
     final queued =
         !retry &&
         !submission.steer &&
         (_queue.sending ||
             _state.status == ChatStatus.streaming ||
             _state.status == ChatStatus.waitingAction);
+    final durable = _queue.tracksDelivery;
+    if (durable) _queue.setSubmitting(true);
+    var prepared = false;
+    var replay = retry;
     try {
+      if (durable) {
+        final requested = submission.requestId!;
+        final id = await _queue.prepare(
+          submission,
+          // After a process restart there is no in-memory draft to compare.
+          // Native checks the text and ordered file contents before reusing an id.
+          retry: pending == null || retry,
+          queueOnly: queued,
+        );
+        if (id != requested) {
+          replay = true;
+          submission = submission.withRequestId(id);
+        }
+        prepared = true;
+      }
       if (queued) {
-        _queue.add(submission);
+        if (!await _queue.enqueue(submission)) {
+          _setState(_state.copyWith(error: '待发消息保存失败，原草稿已保留。'));
+          return false;
+        }
       } else {
+        // A host switch while preparing the receipt must not dispatch into a
+        // stale transport. Keep the draft and receipt for a manual retry.
+        if (_disposed) return false;
         await _dispatch(submission);
-        if (retry) _unconfirmedDraft = null;
+        _queue.recordAttempt(attempt);
         _clearPromptNotice();
       }
-      _attachments.removeWhere((f) => submission.attachments.contains(f));
+      if (durable) await _queue.complete(submission.requestId);
+      if (submission.attachments.isNotEmpty) {
+        _queue.replaceFiles(attachments.where(
+          (file) => !submission.attachments.contains(file),
+        ));
+      }
       if (!_disposed) notifyListeners();
       return true;
     } on PromptOutcomeUnknown {
-      _unconfirmedDraft = submission;
+      _queue.recordAttempt(attempt, unconfirmed: submission);
       _setState(_state.copyWith(error: PromptOutcomeUnknown.notice));
       return false;
     } on Object catch (error) {
+      if (durable && !prepared) {
+        _setState(_state.copyWith(error: '无法保存发送编号，消息未发出，原草稿已保留。'));
+        return false;
+      }
+      // A failed retry says nothing about the first attempt's delivery.
+      if (durable && !queued && !replay && !_disposed) {
+        await _queue.complete(submission.requestId);
+      }
       _setError(error.toString());
       return false;
+    } finally {
+      if (durable) _queue.setSubmitting(false);
     }
   }
 
@@ -411,9 +479,11 @@ class ChatController extends ChangeNotifier {
   );
   Future<void> queuePrompt(String text) async {
     if (text.trim().isEmpty || _disposed) return;
-    _queue.add(
+    _queue.startAttempt();
+    final saved = await _queue.enqueue(
       PromptSubmission(
         text: text.trim(),
+        requestId: PromptSubmission.nextRequestId(),
         modelId: _modelId,
         reasoningEffort: _reasoningEffort,
         permission: _permission,
@@ -424,24 +494,26 @@ class ChatController extends ChangeNotifier {
         permissionRevision: _permissionRevision,
       ),
     );
+    if (!saved) _setState(_state.copyWith(error: '待发消息保存失败。'));
   }
 
   Future<void> sendNextQueued() async {
     if (!canDispatchQueued || _disposed) return;
     final submission = _queue.begin();
     if (submission == null) return;
+    _queue.startAttempt();
     try {
       await _dispatch(_queue.dispatchAttempt(submission));
-      _queue.finish(submission);
+      await _queue.finish(submission);
       _clearPromptNotice();
     } on PromptOutcomeUnknown {
-      _queue.finish(
+      await _queue.finish(
         submission,
         error: PromptOutcomeUnknown.notice,
         retainSteerAttempt: true,
       );
     } on Object catch (error) {
-      _queue.finish(submission, error: error.toString());
+      await _queue.finish(submission, error: error.toString());
     }
   }
 
@@ -450,19 +522,20 @@ class ChatController extends ChangeNotifier {
     if (!canSteer || _disposed) return;
     final submission = _queue.begin();
     if (submission == null) return;
+    _queue.startAttempt();
     final attempt = _queue.steerAttempt(submission);
     try {
       await _dispatch(attempt);
-      _queue.finish(submission);
+      await _queue.finish(submission);
       _clearPromptNotice();
     } on PromptOutcomeUnknown {
-      _queue.finish(
+      await _queue.finish(
         submission,
         error: PromptOutcomeUnknown.notice,
         retainSteerAttempt: true,
       );
     } on Object catch (error) {
-      _queue.finish(submission, error: error.toString());
+      await _queue.finish(submission, error: error.toString());
     }
   }
 
