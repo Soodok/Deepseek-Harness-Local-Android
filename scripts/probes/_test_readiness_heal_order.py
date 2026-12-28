@@ -67,21 +67,23 @@ check("A1", body != "", "readiness() 函数体没找到 —— 被改名或重�
 # missingRuntimeDependency(option)。顺序判据要在「readiness + 它调用的 helper」
 # 合并文本上比较，才等价于原来「heal 早于静态检查」的语义。
 helper = body_of(r"fun missingRuntimeDependency\s*\(", src)
-full = body + "\n" + helper
+tools = body_of(r"fun missingTools\s*\(", src)
+check("A1b", "missingRuntimeDependency(option)" in body and "missingTools(option)" in helper,
+      "readiness 未调用运行时依赖检查")
+full = body + "\n" + helper + "\n" + tools
 
 # ---- 三个关键位置的相对顺序 ----
 i_heal = full.find("SelinuxContext.healTree")
 i_sentinel = full.find("SelinuxContext.firstDrifted")
-i_gate = full.find("gateDeps.firstOrNull")            # gateDeps 的实际判据行
-i_gate_alt = full.find("val missing = gateDeps")
-i_node = full.find("val nodeRel")
-if i_node < 0:
-    i_node = full.find("hasNode(option)")
+i_gate = full.find("return gateDeps.filter")
+i_node = full.find("nodePath(option).trimStart('/')")
+check("A1c", 0 <= i_node < full.find('"bin/bash"') < full.find('"usr/bin/curl"') < i_gate
+      and "!tool.isFile || !tool.canExecute()" in tools, "工具缺失或不可执行必须报告")
 
 check("A2", i_heal >= 0, "readiness() 里没有 SelinuxContext.healTree 调用")
 check("A3", i_sentinel >= 0, "readiness() 里没有 firstDrifted 探测 —— 会变成无条件全量 chcon")
 
-gate_pos = min([p for p in (i_gate, i_gate_alt) if p >= 0], default=-1)
+gate_pos = i_gate
 check("A4", gate_pos >= 0, "没找到 gateDeps 的判据（bin/bash、usr/bin/curl 那组）")
 
 # ★核心断言：自愈位置必须早于两个静态检查

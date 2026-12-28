@@ -10,6 +10,17 @@ class LinuxDnsWatchdogTest {
 
     @After fun stop() = proxy.stop()
 
+    @Test fun staleProbeCannotPublishADeadPort() {
+        val port = proxy.start()
+        assertTrue(port > 0)
+        val last = proxy.javaClass.getDeclaredField("lastProbeOkAt").apply { isAccessible = true }
+            .get(proxy) as java.util.concurrent.atomic.AtomicLong
+        last.set(System.currentTimeMillis() - 61_000L)
+        assertEquals(0, proxy.currentPort())
+        proxy.watchdogTick({ true }) { error("healthy listener must not be replaced") }
+        assertEquals(port, proxy.currentPort())
+    }
+
     @Test fun nextTickRetriesWithoutExternalStartAndKeepsPublishedPort() {
         val original = proxy.start()
         assertTrue(original > 0)

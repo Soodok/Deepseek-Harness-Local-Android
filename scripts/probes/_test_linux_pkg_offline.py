@@ -194,15 +194,16 @@ ok("D4 装包与刷新索引失败都附诊断（端口 + resolv.conf + 代理�
    + ("" if _d4_has_install else "，没有装包失败点"))
 
 print()
-print("=== E. 内置插件仍只有两个且都有 bundle 契约 ===")
+print("=== E. 内置插件列表与 bundle 契约 ===")
 
 # ★别数 BundledProfilePlugin( 的出现次数：data class 定义那一行也算一次，
 # 实测会得 3 而不是 2（第一条断言就这样假红过）。改成数 REGISTRY 列表里的
 # `pkg = ` 赋值，那才是真正的条目。
 _reg = re.search(r"private val REGISTRY = listOf\((.*?)\n    \)", PROV, re.S)
 _entries = _reg.group(1).count("pkg = ") if _reg else 0
-ok("E1 REGISTRY 仍是两条内置插件",
-   _entries == 2,
+ok("E1 REGISTRY 包含布局、项目浏览器和远程互联",
+   _entries == 3 and all(f'assetRoot = "{asset}"' in _reg.group(1)
+                         for asset in ("mobile-layout", "solution-explorer", "remote-hub")),
    "实际条目数=" + str(_entries) + "（data class 定义不算条目）")
 
 ok("E2 solution-explorer 标记了 hasNpmDependencies",

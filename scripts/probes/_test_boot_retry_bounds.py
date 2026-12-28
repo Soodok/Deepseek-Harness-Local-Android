@@ -113,8 +113,8 @@ check("shizukuExec 有 timeoutMs 参数", "timeoutMs: Long = 10_000L" in priv)
 # 单验 Privilege.kt 会假绿（那里只剩转发），所以两份源文件一起看。
 receipt = open(RECEIPT, encoding="utf-8").read()
 check("shizukuExec 读流在后台线程（drain 走线程池，不在调用线程读）",
-      "fun drain(open: () -> InputStream) = workers.submit" in receipt
-      or 'name = "dsh-shizuku-read"' in priv)
+      "fun drain(pipe: Drain, open: () -> InputStream) = workers.submit" in receipt
+      and "drain(stdout, proc.stdout)" in receipt and "drain(stderr, proc.stderr)" in receipt)
 check("shizukuExec 等待有超时（CountDownLatch.await 带时限，或无界 join 已移除）",
       ("done.await(" in receipt and "TimeUnit.NANOSECONDS" in receipt)
       or ('name = "dsh-shizuku-wait"' in priv and "waiter.join(" in priv))

@@ -113,6 +113,9 @@ void main() {
   testWidgets(
     'palette menu repaints all moods while preserving the shell and draft',
     (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(412, 860);
+      addTearDown(tester.view.reset);
       Future<void> frame() async {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 450));

@@ -174,7 +174,10 @@ def main():
         # 出现形式：cause = Cause.X, Cause.X, 或 overrideCause ?: Cause.X
         if re.search(r"Cause\." + re.escape(c) + r"\b", seg):
             produced.add(c)
-    # PORT_* 三个是在 when 里按条件产出的，确认都在
+    live = triage.split("fun forState(", 1)[-1].split("\n    }", 1)[0]
+    if ("state.coldEntrySnapshot().hasLoadableUrl -> Cause.HEALTHY" in live
+            and "problems.isNotEmpty() -> Cause.PLUGIN_INACTIVE" in live):
+        produced.add("HEALTHY")
     missing = [c for c in causes if c not in produced]
     # UNKNOWN 必然在兜底里出现；RUNTIME_ARCH 在 archMismatch 分支里
     ok(not missing, "[C1] every Cause is produced by some branch",

@@ -89,6 +89,7 @@ def main():
             return 1
     sup = strip_comments(read(SUP))
     main = strip_comments(read(MAIN))
+    recovery = strip_comments(read(os.path.join(os.path.dirname(SUP), "PluginRecovery.kt")))
 
     print("\n[A] Supervisor 必须把降级信息带进状态")
     ok("data class Degraded(" in sup,
@@ -115,10 +116,12 @@ def main():
     ok(m_now is not None, "[B1] degradedNow assignment found")
     if m_now:
         expr = m_now.group(1)
-        ok("takeIf { !it.ok }" in expr or "takeIf {!it.ok}" in expr,
+        gate = recovery.split("fun degradation()", 1)[-1].split("\n        }", 1)[0]
+        ok(expr.strip() == "health?.degradation()" and "if (ok || timedOut) return null" in gate
+           and "if (services.isEmpty() && failures.isEmpty()) return null" in gate,
            "[B2] gated on !ok — a healthy probe must NOT mark the engine degraded",
            "got: %s" % expr.strip())
-    ok("health?.takeIf" in sup,
+    ok("val degradedNow = health?.degradation()" in sup,
        "[B3] null-safe: a missing probe report is NOT treated as degraded",
        "'we don't know' must not become 'it is broken'")
     # 必须真的塞进状态对象
@@ -132,13 +135,13 @@ def main():
     print("\n[C] UI 必须把它显示出来（不能只写日志）")
     # ⚠️ 不能只断言 `"status_degraded" in main` —— 只要文件里任何一处提到它就过，
     #    哪怕 Healthy 分支根本没用。实测反向验证时删掉整行仍然全绿（假阴性）。
-    #    必须断言「`state.degraded?.let` 紧接在 recoveredPlugin 之后、且取
-    #    status_degraded」这个真实形态，并且 Healthy / SafeMode 两处都要有。
-    _DEG_LET = re.compile(
-        r"\?:\s*state\.degraded\?\.let\s*\{\s*getString\(R\.string\.status_degraded",
-        re.S)
-    _deg_hits = _DEG_LET.findall(main)
-    ok(len(_deg_hits) >= 2,
+    _deg_hits = [s for s in ("Healthy", "SafeMode")
+                 if re.search(r"is EngineSupervisor\.State\." + s +
+                              r" -> \{(?:(?!\n            \}).)*state\.readyStatus\(this\)", main, re.S)
+                 and f"is {s} -> degraded" in sup]
+    ready = sup.split("fun readyStatus(", 1)[-1].split("\n        }", 1)[0]
+    ok(len(_deg_hits) == 2 and "val warning = pluginWarnings()" in ready
+       and "if (warning != null) return ctx.getString(R.string.status_degraded, warning.findings.size)" in ready,
        "[C1] both Healthy and SafeMode status lines fall back to status_degraded",
        "found %d; expected 2 (engine usable with 3 dead capabilities must not "
        "read as 'engine ready')" % len(_deg_hits))
@@ -166,8 +169,8 @@ def main():
         ok(re.search(r"if\s*\(\s*key\s*==\s*lastDegradedKey\s*\)\s*return", b) is not None,
            "[C5] deduplicated — the same degradation must not pop up repeatedly",
            "state can re-emit Healthy on every tick; guard must be a real comparison")
-        ok("degraded.affected.size" in b and "degraded_plugins_body" in b
-           and "missingServices.ifEmpty { failedEntries }" in sup,
+        ok("val findings = degraded.findings" in b and "degraded_body, findings.size" in b
+           and "val findings = (missingServices + failedEntries)" in sup,
            "[C5b] plugin-only failures do not report zero missing capabilities")
         # 2026-12-18 源码改用 DshDialog + NativeChatActivity.settingsIntent(...)
         # 统一玻璃弹窗与设置二级页；旧断言盯 MaintenanceActivity / AlertDialog 已过期，
@@ -202,7 +205,7 @@ def main():
 
     print("\n[E] 反向自检：正则能识别坏形态")
     fake = "val degradedNow = health?.let { State.Degraded(...) }"
-    ok("takeIf { !it.ok }" not in fake,
+    ok("health?.degradation()" not in fake,
        "[E1] an ungated assignment is correctly seen as missing the gate")
     fake2 = "private fun showDegradedNotice(d: Degraded) {\n        android.app.AlertDialog.Builder(this)\n    }"
     ok("lastDegradedKey" not in fake2,

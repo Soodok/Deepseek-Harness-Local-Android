@@ -208,7 +208,7 @@ check("onboarding logo is tinted",
       re.search(r'android:src="@drawable/ic_launcher_foreground"\s*android:tint=', _LAYOUT_ONB)
       is not None)
 check("onboarding logo tint does not reuse the splash tint",
-      "@color/onboarding_logo_tint" in _LAYOUT_ONB
+      re.search(r'android:src="@drawable/ic_launcher_foreground"\s*android:tint="\?attr/colorPrimary"', _LAYOUT_ONB)
       and "@color/splash_logo_tint" not in _LAYOUT_ONB)
 
 _onb_light = _hex_of("onboarding_logo_tint", _val)

@@ -298,7 +298,7 @@ check(
 )
 check(
     "SHIZUKU in snapshot",
-    ".put(SHIZUKU, can(ctx, SHIZUKU))" in gk,
+    'shizukuState: String = ChannelState.current(ctx)' in gk and '.put(SHIZUKU, shizukuState == "ready")' in gk,
 )
 check(
     "SHIZUKU gated on shizukuUsable",
@@ -322,7 +322,7 @@ check(
     "shizuku icon exists",
     os.path.isfile(p("app", "src", "main", "res", "drawable", "ic_shizuku.xml")),
 )
-check("seed documents shz", "shz" in seed and "/dev/shz" in seed)
+check("seed documents shz", "shz status" in seed and "cap.shizuku" in seed and "/dev/shz" in catalog)
 check("catalog lists shz", '"shz"' in catalog)
 for loc in ("values", "values-zh-rCN", "values-de", "values-pt-rBR", "values-th"):
     txt = read(p("app", "src", "main", "res", loc, "strings.xml"))
@@ -891,7 +891,7 @@ if callable(_strip):
 import subprocess as _sp
 
 _r = _sp.run(
-    [sys.executable, p("scripts", "probes", "_test_corepack_hardlink.py")],
+    [sys.executable, "-X", "utf8", p("scripts", "probes", "_test_corepack_hardlink.py")],
     capture_output=True,
     text=True,
     encoding="utf-8",

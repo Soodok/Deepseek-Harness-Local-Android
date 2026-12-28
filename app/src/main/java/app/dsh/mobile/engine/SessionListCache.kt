@@ -24,6 +24,9 @@ internal object SessionListCache {
     private val logPath = Regex("""sessions/(?:[^/]+/)?($key)/session\.v4\.jsonl(?:\.zstd)?""")
     private val cachePath = Regex("""$DIR/$key\.json""")
 
+    private fun cacheFile(home: File, id: String): File =
+        ChatStorage.root(home).resolve("session_projcache/sessions/$id.json")
+
     fun isEntry(name: String): Boolean = cachePath.matches(name)
 
     fun export(home: File, names: Sequence<Pair<String, File>>): Map<String, ByteArray> {
@@ -33,7 +36,7 @@ internal object SessionListCache {
             val id = logPath.matchEntire(name)?.groupValues?.get(1) ?: continue
             val path = "$DIR/$id.json"
             val bytes = optional {
-                val source = File(home, path)
+                val source = cacheFile(home, id)
                 if (!safeFile(source) || source.lastModified() < log.lastModified()) return@optional null
                 val size = source.length()
                 if (size !in 1..MAX_SOURCE.toLong()) return@optional null
@@ -63,7 +66,7 @@ internal object SessionListCache {
         for ((name, log) in logs) {
             val id = logPath.matchEntire(name)?.groupValues?.get(1) ?: continue
             val path = "$DIR/$id.json"
-            val target = File(home, path)
+            val target = cacheFile(home, id)
             if (optional {
                     log.parentFile?.name == id && safeFile(log) &&
                         !Files.exists(target.toPath(), NOFOLLOW_LINKS) && target.canonicalFile == target
@@ -108,7 +111,7 @@ internal object SessionListCache {
     fun put(home: File, id: String, text: String, move: SessionHeaderMove.Move? = null): Boolean = optional {
         if (!key.matches(id) || text.length > MAX_RECORD) return@optional false
         val bytes = select(text, move) ?: return@optional false
-        val dest = File(home, "$DIR/$id.json")
+        val dest = cacheFile(home, id)
         if (dest.canonicalFile != dest) return@optional false
         dest.parentFile!!.mkdirs()
         if (dest.canonicalFile != dest) return@optional false

@@ -43,7 +43,7 @@ colors |= {
     if os.path.isfile(path)
 }
 dimens = collect(r'<dimen name="(\w+)"', "values*/*.xml")
-strings = collect(r'<string name="(\w+)"', "values*/strings.xml")
+strings = collect(r'<string name="(\w+)"', "values/*.xml")
 styles = collect(r'<style name="([\w.]+)"', "values*/*.xml")
 drawables = {os.path.basename(p).rsplit(".", 1)[0]
              for p in glob.glob(os.path.join(RES, "drawable*", "*"))}

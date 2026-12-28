@@ -8,6 +8,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -341,7 +342,7 @@ object ChatWiper {
                 out.write((root.toString(2) + "\n").encodeToByteArray(throwOnInvalidSequence = true))
                 out.fd.sync()
             }
-            if (!tmp.renameTo(file)) throw IOException("Cannot update workspace registry")
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally {
             tmp.delete()
         }

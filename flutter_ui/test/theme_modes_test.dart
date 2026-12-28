@@ -63,6 +63,9 @@ void main() {
   testWidgets('system appearance updates an already open runtime panel', (
     tester,
   ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(412, 860);
+    addTearDown(tester.view.reset);
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     await tester.pumpWidget(const DshApp(preview: true));
@@ -104,6 +107,9 @@ void main() {
   testWidgets(
     'appearance switch repaints the chat without losing an edited draft',
     (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(412, 860);
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(const DshApp(preview: true));
       await settleUi(tester);
       final shell = tester.state(find.byType(ChatShell));

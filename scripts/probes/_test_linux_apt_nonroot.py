@@ -123,9 +123,11 @@ start_block = re.search(r"fun start\([^\n]*\): Int \{([\s\S]*?)\n    /\*\*", dns
 check("D3 start 仅在 socket 和监听循环健康时复用端口，否则停止并重绑",
       start_block is not None and re.search(
           r"if \(running\.get\(\) && port > 0\) \{\s*"
-          r"if \(socketsAlive\.get\(\) && loopAlive\.get\(\)\) return port"
+          r"if \(currentPort\(\) > 0\) return port"
           r"[\s\S]*?\bcloseListeners\(\)", start_block.group(1)) is not None
-      and "wanted.set(true)" in start_block.group(1)
+      and 0 <= start_block.group(1).find("wanted.set(true)") < start_block.group(1).find("startWatchdog()") < start_block.group(1).find("LinuxDnsListener.bind(")
+      and "server?.isClosed == false && udp?.isClosed == false" in dns
+      and "lastProbeOkAt.get() in 0L..PROBE_FRESH_MS" in dns
       and re.search(r"fun stop\(\) \{\s*wanted.set\(false\)\s*closeListeners\(\)", dns)
       and "while (wanted.get())" in dns
       and "observed != generation.get()" in dns

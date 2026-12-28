@@ -130,7 +130,7 @@ reuse = {
     "ProfileGuardian": "隔离 overlay 复用 ProfileGuardian",
     "PluginKillSwitch.enforceBeforeBoot": "应急开关复用 PluginKillSwitch",
     "FrontendWarmup.healInstalled": "前端复用 FrontendWarmup",
-    "ProfilePluginProvisioner.restoreMissingStaged": "暂存 tgz 复用 ProfilePluginProvisioner",
+    "ProfilePluginProvisioner.repairStaged(ctx)": "暂存 tgz 复用 ProfilePluginProvisioner",
     "LogJanitor.sweep": "日志复用 LogJanitor",
 }
 for needle, why in reuse.items():
@@ -156,8 +156,8 @@ for fn_id in ("pnpm",):
     has_failed_branch = re.search(r'Status\.FAILED', seg) is not None
     chk(not has_failed_branch,
         "A6  %s 步里没有 Status.FAILED 分支（「没改写」是常态，不是失败）" % fn_id)
-chk('Status.SKIPPED, "no pnpm-workspace.yaml' in fr,
-    "A6b pnpm 步对「profile 还没装」显式 SKIPPED（不是 FAILED）")
+chk('Status.CLEAN, "no custom pnpm policy"' in seg,
+    "A6b 未设置 pnpm 策略时视为正常")
 chk("dropped obsolete pnpm 11 build whitelist keys" in fr,
     "A6c 真改写时记为 FIXED 并说明改了什么")
 
@@ -189,7 +189,8 @@ chk(i_pnpm >= 0 and i_reg >= 0 and i_reg < i_pnpm,
     "B4  注册表在插件画像之前（脏注册表会让引擎起不来，插件读了白读）")
 chk(i_selfbefore >= 0 and i_own >= 0 and i_own > i_selfbefore,
     "B5  修复前体检在第一个动作之前")
-chk(i_selfafter >= 0 and i_last >= 0 and i_selfafter > i_last,
+chk(i_selfbefore < fr.find("runStopped(app, includeReset, repairLinux)") < i_selfafter
+    and 0 <= fr.find("private fun runStopped(") < i_own < i_last,
     "B6  修复后体检在所有动作之后（给用户的必须是修完的真实状态）")
 chk(i_selfbefore >= 0 and i_selfafter > i_selfbefore,
     "B7  体检出现两次（before / after），不是只跑一次")
@@ -239,7 +240,7 @@ chk("207" in br, "D5  部分失败返回 207（不是笼统 500）")
 ma = strip_comments(read(MA))
 chk("rowFullRepair" in ma, "D6  MaintenanceActivity 有「一键全面修复」入口")
 chk("FullRepair.run(" in ma, "D6b UI 真的调 FullRepair.run")
-chk("full-repair-last.txt" in ma or "fullRepairLast" in ma,
+chk('File(app.filesDir, "full-repair-last.txt").writeText(detail(result))' in fr,
     "D7  结果落盘（崩溃/重启后还能看上次修了什么）")
 chk("restartNeeded" in ma or "needsRestartFirst" in ma,
     "D8  UI 处理 restartNeeded（不静默丢「要重启」这个信息）")

@@ -118,7 +118,8 @@ check(
 # ── 3. 安全兜底 ─────────────────────────────────────────────────────
 check("wiper has trash dir prefix", '".trash-' in wc)
 check("wiper backs up registry before write", "before-wipe" in wc)
-check("wiper writes registry atomically", "wipe-tmp" in wc and "renameTo(file)" in wc)
+check("wiper writes registry atomically", "wipe-tmp" in wc and
+      "Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)" in wc)
 check("wiper prunes archived ids", "archivedSessionIds" in wc)
 check("wiper prunes pinned ids", "pinnedSessionIds" in wc)
 check("wiper keeps workspaces", 'ws.put("sessionIds", next)' in wc)

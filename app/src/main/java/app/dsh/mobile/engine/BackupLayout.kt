@@ -41,7 +41,11 @@ internal class BackupLayout(
         checked(File(storageRoot, "$DOWNLOAD/$DEFAULT"))
     } else null
 
-    val registry: File get() = checked(File(home, REGISTRY))
+    // ZIP names are stable even when storage-json uses a different private root.
+    private val initialRegistry = ChatStorage.registry(this.home)
+    val registry: File get() = ChatStorage.registry(home).also {
+        if (it != initialRegistry) throw IOException("Workspace storage changed during backup; retry")
+    }
     val expiredWorkspaces get() = grants.expired
 
     fun exportRoots(registryText: String?, selected: Set<String>? = null): Map<String, File> = buildMap {
@@ -83,6 +87,7 @@ internal class BackupLayout(
 
     fun resolveInside(name: String, usePublicDefault: Boolean): File? {
         if ('\u0000' in name || '\\' in name) return null
+        if (name.startsWith("sessions/${ChatWiper.TRASH_PREFIX}")) return null
         if (name == REGISTRY) return registry
         if (name == "workspaces/$DEFAULT/" && usePublicDefault) return publicDefault?.let(::checked)
         val prefix = when {

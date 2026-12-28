@@ -86,9 +86,15 @@ def main():
     body_start = launcher.find('fun hostPathOf(')
     body = launcher[body_start:body_start + 2200] if body_start >= 0 else ''
     check('[B2] hostPathOf consults buildBinds()', 'buildBinds()' in body)
-    check('[B3] rejects non-absolute paths', 'if (!guestPath.startsWith("/")) return null' in body)
+    paths = read(os.path.join(os.path.dirname(LAUNCHER), 'GuestPaths.kt')) or ''
+    absolute = paths.split('fun absolute(path: String)', 1)[-1].split('\n    }', 1)[0]
+    check('[B3] rejects non-absolute paths, NUL and parent references',
+          'GuestPaths.absolute(guestPath) ?: return null' in body
+          and r"if (!path.startsWith('/') || '\u0000' in path) return null" in absolute
+          and 'if (".." in parts) return null' in absolute)
     check('[B4] normalises repeated slashes',
-          'replace(Regex("/{2,}"), "/")' in body)
+          """path.split('/').filter { it.isNotEmpty() && it != "." }""" in absolute
+          and 'parts.joinToString("/", prefix = "/")' in absolute)
     check('[B5] longest-prefix wins (maxByOrNull on length)',
           'maxByOrNull' in body and 'length' in body)
     # 前缀必须落在路径边界上，否则 /dshx 会被 /dsh 命中

@@ -127,21 +127,22 @@ print("[B] dsh_alpine.c 侧（loader / 引擎与终端）")
 i_drop = loader_nc.find("static int env_drop_host(const char *e)")
 chk(i_drop >= 0, "B1  找到 env_drop_host")
 if i_drop >= 0:
-    body = loader_nc[i_drop:i_drop + 1800]
+    body = loader_nc[i_drop:].split('\n}', 1)[0]
     chk('"PYTHONHOME"' in body, "B1b env_drop_host 里出现 PYTHONHOME")
     chk('"PYTHONPATH"' in body, "B1c env_drop_host 里出现 PYTHONPATH")
     # 在 ld[] 数组里（按值分支），不是在 bad[] 里
     i_ld = body.find('static const char *ld[]')
-    if i_ld >= 0:
-        ld_seg = body[i_ld:i_ld + 400]
+    i_bad = body.find('static const char *bad[]')
+    chk(0 <= i_ld < i_bad, "B1g 按值过滤和无条件过滤的分支均存在且顺序正确")
+    if 0 <= i_ld < i_bad:
+        ld_seg = body[i_ld:i_bad]
         chk('"PYTHONHOME"' in ld_seg and '"PYTHONPATH"' in ld_seg,
             "B1d 两个名字都在 ld[] 数组里（走按值判定分支）")
-        chk("looks_like_host_path" in ld_seg,
+        chk("return looks_like_host_path(e + k + 1) ? 1 : 0;" in ld_seg and "ld[i]" in ld_seg,
             "B1e 该分支按 looks_like_host_path 判定")
-    i_bad = body.find('static const char *bad[]')
     if i_bad >= 0:
-        bad_seg = body[i_bad:i_bad + 900]
-        chk('"PYTHONHOME"' not in bad_seg,
+        bad_seg = body[i_bad:].split('};', 1)[0]
+        chk('"PYTHONHOME"' not in bad_seg and '"PYTHONPATH"' not in bad_seg,
             "B1f PYTHONHOME 不在 bad[] 名单里（那会变成无条件丢弃）")
 
 # B2：looks_like_host_path 的判据含 /data/

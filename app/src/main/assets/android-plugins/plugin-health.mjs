@@ -115,7 +115,7 @@ function recordChatStorage(ctx) {
   try {
     const root = safeGet(ctx, "storage")?.backend?.get("json")?.root;
     if (typeof root === "string" && root.length) {
-      const candidate = path.relative(home, path.resolve(root));
+      const candidate = path.relative(home, path.resolve(root)).split(path.sep).join("/");
       if (candidate && candidate !== ".." && !candidate.startsWith("../") && !path.isAbsolute(candidate)) {
         relative = candidate;
       }
