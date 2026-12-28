@@ -345,6 +345,20 @@ def main():
     apk_item = parsed["ALPINE_ITEM_UNAVAILABLE"]
     apt_item = parsed["UBUNTU_ITEM_UNAVAILABLE"]
 
+    # #162: 手选版本取自 versions[].packages，默认条目的带连字符包名覆盖不到这条路径。
+    jdk = next(it for it in cat["items"] if it["id"] == "openjdk-17")
+    versions = {v["id"]: v["packages"] for v in jdk["versions"]}
+    for major in (8, 11, 17, 21):
+        key = "openjdk%d" % major
+        for label, renames, unavailable, expected in (
+            ("Ubuntu", apt, apt_un, "openjdk-%d-jdk" % major),
+            ("Alpine", apk, apk_un, key),
+        ):
+            actual = [name for p in versions.get(key, []) if p not in unavailable
+                      for name in as_list(renames.get(p, p))]
+            ok("%s %s -> %s" % (label, key, expected), actual == [expected],
+               "got %r" % actual)
+
     # --- Alpine 侧历史坑 ---
     alpine_renames = (
         ("python", "python3"),

@@ -169,6 +169,11 @@ object LinuxExtensionBridge {
         // Termux 的 openjdk-17 是 JDK;Ubuntu 的主包是 openjdk-17-jdk
         "openjdk-17" to listOf("openjdk-17-jdk"),
         "openjdk-21" to listOf("openjdk-21-jdk"),
+        // catalog.json 中的手选版本使用 Alpine 包名，如 openjdk21。
+        "openjdk8" to listOf("openjdk-8-jdk"),
+        "openjdk11" to listOf("openjdk-11-jdk"),
+        "openjdk17" to listOf("openjdk-17-jdk"),
+        "openjdk21" to listOf("openjdk-21-jdk"),
         // Termux 的 ndk-sysroot（bionic）在 glibc 下对应 libc6-dev
         "ndk-sysroot" to listOf("libc6-dev"),
         // Termux 的 readline 含头文件与静态库,对应 Debian 系的 -dev 包
