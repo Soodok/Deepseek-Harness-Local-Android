@@ -103,6 +103,36 @@ function getLoader(ctx) {
   }
 }
 
+// Preserve the active JSON root across an engine stop for offline maintenance.
+// A profile can relocate storage; its source YAML is not the resolved config.
+// Do not expose external absolute paths or credentials in the health report.
+function recordChatStorage(ctx) {
+  const home = process.env.DSH_HOME;
+  if (!home || !path.isAbsolute(home)) return;
+  const file = path.join(home, ".android-backup-storage.json");
+  const temp = file + ".tmp-" + process.pid;
+  let relative = null;
+  try {
+    const root = safeGet(ctx, "storage")?.backend?.get("json")?.root;
+    if (typeof root === "string" && root.length) {
+      const candidate = path.relative(home, path.resolve(root));
+      if (candidate && candidate !== ".." && !candidate.startsWith("../") && !path.isAbsolute(candidate)) {
+        relative = candidate;
+      }
+    }
+  } catch { /* Unknown location: refuse a potentially stale default registry. */ }
+  try {
+    fs.writeFileSync(temp, JSON.stringify({ version: 1, path: relative }), { mode: 0o600 });
+    // A root-mode engine and the app have different UIDs. The containing
+    // directory is app-private; the marker contains no absolute path.
+    if (process.getuid?.() === 0) fs.chmodSync(temp, 0o644);
+    fs.renameSync(temp, file);
+  } catch {
+    try { fs.unlinkSync(temp); } catch {}
+    console.error("[android-plugin-health] cannot record chat storage");
+  }
+}
+
 function writeMarker(value) {
   const file = markerPath();
   if (!file) return;
@@ -301,6 +331,7 @@ function inspect(ctx, options = {}) {
     failedEntries,
     bundles,
   };
+  if (!missingServices.includes("workspaceRegistry")) recordChatStorage(ctx);
   writeMarker(marker);
   if (!marker.ok) {
     console.error(

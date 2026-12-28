@@ -116,7 +116,6 @@ check(
 )
 
 # ── 3. 安全兜底 ─────────────────────────────────────────────────────
-check("wiper moves to trash instead of unlink", "renameTo(dest)" in wc)
 check("wiper has trash dir prefix", '".trash-' in wc)
 check("wiper backs up registry before write", "before-wipe" in wc)
 check("wiper writes registry atomically", "wipe-tmp" in wc and "renameTo(file)" in wc)
@@ -141,7 +140,7 @@ check(
 # 引擎递归扫 sessions/ 会把回收站里的会话判成 corrupt，进而 dsh-workspace 激活失败。
 check(
     "trash prefix used in list traversal",
-    wc.count("TRASH_PREFIX") >= 3,
+    wc.count("TRASH_PREFIX") >= 2 and wc.count("val files = scan(home)") == 2,
 )
 check(
     "wiper delegates trash location to SessionTrash",
@@ -150,6 +149,19 @@ check(
 st = read(os.path.join(JAVA, "engine/SessionTrash.kt")) if os.path.isfile(
     os.path.join(JAVA, "engine/SessionTrash.kt")) else ""
 check("SessionTrash.kt exists", bool(st))
+tc = code_only(st)
+check("wiper moves to trash instead of unlink",
+      "SessionTrash::move" in wc and "move(source, dest)" in wc and "source.renameTo(dest)" in tc)
+check("wiper uses active registry and cache", "ChatStorage.registry(home)" in wc
+      and 'File(registry.parentFile, "session_projcache/sessions")' in wc)
+check("wiper prunes successful moves and selected ghosts only", "pruneRegistry(registry.json, removed)" in wc
+      and re.search(r"if \(moved\) \{[^}]+removed \+= id", wc) and "selected - files.keys" in wc)
+check("wiper validates registry before moving", "EngineConfig::validateWorkspaceRegistryJson" in wc and "readRegistry(registryFile, validate)" in wc)
+check("registry commit failure restores files",
+      "SessionTrash.move(dest, source)" in wc and "throw failure" in wc)
+check("legacy trash retries verify the copy before removing originals",
+      0 < tc.find("syncTree(d.toPath(), dest.toPath())") < tc.find("removeTree(d)")
+      and "sameBytes(file, dest)" in tc and "d.deleteRecursively()" not in tc)
 check("trash root is outside sessions/", '"sessions"' not in st.split("migrateLegacy")[0])
 check("SessionTrash migrates legacy dirs", "fun migrateLegacy(" in st)
 check("SessionTrash purge keeps keepDays contract", "fun purge(home: File, keepDays: Int)" in st)

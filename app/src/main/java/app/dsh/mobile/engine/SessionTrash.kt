@@ -1,7 +1,16 @@
 package app.dsh.mobile.engine
 
 import android.util.Log
+import java.io.DataInputStream
 import java.io.File
+import java.io.IOException
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
+import java.util.UUID
 
 /**
  * 会话回收站（v1.7.7）。
@@ -34,7 +43,80 @@ object SessionTrash {
     fun root(home: File): File = File(home, ROOT)
 
     /** 新建一次删除的回收站目录：<home>/.trash-sessions/<stamp>-<mode> */
-    fun newDir(home: File, stamp: String, mode: String): File = File(root(home), "$stamp-$mode")
+    fun newDir(home: File, stamp: String, mode: String): File {
+        val base = root(home)
+        if (Files.isSymbolicLink(base.toPath())) throw IOException("Invalid trash directory")
+        return File(base, "$stamp-$mode-${UUID.randomUUID()}")
+    }
+
+    // Deleting or copying a tree must not follow links into another conversation.
+    private fun removeTree(root: File) {
+        Files.walkFileTree(root.toPath(), object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                Files.delete(file)
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+                if (exc != null) throw exc
+                Files.delete(dir)
+                return FileVisitResult.CONTINUE
+            }
+        })
+    }
+
+    private fun sameBytes(source: Path, target: Path): Boolean {
+        if (!Files.isRegularFile(target, NOFOLLOW_LINKS) || Files.size(source) != Files.size(target)) return false
+        return Files.newInputStream(source).use { input ->
+            DataInputStream(Files.newInputStream(target)).use { output ->
+                val a = ByteArray(64 * 1024)
+                val b = ByteArray(a.size)
+                var n = input.read(a)
+                while (n >= 0) {
+                    output.readFully(b, 0, n)
+                    for (i in 0 until n) if (a[i] != b[i]) return false
+                    n = input.read(a)
+                }
+                output.read() == -1
+            }
+        }
+    }
+
+    // A previous cross-volume move may have copied only part of a directory.
+    // Fill missing entries and verify the whole source before removing anything.
+    // A conflicting file is never overwritten.
+    private fun syncTree(source: Path, target: Path) {
+        Files.walkFileTree(source, object : SimpleFileVisitor<Path>() {
+            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                val dest = target.resolve(source.relativize(dir))
+                if (Files.notExists(dest, NOFOLLOW_LINKS)) Files.createDirectory(dest)
+                if (!Files.isDirectory(dest, NOFOLLOW_LINKS)) throw IOException("Invalid trash destination")
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                if (!attrs.isRegularFile) throw IOException("Unsupported trash entry")
+                val dest = target.resolve(source.relativize(file))
+                if (Files.notExists(dest, NOFOLLOW_LINKS)) Files.copy(file, dest, NOFOLLOW_LINKS)
+                if (!sameBytes(file, dest)) throw IOException("Trash copy mismatch")
+                return FileVisitResult.CONTINUE
+            }
+        })
+    }
+
+    internal fun move(source: File, dest: File): Boolean {
+        if (!Files.notExists(dest.toPath(), NOFOLLOW_LINKS)) return false
+        if (source.renameTo(dest)) return true
+        val staging = File(dest.parentFile, ".copy-${UUID.randomUUID()}")
+        try {
+            syncTree(source.toPath(), staging.toPath())
+            if (!staging.renameTo(dest)) return false
+            removeTree(source)
+            return true
+        } finally {
+            if (Files.exists(staging.toPath(), NOFOLLOW_LINKS)) runCatching { removeTree(staging) }
+        }
+    }
 
     /**
      * 把旧版 sessions/.trash-* 迁到新位置。
@@ -47,25 +129,25 @@ object SessionTrash {
     fun migrateLegacy(home: File): Int {
         val sessions = File(home, "sessions")
         val legacy = sessions.listFiles()?.filter {
-            it.isDirectory && it.name.startsWith(LEGACY_PREFIX)
+            it.name.startsWith(LEGACY_PREFIX) && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS)
         }.orEmpty()
-        if (legacy.isEmpty()) return 0
+        if (legacy.isEmpty() || Files.isSymbolicLink(root(home).toPath())) return 0
         var n = 0
         for (d in legacy) {
             val dest = File(root(home), d.name)
             val ok = runCatching {
                 dest.parentFile?.mkdirs()
-                if (dest.exists()) {
-                    // 同名目标已存在（重复迁移）：旧目录是残留，直接清掉。
-                    d.deleteRecursively()
-                    true
+                if (Files.notExists(dest.toPath(), NOFOLLOW_LINKS)) {
+                    move(d, dest)
                 } else {
-                    d.renameTo(dest) || run {
-                        // 跨文件系统 rename 会失败：退化成 copy + delete
-                        d.copyRecursively(dest, overwrite = true)
-                        d.deleteRecursively()
-                        true
+                    try {
+                        syncTree(d.toPath(), dest.toPath())
+                    } catch (_: IOException) {
+                        // A conflicting snapshot might contain other deleted chats.
+                        return@runCatching move(d, newDir(home, "legacy", "retry"))
                     }
+                    removeTree(d)
+                    true
                 }
             }.getOrElse {
                 Log.w(TAG, "migrate ${d.name} failed: ${it.message}")
@@ -79,12 +161,13 @@ object SessionTrash {
 
     /** 清掉超过 keepDays 天的回收站目录，返回清掉的目录数。 */
     fun purge(home: File, keepDays: Int): Int {
+        if (Files.isSymbolicLink(root(home).toPath())) return 0
         val cutoff = System.currentTimeMillis() - keepDays * 24L * 3600_000L
         var n = 0
         root(home).listFiles()?.forEach { f ->
-            if (!f.isDirectory) return@forEach
+            if (!Files.isDirectory(f.toPath(), NOFOLLOW_LINKS)) return@forEach
             if (f.lastModified() > cutoff) return@forEach
-            if (f.deleteRecursively()) n++
+            if (runCatching { removeTree(f) }.isSuccess) n++
         }
         if (n > 0) Log.i(TAG, "purged $n expired trash dir(s)")
         return n
