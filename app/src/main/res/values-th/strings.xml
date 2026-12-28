@@ -174,6 +174,8 @@
     <string name="backup_choose_count">เลือกแล้ว %1$d จาก %2$d · %3$s</string>
     <string name="backup_choose_none">ยกเลิกการเลือกทั้งหมด</string>
     <string name="import_err_session_format">รูปแบบบันทึกเซสชันไม่รองรับ ยังไม่ได้นำเข้าข้อมูลใด ๆ โปรดเก็บไฟล์สำรองเดิมไว้และส่งออกใหม่โดยใช้บันทึก Zstd (.jsonl.zstd)</string>
+    <string name="backup_memory">หน่วยความจำไม่พอสำหรับดัชนีข้อมูลสำรอง โปรดปิดแอปอื่นแล้วลองอีกครั้ง</string>
+    <string name="backup_space">พื้นที่จัดเก็บไม่เพียงพอ โปรดเพิ่มพื้นที่ว่างหรือเปลี่ยนตำแหน่งส่งออกแล้วลองอีกครั้ง</string>
     <string name="import_preparing">กำลังอ่านข้อมูลสำรอง...</string>
     <string name="import_progress">กำลังกู้คืนไฟล์ %1$d / %2$d...</string>
     <string name="import_done">กู้คืนไฟล์การสนทนา %1$d ไฟล์ และไฟล์พื้นที่ทำงาน %2$d ไฟล์ (เก็บไฟล์เดิมไว้ %3$d ไฟล์)</string>

@@ -782,11 +782,11 @@ object EngineConfig {
      */
     internal fun walkNoFollow(
         root: File,
-        maxEntries: Int = 200_000,
+        maxEntries: Int = Int.MAX_VALUE,
         skipDir: (File) -> Boolean = { false },
         onEntry: (file: File, isLink: Boolean) -> Unit,
     ): Boolean {
-        var visited = 0
+        var visited = 0L
         val stack = ArrayDeque<File>()
         if (root.isDirectory || isSymbolicLink(root)) stack.addLast(root)
         while (stack.isNotEmpty()) {
@@ -819,7 +819,7 @@ object EngineConfig {
      */
     internal fun deleteNoFollow(root: File) {
         if (!root.exists() && !isSymbolicLink(root)) return
-        walkNoFollow(root) { f, link ->
+        walkNoFollow(root, maxEntries = 200_000) { f, link ->
             if (link) runCatching { f.delete() }
         }
         // 由深到浅删目录（walkNoFollow 只报告子项，目录本身单独收尾）

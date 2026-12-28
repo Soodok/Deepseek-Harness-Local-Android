@@ -239,6 +239,8 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
           () => _note = switch (error.message) {
             'not_a_zip' => '所选文件不是可用的 ZIP 备份',
             'encrypted_zip' => '无法导入加密的 ZIP 备份',
+            'backup_memory' => '备份索引所需内存不足。请关闭其他应用后重试。',
+            'backup_space' => '可用存储空间不足。请腾出空间或更换导出位置后重试。',
             'incompatible_session_format' =>
                 '会话日志格式不兼容，未导入任何数据。请保留原备份，使用支持 Zstd 的版本重新导出（.jsonl.zstd）。',
             _ => '操作失败，请检查备份、存储空间和引擎状态后重试',
