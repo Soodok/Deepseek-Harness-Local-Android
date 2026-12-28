@@ -442,6 +442,12 @@ python3 "$SCRIPTS_DIR/patch-plugin-build-approval.py" "$ROOT" || {
   exit 1
 }
 
+# #158 容器挂载别名会让 pnpm 算错相对路径，保护 profile 的本地插件及两份锁文件。
+python3 "$SCRIPTS_DIR/patch-android-plugin-links.py" "$ROOT" || {
+  echo "错误：本地插件链接补丁失败，请核对 dsh-plugin-manager 的 pnpm 执行流程" >&2
+  exit 1
+}
+
 # [dsh-ptc-runtime-node] PTC run_code 子进程保留 LD_LIBRARY_PATH（issue #29）：
 # 该包拉子进程时清空继承环境、只留 STARTUP_ENVIRONMENT_NAMES 白名单
 # （PATH/PATHEXT/SYSTEMROOT/WINDIR/TEMP/TMP）。Linux 靠 ldconfig 找 libz，
