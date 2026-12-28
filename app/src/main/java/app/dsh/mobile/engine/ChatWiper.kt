@@ -58,7 +58,7 @@ object ChatWiper {
     const val TRASH_KEEP_DAYS = 7
 
     /** 回收站目录名前缀。**列表遍历必须排除它**，否则删掉的对话会重新出现。 */
-    private const val TRASH_PREFIX = ".trash-"
+    internal const val TRASH_PREFIX = ".trash-"
 
     /**
      * 列表里的一个会话。

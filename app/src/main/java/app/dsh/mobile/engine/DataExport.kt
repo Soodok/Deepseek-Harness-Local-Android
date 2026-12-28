@@ -155,7 +155,10 @@ object DataExport {
             var n = 0
             val complete = EngineConfig.walkNoFollow(
                 root,
-                skipDir = { it.name == "node_modules" },
+                skipDir = {
+                    it.name == "node_modules" ||
+                        (prefix == "sessions" && it.parentFile == root && it.name.startsWith(ChatWiper.TRASH_PREFIX))
+                },
             ) { f, link ->
                 val rel = "$prefix/" + f.relativeTo(root).invariantSeparatorsPath
                 when {
@@ -491,25 +494,20 @@ object DataExport {
                 if (dest.exists()) { overwritten++; continue }
                 dest.parentFile?.mkdirs()
                 zf.getInputStream(entry).use { input ->
-                    Files.newOutputStream(dest.toPath(), StandardOpenOption.CREATE_NEW).use { output ->
-                        try {
-                            var remaining = entry.size
-                            patches[name]?.let { patch ->
-                                DataInputStream(input).readFully(buffer, 0, patch.skip)
-                                output.write(patch.bytes)
-                                remaining -= patch.skip
-                            }
-                            while (remaining > 0) {
-                                val n = input.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
-                                if (n < 0) throw ImportException("source truncated: $name")
-                                output.write(buffer, 0, n)
-                                remaining -= n
-                            }
-                            if (input.read() != -1) throw ImportException("invalid entry size: $name")
-                        } catch (error: IOException) {
-                            dest.delete()
-                            throw error
+                    writeNewFile(dest) { output ->
+                        var remaining = entry.size
+                        patches[name]?.let { patch ->
+                            DataInputStream(input).readFully(buffer, 0, patch.skip)
+                            output.write(patch.bytes)
+                            remaining -= patch.skip
                         }
+                        while (remaining > 0) {
+                            val n = input.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+                            if (n < 0) throw ImportException("source truncated: $name")
+                            output.write(buffer, 0, n)
+                            remaining -= n
+                        }
+                        if (input.read() != -1) throw ImportException("invalid entry size: $name")
                     }
                 }
                 when {
@@ -537,6 +535,26 @@ object DataExport {
                 sessionFiles, workspaceFiles, incoming != null, overwritten, skipped, changed, preferenceCount,
                 attachmentFiles, titleFiles,
             )
+        }
+    }
+
+    // A failed close may be the first indication of a full disk. Keep CREATE_NEW
+    // outside the cleanup block: losing a create race must never delete the winner.
+    internal fun writeNewFile(
+        dest: File,
+        create: (File) -> OutputStream = { Files.newOutputStream(it.toPath(), StandardOpenOption.CREATE_NEW) },
+        write: (OutputStream) -> Unit,
+    ) {
+        val stream = create(dest)
+        try {
+            stream.use(write)
+        } catch (error: IOException) {
+            try {
+                Files.deleteIfExists(dest.toPath())
+            } catch (cleanup: IOException) {
+                error.addSuppressed(cleanup)
+            }
+            throw error
         }
     }
 
